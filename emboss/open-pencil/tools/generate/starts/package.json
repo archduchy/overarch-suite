@@ -1,0 +1,26 @@
+{
+  "name": "@open-pencil/starts-tools",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#starts/*": "./src/*.ts"
+  },
+  "exports": {
+    ".": "./src/build.ts",
+    "./check": "./src/check.ts"
+  },
+  "scripts": {
+    "test": "bun test tests"
+  },
+  "dependencies": {
+    "@open-pencil/core": "workspace:*",
+    "@open-pencil/design-jsx": "workspace:*",
+    "@open-pencil/scene-graph": "workspace:*",
+    "es-toolkit": "^1.53.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/node": "^25.9.12",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  }
+}

@@ -1,0 +1,56 @@
+// File > Import Picture Series… (0.6.2): numbered pictures as frames; gaps, mixed sizes, damaged ones, very many, links, Stop, and that it is one step to undo.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const P = require("./lib-pixel.cjs")(h), { check, fs, path } = h, { attempt, shot, plain } = P, base = path.join(P.dir, "..", "series"); let n = 0;
+	const C = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 0, 255], [0, 255, 255, 255], [255, 0, 255, 255]], hex = (c) => "#" + Buffer.from(c.slice(0, 3)).toString("hex");
+	/** A folder with these files: { name: bytes }. */
+	const folder = (files) => { const d = path.join(base, `f${n++}`); fs.mkdirSync(d, { recursive: true }); for (const [k, b] of Object.entries(files)) fs.writeFileSync(path.join(d, k), b); return d; };
+	/** Picks files and waits for the window that asks, or a message. */
+	const start = async (...files) => { h.queue.open.push(files); await h.press("[data-action=import-series]"); if (!await h.until(`!!document.querySelector('[data-dialog="series"],[data-dialog="message"]')`, 60000)) throw new Error("no window: " + await h.modal()); await h.nap(80); return (await h.modal()).join("\n"); };
+	const ok = async (o = {}) => { await P.fill("series", o); await h.press('[data-dialog="series"] [data-flat="ok"]'); await h.until(`!document.querySelector(".modal")`, 20000); await h.nap(250); };
+	const cels = async () => (await h.doc()).layers[0].cels.map((c) => [Math.round(c.t * 1200) / 1200, ...c.art.map((a) => a.asset.slice(0, 6))]), comp = async () => (await h.doc()).comp, waiting = () => h.js("!document.querySelector('.modal')");
+	const six = Object.fromEntries(C.map((c, i) => [`walk_${String(i + 1).padStart(2, "0")}.png`, plain(8, 4, c)]));
+	await attempt("a series", async () => {
+		await P.pixels("Walk", 24, 16); const d = folder({ ...six, "run_01.png": plain(8, 4, C[0]), "walk_notes.txt": "x", "walk_07.jpg.txt": "x" }), said = await start(path.join(d, "walk_03.png"));
+		check("one picked picture brings its whole series, and nothing else of the folder", /6 pictures, 8 × 4/.test(said), said); check("nothing has changed yet", (await h.doc()).layers.length === 0); await ok();
+		const doc = await h.doc(); check("one drawing with six frames, at 12 a second one after the other", doc.layers.length === 1 && doc.layers[0].kind === "drawing" && doc.layers[0].name === "walk" && J((await cels()).map((c) => Math.round(c[0] * 12))) === "[0,1,2,3,4,5]", J([doc.layers[0].name, await cels()]));
+		check("the stage is as large as the pictures, the animation as long as the series", doc.stage.width === 8 && doc.stage.height === 4 && Math.abs(doc.comp.length - (doc.comp.loop ? 6 : 5) / 12) < 1e-6, J([doc.stage.width, doc.comp])); check("the project has just their colours", J(doc.stage.colors) === J(C.map(hex)), J(doc.stage.colors));
+		let good = 0; for (let i = 0; i < 6; i++) { const p = await shot(i / 12); if (p.ok && p.px.every((c) => c === hex(C[i]))) good++; } check("every frame is its picture, pixel for pixel", good === 6, good);
+		await h.key("Ctrl+z"); const u = await h.doc(); check("one undo takes all of it back", u.layers.length === 0 && u.stage.width === 24 && u.stage.colors.length === 16); await h.key("Ctrl+Shift+z"); await h.nap(150); check("and redo brings it again", (await h.doc()).layers[0]?.cels.length === 6 && (await shot(0)).px[0] === hex(C[0]));
+		await P.tool("brush"); await h.store("s.setTime(2/12)"); await P.colour(hex(C[0])); await P.click(2.5, 1.5); const p = await shot(), q = await shot(3 / 12); check("a frame can be drawn on, and only that one changes", p.ok && p.px[8 + 2] === hex(C[0]) && q.px[8 + 2] === hex(C[3]));
+		await P.save(); const f = path.join(P.dir, "Walk", "Walk.r6draw"), kept = fs.readdirSync(path.join(P.dir, "Walk", "assets")); check("saved: the six pictures lie beside the file", kept.length === 6, J(kept)); await h.key("Ctrl+w"); await h.nap(200); check("and open again", await P.load(f) === null); await h.nap(300); check("with every picture", (await shot(5 / 12)).px[0] === hex(C[5]));
+	});
+	await attempt("gaps and steps", async () => {
+		await P.pixels("Gaps", 24, 16); const d = folder({ "a1.png": six["walk_01.png"], "a2.png": six["walk_02.png"], "a5.png": six["walk_03.png"], "a6.png": Buffer.from("not a picture"), "a7.png": six["walk_04.png"] }), said = await start(path.join(d, "a2.png")); check("what is missing is named", /Numbers 3, 4 are missing/.test(said) && /1 picture can't be read/.test(said) && /a6\.png/.test(said), said); await ok({ hold: "2" });
+		check("the picture before is held in their place, each shown for two", J((await cels()).map((c) => Math.round(c[0] * 12))) === "[0,2,8,12]", J(await cels()));
+		await P.pixels("Tens", 24, 16); const t = folder({ "b10.png": six["walk_01.png"], "b20.png": six["walk_02.png"], "b30.png": six["walk_03.png"] }), s = await start(path.join(t, "b10.png")); check("numbers in even steps have no gaps", !/missing/.test(s)); await ok(); check("they follow each other", J((await cels()).map((c) => Math.round(c[0] * 12))) === "[0,1,2]");
+		await P.pixels("Picked", 24, 16); const k = await start(path.join(d, "a7.png"), path.join(d, "a1.png")); check("several picked: only those, in the order of their numbers", /2 pictures/.test(k), k); await ok(); check("and no gap is made of what was not picked", (await cels()).length === 2 && (await cels())[0][0] === 0, J(await cels()));
+	});
+	await attempt("mixed sizes", async () => {
+		await P.pixels("Mixed", 24, 16); const d = folder({ "m1.png": plain(8, 4, C[0]), "m2.png": plain(5, 3, C[1]), "m3.png": plain(12, 6, C[2]) }), said = await start(path.join(d, "m1.png")); check("mixed sizes are said", /3 different sizes/.test(said) && /12 × 6/.test(said), said); await ok({ stage: "keep" });
+		const a = await shot(0), b = await shot(1 / 12), full = (p) => p.px.filter(Boolean).length; check("each in the middle, on whole pixels, at its own size", a.ok && b.ok && full(a) === 32 && full(b) === 15 && a.px[6 * 24 + 8] === hex(C[0]), J([full(a), full(b)])); check("the stage was kept", (await h.doc()).stage.width === 24);
+	});
+	await attempt("in a smooth project, beside what is there", async () => {
+		await P.project("Room", 200, 100); await P.tool("brush"); await P.line([20, 20], [60, 20]); const len = (await comp()).length, d = folder(six), said = await start(path.join(d, "walk_01.png")); check("no question about colours in a smooth project", !await h.js(`!!document.querySelector('[data-dialog="series"] [data-flat="colours"]')`)); await ok();
+		const doc = await h.doc(); check("a new layer on top; the project's own length and stage stay", doc.layers.length === 2 && doc.comp.length === len && doc.stage.width === 200 && doc.layers[1].cels[0].art.length === 1, J([doc.layers.length, doc.comp.length, doc.stage]));
+		const long = folder(Object.fromEntries(Array.from({ length: 90 }, (_, i) => [`long${i}.png`, plain(4, 4, [i, 0, 0, 255])]))); await start(path.join(long, "long0.png")); await ok(); const c = await comp(); check("a longer series makes the animation longer", c.length > len && c.workArea[1] === c.length, J(c)); await h.key("Ctrl+z"); check("undo gives the length back", (await comp()).length === len && (await h.doc()).layers.length === 2);
+	});
+	await attempt("the project changes while it asks", async () => {
+		await P.pixels("Meanwhile", 24, 16); const d = folder(six); await start(path.join(d, "walk_01.png")); await P.fill("series", { colours: "add" }); await h.store(`s.apply(d=>({...d,stage:{...d.stage,colors:["#123456","#ff0000"]}}),"c")`); await ok({ colours: "add" }); const c = (await h.doc()).stage.colors; check("the colours it has by then are kept, only new ones are added", c[0] === "#123456" && c.length === 7 && new Set(c).size === 7, J(c));
+	});
+	await attempt("nothing usable", async () => {
+		await P.pixels("Bad", 24, 16); const was = J(await h.doc()), d = folder({ "x1.png": Buffer.from("no"), "x2.png": Buffer.alloc(0), "x3.png": six["walk_01.png"].subarray(0, 60) }), said = await start(path.join(d, "x1.png")); check("only damaged ones: said in words, nothing changes", /None of these pictures can be read/.test(said) && J(await h.doc()) === was, said); await h.key("Enter"); await h.nap(100);
+		const huge = P.M.png(1, 1, () => C[0]); huge.writeUInt32BE(200000, 16); huge.writeUInt32BE(200000, 20); const e = folder({ "y1.png": huge, "y2.png": six["walk_01.png"] }), s2 = await start(path.join(e, "y1.png")); check("one that claims to be 200,000 pixels wide is left out", /can't be read/.test(s2) && /y1/.test(s2), s2); await h.key("Escape"); await h.nap(150); check("Cancel changes nothing", await waiting() === true && J(await h.doc()) === was);
+		h.queue.open.push([]); await h.press("[data-action=import-series]"); await h.nap(300); check("no file picked: nothing happens", await waiting() === true && J(await h.doc()) === was);
+		const l = folder({ "z1.png": six["walk_01.png"] }), secret = folder({ "s.png": six["walk_02.png"] }); fs.mkdirSync(path.join(l, "z2.png")); let linked = false; try { fs.symlinkSync(path.join(secret, "s.png"), path.join(l, "z3.png")); linked = true; } catch { /* Windows wants a right for it */ } const s3 = await start(path.join(l, "z1.png")); check(`a folder${linked ? " and a link" : ""} named like a picture of the series stay out`, /1 picture, 8 × 4/.test(s3), s3); await h.key("Escape"); await h.nap(100);
+	});
+	await attempt("very many", async () => {
+		await P.pixels("Many", 24, 16); const png = C.map((c) => plain(8, 4, c)), all = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`k${i}.png`, png[i % 6]])), d = folder(all), t0 = Date.now(), said = await start(path.join(d, "k500.png")); check("1,000 pictures come in", /1000 pictures/.test(said), said); await ok(); check("as 1,000 frames", (await cels()).length === 1000, `${Date.now() - t0} ms`); check("within a reasonable time", Date.now() - t0 < 45000, `${Date.now() - t0} ms`);
+		await P.save(); check("saved with one file for each different picture", fs.readdirSync(path.join(P.dir, "Many", "assets")).length === 6); fs.writeFileSync(path.join(d, "k1000.png"), png[0]); const s = await start(path.join(d, "k0.png")); check("1,001 are refused in words", /1001 pictures/.test(s) && /at most 1000/.test(s), s); await h.key("Enter"); await h.nap(100);
+	});
+	await attempt("Stop", async () => {
+		await P.pixels("Stop", 24, 16); const was = J(await h.doc()), d = folder(Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`q${i}.png`, plain(300, 300, [i % 256, i >> 8, 7, 255])]))); await h.js(`new MutationObserver((_, o)=>{const b=document.querySelector('[data-dialog="series-read"] [aria-valuenow]');if(b&&Number(b.getAttribute("aria-valuenow"))>=2){window.stoppedAt=b.getAttribute("aria-valuenow");o.disconnect();document.querySelector('[data-series="stop"]').click()}}).observe(document.body,{subtree:true,childList:true,attributes:true})`);
+		h.queue.open.push([path.join(d, "q0.png")]); await h.press("[data-action=import-series]"); await h.until("window.stoppedAt!==undefined", 20000);
+		await h.until(`!document.querySelector(".modal")`, 8000); await h.nap(200); check("stopped in the middle: nothing came in", await waiting() === true && J(await h.doc()) === was, await h.modal());
+	});
+};

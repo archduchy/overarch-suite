@@ -1,0 +1,5 @@
+export { repairLayers } from './layers'
+export { copiedPart, repairPart, type CopiedPart } from './part'
+export { hasStructureFaults, repairStructure } from './structure'
+export { hasTreeFaults, repairTree } from './tree'
+export { repairShapes } from './values'

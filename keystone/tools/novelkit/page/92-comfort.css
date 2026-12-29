@@ -1,0 +1,46 @@
+/* Comfort and numbers (batch G). Colours come from the page's variables; the only new ones are the strong contrast set. */
+
+/* ---------- strong contrast: the same variables, further apart (text at least 7:1 on every ground it sits on) ---------- */
+:root.hc{--ink:#ffffff;--ink2:#ececf2;--mute:#c6c6d2;--line:#6c6c7a;--rim:rgba(255,255,255,.3);--blue:#b3c4ff;--xink:#dfe4ff;--badfg:#ffb6b9;--okfg:#9cf0ba;--warnfg:#ffd491}
+:root.light.hc{--ink:#000000;--ink2:#141418;--mute:#35353b;--line:#6f6f78;--rim:rgba(0,0,0,.35);--blue:#10248f;--xink:#1d1d25;--badfg:#80090f;--okfg:#08431e;--warnfg:#5e3000}
+/* a light blue fill needs dark words on it */
+:root.hc:not(.light) .pbtn.pri,:root.hc:not(.light) .sug.on,:root.hc:not(.light) .sug.on :is(b,span,em),:root.hc:not(.light) #dpmenu button.sel,:root.hc:not(.light) #dpmenu button.sel:hover{color:#0b0b14}
+/* the reader's own themes */
+:root.hc #reader.rt-dark #rbody{--ink:#ffffff;--ink2:#ececf2;--mute:#c6c6d2;--line:#6c6c7a;--blue:#b3c4ff}
+:root.hc #reader.rt-light #rbody{--ink:#000000;--ink2:#141418;--mute:#35353b;--line:#6f6f78;--blue:#10248f}
+:root.hc #reader.rt-sepia #rbody{--ink:#140c02;--ink2:#2a1d0b;--mute:#3f2f16;--line:#7a6240;--blue:#10248f}
+
+/* ---------- CSV and picture: in the card's top padding, so nothing moves; seen on hover or keyboard focus ---------- */
+.sheet.oaxhost{position:relative}
+.oaxp{position:absolute;top:2px;right:12px;z-index:3;display:flex;gap:4px;opacity:0;pointer-events:none}
+.sheet>.oaxp{right:6px;top:3px}
+.oaxhost:hover>.oaxp,.oaxhost:focus-within>.oaxp{opacity:1;pointer-events:auto}
+.oaxb{border:0;border-radius:6px;background:var(--fill);color:var(--ink2);font-size:11px;font-weight:600;padding:1px 8px;line-height:16px;cursor:pointer}
+.oaxb:hover{color:var(--ink)}
+.oaxlist{display:flex;flex-direction:column;gap:8px}
+
+/* ---------- saved filters, beside the search box ---------- */
+.cf-sf{display:inline-flex;align-items:center;gap:8px;flex:none}
+.cf-sf[hidden],.cf-old[hidden]{display:none}
+.cf-old{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mute);white-space:nowrap}
+.cf-old input{width:58px}
+.cf-sf select{max-width:150px}
+
+/* ---------- Stats cards and forms ---------- */
+.cf-lab select{max-width:min(260px,40vw)}
+.cf-lab{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mute)}
+.cf-poll{border-top:1px solid var(--line);padding:12px 0}
+.cf-ph{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.cf-pb{margin-left:auto;display:flex;gap:6px}
+.cf-pb .pbtn{width:auto;margin-top:0}
+.cf-opt{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) 52px 44px;gap:10px;align-items:center;font-size:13px;padding:2px 0}
+.cf-opt b{text-align:right;font-weight:600}
+.cf-ot{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-bar{height:8px;border-radius:99px;background:var(--fill);overflow:hidden}
+.cf-bar i{display:block;height:100%;background:var(--blue);border-radius:99px}
+.cf-dec{margin:6px 0 0;font-size:13px}
+.cf-form{display:flex;flex-direction:column;gap:10px}
+.cf-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute)}
+.cf-form .cf-chk{flex-direction:row;align-items:center;gap:8px}
+.cf-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.cf-orow{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;margin-bottom:6px}

@@ -1,0 +1,101 @@
+import { resolve } from 'node:path'
+import process from 'node:process'
+
+import tailwindcss from '@tailwindcss/vite'
+import vue from '@vitejs/plugin-vue'
+import IconsResolver from 'unplugin-icons/resolver'
+import Icons from 'unplugin-icons/vite'
+import Components from 'unplugin-vue-components/vite'
+import { defineConfig } from 'vite'
+
+import { ensureBrandAssets } from '@open-pencil/brand-tools'
+import { openPencil } from '@open-pencil/core/node/vite'
+
+import packageJson from './package.json'
+import { viteBuildTarget } from './src/app/shell/support/baseline'
+import { createOpenPencilAliases } from './vite/aliases'
+import {
+  localAutomationRoute,
+  localAutomationToken,
+  openPencilAutomationPlugin
+} from './vite/automation'
+import { bootSplashPlugin } from './vite/boot-splash'
+import { browserTestPlugin } from './vite/e2e'
+import { aiIconCollection } from './vite/icons'
+import { inlineScriptPlugin } from './vite/inline-script'
+import { buildMode } from './vite/modes'
+import { chunkFileNames } from './vite/pwa'
+import { rawMarkdownPlugin } from './vite/raw-markdown'
+import { createDevServerOptions } from './vite/server'
+import { thirdPartyNoticesPlugin } from './vite/third-party-notices'
+
+const host = process.env.TAURI_DEV_HOST
+const automationRoute = localAutomationRoute(host)
+
+export default defineConfig(async ({ command, mode }) => {
+  // What this build makes: the editor, or the editor as the browser tests load it (`vite/modes.ts`).
+  const build = buildMode(mode)
+  const { automation, outDir } = build
+  // The development server the browser tests start for `*.dev-server.spec.ts`.
+  const browserTests = command === 'serve' && process.env.OPENPENCIL_BROWSER_TESTS === '1'
+  await ensureBrandAssets(['web'])
+  return {
+    resolve: {
+      alias: createOpenPencilAliases(__dirname)
+    },
+    define: {
+      // The local app counts its own versions (`app/version.json`), which its build passes on.
+      __OPENPENCIL_APP_VERSION__: JSON.stringify(process.env.EMBOSS_VERSION || packageJson.version),
+      __OPENPENCIL_LOCAL_APP__: JSON.stringify(build.localApp),
+      __OPENPENCIL_LOCAL_AUTOMATION_TOKEN__: JSON.stringify(
+        automation ? localAutomationToken(command, mode) : null
+      ),
+      __OPENPENCIL_LOCAL_AUTOMATION_URL__: JSON.stringify(automationRoute.browserURL),
+      __OPENPENCIL_LOCAL_AUTOMATION_HTTP_URL__: JSON.stringify(
+        automationRoute.browserURL.replace(/^ws/, 'http')
+      )
+    },
+    // Dependencies found only after the page loads, such as dynamic browser fixtures and nspell
+    // in its worker, would make the optimizer reload the page
+    // mid-test, mid-story, or mid-edit.
+    optimizeDeps: { include: ['ai/test', 'nspell'] },
+    plugins: [
+      rawMarkdownPlugin(),
+      inlineScriptPlugin(),
+      bootSplashPlugin({
+        entry: resolve(__dirname, 'src/splash/theme.ts'),
+        pages: ['index.html']
+      }),
+      tailwindcss(),
+      // Not added to the page: Core loads behind the support gate, so the app's canvas module,
+      // which `boot.ts` loads, imports @open-pencil/core/runtime-assets/install itself.
+      openPencil({ inject: false }),
+      Icons({ compiler: 'vue3', customCollections: { ai: aiIconCollection() } }),
+      Components({ resolvers: [IconsResolver({ prefix: 'icon', customCollections: ['ai'] })] }),
+      automation ? openPencilAutomationPlugin(command, mode, host) : undefined,
+      // The browser tests' module registry; the e2e build adds it itself (`vite/modes.ts`).
+      browserTests ? browserTestPlugin() : undefined,
+      vue(),
+      ...build.plugins(),
+      thirdPartyNoticesPlugin(__dirname, resolve(__dirname, outDir))
+    ],
+    clearScreen: false,
+    publicDir: build.publicDir ? 'public' : false,
+    base: build.base,
+    build: {
+      // Syntax is lowered to the supported browser baseline; APIs are not polyfilled.
+      target: viteBuildTarget(),
+      chunkSizeWarningLimit: 2500,
+      // `check:bundle` reads the chunk graph from it.
+      manifest: true,
+      outDir,
+      rolldownOptions: {
+        input: Object.fromEntries(
+          Object.entries(build.pages).map(([name, page]) => [name, resolve(__dirname, page)])
+        ),
+        output: { chunkFileNames }
+      }
+    },
+    server: createDevServerOptions(host, __dirname)
+  }
+})

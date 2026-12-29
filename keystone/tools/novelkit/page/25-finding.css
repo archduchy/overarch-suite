@@ -1,0 +1,29 @@
+/* Finding things (batch B). Colours come from the page's variables; no transitions of its own. */
+::highlight(oa-find){background-color:color-mix(in srgb,var(--orange) 38%,transparent)}
+::highlight(oa-find-cur){background-color:var(--blue);color:#fff}
+.fd-bar{flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--pop);border-bottom:1px solid var(--line);font:13px/1.4 var(--sans)}
+.fd-bar input{flex:1;min-width:140px}
+.fd-count{min-width:76px;font-variant-numeric:tabular-nums}
+.fd-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.fd-tools>input[type=text]{flex:1;min-width:180px}
+.fd-tools>input[type=number]{width:90px}
+.fd-conds>select{max-width:240px}
+.fd-conds>input[type=text]{flex:0 1 190px;min-width:150px}
+.fd-check{display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.fd-row{display:flex;gap:10px;align-items:baseline;padding:7px 4px;border-top:1px solid var(--line)}
+.fd-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.fd-list{display:flex;flex-direction:column}
+.fd-list .fd-row{flex-wrap:wrap}
+.fd-keys kbd{font:12px ui-monospace,Consolas,monospace;background:var(--soft);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.fd-keys h4{margin:18px 0 6px}
+.fd-places{padding:0 0 8px 18px}
+.fd-row mark{background:color-mix(in srgb,var(--orange) 35%,transparent);color:inherit;border-radius:3px}
+.fd-row del{background:var(--badbg);color:var(--badfg);border-radius:3px}
+.fd-row ins{margin-left:3px;background:var(--okbg);color:var(--okfg);border-radius:3px;text-decoration:none}
+.fd-ch{margin-top:12px}
+.fd-flag{font-size:12.5px;color:var(--warnfg)}
+.fd-lines{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.fd-head{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);border-top:0}
+.fd-cell{cursor:pointer;border-radius:6px;overflow-wrap:anywhere}
+.fd-cell:hover{background:var(--fill)}
+@media (max-width:900px){.fd-lines{grid-template-columns:44px minmax(0,1fr)}.fd-lines>div:last-child{grid-column:2}.fd-head span:last-child{display:none}}

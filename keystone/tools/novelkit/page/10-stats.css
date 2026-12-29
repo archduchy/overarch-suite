@@ -1,0 +1,50 @@
+/* Stats group (Readers, What works, Feedback, Goals, Writing). Colours from the page's variables only;
+   no custom scrollbar properties (they break the page's scrollbars). Neighbouring buttons always keep an 8 px gap. */
+.oastbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.oast .chead .oastbar .pbtn,.oastbar .pbtn{width:auto;margin-top:0}
+.oastkpis{gap:18px}.oastk{cursor:default}.oastk:hover{transform:none}
+.oastgrid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media (max-width:900px){.oastgrid2{grid-template-columns:minmax(0,1fr)}}
+.oasth{margin:6px 0 2px;font-size:13px;font-weight:600;color:var(--ink2)}
+.oastsrc{font-size:12px;margin:10px 0 0;line-height:1.45}
+.oastrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.oastrow:first-child{border-top:0}
+.oastwarn{color:var(--warnfg);background:var(--warnbg);border-radius:8px;padding:8px 12px;font-size:13px;margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.oastlive{color:var(--okfg);font-size:13px;margin:10px 0 0}
+.oastcon{margin:10px 0 0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--fill);border-radius:10px;padding:10px 12px;max-height:220px;overflow:auto}
+.oastsheet{margin-top:12px;max-height:420px;overflow:auto}
+.oastsheet td{padding:8px 14px}.oastsheet th{padding:9px 14px;position:sticky;top:0}
+.oastsheet tr.clk{cursor:pointer}.oastsheet tr.clk:hover td{color:var(--blue)}
+.oastprev{max-height:300px}
+.oastbad,.oastbadtxt{color:var(--badfg)}
+.oastlink{cursor:pointer;color:var(--blue)}
+.oastta,.oastin,.oast select,.oastsel,.oastlinksel,.oastform select{background:var(--fill);border:0;border-radius:8px;padding:6px 10px;color:var(--ink);font-size:13px;outline:0;
+ box-shadow:inset 0 0 0 1px var(--rim);font-family:inherit}
+.oastta{width:100%;box-sizing:border-box;resize:vertical;line-height:1.45}
+.oastta:focus,.oastin:focus,.oast select:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.oast select option,.oamodal select option{background:var(--card);color:var(--ink)}
+.oastprob{background:var(--soft);border-radius:8px;padding:8px 12px;font-size:12.5px;max-height:160px;overflow:auto;margin:8px 0;color:var(--warnfg)}
+.oastc{padding:12px 0;border-top:1px solid var(--line)}
+.oastch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px}
+.oastch .oastbar{margin-left:auto}
+.oastwhy{font-style:italic}
+.oastct{margin-top:6px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.oastpill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:500;background:var(--fill);color:var(--ink2)}
+.oastpill.c-praise,.oastpill.r-knows{background:var(--okbg);color:var(--okfg)}
+.oastpill.c-complaint,.oastpill.c-typo{background:var(--badbg);color:var(--badfg)}
+.oastpill.c-theory,.oastpill.r-suspects{background:var(--warnbg);color:var(--warnfg)}
+.oastsec{padding:10px 0;border-top:1px solid var(--line)}.oastsec:first-of-type{border-top:0}
+.oastst{margin:4px 0;font-size:13.5px}
+.oastth{font-size:12.5px;color:var(--ink2);border-left:2px solid var(--blue);padding-left:8px;margin:6px 0;overflow-wrap:anywhere}
+.oastgoal{padding:10px 0;border-top:1px solid var(--line)}.oastgoal:first-child{border-top:0}
+.oastgoal .oastrow{border-top:0;padding:0}
+.oastprog{height:6px;border-radius:3px;background:var(--fill);margin:8px 0 6px;overflow:hidden}
+.oastprog i{display:block;height:100%;background:var(--blue);border-radius:3px}
+.oastsmall{font-size:12.5px;margin-top:4px;line-height:1.45}
+.oastform{margin-top:12px}
+.oastformcol{display:grid;gap:8px}
+.oastlab{display:block;font-size:12.5px;color:var(--mute);margin:8px 0 4px}
+.oastformcol .oastlab{margin:4px 0 0}
+
+/* long file paths in an empty-state message must wrap, or the card grows wider than the page */
+.empty code{overflow-wrap:anywhere}

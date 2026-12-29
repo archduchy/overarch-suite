@@ -1,0 +1,27 @@
+{
+  "_help": "Copy this file to games.json. \"root\" is the folder that holds the folders of your games. Copy the block in \"_example\" into \"games\" and fill it in. A status is one of: live, in progress, paused, retired, idea. A place id is the number in the address of your place on the Roblox site.",
+  "_example": {
+    "id": "my-game",
+    "name": "My Game",
+    "folders": [
+      "my game"
+    ],
+    "about": "One sentence about it.",
+    "universe": 1234567890,
+    "places": [
+      {
+        "id": 12345678901234,
+        "name": "Start place",
+        "start": true
+      }
+    ]
+  },
+  "app": {
+    "name": "Checkpoint",
+    "icon": "icon/checkpoint-1.ico",
+    "app_id": "Marquee.Desktop.2"
+  },
+  "root": "{HOME}\\Documents",
+  "games": [],
+  "ignored": {}
+}

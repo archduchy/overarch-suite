@@ -1,0 +1,566 @@
+import { partition } from 'es-toolkit'
+
+import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
+import { deduplicateNodeChangePluginData } from '@open-pencil/kiwi/fig/parse'
+import { decodeWhole } from '@open-pencil/kiwi/schema-runtime'
+import { isVideoClip } from '@open-pencil/scene-graph/media'
+
+import { parseFigBuffer } from '../archive'
+import {
+  createDocumentComponentLoops,
+  createIndexedOccurrenceInterpreter
+} from '../instance-overrides/interpret'
+import type { ComponentLoops } from '../instance-overrides/loops'
+import {
+  createReferenceGraph,
+  loopReferences,
+  type LoopReferences
+} from '../instance-overrides/loops/references'
+import type {
+  InstanceOccurrence,
+  InterpretInstanceOptions
+} from '../instance-overrides/occurrence/types'
+import {
+  bySavedPosition,
+  createSourceIndex,
+  idOf,
+  isActiveRecord,
+  parentIdOf,
+  type InterpreterIndex,
+  type SourceIndex
+} from '../instance-overrides/source-index'
+import { isComponentSetRecord } from '../node-change/convert'
+import {
+  presetBackedBy,
+  type KeyframeTrackRecords,
+  type MotionPresetRecords
+} from '../node-change/motion'
+import { copyDetachedStyles } from '../node-change/style/detached'
+import {
+  assetIdsByKey,
+  createTextStyleLookup,
+  type TextStyleLookup
+} from '../node-change/style/lookup'
+import {
+  createBindingNormalizer,
+  resolveDocumentBindingReferences,
+  type BindingReferenceDiagnostic
+} from './bindings/references'
+import { indexComponentSetVariants } from './component/set-variants'
+import { planComponentConstruction } from './components'
+import { DecodedMap } from './decoded-map'
+import {
+  collectSceneDependencies,
+  createSceneDocument,
+  type SceneDocument
+} from './dependency-closure'
+import {
+  createRecordTypes,
+  findDocumentRecord,
+  indexActive,
+  settleRecord,
+  settleRecords,
+  type RecordRepair
+} from './layer-records'
+import {
+  cyclicHierarchy,
+  inheritComponentPropertyDefinitions,
+  inheritFromAncestors,
+  linkedPropertyCopies
+} from './property-inheritance'
+import { savedSlotContent } from './slot-content'
+import { resolveStyleFields } from './style-fields'
+import { createDocumentVariables, type DocumentVariables } from './variables'
+
+/** Indexed source document. Resources remain separate from scene occurrences. */
+export function createDocumentReader(source: readonly NodeChange[], pageIds?: ReadonlySet<string>) {
+  const records = wholeRecords(source)
+  return createScopedReader(records, pageIds, liveStyleIds(records.records))
+}
+
+/**
+ * The fields a record keeps when an archive is read: what indexing, the dependency closure's
+ * walk, page listing, and resource lookup read. Every other field stays in the archive's bytes
+ * until something needs the whole record, which most records of a design kit never are.
+ */
+export const RECORD_HEADER_FIELDS = [
+  'guid',
+  'parentIndex',
+  'type',
+  'phase',
+  'name',
+  'internalOnly',
+  'key',
+  'version',
+  'styleType',
+  'isSoftDeleted',
+  'overrideKey',
+  // Tells a motion preset's definition from a shader's, so a save keeps the presets layers apply.
+  'codeObjectType',
+  // A variant's copies of its set's properties are read for every variant a page links, which
+  // would otherwise keep each variant's whole record decoded for the session.
+  'componentPropDefs',
+  'variantPropSpecs'
+] as const
+
+/** Parse into exclusively owned records; callers never receive the mutable source index. */
+export function createArchiveDocumentReader(bytes: ArrayBuffer, pageIds?: ReadonlySet<string>) {
+  const parsed = parseFigBuffer(bytes, undefined, { NodeChange: RECORD_HEADER_FIELDS })
+  const records = archiveRecords(parsed.nodeChanges)
+  return {
+    figKiwiVersion: parsed.figKiwiVersion,
+    figSchemaDeflated: parsed.figSchemaDeflated,
+    kind: parsed.kind,
+    reader: createScopedReader(records, pageIds, liveStyleIds(records.records)),
+    blobs: parsed.blobs,
+    images: parsed.images,
+    /** The video clips the document can play; anything else in `videos/` stays in the archive. */
+    videos: parsed.videos.filter(([, bytes]) => isVideoClip(bytes)),
+    videoHashes: parsed.videos.map(([hash]) => hash),
+    /** The archive's record headers, which carry the identities patching numbers from. */
+    records: parsed.nodeChanges
+  }
+}
+
+/**
+ * The styles a file lists as its own: every style record it has not deleted. They live on Figma's
+ * internal canvas, which no page loads, so they open with the document whether or not a layer
+ * uses them yet.
+ */
+function liveStyleIds(records: readonly NodeChange[]): string[] {
+  return records.flatMap((record) =>
+    record.styleType && !record.isSoftDeleted && record.guid ? [guidToString(record.guid)] : []
+  )
+}
+
+/** Whole records, prepared, by the record or header that stands for them. */
+type WholeRecord = (record: NodeChange) => NodeChange
+
+/**
+ * What a reader reads records through: every live record, whole or as a header, one index
+ * over them, and the whole records behind them, prepared as a document read whole prepares
+ * every record.
+ */
+interface ReaderRecords {
+  records: readonly NodeChange[]
+  /** Serves the dependency closure, component planning, and pages. */
+  index: SourceIndex
+  bindingDiagnostics: BindingReferenceDiagnostic[]
+  /** Records read otherwise than saved, as nothing of them would show as they stand. */
+  repairs: RecordRepair[]
+  /** Whole records for one read of pages, each decoded at most once while it is held. */
+  scope(): WholeRecord
+  /** Whole records kept for the document: components the interpreter reads, and styles. */
+  shared: WholeRecord
+  /** Records from which a read could reach a component loop (none in most documents), and slot assigners. */
+  loopReferences(): LoopReferences
+  /**
+   * Indexes whole records, for the interpreter that reads components on demand: the shared ones,
+   * or those `whole` decodes, as a component loop repair reads them without keeping them.
+   */
+  interpreterIndex(whole?: WholeRecord): InterpreterIndex
+  readonly variables: DocumentVariables
+  readonly textStyle: TextStyleLookup
+}
+
+function isResource(record: NodeChange): boolean {
+  return record.type === 'VARIABLE' || record.type === 'VARIABLE_SET'
+}
+
+/** Records decoded whole up front, as clipboard fragments and in-memory documents are. */
+function wholeRecords(source: readonly NodeChange[]): ReaderRecords {
+  const repairs: RecordRepair[] = []
+  const bindingDiagnostics: BindingReferenceDiagnostic[] = []
+  const { records, index } = indexActive(
+    resolveDocumentBindingReferences(source.filter(isActiveRecord), (diagnostic) =>
+      bindingDiagnostics.push(diagnostic)
+    ),
+    repairs
+  )
+  settleRecords(records, index, repairs)
+  inheritComponentPropertyDefinitions(records, index.sources)
+  const assets = assetIdsByKey(records)
+  for (const node of records) resolveStyleFields(index.sources, node, assets)
+  const same: WholeRecord = (record) => record
+  let references: LoopReferences | undefined
+  const variables = createDocumentVariables(records)
+  const textStyle = createTextStyleLookup(index.sources, assets)
+  return {
+    records,
+    index,
+    bindingDiagnostics,
+    repairs,
+    scope: () => same,
+    shared: same,
+    loopReferences: () => (references ??= loopReferences(index)),
+    interpreterIndex: () => ({
+      ...createSourceIndex(records.filter((record) => !isResource(record))),
+      variables,
+      textStyle
+    }),
+    variables,
+    textStyle
+  }
+}
+
+/**
+ * A header's whole record, read again from the archive bytes, its plugin data deduplicated. A
+ * header that lost those bytes, as a copy does, holds only its header fields, so it fails here
+ * rather than read as a record without its contents.
+ */
+function decodeRecord(header: NodeChange): NodeChange {
+  const record = decodeWhole(header) as NodeChange | undefined
+  if (!record) throw new Error('Record header has no archive bytes to read it whole')
+  deduplicateNodeChangePluginData([record])
+  return record
+}
+
+/**
+ * Records kept as headers, each decoded whole when a read needs it. Opening checks every
+ * record's bindings, as a document read whole does, and keeps none of what it decodes; a whole
+ * record is then prepared as that read prepares it: bindings resolved, property definitions
+ * inherited from its ancestors, and style references applied.
+ */
+function archiveRecords(headers: readonly NodeChange[]): ReaderRecords {
+  const repairs: RecordRepair[] = []
+  const { records, index } = indexActive(headers.filter(isActiveRecord), repairs)
+  const normalize = createBindingNormalizer(records)
+  const assets = assetIdsByKey(records)
+  const bindingDiagnostics: BindingReferenceDiagnostic[] = []
+  // Every record is decoded once here, so the document's component loops are found with it.
+  const references = createReferenceGraph((id) => {
+    const header = index.sources.get(id)
+    return header && parentIdOf(header)
+  })
+  const types = createRecordTypes(records, index, repairs)
+  for (const header of records) {
+    const record = decodeRecord(header)
+    types.read(record, header)
+    normalize(record, (diagnostic) => bindingDiagnostics.push(diagnostic))
+    references.add(record)
+  }
+  types.finish(decodeRecord)
+  const found: LoopReferences = {
+    reaching: references.reaching(),
+    slotAssigners: references.slotAssigners()
+  }
+
+  const kept = new Map<NodeChange, NodeChange>()
+  /** Styles resolve against style records kept whole; other records only need their header. */
+  const styles = new DecodedMap(index.sources, (header) =>
+    header.styleType ? shared(header) : header
+  )
+  /** Records whose preparation is running: preparing an ancestor reaches them only in a cycle. */
+  const preparing = new Set<NodeChange>()
+  const prepare = (header: NodeChange, whole: WholeRecord): NodeChange => {
+    if (preparing.has(header)) throw cyclicHierarchy(header)
+    preparing.add(header)
+    try {
+      const record = decodeRecord(header)
+      settleRecord(record, header)
+      normalize(record)
+      const ancestors: NodeChange[] = []
+      for (
+        let parent = index.sources.get(parentIdOf(header) ?? '');
+        parent;
+        parent = index.sources.get(parentIdOf(parent) ?? '')
+      )
+        ancestors.push(whole(parent))
+      inheritFromAncestors(record, ancestors)
+      resolveStyleFields(styles, record, assets)
+      return record
+    } finally {
+      preparing.delete(header)
+    }
+  }
+  const shared: WholeRecord = (header) => {
+    let record = kept.get(header)
+    if (!record) {
+      record = prepare(header, shared)
+      kept.set(header, record)
+    }
+    return record
+  }
+  const variables = createDocumentVariables(records, decodeRecord)
+  const textStyle = createTextStyleLookup(styles, assets)
+  const interpreterIndex = (decode: WholeRecord = shared): InterpreterIndex => {
+    const { sources, children } = createSourceIndex(records.filter((record) => !isResource(record)))
+    const lists = new WeakMap<readonly NodeChange[], NodeChange[]>()
+    return {
+      variables,
+      textStyle,
+      sources: new DecodedMap(sources, decode),
+      children: new DecodedMap(children, (list) => {
+        let whole = lists.get(list)
+        if (!whole) {
+          whole = list.map(decode)
+          lists.set(list, whole)
+        }
+        return whole
+      })
+    }
+  }
+  return {
+    records,
+    index,
+    bindingDiagnostics,
+    repairs,
+    loopReferences: () => found,
+    scope: () => {
+      const decoded = new Map<NodeChange, NodeChange>()
+      const whole: WholeRecord = (header) => {
+        const record = kept.get(header) ?? decoded.get(header)
+        if (record) return record
+        const prepared = prepare(header, whole)
+        decoded.set(header, prepared)
+        return prepared
+      }
+      return whole
+    },
+    shared,
+    interpreterIndex,
+    variables,
+    textStyle
+  }
+}
+
+/**
+ * Everything a scoped reader needs that does not depend on which pages are selected. Only
+ * the page's own subset varies, so the whole-document work happens once per document.
+ */
+interface SharedReaderState {
+  records: ReaderRecords
+  sourceInterpreter: ReturnType<typeof createIndexedOccurrenceInterpreter>
+  /** The document's component loops, which every read of its pages shares. */
+  componentLoops: ComponentLoops
+  /** Instances repaired out of their definitions so far, without looking for loops to find them. */
+  droppedRecords: () => ReadonlySet<string>
+  componentSetVariants: ReadonlyMap<string, readonly string[]>
+  /** The records indexed for page reads, which read them for every page they select. */
+  document: DocumentIndex
+}
+
+/** The document's records as every page read looks them up. */
+interface DocumentIndex {
+  scene: SceneDocument
+  resources: readonly NodeChange[]
+  /** Each record's GUID, by the record's position. */
+  recordIds: readonly (string | undefined)[]
+  pages: readonly FigDocumentPage[]
+  pageIds: ReadonlySet<string>
+}
+
+/** A page as the reader lists it, in saved order. */
+export interface FigDocumentPage {
+  id: string
+  name: string
+  position: string | null
+  internalOnly: boolean
+}
+
+function indexDocument(records: ReaderRecords): DocumentIndex {
+  const scene = createSceneDocument(records.records, records.index)
+  const pages = scene.pages.toSorted(bySavedPosition).map((page): FigDocumentPage => {
+    if (!page.guid) throw new Error('Page has no GUID')
+    return {
+      id: guidToString(page.guid),
+      name: page.name ?? '',
+      position: page.parentIndex?.position ?? null,
+      internalOnly: page.internalOnly === true
+    }
+  })
+  return {
+    scene,
+    resources: records.records.filter(isResource),
+    recordIds: records.records.map((record) => record.guid && guidToString(record.guid)),
+    pages,
+    pageIds: new Set(pages.map((page) => page.id))
+  }
+}
+
+/** OpenPencil marks its sets in plugin data, which a header leaves out, so a candidate is read whole. */
+function indexComponentSets(records: ReaderRecords): Map<string, string[]> {
+  const wholeRecord = records.scope()
+  return indexComponentSetVariants(
+    records.index,
+    (header) => isComponentSetRecord(header) || isComponentSetRecord(wholeRecord(header))
+  )
+}
+
+function createSharedReaderState(records: ReaderRecords): SharedReaderState {
+  let componentLoops: ComponentLoops | undefined
+  let sourceInterpreter: SharedReaderState['sourceInterpreter'] | undefined
+  let componentSetVariants: SharedReaderState['componentSetVariants'] | undefined
+  let document: DocumentIndex | undefined
+  const loops = (): ComponentLoops => {
+    // A repair decodes the definitions it walks for itself, so pages nobody opened stay unread.
+    componentLoops ??= createDocumentComponentLoops({
+      order: records.index,
+      references: () => records.loopReferences(),
+      whole: () => records.interpreterIndex(records.scope())
+    })
+    return componentLoops
+  }
+  return {
+    records,
+    get componentLoops() {
+      return loops()
+    },
+    droppedRecords: () => componentLoops?.dropped() ?? new Set(),
+    get sourceInterpreter() {
+      const componentLoops = loops()
+      sourceInterpreter ??= createIndexedOccurrenceInterpreter({
+        ...records.interpreterIndex(),
+        componentLoops
+      })
+      return sourceInterpreter
+    },
+    get componentSetVariants() {
+      componentSetVariants ??= indexComponentSets(records)
+      return componentSetVariants
+    },
+    get document() {
+      document ??= indexDocument(records)
+      return document
+    }
+  }
+}
+
+function createScopedReader(
+  source: ReaderRecords | SharedReaderState,
+  pageIds: ReadonlySet<string> | undefined,
+  rootIds: readonly string[] = []
+) {
+  const shared = 'sourceInterpreter' in source ? source : createSharedReaderState(source)
+  const { records, index, bindingDiagnostics, repairs } = shared.records
+  const changes = records
+  const whole = shared.records.scope()
+  const { scene, resources, recordIds: idAt, pages, pageIds: knownPageIds } = shared.document
+  /** The slot content each internal page read holds, which instances show. */
+  const slotContentFrames = new Map<string, InstanceOccurrence[]>()
+  const closure = collectSceneDependencies(scene, pageIds, whole, rootIds)
+  // Deleted components are interpreted per instance; broken hierarchy is not recoverable.
+  if (closure.missingIds.size)
+    throw new Error(`Missing reachable sources: ${[...closure.missingIds].join(', ')}`)
+  const sceneChanges = changes
+    .filter((change, position) => {
+      if (isResource(change)) return false
+      if (change.type === 'CANVAS') return true
+      const id = idAt[position]
+      return id !== undefined && (closure.contentIds.has(id) || closure.ancestorIds.has(id))
+    })
+    .map(whole)
+  const sourceInterpreter = shared.sourceInterpreter
+  const interpreter = createIndexedOccurrenceInterpreter({
+    ...createSourceIndex(sceneChanges),
+    variables: shared.records.variables,
+    textStyle: shared.records.textStyle,
+    // The page's records lack the definitions elsewhere that decide which instance a loop loses.
+    componentLoops: shared.componentLoops
+  })
+  let recordIds: ReadonlySet<string> | undefined
+  let presetDefinitions: NodeChange[] | undefined
+  return {
+    selectPages(ids: ReadonlySet<string>) {
+      return createScopedReader(shared, ids)
+    },
+    /** Components read with what they depend on, and no page's own content. */
+    selectComponents(ids: readonly string[]) {
+      return createScopedReader(shared, new Set(), ids)
+    },
+    get componentSetVariants(): ReadonlyMap<string, readonly string[]> {
+      return shared.componentSetVariants
+    },
+    /** Instances a component loop repair left out, which never became layers. */
+    droppedRecords: shared.droppedRecords,
+    recordHeader(id: string): NodeChange | undefined {
+      return index.sources.get(id)
+    },
+    /** A record's children's GUIDs, in saved order. */
+    savedChildIds(id: string): string[] {
+      return (index.children.get(id) ?? []).flatMap((child) => idOf(child) ?? [])
+    },
+    get sourceRecords() {
+      const records = changes.map(whole)
+      const copies = structuredClone(records)
+      records.forEach((record, index) => copyDetachedStyles(record, copies[index]))
+      return copies
+    },
+    /** Every live record's GUID, on every page, read or not. */
+    get recordIds(): ReadonlySet<string> {
+      recordIds ??= new Set(idAt.filter((id) => id !== undefined))
+      return recordIds
+    },
+    get documentRecord() {
+      const document = findDocumentRecord(changes)
+      return structuredClone(document && whole(document))
+    },
+    dependencyClosure: closure,
+    pages,
+    get resources() {
+      return structuredClone(resources.map(whole))
+    },
+    /** Slot content frames on the internal canvas and the records below them, whole. */
+    get slotContent() {
+      return structuredClone(savedSlotContent(changes, whole))
+    },
+    bindingDiagnostics,
+    repairs,
+    /** A preset instance's record and the definition backing it, whole, by the instance's GUID. */
+    motionPreset(id: string): MotionPresetRecords | undefined {
+      const header = index.sources.get(id)
+      if (header?.type !== 'ANIMATION_PRESET_INSTANCE') return undefined
+      const instance = whole(header)
+      presetDefinitions ??= changes.filter(
+        (change) => change.type === 'CODE_COMPONENT' && change.codeObjectType === 'ANIMATION_PRESET'
+      )
+      const definition = presetDefinitions.find((record) => presetBackedBy(instance, whole(record)))
+      return definition ? { instance, definition: whole(definition) } : undefined
+    },
+    /** A keyframe track's record and its keyframes', whole, by the track's GUID. */
+    keyframeTrack(id: string): KeyframeTrackRecords | undefined {
+      const header = index.sources.get(id)
+      if (header?.type !== 'KEYFRAME_TRACK') return undefined
+      const keyframes = (index.children.get(id) ?? []).filter((child) => child.type === 'KEYFRAME')
+      return { track: whole(header), keyframes: keyframes.map(whole) }
+    },
+    /** A record's copies of its set's properties, each by its own id to the set property's. */
+    propertyCopies(id: string): Map<string, string> {
+      // Headers carry the saved definitions, links included, so no whole record is decoded.
+      const header = index.sources.get(id)
+      return header ? linkedPropertyCopies(header) : new Map()
+    },
+    readPage(id: string, options: InterpretInstanceOptions = {}) {
+      if (!knownPageIds.has(id)) throw new Error(`Unknown page ${id}`)
+      const page = interpreter.page(id, options)
+      // A slot content frame, which Figma keeps on its internal canvas, is read through the
+      // instance assigning it, never as a layer. The mark hides nothing on any other page.
+      if (index.sources.get(id)?.internalOnly) {
+        const [content, layers] = partition(
+          page.children,
+          (child) => child.properties.isSlotContent === true
+        )
+        slotContentFrames.set(id, content)
+        page.children = layers
+      }
+      return page
+    },
+    planComponents(
+      roots: readonly ReturnType<typeof interpreter.page>[],
+      options: InterpretInstanceOptions = {},
+      isBuilt?: (id: string) => boolean
+    ) {
+      // Slot content is no layer of its page, but the components it uses are built all the same.
+      const slotContent = roots.flatMap((root) => slotContentFrames.get(root.sourceId) ?? [])
+      return planComponentConstruction(
+        [...roots, ...slotContent],
+        (id) => sourceInterpreter.component(id, options),
+        index.sources,
+        isBuilt,
+        (id) => closure.contentIds.has(id)
+      )
+    },
+    readComponent: sourceInterpreter.component
+  }
+}

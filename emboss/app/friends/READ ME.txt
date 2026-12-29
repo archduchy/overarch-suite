@@ -1,0 +1,69 @@
+EMBOSS
+
+A design editor. It runs on Windows 10 and 11 and needs nothing installed.
+
+
+OPEN IT
+
+1. Unzip the whole folder to a place where it can stay, such as Documents.
+   (Right-click the zip file, then "Extract All". It does not work from inside the zip.)
+2. Double-click Emboss.
+3. Windows may say "Windows protected your PC", because this program has no registered
+   publisher. Only go on if you got the file from someone you know and trust: click
+   "More info", then "Run anyway". It asks once. If Windows says that Smart App Control
+   blocked it, this PC does not allow programs like this one.
+
+
+JOIN A BOARD
+
+Your friend sends you a link that starts with emboss://join/
+1. Open Emboss, choose "Join a board" and paste the link.
+2. Your friend lets you in. Their Emboss has to stay open while you work together.
+
+Connecting uses a public introduction service, and the people on a board can see each
+other's internet address. Before you host or join a board, Emboss contacts nobody.
+
+
+OPEN LINKS WITH A CLICK (OPTIONAL)
+
+Double-click "Set up icon and links". It puts an Emboss icon on your Desktop and lets
+Windows open these links with Emboss, for your Windows account only. Windows may ask
+first; choose "Run". Do it again if you move the folder.
+"Remove links" takes the links part back. Delete the icon like any other.
+
+
+LET CLAUDE WORK IN EMBOSS (OPTIONAL)
+
+If you use Claude Code (in the Claude app or in a terminal), your Claude can work in
+Emboss with you: read your designs, draw, change and check them.
+- The "Setup prompt" your friend sent with this file connects it for you. Or tell Claude:
+  "Connect Emboss for all my projects: claude mcp add --scope user emboss -- " followed by
+  the full paths of app\runtime\node.exe and app\mcp.mjs in this folder.
+- Start a new Claude session after that.
+- Claude works in Emboss without a window, and shows the window only when you ask ("show me
+  Emboss"). If you open Emboss yourself, you get a normal window with the same designs.
+- Claude can read and change every design that is open in Emboss. It opens and saves files
+  only in the folder "Emboss designs" in your user folder. Letting people onto a board
+  stays with you.
+- To take it away again, ask Claude: "remove the MCP server emboss".
+- If you move this folder, connect it again.
+
+
+GOOD TO KNOW
+
+- Emboss has a window of its own and needs no browser. Only if that window cannot open
+  on this PC does it use a browser instead (Chrome, Brave, Firefox and others like them),
+  with a profile of its own, so your bookmarks, sign-ins and settings stay as they are.
+- If you used an older Emboss, which opened in a browser, the first start brings your
+  settings, unsaved work and version history along.
+- If your virus protection stops Emboss, tell the friend who sent it to you.
+- Save (Ctrl+S) puts a design in a file you choose.
+- Settings and recovery copies are kept in %USERPROFILE%\.emboss (paste that into the
+  address bar of a folder window). They stay when you replace this folder by a newer one.
+  An older Emboss kept them in %LOCALAPPDATA%\Emboss; they are copied over at the first
+  start, and you can delete that folder afterwards.
+- To remove Emboss: take the connection to Claude away if you made one, "Remove links" if
+  you set them up, then delete this folder, the icon and %USERPROFILE%\.emboss.
+- If it does not start, look in %USERPROFILE%\.emboss\logs.
+
+Emboss is based on OpenPencil. The licences are in the folder "licences".

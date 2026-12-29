@@ -1,0 +1,38 @@
+import { params } from '@nanostores/i18n'
+
+/** Messages for the version history kept on this computer: its panel and its dialogs. */
+export const versionPanelMessageDefaults = {
+  versionHistory: 'Version history',
+  closeVersionHistory: 'Close version history',
+  currentVersion: 'Current version',
+  addToVersionHistory: 'Add to version history',
+  editVersionInfo: 'Edit version info',
+  nameVersion: 'Name this version',
+  versionTitle: 'Title',
+  versionDescription: 'Describe what changed',
+  restoreVersion: 'Restore this version',
+  duplicateVersion: 'Duplicate as new file',
+  deleteVersion: 'Delete version',
+  deleteVersionHeading: 'Delete this version?',
+  deleteVersionDescription: params('“{name}” will be deleted from this computer for good.'),
+  versionOptions: 'More options for version',
+  versionFilter: 'Filter versions',
+  showAutosaveVersions: 'Show autosave versions',
+  versionAsOpened: 'As opened',
+  versionBeforeRestore: 'Before restoring a version',
+  viewingVersion: params('Viewing {name}'),
+  versionRestored: params('Restored {name}. The document as it was is in the version history.'),
+  versionCopyName: params('{name} (copy)'),
+  noVersions: 'No versions yet. They are added as you edit.',
+  noNamedVersions: 'No named versions',
+  versionsOnThisComputer: params('{size} on this computer'),
+  automaticVersionsFull: 'Storage is full, so new autosave versions can’t be kept.',
+  automaticVersionsFailed: 'The last autosave version couldn’t be kept.',
+  versionsFailed: 'Couldn’t load the version history.',
+  versionOpenFailed: 'Couldn’t open this version.',
+  versionSaveFailed: 'Couldn’t save to the version history.',
+  versionStorageFull: 'There’s no room left on this computer. Delete some versions and try again.',
+  versionDeleteFailed: 'Couldn’t delete this version.',
+  versionRestoreFailed: 'Couldn’t restore this version. The document is unchanged.',
+  versionDuplicateFailed: 'Couldn’t duplicate this version.'
+} as const

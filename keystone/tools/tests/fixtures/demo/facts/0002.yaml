@@ -1,0 +1,26 @@
+chapter: 2
+title: Old Wu
+pov: lin-feng
+date: Year 1, Spring, Day 3
+day: 3
+location: azure-peak
+summary: >
+  Old Wu takes Lin Feng to Azure Peak as his disciple. Lin Feng reaches Qi Condensation 1 at the cost of five spirit stones and swears to return Old Wu's sword.
+present: [lin-feng, old-wu]
+changes:
+  - {id: lin-feng, field: realm, value: Qi Condensation 1, note: first breakthrough}
+  - {id: lin-feng, field: spirit_stones, delta: -5, note: cost of the breakthrough}
+  - {id: lin-feng, field: location, value: azure-peak}
+  - {id: old-wu, field: location, value: azure-peak}
+relationships:
+  - {a: lin-feng, b: old-wu, value: disciple and master}
+bonds:
+  - {a: lin-feng, b: old-wu, kind: habit, text: Old Wu teaches him to breathe on the climb}
+secrets:
+  new:
+    - {id: wu-identity, text: Old Wu was the sect master, known_by: [old-wu], about: [old-wu], reader: hidden}
+threads:
+  open:
+    - {id: sword-oath, title: Lin Feng's oath to return the sword, kind: promise, due: 40, about: [lin-feng, old-wu]}
+quotes:
+  - {who: lin-feng, to: old-wu, text: "I will return your sword one day.", why: oath}

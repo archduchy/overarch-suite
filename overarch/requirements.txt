@@ -1,0 +1,16 @@
+# The exact versions the apps were built and tried with. pywebview has to be this one.
+pywebview==6.2.1
+pythonnet==3.1.0
+clr_loader==0.3.1
+bottle==0.13.5
+proxy_tools==0.1.0
+typing_extensions==4.16.0
+cffi==2.1.1
+pycparser==3.11
+pillow==12.3.0
+PyYAML==6.0.4
+qrcode==8.2
+colorama==0.4.6
+reportlab==5.1.0
+charset-normalizer==3.5.2
+numpy==2.2.6

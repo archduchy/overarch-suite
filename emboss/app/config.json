@@ -1,0 +1,8 @@
+{
+  "repo": "../open-pencil",
+  "appPort": 1490,
+  "mcpPort": 7690,
+  "designs": ["../designs", "../open-pencil/designs.local"],
+  "icon": "icon/emboss-2.ico",
+  "appId": "Emboss.App.2"
+}

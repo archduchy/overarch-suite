@@ -1,0 +1,1 @@
+Lin Feng, a village boy with ten spirit stones, finds a jade pendant and is taken to Azure Peak by the beggar Old Wu, who makes him his disciple and teaches him to reach Qi Condensation 1. Lin Feng swears to return Old Wu's sword one day.

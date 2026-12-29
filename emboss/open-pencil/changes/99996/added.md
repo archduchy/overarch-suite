@@ -1,0 +1,1 @@
+- Export for Roblox: File > Export for Roblox saves a chosen screen as a file for Roblox Studio with its pictures, and fills in the pictures once you paste the numbers Roblox gave them. The background can be combined, so there are fewer pictures to fill in (not tried in Studio yet).

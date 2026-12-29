@@ -1,0 +1,10 @@
+- A shared board has a size limit, so guests cannot use up the memory of the host's device. The Share panel says when a board is nearly full, and "Make room" frees what its earlier changes take. On a full board, guests can still delete and make small changes, and the host can do everything.
+- After removing someone from a shared board, the host can remove what they added in one step, which undo brings back.
+- Home starts with "Start something new": a blank page, or a finished phone screen, game menu, shop, inventory, poster, or thumbnail to make your own, with a whiteboard and slides beside them. They are in the command palette too, and open without a network connection.
+- Emboss opens in a window of its own on Windows, with minimize, zoom, and close buttons in its tab bar.
+- Hold Alt while you resize or draw a shape to keep its middle in place, with Shift to keep its proportions too.
+- Ctrl with an arrow key makes the selected layers larger or smaller by the small nudge step, and with Shift by the big one.
+- Right-click layers that lie on top of one another and choose "Select layer" to pick any of them, locked ones too; the one you point at is outlined.
+- Alt+click a layer's arrow in the layer list to open or close everything inside it.
+- Tab while renaming a layer saves the name and goes on to the next layer, and Shift+Tab to the one before.
+- Press an eye or a lock in the layer list and pull over other layers to hide, show, lock, or unlock them all in one step.

@@ -1,0 +1,5 @@
+/* Release and reader pages: the pieces that 60-publish.css does not already give. */
+.pb .rlbig{padding:12px 22px;font-size:14px;font-weight:600}
+.pb .rlpage{max-height:560px;line-height:1.55;font-size:13.5px;overflow-wrap:anywhere}
+.pb .rlslide{display:flex;margin:8px 0}
+.pb .rlslide input[type=range]{flex:1;min-width:140px}

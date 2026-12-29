@@ -1,0 +1,12 @@
+/* Phone access view (86-phone.js). Page variables only; no scrollbar-width / scrollbar-color. */
+.oaph .oaphwarn{color:var(--warnfg);background:var(--warnbg);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:13.5px}
+.oaph .oaphrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
+.oaph .oaphqr{width:210px;height:210px;flex:none;border-radius:12px;overflow:hidden;background:#fff}
+.oaph .oaphqr svg{width:100%;height:100%;display:block}
+.oaph .oaphon{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+.oaph .oaphinfo{flex:1 1 260px;min-width:0}
+.oaph .oaphaddr{font:15px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.oaph .oaphdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:middle}
+.oaph .oaphdot.on{background:var(--green)}
+.oaph .oaphdev{font-size:13px;padding:5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.oaph p{font-size:13.5px}

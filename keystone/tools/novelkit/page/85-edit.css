@@ -1,0 +1,22 @@
+/* In-app editing (85-edit.js). Page variables only; no scrollbar-width / scrollbar-color. */
+/* "#reader" in front: the reader's font setting (#reader.rd-on #rbody in 20-reading.css) must not reach the editor's own text */
+#reader #rbody.oaediting{padding:18px 28px 30px;white-space:normal;font:14px/1.5 var(--sans)}
+.oaed{display:flex;flex-direction:column;gap:10px;min-height:100%}
+.oaedbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.oaedsp{flex:1 1 auto}
+.oaedem{color:var(--warnfg);background:var(--warnbg)}
+.oaedflag{color:var(--warnfg);background:var(--warnbg)}
+.oaednote{margin:0;font-size:12.5px}
+.oaedta{width:100%;min-height:62vh;resize:vertical;box-sizing:border-box;border:0;border-radius:10px;padding:16px 18px;background:var(--fill);color:var(--ink);
+ box-shadow:inset 0 0 0 1px var(--rim);outline:0;font:17px/1.7 "New York","Iowan Old Style",Georgia,serif;tab-size:4}
+.oaedta:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.oaedta.oacard{min-height:46vh;font:13px/1.55 ui-monospace,Consolas,monospace}
+.oaceprob{display:none;color:var(--badfg);background:var(--badbg);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.oaceprob.on{display:block}
+.oamodal .oaedbar{margin-bottom:8px}
+.oaedcmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0}
+.oaedcmp h4{margin:0 0 6px;font-size:13px}
+.oaedro{width:100%;height:46vh;box-sizing:border-box;resize:vertical;border:0;border-radius:8px;padding:10px;background:var(--soft);color:var(--ink);font:13px/1.55 var(--sans);outline:0}
+.oaedcard{margin-top:12px}
+.oaedflags{display:flex;flex-wrap:wrap;gap:8px}
+.oaedflags .pill{text-decoration:none;cursor:pointer}

@@ -1,0 +1,12 @@
+{
+  "id": "airtime",
+  "name": "Airtime",
+  "about": "Post calendar, drafts waiting for your OK, and results per brand",
+  "folder": "D:\\claude\\airtime",
+  "icon": "icon/airtime-1.ico",
+  "run": ["C:\\Users\\you\\AppData\\Local\\Programs\\Python\\Python310\\pythonw.exe", "Airtime.pyw"],
+  "log": "data/app.log",
+  "version": { "file": "version.json", "key": "version" },
+  "wordmark": { "dark": "logo/airtime/svg/airtime-wordmark-on-dark.svg", "light": "logo/airtime/svg/airtime-wordmark.svg", "baseline": 320 },
+  "updated": { "files": ["app/**/*.py", "app/page/*", "Airtime.pyw", "version.json"] }
+}

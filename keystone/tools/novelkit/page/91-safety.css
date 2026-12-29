@@ -1,0 +1,9 @@
+/* Backups view (91-safety.js). Page variables only. Shares .oaset from 90-settings.css. */
+.oasfrow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.oasfbtns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.oasafe input#sfFolder,.oasafe input.oasfpath{width:300px;max-width:100%}
+.oasfres{margin:8px 0 4px}
+.oasfres.good b{color:var(--okfg)}.oasfres.bad b{color:var(--badfg)}
+#sfRen{width:100%;box-sizing:border-box}
+.oasflist{max-height:42vh;overflow:auto}
+.oasfleft{margin:10px 0;font-size:13px}.oasfleft summary{cursor:pointer}.oasfleft ul{margin:6px 0 0;padding-left:20px}

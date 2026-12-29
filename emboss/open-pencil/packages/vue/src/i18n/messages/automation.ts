@@ -1,0 +1,144 @@
+import { params } from '@nanostores/i18n'
+
+export const automationMessageDefaults = {
+  aiToolAccessDescription:
+    'Choose tools for direct AI model connections. ACP and Pi agents use MCP access instead.',
+  mcpToolAccessDescription:
+    'Choose tools advertised by the local server to connected agents and clients.',
+  aiToolsNotice:
+    'Changes apply to your next message. Tool switches are not a sandbox: enabled script tools can still perform other design operations.',
+  mcpNotIncluded: 'Not part of this copy of Emboss',
+  mcpNotIncludedDescription:
+    'This copy comes without the part that lets Claude work in your files. Everything else works as usual.',
+  mcpFailureNotInstalled: 'MCP server is not installed',
+  mcpFailureNotInstalledHint:
+    'The MCP server comes with Emboss. Build Emboss again, then restart it.',
+  mcpFailureOutdated: 'MCP server does not match this version of Emboss',
+  mcpFailureOutdatedHint: params(
+    'The MCP server is {running}, and this version of Emboss needs {version}. Build Emboss again, then restart it.'
+  ),
+  mcpConnectCommand: 'To connect an agent such as Claude Code, have it start this command:',
+  mcpInstallByHand: 'Install it from a terminal, or copy a prompt that asks your agent to do it.',
+  mcpCopyAgentPrompt: 'Copy prompt for your agent',
+  mcpUpdating: 'Updating…',
+  mcpFailurePermission: 'Emboss cannot start the MCP server',
+  mcpFailurePermissionHint:
+    'The system denied the command. Reinstall Emboss with its shell permissions, or start the server manually.',
+  mcpFailureExited: 'MCP server stopped during startup',
+  mcpFailureExitedHint: 'The process exited before it became ready.',
+  mcpFailureTimeout: 'MCP server did not respond in time',
+  mcpFailureTimeoutHint: 'It did not become ready within the startup timeout.',
+  mcpFailureRejected: 'MCP server rejected the local connection',
+  mcpFailureRejectedHint: 'Restart the MCP server to issue a new token.',
+  mcpFailureMalformed: 'MCP server returned an unexpected response',
+  mcpFailureMalformedHint:
+    'Restart it. If this keeps happening, copy the details and report the problem.',
+  mcpFailureUnreachable: 'MCP server is not reachable',
+  mcpFailureUnreachableHint: params(
+    'Nothing answers at {endpoint}. Restart the server; if another app uses this address, close it first.'
+  ),
+  mcpFailurePortInUse: params('Port {port} is in use'),
+  mcpFailurePortInUseHint:
+    'Another program listens on this port. Choose another port, then restart the server.',
+  mcpFailureUnknown: 'MCP server could not start',
+  mcpFailureUnknownHint: 'Start it again, or check the diagnostic details below.',
+  mcpFailureDetails: 'Details',
+  mcpFailureCopy: 'Copy details',
+  localServer: 'Local server',
+  localServerDesktopOnly:
+    'The local MCP server runs with the Emboss desktop app. In the browser, use WebMCP below.',
+  webmcpDescription:
+    'Let browser agents use this document directly, without a local MCP server or bearer token. Local server settings do not apply here.',
+  browserAccess: 'Browser agent access',
+  accessOff: 'Off',
+  accessInspect: 'Inspect',
+  accessEdit: 'Edit',
+  accessOffDescription: 'No tools are exposed to browser agents.',
+  accessInspectDescription: 'Agents can inspect the document but cannot change it.',
+  accessEditDescription:
+    'Agents can also edit existing properties, text, and variable values. Edits are undoable; creating or deleting content, scripts, and file access are excluded.',
+  webmcpFailed: 'WebMCP could not start',
+  webmcpUnsupported:
+    'This browser does not expose WebMCP. Use a supported Chrome version and enable WebMCP testing, then relaunch the browser.',
+  noMatchingTools: 'No tools match your search.',
+  connections: 'MCP connections',
+  connectionsDescription:
+    'Give the AI chat and its agents access to trusted remote tools and services.',
+  addConnection: 'Add connection',
+  addServerConnection: 'Add MCP connection',
+  editConnection: 'Edit MCP connection',
+  connectionName: 'Connection name',
+  connectionNameHint: 'Use a unique name, up to 80 characters. The name open-pencil is reserved.',
+  connectionNameInvalid: 'Choose a unique name of at most 80 characters, other than open-pencil.',
+  serverURLHint:
+    'The server must support Streamable HTTP. Use HTTPS. HTTP is allowed only for localhost or a loopback address. Do not include credentials in the URL.',
+  serverURL: 'MCP server URL',
+  enableConnection: 'Enable in the AI chat',
+  bearerAuthentication: 'Use bearer authentication',
+  bearerToken: 'Bearer token',
+  bearerTokenPlaceholder: 'Enter bearer token',
+  bearerTokenRequired: 'Enter a bearer token before enabling this connection.',
+  connectionTestSuccess: params('Connected. Tools available: {count}'),
+  connectionTestMissingToken: 'Enter a bearer token to test this connection.',
+  connectionTestAuthFailed:
+    'The server refused the request. Check the bearer token, or turn on bearer authentication if the server needs one.',
+  connectionTestNotFound: 'Nothing answers at this URL. Check its path.',
+  connectionTestServerError: 'The server ran into an error. Try again later.',
+  connectionTestNotMCP: 'This URL did not answer as an MCP server over Streamable HTTP.',
+  connectionTestBrowserNetwork:
+    'Could not reach this server from the browser. It may not allow cross-origin requests; the desktop app can connect without them.',
+  connectionTestNetwork: 'Could not reach this server. Check the URL and your network connection.',
+  connectionTestTimeout: 'The server did not answer in time. Try again.',
+  deleteConnection: 'Delete connection',
+  deleteConnectionDescription: 'Delete this MCP connection and remove its saved bearer token?',
+  noConnections: 'No external MCP connections configured.',
+  description: 'Monitor and restart the local MCP server used by agents and automation.',
+  status: 'Status',
+  port: 'Port',
+  address: 'Address',
+  version: 'Version',
+  authentication: 'Require authentication',
+  authenticationDescription:
+    'Protect the localhost MCP endpoint with a bearer token. Disable only on a trusted machine. Restart the server to apply changes.',
+  selectionScope: 'Share only the selection',
+  selectionScopeDescription:
+    'Let MCP clients read only the layers you select, with get_selection, get_node, get_page_tree, describe, and export_image, and no other tools. Restart the server to apply changes.',
+  followAgentsDescription:
+    'The view moves to where an agent is working. If you move it yourself, it stays yours in that document until you follow again.',
+  portDescription:
+    'Where MCP clients connect, from 1024 to 65535. Restart the MCP server to apply changes.',
+  fileFolders: 'MCP folders',
+  fileFoldersHint:
+    "Where MCP clients may open, save, and export files. Turn on a folder's switch to let them use its files without asking. Restart the MCP server to apply changes.",
+  addFolder: 'Add folder',
+  allowUnattended:
+    'Open, create and save documents, use images, and export images, SVG and PDF in this folder without asking',
+  dontAskIn: params("Don't ask in {folder}"),
+  removeFolder: params('Remove {folder}'),
+  homeFolderDefault: 'No folders: clients may use your home folder and ask before each file.',
+  noFileFolders: 'No folders selected. Add a folder before restarting the server.',
+  rootDirectory: 'MCP root directory',
+  rootDirectoryDefault: 'Server default directory',
+  chooseRootDirectory: 'Choose folder',
+  useDefaultRoot: 'Use default',
+  rootDirectoryDescription:
+    'File tools are limited to this folder. Restart the MCP server to apply changes.',
+  tools: 'Available tools',
+  toolsEnabled: params('{enabled} of {total} enabled'),
+  enableAllTools: 'Enable all',
+  searchTools: 'Search tools',
+  readOnlyTools: 'Read-only tools',
+  sideEffectTools: 'Tools with side effects',
+  toolsRestartNotice:
+    'Restart the MCP server, then reconnect stdio clients, to apply tool availability changes.',
+  externalRestartNotice:
+    'This server is managed by another process. Restart that process to apply changes.',
+  restart: 'Restart MCP server',
+  externallyManaged: 'Managed externally',
+  starting: 'Starting…',
+  statusIdle: 'Not initialized',
+  statusStarting: 'Starting',
+  statusRunning: 'Running',
+  statusStopped: 'Stopped',
+  statusError: 'Error'
+} as const

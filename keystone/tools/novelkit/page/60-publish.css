@@ -1,0 +1,56 @@
+/* Publish group. Colours from the page's variables only, except the two preview backgrounds in the cover studio (a light
+   and a dark page are the thing being previewed, whatever the app theme is). No scrollbar-width / scrollbar-color. */
+.pb .pbrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.pb .chead+.pbrow{margin-top:0}
+.pb .pbwide{flex:1 1 280px;min-width:0}
+.pb input[type=text],.pb input[type=number],.pb input[type=time],.pb input[type=date],.pb select,.pb textarea{background:var(--fill);border:0;border-radius:8px;padding:6px 10px;
+ color:var(--ink);font-size:13px;outline:0;box-shadow:inset 0 0 0 1px var(--rim)}
+.pb input[type=text].pbwide{display:block;width:100%;box-sizing:border-box;margin:6px 0}
+.pb .pbrow input[type=text].pbwide{margin:0;width:auto}
+.pb input[type=number]{width:84px}.pb select{max-width:260px;cursor:pointer}
+.pb input:focus,.pb select:focus,.pb textarea:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.pb .pbarea{display:block;width:100%;box-sizing:border-box;min-height:84px;resize:vertical;margin:6px 0;font:inherit;line-height:1.5}
+.pb .pbprev{display:block;width:100%;box-sizing:border-box;min-height:300px;resize:vertical;font:13px/1.55 ui-monospace,Consolas,monospace}
+.pb .pbnote{font-size:12.5px;margin:6px 0;overflow-wrap:anywhere}
+.pb .pbsmall{font-size:12.5px;margin-top:3px;overflow-wrap:anywhere}
+.pb .pbcode{font:12.5px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.pb .pblab{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.pb .pbck{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.pb .pbblock{display:flex;align-items:flex-start;gap:8px;padding:6px 0;line-height:1.45}
+.pb .pbmsg{border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;background:var(--soft)}
+.pb .pbmsg:empty{display:none}
+.pb .pbmsg.ok{background:var(--okbg);color:var(--okfg)}.pb .pbmsg.bad{background:var(--badbg);color:var(--badfg)}.pb .pbmsg.warn{background:var(--warnbg);color:var(--warnfg)}
+.pbchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--fill);color:var(--ink2);white-space:nowrap}
+.pbchip.ok{background:var(--okbg);color:var(--okfg)}.pbchip.bad{background:var(--badbg);color:var(--badfg)}.pbchip.warn{background:var(--warnbg);color:var(--warnfg)}
+.pb .pbscroll{max-height:460px;overflow:auto;border-radius:10px}
+.pb .pbtab{width:100%;border-collapse:collapse;font-size:13px}
+.pb .pbtab th{text-align:left;font-weight:500;color:var(--mute);padding:6px 8px;position:sticky;top:0;background:var(--card)}
+.pb .pbtab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+.pb .pbact{white-space:nowrap;text-align:right}
+.pb .pbpick{cursor:pointer}.pb .pbpick:hover td{color:var(--blue)}.pb .pbpick.on td{background:var(--soft)}
+.pb tr.pbgap td{color:var(--badfg)}
+.pb .pbline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.pb .pbline:first-of-type{border-top:0}
+.pb .pbitem{padding:8px 0;border-top:1px solid var(--line)}.pb .pbitem:first-of-type{border-top:0}
+.pb .pbex{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--mute);overflow-wrap:anywhere}
+.pb .pbh{margin:16px 0 4px;font-size:13px;font-weight:600}
+.pb .pbfact{padding:7px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.5}.pb .pbfact:first-of-type{border-top:0}
+.pb .pbquote{background:var(--soft);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;margin:8px 0}
+.pb .pbtile{background:var(--soft);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;margin:6px 0}
+.pb .pbtile p{margin:4px 0 0}.pb .pbcutoff{color:var(--mute);opacity:.55}
+.pb .pbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.pb .pbver{background:var(--soft);border-radius:12px;padding:12px 14px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.pb .pbver.on{box-shadow:inset 0 0 0 1.5px var(--blue)}
+.pb .pbwide2{margin-bottom:12px}
+.pb .pbverh{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.pb .pbthumb{width:100%;max-height:260px;object-fit:contain;border-radius:8px;background:var(--fill)}
+.pb .pbstrip{display:flex;gap:16px;align-items:flex-start;padding:16px;border-radius:12px;overflow-x:auto}
+.pb .pbstrip.light{background:#f4f4f6;color:#1d1d1f}.pb .pbstrip.dark{background:#17171a;color:#ececf0}
+.pb .pbcv{flex:none}.pb .pbcvbox{border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;box-sizing:border-box;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.pb .pbstrip.light .pbcvbox{background:#dcdce1}.pb .pbstrip.dark .pbcvbox{background:#2c2c32}
+.pb .pbcvbox.hasimg{padding:0}.pb .pbcvbox img{width:100%;height:100%;object-fit:cover;display:block}
+.pb .pbcvt{font-size:11px;margin-top:5px;line-height:1.3;overflow-wrap:anywhere;opacity:.8}
+.pb .pbmd{font-size:13.5px;line-height:1.55;overflow-wrap:anywhere}
+.pb .kpis{margin-bottom:6px}
+/* a date has to fit on one line in a narrow box */
+.pb .kpi{container-type:inline-size}.pb .kpi b{font-size:clamp(18px,16cqw,36px);white-space:nowrap}

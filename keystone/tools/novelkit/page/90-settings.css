@@ -1,0 +1,30 @@
+/* Settings view. Colours from the page's variables only; no scrollbar-width / scrollbar-color. */
+.oaset .oasrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
+.oaset .chead+.oasrow{border-top:0;padding-top:0}
+.oaslab{font-weight:500}.oashint{font-size:12.5px;margin-top:2px;max-width:380px}
+.oasctl{display:flex;align-items:center;gap:8px;flex:none}
+.oasval{font-weight:500;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.oaset input[type=number],.oaset input[type=text],.oaset input[type=time],.oaset select,.oafield{background:var(--fill);border:0;border-radius:8px;padding:6px 10px;
+ color:var(--ink);font-size:13px;outline:0;box-shadow:inset 0 0 0 1px var(--rim)}
+.oaset input[type=number]{width:96px}.oaset input[type=text]{width:220px}.oaset select{max-width:240px;cursor:pointer}
+.oaset input:focus,.oaset select:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.oaerr{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.oaerr:first-of-type{border-top:0}
+.oaerr b{color:var(--badfg);font-weight:600}
+.oamods{margin-top:12px;font-size:12.5px;display:grid;gap:4px}
+.oasfile{cursor:pointer}.oasfile:hover td{color:var(--blue)}
+.oasbk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.oasver{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.oasver:first-of-type{border-top:0}
+.oadiff{margin:0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px}
+.oadiff .a{color:var(--okfg);background:var(--okbg);display:inline-block;width:100%}
+.oadiff .d{color:var(--badfg);background:var(--badbg);display:inline-block;width:100%}
+.oadiff .h{color:var(--mute)}
+.oasbeta{margin:10px 0 0}
+.oatgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 28px}
+.oatg h4{margin:8px 0 2px}
+.oatrow{display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line);font-size:13px}
+.oatrow.off .oatn{color:var(--mute)}
+.oatn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oatb{padding:3px 8px;display:inline-flex;align-items:center;min-width:30px;justify-content:center}
+/* the beta build says so next to the name in the title bar */
+html[data-beta] .wlogo::after{content:"Beta";margin-left:8px;font-family:var(--sans);padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;color:var(--ink);background:var(--fill);box-shadow:inset 0 0 0 1px var(--rim)}

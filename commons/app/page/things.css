@@ -1,0 +1,103 @@
+/* Things on the board: writing, links, emojis, tags, cropping, and what their bars need. Loaded after board.css. */
+/* ---- writing: the field lies over the drawn letters and must not add anything of its own */
+div.write{position:absolute;z-index:8;left:0;top:0;display:block;margin:0;padding:0;border:0;border-radius:0;outline:0!important;box-shadow:none;letter-spacing:normal;white-space:pre;transform-origin:0 0;caret-color:var(--blue);font-kerning:auto;cursor:text;user-select:text;-webkit-user-select:text}
+div.write[hidden]{display:none}
+#stage div.write{font-size-adjust:none}
+.write .wline{display:block;white-space:pre;min-height:1em}
+.write .wmark{display:inline-block;text-indent:0;white-space:pre;user-select:none;-webkit-user-select:none}
+.write .wblank{font-size:0;line-height:0}
+.write .wcheck{cursor:pointer;color:transparent;position:relative}
+.write .wcheck::before{content:"";position:absolute;left:0;top:var(--b,0);width:.95em;height:.95em;margin:-.045em 0 0 .005em;box-sizing:border-box;border:.09em solid var(--ck);border-radius:.24em;opacity:.75}
+.write .wcheck[data-on]::before{opacity:1;border-color:var(--blue);background:var(--blue) center/100% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86 86'%3E%3Cpath d='M21 46l16 16 29-37' fill='none' stroke='%23fff' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.linktip{position:absolute;z-index:15;left:0;top:0;max-width:min(420px,80vw);padding:5px 10px;border-radius:9px;font-size:12.5px;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
+.linktip[hidden]{display:none}
+.tip.bad{color:var(--red)}.tip:empty{display:none}
+.pop h4{margin:4px 0 0;font-size:12px;font-weight:600;color:var(--mute)}
+/* ---- the size of strokes: the control, and the button beside the tools */
+.sizer{display:flex;flex-direction:column;gap:6px;min-width:216px}
+.sizer .num{flex:none;width:62px;height:30px;padding:0 8px;text-align:right;font-variant-numeric:tabular-nums}
+.sizer .chs{display:flex}.sizer .chs .tool{flex:1}
+.fieldrow>.sizer{flex:1;min-width:0}
+#strokes{position:absolute;z-index:12;display:flex;flex-direction:column;gap:6px}#strokes.flat{flex-direction:row}
+#strokes button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:46px;height:46px;padding:4px 6px;border:0;color:var(--ink);font:600 11.5px/1 var(--sans);font-variant-numeric:tabular-nums;cursor:pointer}
+:is(#strokes,#edge)[hidden]{display:none!important}
+#edge i,.edged{display:block;flex:none;width:24px;height:8px;margin:3px;border-radius:99px;background:var(--c);box-shadow:0 0 0 3px var(--o),0 0 0 4px color-mix(in srgb,var(--ink) 25%,transparent)}
+#edge:not(.on) i,.edged.off{box-shadow:0 0 0 2px var(--panel,transparent),0 0 0 3px color-mix(in srgb,var(--ink) 30%,transparent);opacity:.75}
+#edge.on span{color:var(--blue)}
+.edges{display:flex;flex-direction:column;gap:10px}
+#size i{display:block;flex:none;border-radius:99px;background:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent)}
+#size.hollow i{box-shadow:0 0 0 1.5px var(--ink)}
+:is(.outside,.showing,.shownto) #strokes{display:none!important}
+@media (max-width:640px){.sizer .num{height:40px;font-size:16px}#strokes button{min-width:48px;height:48px}}
+/* ---- parts of the bars */
+.sliding input[type=range]{flex:1;min-width:0;width:auto}.sliding output{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.fontlist{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.fontlist .btn{padding:4px 6px;font-size:14px;min-height:32px}.fontlist .btn.on{background:color-mix(in srgb,var(--blue) 24%,transparent);color:color-mix(in srgb,var(--blue) 55%,var(--ink))}
+.aa.marked{border-bottom:0;padding:1px 4px;border-radius:4px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.pop .seg{flex-wrap:wrap}
+.quick{display:grid;grid-template-columns:repeat(4,44px);gap:4px;justify-content:center}
+.tmore{display:none}
+/* ---- the tool bar's own order, the zoom number, a picture shown large */
+.toolrow{display:flex;align-items:center;gap:8px;min-height:36px}.toolrow>span{flex:1}.toolrow .ic{flex:none}.toolrow input{flex:none;width:18px;height:18px}
+.zoomat{display:flex;align-items:center;gap:6px}.zoomat input{width:84px}.zoomat + .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.shapefind{width:100%}
+.large{position:fixed;inset:0;z-index:60;background:rgba(10,11,16,.86)}.largeroom{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:16px 16px 72px;outline:0}.largeroom img{max-width:100%;max-height:calc(100vh - 88px);cursor:zoom-in;background:#fff}.large.real .largeroom{display:block}.large.real img{display:block;max-width:none;max-height:none;margin:auto;cursor:zoom-out}
+.largebar{position:absolute;left:50%;bottom:16px;translate:-50% 0;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;max-width:calc(100% - 16px)}.largename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink)}
+/* ---- tags */
+.taglist{display:flex;flex-direction:column;gap:4px;max-height:min(300px,40vh);min-width:220px}.taglist .btn{justify-content:flex-start;text-align:left}
+.tagrow{display:flex;align-items:center;gap:4px}
+.tagpick{flex:1;min-width:0;display:flex;align-items:center;gap:9px;min-height:34px;padding:2px 6px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;cursor:pointer;text-align:left}.tagpick:hover{background:var(--menuh)}
+.tick{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--mute)}.tick.on{background:var(--blue);box-shadow:none;color:#fff}.tick .ic{width:13px;height:13px}
+.tagchip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 9px;border-radius:7px;background:var(--c);color:#1d1d1f;font-size:13px}
+/* ---- emojis */
+.emowrap{display:flex;flex-direction:column;gap:inherit;width:min(316px,calc(100vw - 40px))}.emowrap>*{margin-bottom:8px}.emobox.few{height:auto;max-height:min(290px,42vh)}
+.emonav{display:flex;justify-content:space-between}.emonav[hidden]{display:none}
+.emobox{height:min(290px,42vh);position:relative}.emobox h4{margin:8px 0 4px}.emobox h4:first-child{margin-top:0}
+.emogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr))}
+:is(.emonav,.emogrid) .emo{width:100%;min-width:36px;height:38px;padding:0;border:0;border-radius:9px;background:none;color:var(--ink);cursor:pointer;content-visibility:auto}.emonav .emo{width:36px;height:34px;min-width:0;font-size:19px}
+:is(.emonav,.emogrid) .emo:hover{background:var(--menuh)}
+/* ---- cropping */
+.cropbar{position:absolute;z-index:14;display:flex;align-items:center;gap:6px;padding:6px;max-width:calc(100% - 16px);flex-wrap:wrap}.cropbar[hidden]{display:none}.cropbar select{width:auto;min-height:32px}
+/* ---- a phone or another small screen */
+@media (max-width:640px){
+ #bar .tool{height:40px;min-width:40px;flex:none}#bar{scrollbar-width:none}#bar .pin{position:sticky;right:-4px;z-index:3;border-radius:0 10px 10px 0;background:var(--card)}
+ #bar.further .tmore{display:grid;position:sticky;right:36px;z-index:2;border-radius:0;background:linear-gradient(90deg,transparent,var(--card) 35%);color:var(--ink2)}
+ #tools{scrollbar-width:none}
+ #tools.further .tmore{display:grid;position:sticky;right:-4px;z-index:2;order:9;border-radius:0 10px 10px 0;background:linear-gradient(90deg,transparent,var(--card) 35%);color:var(--ink2)}.tmore svg{width:16px;height:16px;justify-self:end}
+ .pop .tool,.cropbar .btn,.cropbar select{min-width:40px;min-height:40px}.grid7{grid-template-columns:repeat(6,1fr)}.pop .fontlist .btn{min-height:40px}
+}
+@media (pointer:coarse){.tool{min-width:40px;min-height:40px}#zoom .tool{min-height:40px}.tagpick{min-height:42px}}
+.dot.mixed{background:conic-gradient(var(--red) 0 25%,var(--yellow,#e8b90e) 0 50%,var(--blue) 0 75%,#18a957 0)}
+.dot.ring.mixed{-webkit-mask:radial-gradient(closest-side,transparent 54%,#000 58%);mask:radial-gradient(closest-side,transparent 54%,#000 58%)}
+.trio{display:grid;gap:10px}.trio .tbody{display:grid;gap:10px}.trow{display:flex;gap:6px}.trow .tool{flex:1;display:grid;place-items:center}
+/* ---- cards: the panel with everything about one */
+.sbody>.fieldrow{flex-direction:column;align-items:stretch;gap:5px;margin:7px 2px 0}.sbody>.fieldrow .seg{margin:0}
+.sbody textarea,.sbody .crow input,.citem input[type=text],.clist>input{width:100%;min-width:0;box-sizing:border-box}
+.sbody .ctitle{font-size:16px;font-weight:600;resize:none;min-height:40px;overflow:hidden}.sbody .cabout{resize:vertical;min-height:76px;line-height:1.4}
+.sbody .btns.left{justify-content:flex-start;margin:4px 2px 0}.sbody .btns.left .btn.on{background:color-mix(in srgb,var(--green,#16a34a) 22%,transparent)}
+.crow{display:flex;align-items:center;gap:6px}.crow input{flex:1}
+.ctags{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.clist{display:flex;flex-direction:column;gap:5px}.citem{display:flex;align-items:center;gap:7px}.citem input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--blue)}.citem .off{text-decoration:line-through;color:var(--mute)}
+.cmeter{height:5px;border-radius:3px;background:var(--fill);overflow:hidden}.cmeter i{display:block;height:100%;background:#16a34a;transition:width .2s}
+.sbody input[type=date],.pop input[type=date]{height:30px;padding:0 8px;border:1px solid var(--line2,var(--line));border-radius:10px;background:var(--fill);color:var(--ink);font:500 13px var(--sans);min-width:0;box-sizing:border-box}.pop input[type=date]{width:100%}
+.tabsize{display:grid;grid-template-columns:repeat(8,22px);gap:4px;touch-action:none}.tcell{width:22px;height:22px;padding:0;border:1px solid var(--line2,var(--line));border-radius:5px;background:var(--fill);cursor:pointer}.tcell.on{background:var(--blue);border-color:var(--blue)}.tcell:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (max-width:640px){.tabsize{grid-template-columns:repeat(8,minmax(0,34px))}.tcell{width:auto;height:auto;aspect-ratio:1}}
+/* ---- choosing the pages of a PDF */
+.pdfbox{max-height:min(820px,88vh)}.pdfbox .body{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.pdfrow{display:flex;align-items:center;gap:8px}.pdfrow input{flex:1;min-width:0}.pdfrow input.wrong{border-color:var(--red)}
+.pdfgrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;align-content:start;margin:-4px;padding:4px}
+.pdfpage{border:0;border-radius:10px;padding:8px;background:var(--soft);color:var(--ink2);font:500 12.5px var(--sans);display:flex;flex-direction:column;gap:6px;align-items:center;cursor:pointer;opacity:.6}
+.pdfpage.on{opacity:1;color:var(--ink);box-shadow:inset 0 0 0 2px var(--blue)}.pdfpage:hover{background:var(--menuh)}
+.pdfpic{width:100%;height:130px;display:grid;place-items:center;color:var(--mute);font-weight:400}.pdfpic canvas{max-width:100%;max-height:130px;border-radius:3px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.pdfbox .btns .tip{margin:0 auto 0 0}
+@media (max-width:640px){.pdfgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.pdfrow .btn{min-height:40px}}
+/* a phone has one place at the bottom: a tip waits while things are selected */
+@media (max-width:640px){body:has(#bar:not([hidden],.away)) .tipcard,body:has(.pop) .tipcard{visibility:hidden}}
+/* another picture in the same place: the ones that are on the board */
+.swaps{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;max-height:min(46vh,380px);overflow:auto;padding:2px}
+.swap{display:grid;place-items:center;height:76px;padding:4px;border:0;border-radius:9px;background:var(--hover,color-mix(in srgb,currentColor 7%,transparent));cursor:pointer}.swap img{max-width:100%;max-height:68px;border-radius:5px}.swap:hover,.swap:focus-visible{box-shadow:0 0 0 2px var(--blue)}
+#map{transition:opacity .16s}#map.low:not(:hover){opacity:.28}
+
+/* the names of the groups in the list of shapes */
+.grid7>p{grid-column:1/-1;margin:6px 2px 0}.grid7>p:first-child{margin-top:0}
+@media (min-width:641px){.pop .grid7:has(>p){grid-template-columns:repeat(7,1fr);justify-items:center}.pop .grid7>p{justify-self:start}}
+.nozoom #zoom{display:none}.noundo #tools :is(#undo,#redo){display:none}.noundo #tools .tgroup.two:has(#undo){display:none}

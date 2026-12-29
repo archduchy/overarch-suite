@@ -1,0 +1,16 @@
+volumes:
+  - {n: 1, title: The Outer Sect}
+arcs:
+  - id: gate
+    title: The Gate
+    volume: 1
+    chapters: [1, 2]
+    goal: Lin Feng finds a master
+    cast: [lin-feng, old-wu]
+  - id: grove
+    title: The Bamboo Grove
+    volume: 1
+    chapters: [3, 6]
+    goal: Lin Feng loses his master and learns why
+    beats: [the secret, the death, the burial, the letter]
+    cast: [lin-feng, mei-ling]

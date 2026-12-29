@@ -1,0 +1,32 @@
+/* Split and join, bring in a text, term list (87-bookops.js). Page variables only. */
+.bo-menu{display:flex;flex-direction:column;gap:8px;max-width:280px}.bo-menu p{margin:0;font-size:12.5px}
+.bo-last{border-top:1px solid var(--line);padding-top:8px;font-size:12.5px}
+.bo-lines{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin:10px 0}
+.bo-line{border-radius:0 !important;display:flex;justify-content:space-between;gap:14px;width:100%;box-sizing:border-box;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;font-size:13.5px;padding:8px 12px;cursor:pointer}
+.bo-line:first-child{border-top:0}.bo-line .mute{flex:none;font-size:12px}
+.bo-line>span:first-child{min-width:0;overflow-wrap:anywhere}
+.bo-line:hover{background:var(--soft)}.bo-line.on{background:var(--fill);box-shadow:inset 3px 0 0 var(--blue)}
+.bo-field{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0}.bo-field input{flex:1 1 240px;min-width:0}
+.bo-facts{margin:10px 0;font-size:13.5px}.bo-facts summary{cursor:pointer}
+.bo-fact{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.bo-fact>span{min-width:0}
+.bo-warn{color:var(--warnfg);background:var(--warnbg);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13.5px}
+.bo-warn ul,.bo-left{margin:0;padding-left:18px}.bo-left{font-size:13.5px}
+.bo-rows>div{display:flex;justify-content:space-between;gap:14px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px}
+.bo-type{margin:12px 0}.bo-type input{display:block;margin-top:8px;width:110px}
+.bo-err{color:var(--badfg);font-size:13.5px}
+.bo-in{margin-bottom:14px}.bo-field textarea{flex:1 1 100%;min-width:0;resize:vertical}.bo-field select{max-width:100%}
+.bo-field .bo-short{flex:0 1 220px}.bo-wide{display:block;width:100%;box-sizing:border-box;margin:8px 0;resize:vertical}
+.bo-ch{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.bo-no{flex:0 0 74px;padding-top:7px;font-size:13.5px}.bo-no .mute{display:block;font-weight:400;font-size:12px}
+.bo-mid{flex:1 1 280px;min-width:0}.bo-mid input{width:100%;box-sizing:border-box}.bo-mid .mute{display:block;font-size:12.5px;margin-top:4px;overflow-wrap:anywhere}
+.bo-long{display:block;color:var(--warnfg);font-size:12.5px;margin-top:4px;overflow-wrap:anywhere}
+.bo-acts{display:flex;flex-wrap:wrap;gap:6px}.bo-ch.off .bo-mid,.bo-ch.off .bo-no{opacity:.78}
+.bo-pages{justify-content:center}.bo-left0{justify-content:flex-start}
+.bo-term{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.bo-pair{display:inline-flex;align-items:center;gap:8px;max-width:100%}.bo-pair input{min-width:0}.bo-pair .pbtn,.bo-pair label{flex:none;white-space:nowrap}
+.bo-term>b{flex:1 1 110px;min-width:0;overflow-wrap:anywhere}.bo-term>input[type=text]{flex:1 1 130px;min-width:0}
+.bo-keep{white-space:nowrap;display:flex;align-items:center;gap:6px;font-size:13.5px}.bo-terms h4{margin:16px 0 6px}
+/* the reader's row is full with this tool in it: a little less air in each button keeps Close on the same line */
+#reader .rbar .oatool{padding-left:6px;padding-right:6px}
+.oambody .bo-rows{padding-right:8px}
+.bo-foot{position:sticky;bottom:0;background:var(--card);padding-top:8px;border-top:1px solid var(--line)}

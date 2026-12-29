@@ -1,0 +1,5 @@
+- Pasting a text that uses a text style into another document no longer leaves that document unable to save.
+- A pasted component keeps showing the parts it came with after the document is saved and opened again.
+- Unsaved work is copied for recovery a second after the last edit instead of three, so little is lost when the window closes right after drawing.
+- Tab reaches the page's buttons and fields when no layer is selected, and the number pad's Enter presses a focused button.
+- Removing a background or replacing a picture no longer throws away a drag of another layer that is still going on.

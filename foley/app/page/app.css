@@ -1,0 +1,133 @@
+/* What Foley alone has. Colours, type, bars, controls, menus, dialogs and messages come from suite.css (the suite kit);
+   only its variables are used here. */
+body{--side:348px}
+/* three panes that scroll on their own; Settings scrolls as a page */
+.lib{height:100%;display:flex;flex-direction:column;padding-bottom:0}
+.lib .titlerow{margin-bottom:14px}
+.search input{width:230px;text-overflow:ellipsis}
+.search .ic{margin-left:-3px}
+.tabs button span{color:var(--mute);font-weight:400;font-size:11.5px;margin-left:5px;font-variant-numeric:tabular-nums;-webkit-text-stroke:0}
+#banner{margin:0 0 12px}
+.scanline{display:flex;align-items:center;gap:14px;margin:0 0 12px;color:var(--ink2);font-size:12.5px;font-variant-numeric:tabular-nums}
+.scanline .meter{flex:1}
+.filters{display:flex;align-items:flex-start;gap:12px;margin:0 0 12px}
+.pills{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:7px}
+.pill{gap:5px;max-width:270px;cursor:pointer;--lgdrop:0 0 transparent}
+.pill>span{overflow:hidden;text-overflow:ellipsis}
+.pill .ic{width:12px;height:12px}
+.pill.on{color:var(--infofg);background-color:var(--infobg)}
+.filters .seg button{display:grid;place-items:center;height:27px;padding:0 11px}
+/* results */
+.split{flex:1;min-height:0;display:flex;gap:18px}
+.left{position:relative;flex:1;min-width:0;display:flex}
+.results{flex:1;min-width:0;overflow-y:auto;overflow-anchor:none;padding:2px 6px 24px 2px;margin-left:-2px}
+.results #rows:focus{outline:0}
+/* the ring goes round the part on screen, and only while no chosen row shows the place */
+:root:not(.bym) .results:has(#rows:focus-visible):not(:has(.sel)){outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
+.results .empty{margin:14vh auto 0;max-width:46ch;text-align:center}
+.list{display:flex;flex-direction:column;gap:1px}
+.r{position:relative;display:flex;align-items:center;gap:12px;height:54px;padding:0 10px 0 8px;border-radius:12px;content-visibility:auto;contain-intrinsic-size:auto 54px}
+.r:hover{background:var(--soft)}
+:is(.r,.tile){cursor:pointer}
+:is(.r,.tile).sel{background:var(--infobg)}
+.lead{position:relative;flex:none;width:40px;height:40px;border-radius:9px;background-color:var(--soft);display:grid;place-items:center;overflow:hidden;border:0;padding:0;color:var(--ink2)}
+.r.sel .lead{background-color:var(--ctl)}
+.lead img{width:100%;height:100%;object-fit:contain}
+.lead .ic{width:18px;height:18px}
+:is(button.lead,button.ph,.st,.big-play,button.badge){cursor:pointer;transition:transform .35s var(--spring),background-color .2s var(--ease)}
+:is(button.lead,button.ph,.st,.big-play,button.badge):active{transform:scale(.96)}
+button.lead:hover,.playing button.lead{background-color:var(--blue)!important;color:#fff}
+.nm{flex:1;min-width:0;line-height:1.3}
+.nm b,.nm small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm b{font-weight:500}.nm small{color:var(--mute);font-size:12px}
+.cell{flex:none;color:var(--mute);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+:is(.r,.tile).sel :is(small,.cell){color:var(--ink2)}
+.cell.len{width:52px}.cell.size{width:62px}
+.lic{width:90px;padding-inline:0;text-align:center}
+.r.sel .lic{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 35%,transparent)}
+.st{flex:none;width:28px;height:28px;border:0;border-radius:50%;background:none;padding:0;display:grid;place-items:center;color:var(--mute);opacity:0}
+.st.on{color:var(--warnfg);opacity:1}
+:is(.r,.tile):hover .st,.st:focus-visible{opacity:1}.st:hover{background-color:var(--ctlh)}
+.on>.st .ic,.star.on .ic,.st.on .ic{fill:currentColor}
+.star.on{color:var(--warnfg)}
+.ck{flex:none;width:17px;height:17px;border-radius:5px;border:0;padding:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 40%,transparent);background:none;display:grid;place-items:center;color:#fff;opacity:0;cursor:pointer}
+.ck .ic{width:12px;height:12px;stroke-width:3;opacity:0}
+:is(.r,.tile):hover .ck,.choosing .ck,.ck:focus-visible{opacity:1}
+.on>.ck{background:var(--blue)!important;box-shadow:none;opacity:1}.on>.ck .ic{opacity:1}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px}
+.tile{position:relative;border-radius:14px;padding:7px 7px 9px;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 200px}
+.tile:not(.sel):hover{background:var(--soft)}
+.ph{position:relative;aspect-ratio:1;border-radius:10px;background-color:var(--card);display:grid;place-items:center;overflow:hidden;color:var(--mute);border:0;padding:0;width:100%}
+button.ph:hover{background-color:var(--ctlh)}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:6px}
+.ph .ic{width:30px;height:30px}
+.tile b,.tile small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px}
+.tile b{margin-top:7px;font-size:12.5px;font-weight:500}.tile small{font-size:12px;color:var(--mute)}
+.tile .ck{position:absolute;top:13px;left:13px;z-index:1;background:var(--menu)}
+.tile .st{position:absolute;top:9px;right:9px;z-index:1;background-color:var(--menu)}.tile .st:not(.on){color:var(--ink2)}
+.tile .st:hover{background-color:color-mix(in srgb,var(--ink) 14%,var(--menu))}
+/* a white drawing in light, a black one in dark: a ground it can be seen on (tell() in app.js) */
+:root.light [data-g=pale],:root:not(.light) [data-g=dim]{background-color:color-mix(in srgb,var(--ink) 66%,var(--canvas))!important}
+/* details; .frame is not the scrolling box itself: its corners came out as holes */
+.frame{flex:none;width:var(--side);padding:0;overflow:hidden;border-radius:var(--r) var(--r) 0 0}
+.side{height:100%;overflow-y:auto;padding:18px 20px 28px}
+.side::-webkit-scrollbar-track{margin-top:var(--r)} /* the bar starts below the rounded corner */
+.side h2{font:600 17px/1.3 var(--sans);letter-spacing:-.015em;margin:14px 0 2px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.side .sub{margin:0;color:var(--mute);font-size:12.5px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.side h3{font:600 12px/1.45 var(--sans);text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:20px 0 6px}
+.side p{margin:3px 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.side p.t{user-select:text;-webkit-user-select:text;cursor:text}
+.side small{color:var(--mute);font-size:12px}
+.side .empty{height:100%;display:grid;place-items:center;text-align:center;margin:0;padding:0;color:var(--mute)}
+.side p.notice,.plan .notice{margin:8px 0 0;font-size:12.5px;color:var(--warnfg)}
+.stage{position:relative;border-radius:12px;background-color:var(--soft);min-height:120px;display:grid;place-items:center;overflow:hidden;color:var(--mute);width:100%;border:0;padding:0}
+.stage:disabled{opacity:1}
+.stage.pic{aspect-ratio:4/3;cursor:zoom-in}
+.stage.pic,.bigpic{background-image:repeating-conic-gradient(var(--fill) 0 25%,transparent 0 50%);background-size:20px 20px}
+.stage img,.stage canvas.film{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.stage>.ic{width:36px;height:36px}
+.stage .note{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;font-size:12px}
+.bigpic{height:min(900px,62vh);border-radius:12px;background-color:var(--soft);display:grid;place-items:center;overflow:hidden}
+.bigpic img{max-width:100%;max-height:100%;min-height:0;object-fit:contain}
+.wavebox{padding:14px 14px 10px;border-radius:12px;background:var(--soft)}
+.wave{display:block;width:100%;height:76px;cursor:pointer;border-radius:6px}
+.play{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.big-play{width:38px;height:38px;flex:none;border-radius:50%;border:0;padding:0;background:var(--blue);color:#fff;box-shadow:0 0 14px var(--glow);display:grid;place-items:center}
+:root.light .big-play:hover{background:color-mix(in srgb,var(--blue) 88%,#000)}
+.big-play .ic{width:16px;height:16px}
+.big-play:focus-visible{outline-offset:2px}
+.play small{margin-left:auto;text-align:right}
+.filmbar{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
+.acts{display:flex;align-items:center;gap:8px;margin-top:14px}.acts .primary{flex:1}.acts+.sub{margin-top:10px}
+:is(.side,.send) .iconbtn{background-color:var(--ctl);box-shadow:var(--ctlsh)}:root :is(.side,.send) .iconbtn:hover:not(:disabled){background-color:var(--ctlh)} /* the bar's glass is white on a white card */
+.side .lic{width:auto;padding:3px 10px;white-space:normal}
+.credit{display:flex;gap:8px;align-items:center;background:var(--soft);border-radius:12px;padding:8px 8px 8px 12px;margin-top:8px}
+.credit p{flex:1;margin:0;font-size:12.5px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}.side p+.tags{margin-top:8px}
+button.badge{border:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}button.badge:hover{background-color:var(--ctlh)}button.badge.on{background-color:var(--infobg);color:var(--infofg)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px;margin:0}.facts dt{color:var(--mute)}.facts dd{margin:0;color:var(--ink2);overflow-wrap:anywhere}
+.uses p{margin:0 0 6px}.uses b{font-weight:600}
+/* many chosen: a bar of the menu's glass over the end of the results */
+.choosing{padding-bottom:64px}
+.many{position:absolute;left:0;right:0;bottom:18px;width:max-content;max-width:100%;margin:0 auto;z-index:5;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 18px;border-radius:99px;background:var(--menu);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);font-size:13px;white-space:nowrap}
+/* send to project */
+.dialog:has(.send){width:min(760px,100%)}
+.dialog input[type=text]{width:100%}
+.ask-name{margin-bottom:18px}
+.send{display:flex;flex-direction:column;height:min(520px,60vh)}
+.send .f{display:grid;grid-template-columns:86px minmax(0,1fr);gap:9px 12px;align-items:center;font-size:13px}
+.send .f label{color:var(--mute)}
+.field{display:flex;align-items:center;gap:8px;min-width:0}
+.field input{flex:1;min-width:0}
+.drop{flex:1;min-width:0;justify-content:flex-start}.drop span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.plan{flex:1;min-height:0;overflow-y:auto;margin:14px 0 0;padding:0 8px 0 0;font-size:12.5px;border-block:1px solid var(--line)}
+.plan .to{color:var(--mute);margin:10px 0 6px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.pl{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.pl:last-child{border-bottom:0}
+.pl div{flex:1;min-width:0}.pl b{font-weight:500;display:block;overflow-wrap:anywhere}.pl small{display:block;font-size:12px;color:var(--ink2);overflow-wrap:anywhere}
+.pl.w{padding-left:18px}
+.dialog .btns.foot{align-items:center;margin-top:14px}.foot span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--mute);font-size:12.5px;font-variant-numeric:tabular-nums}
+.kbds{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:0;font-size:13px}
+.kbds dt{justify-self:start}.kbds dd{margin:0;color:var(--ink2)}
+@media (max-width:1040px){body{--side:280px}.side{padding-inline:16px}.r{gap:8px}.r .lic{width:74px}.r .cell.len{width:46px}.tabs button span,.r .cell.size{display:none}.many{gap:5px;padding-left:14px}.many .btn{padding-inline:10px}.search input{width:150px}}
+@media (forced-colors:active){:is(.pill,.many,.side,.ck){border:1px solid ButtonText}:is(.r,.tile).sel{outline:2px solid Highlight;outline-offset:-2px}}

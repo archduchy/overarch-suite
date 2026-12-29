@@ -1,0 +1,10 @@
+Armature/
+beta/
+build/
+backups/
+test-runs/
+app-original/
+unpacked-original/
+source-view/
+.claude/
+__pycache__/

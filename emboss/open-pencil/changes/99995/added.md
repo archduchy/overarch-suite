@@ -1,0 +1,1 @@
+- Tour: an optional tour of about two minutes teaches picking, changing, moving, undoing and saving on a practice screen of its own; start it from Home, the Help menu or the search, and stop it at any step.

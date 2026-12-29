@@ -1,0 +1,30 @@
+/* Extras: New novel, command palette, Focus, reminder, Year in review. Page variables only. */
+.oaexbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.oaxv .oasrow:first-of-type{border-top:0}
+.oaxv .oafield,.oafv .oafield,.oayv .oafield,.oapalq{background:var(--fill);border:0;border-radius:8px;padding:7px 11px;color:var(--ink);font-size:13px;outline:0;box-shadow:inset 0 0 0 1px var(--rim)}
+.oaxv .oafield:focus,.oafv .oafield:focus,.oayv .oafield:focus,.oapalq:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.oaxv input[type=text].oafield{width:260px}.oaxv input[type=number].oafield{width:110px}.oaxv select.oafield{min-width:220px}
+.oaxprobs{margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--badbg);color:var(--badfg);font-size:13px;display:grid;gap:3px}
+.oaxbtns{display:flex;gap:8px;margin-top:14px}
+/* palette */
+.oapalq{width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px}
+.oapall{margin-top:10px;max-height:52vh;overflow:auto;display:grid;gap:2px}
+.oapali{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.oapali.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--rim)}
+.oapalk{flex:none;width:64px;font-size:11.5px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
+.oapalt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oapalh{margin:10px 0 0;font-size:12px}
+/* focus */
+.oaftime{font:300 64px/1.1 var(--disp);letter-spacing:-.04em;font-variant-numeric:tabular-nums;margin:6px 0 14px}
+.oafrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.oafrow .oafield{flex:1 1 200px}
+.oaflab{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+.oafbar{height:10px;border-radius:99px;background:var(--soft);overflow:hidden;margin:8px 0}
+.oafbar span{display:block;height:100%;background:var(--blue);border-radius:99px;transition:width .3s var(--ease)}
+.oafk{display:flex;gap:24px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:8px 0}.oafk b{color:var(--ink);font-weight:600}
+.oafchip{position:fixed;left:18px;bottom:18px;z-index:40;font-variant-numeric:tabular-nums}
+.oareminder{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:var(--card);box-shadow:var(--shadow),inset 0 0 0 1px var(--rim);font-size:14px}
+/* year in review */
+.oayg{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))!important}
+.oayk{cursor:default}.oayk:hover{transform:none}
+.oayk b{font-size:20px!important;line-height:1.3!important;letter-spacing:-.02em}

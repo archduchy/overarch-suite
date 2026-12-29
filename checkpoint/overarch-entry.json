@@ -1,0 +1,12 @@
+{
+  "id": "marquee",
+  "name": "Checkpoint",
+  "about": "See all your Roblox games in one place: status, what's next, and every place one click from Studio.",
+  "folder": "D:\\claude\\checkpoint",
+  "icon": "icon/checkpoint-1.ico",
+  "wordmark": { "dark": "logo/checkpoint/svg/checkpoint-wordmark-on-dark.svg", "light": "logo/checkpoint/svg/checkpoint-wordmark.svg", "baseline": 320 },
+  "run": ["C:\\Users\\you\\AppData\\Local\\Programs\\Python\\Python310\\pythonw.exe", "Marquee.pyw"],
+  "log": "data/app.log",
+  "version": { "file": "version.json", "key": "version" },
+  "updated": { "files": ["Marquee.pyw", "games.json", "marquee/*.py", "marquee/page/*"] }
+}

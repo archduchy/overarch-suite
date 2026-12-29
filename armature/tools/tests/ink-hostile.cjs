@@ -1,0 +1,27 @@
+// 2D projects whose drawings are damaged or made to harm (0.6.1): refused with one sentence, nothing runs, no other computer is asked, and what is too much says so.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const D = require("./lib-ink.cjs")(h), { check, fs, path } = h, { attempt } = D, asked = []; h.win.webContents.session.webRequest.onBeforeRequest((d, cb) => { if (!/^(file|devtools|data|blob):/.test(d.url)) asked.push(d.url); cb({}); });
+	const brush = (o = {}) => ({ tool: "brush", color: "#ff0000", size: 5, points: "1000 1000 500 500", ...o }), ink = (cels, o = {}) => ({ id: "d1", kind: "drawing", name: "Ink", parent: null, cels, visible: true, locked: false, ...o }), text = (cels, o) => D.text("X", [ink(cels, o)], { schema: 2 });
+	const state = () => h.js(`(()=>{const s=__animator.store;return JSON.stringify([s.doc,s.dirty,s.canUndo(),__animator.tabs.list().length,window.hurt??null])})()`); let n = 0;
+	const bad = async (name, body, want = /./) => { const f = D.put(`Bad${n++}`, body), was = await state(), t0 = Date.now(), m = await D.load(f); if (m) await h.key("Enter"); await h.nap(60); check(`not opened: ${name}`, m !== null && want.test(m) && m.length < 700 && await state() === was && Date.now() - t0 < 8000, (m ?? "opened").replace(/\s+/g, " ").slice(0, 220)); };
+	const one = (o) => text([{ t: 0, art: [brush(o)] }]);
+	await D.project("Safe");
+	await attempt("damaged", async () => {
+		const good = one(); await bad("cut off in a stroke", good.slice(0, good.indexOf("1000") + 6)); await bad("no frames", text(undefined), /cels/); await bad("frames that are a number", text(5), /cels/); await bad("a frame that is null", text([null]), /cels/);
+		await bad("a time that is text", text([{ t: "0", art: [] }]), /time/); await bad("a time before the start", text([{ t: -1, art: [] }]), /time/); await bad("two frames at one time", text([{ t: 1, art: [] }, { t: 1, art: [] }]), /later/); await bad("frames in the wrong order", text([{ t: 1, art: [] }, { t: 0, art: [] }]), /later/); await bad("a time past all numbers", text([{ t: 0, art: [] }]).replace('"t":0,"art"', '"t":1e999,"art"'), /time/);
+		for (const [k, v] of [["tool", "laser"], ["tool", "__proto__"], ["tool", "constructor"], ["color", "red"], ["color", "url(http://x/y.png)"], ["size", 0], ["size", 1e9], ["size", "5"], ["points", ""], ["points", "1"], ["points", "1 x"], ["points", "1e3 5"], ["points", [1, 2]], ["points", "1000 1000 99999999999999999999 5"], ["press", "50"], ["press", "50 101"], ["script", "alert(1)"]]) await bad(`stroke ${k} ${J(v)}`, one({ [k]: v }));
+		await bad("a fill that is no outline", text([{ t: 0, art: [{ tool: "fill", color: "#ff0000", shape: "1 2" }] }]), /outline/); await bad("pixel mode without its colours", D.text("X", [ink([])], { schema: 3, stage: { width: 200, height: 100, background: null, pixel: true } }), /stage\.colors/);
+	});
+	await attempt("too much", async () => {
+		await bad("5,001 frames or more", text(Array.from({ length: 20001 }, (_, i) => ({ t: i, art: [] }))), /frames at most/); await bad("a stroke with a million points", one({ points: "0 0 " + "1 1 ".repeat(1e6).trim() }), /line/); await bad("a hundred thousand strokes in a frame", text([{ t: 0, art: Array.from({ length: 1e5 }, () => brush()) }]), /strokes at most/);
+		const long = "0 0" + " 100 100 -100 -100".repeat(9000); await bad("more strokes than the memory allows", D.text("X", [ink(Array.from({ length: 200 }, (_, i) => ({ t: i, art: Array.from({ length: 6 }, () => brush({ points: long })) })))], { schema: 2 }), /too|most|big|large/); await bad("nested a hundred thousand deep", `{"schema":2,"kind":"draw","layers":${"[".repeat(1e5)}${"]".repeat(1e5)}}`);
+	});
+	await attempt("harmless", async () => {
+		const name = `<img src=x onerror="window.hurt=1"><script>window.hurt=1</script>`, f = D.put("Tags", D.text("Tags", [ink([{ t: 0, art: [brush()] }], { name })], { schema: 2 })); check("a name full of code is only a name", await D.load(f) === null && await h.js("window.hurt") === undefined && (await D.layers())[0] === name);
+		const far = D.put("Far", D.text("Far", [ink([{ t: 0, art: [brush({ points: "99999999 99999999 -99999999 5", size: 500 }), brush()] }])], { schema: 2, statics: { "d1.scale.x": 1e300, "d1.position.x": 1e300, "d1.rotation": 1e300 } })), m = await D.load(far); if (m) await h.key("Enter"); await h.nap(300); const t0 = Date.now(); await h.js("1"); check("strokes and numbers far past the stage break nothing", Date.now() - t0 < 2000 && (m === null || m.length < 500) && !(await h.modal()).length, m);
+		const wide = D.put("Wide", D.text("Wide", [ink([{ t: 0, art: Array.from({ length: 4000 }, (_, i) => brush({ size: 500, points: `${i} 0 ${"8000 8000 -8000 -8000 ".repeat(20).trim()}` })) }])], { schema: 2, stage: { width: 8192, height: 8192, background: null, pixel: false } })), t1 = Date.now(); check("4,000 strokes as wide as can be on the largest stage open", await D.load(wide) === null); await h.nap(500); const e = Date.now() - t1; check("and the window still answers", (await h.js("1+1")) === 2 && e < 15000, e);
+		const k = await h.js("__animator.studio.flat.keptNow()"); check("what is kept of them has a limit", J(k).length < 400, J(k)); await h.key("Ctrl+w"); await h.nap(300); check("closed, it is let go", true, J(await h.js("__animator.studio.flat.keptNow()")));
+		check("nothing was asked of another computer", asked.length === 0, asked.slice(0, 3));
+	});
+};

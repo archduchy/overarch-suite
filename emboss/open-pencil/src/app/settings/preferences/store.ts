@@ -1,0 +1,503 @@
+import { useStorage } from '@vueuse/core'
+import { uniq } from 'es-toolkit'
+import * as v from 'valibot'
+import { toRaw, type Ref } from 'vue'
+
+import { DEFAULT_SNAPPING_PREFERENCES, type SnappingPreferences } from '@open-pencil/core'
+import { COMMENT_SORTS, type CommentSort } from '@open-pencil/scene-graph/comments'
+import { TOOLBAR_ALIGNS, TOOLBAR_SIDES } from '@open-pencil/vue/primitives/Toolbar'
+
+import { DEFAULT_AGENT_STEPS, resolveAgentStepLimit } from '@/app/ai/reply/step-limit'
+import { WEB_PAGE_SIZES, type WebPageSize } from '@/app/document/io/url/viewport'
+import { DEFAULT_FRAME_HEADER, type FrameHeaderLayout } from '@/app/editor/frame-header/layout'
+import { frameHeaderSchema } from '@/app/editor/frame-header/schema'
+import { settleEditorMode } from '@/app/editor/simple/first-run'
+import {
+  EDITOR_MODES,
+  TOUR_STATES,
+  type EditorMode,
+  type TourState
+} from '@/app/editor/simple/mode'
+import { DEFAULT_TOOLBAR_DOCK, type ToolbarDock } from '@/app/editor/toolbar/dock'
+import { DEFAULT_TOOLBAR_LAYOUT, type ToolbarLayout } from '@/app/editor/toolbar/layout'
+import { toolbarLayoutSchema } from '@/app/editor/toolbar/schema'
+import { DEFAULT_RECENT_FILES_LIMIT } from '@/app/recent-files/limit'
+import { recentFilesLimitSchema } from '@/app/recent-files/schema'
+import { DEFAULT_ACCENT } from '@/app/shell/accent/palette'
+import { accentPreferenceSchema, type AccentPreference } from '@/app/shell/accent/schema'
+import { DEFAULT_WARM_TABS } from '@/app/tabs/warm/limit'
+import { warmTabsSchema } from '@/app/tabs/warm/schema'
+
+import { defaultNudge, nudgeSchema, type NudgeAmounts } from './schema'
+
+export const INTERFACE_SCALES = [100, 110, 125, 150] as const
+export type InterfaceScale = (typeof INTERFACE_SCALES)[number]
+
+export const ANIMATION_PREFERENCES = ['system', 'off'] as const
+export type AnimationPreference = (typeof ANIMATION_PREFERENCES)[number]
+/**
+ * How a Linux desktop window is framed: `compact` makes the tab bar its title bar, with the app's
+ * own window buttons; `system` leaves the window manager's title bar above it.
+ */
+export const WINDOW_FRAMES = ['system', 'compact'] as const
+export type WindowFrame = (typeof WINDOW_FRAMES)[number]
+
+export const REASONING_DISPLAYS = ['collapsed', 'while-thinking', 'expanded'] as const
+export type ReasoningDisplay = (typeof REASONING_DISPLAYS)[number]
+
+export const CHANGE_PREVIEW_SIZES = ['off', 'small', 'medium', 'large'] as const
+/** How large the before/after images kept for each AI edit are; `off` keeps only the JSX diff. */
+export type ChangePreviewSize = (typeof CHANGE_PREVIEW_SIZES)[number]
+
+export const TOKEN_USAGE_DISPLAYS = ['hover', 'always', 'hidden'] as const
+/** When a reply shows the tokens it used: while hovered, always, or never. */
+export type TokenUsageDisplay = (typeof TOKEN_USAGE_DISPLAYS)[number]
+
+/** Multipliers for how far each wheel or pinch event zooms the canvas; 1 is Figma's rate. */
+export const ZOOM_SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2] as const
+export type ZoomSpeed = (typeof ZOOM_SPEEDS)[number]
+
+export const DESIGN_CHECK_PRESETS = ['recommended', 'strict', 'accessibility'] as const
+export type DesignCheckPreset = (typeof DESIGN_CHECK_PRESETS)[number]
+
+export interface DesignCheckPreferences {
+  /** Marks layers with errors and warnings on the canvas. */
+  showOnCanvas: boolean
+  preset: DesignCheckPreset
+  /** Rules turned off on top of the preset. */
+  disabledRules: string[]
+}
+
+export interface CommentPreferences {
+  /** Pins on the canvas outside the Comment tool; View → Comments, Shift+C. */
+  showOnCanvas: boolean
+  /** The comments list and the canvas also show resolved threads. */
+  showResolved: boolean
+  /** The comments list shows only the current page's threads. */
+  onlyPage: boolean
+  /** The comments list shows only threads you started or replied to. */
+  onlyMine: boolean
+  sort: CommentSort
+}
+
+/** Whether guided AI setup was offered and finished or skipped. */
+export const AI_SETUP_STATES = ['pending', 'done'] as const
+export type AISetupState = (typeof AI_SETUP_STATES)[number]
+
+/** Which events send a system notification while OpenPencil is out of view. */
+export interface NotificationPreferences {
+  /** An agent waits on a permission request. */
+  agentNeedsInput: boolean
+  /** An AI reply finished. */
+  agentFinished: boolean
+  /** An AI reply ended with an error. */
+  agentFailed: boolean
+  /** An automatic save of an open document failed. */
+  saveFailed: boolean
+}
+
+/** How the person's Design instructions meet OpenPencil's: added after them, or in their place. */
+export const DESIGN_PROMPT_MODES = ['add', 'replace'] as const
+export type DesignPromptMode = (typeof DESIGN_PROMPT_MODES)[number]
+
+/**
+ * The prompts the person wrote in place of OpenPencil's; null keeps the built-in one. The Design
+ * prompt is plain Markdown, which adds to the built-in instructions or replaces them; the others
+ * are Knap templates (`src/app/ai/prompts/`).
+ */
+export interface PromptPreferences {
+  review: string | null
+  title: string | null
+  summary: string | null
+  design: { mode: DesignPromptMode; text: string }
+}
+
+export interface AppPreferences {
+  appearance: {
+    animations: AnimationPreference
+    accent: AccentPreference
+    interfaceScale: InterfaceScale
+    /** Whether a right-to-left language mirrors the interface; left-to-right languages ignore it. */
+    mirrorInterface: boolean
+    /** Read only on Linux: macOS and Windows always use the tab bar as the title bar. */
+    windowFrame: WindowFrame
+  }
+  chat: {
+    reasoningDisplay: ReasoningDisplay
+    maxAgentSteps: number
+    changePreviewSize: ChangePreviewSize
+    /** Whether the view follows our AI agents while they work. */
+    followAgents: boolean
+    /** Whether a conversation is compacted when its context window fills up. */
+    compactAutomatically: boolean
+    tokenUsage: TokenUsageDisplay
+    /** Whether an empty chat offers example requests. */
+    promptSuggestions: boolean
+  }
+  files: {
+    recentLimit: number
+    /** Whether a document opened from or saved to a .fig file writes its edits back to that file. */
+    autosave: boolean
+  }
+  tabs: {
+    /** How many document tabs other than the one in front keep their editor mounted. */
+    warmEditors: number
+  }
+  import: {
+    /** Inline SVG in imported HTML that draws an Iconify icon becomes that icon. */
+    nameIcons: boolean
+    /** The window size File → Open from URL… last laid a web page out in. */
+    webPageSize: WebPageSize
+    /** Whether the desktop app runs a web page's scripts before importing it. */
+    runPageScripts: boolean
+  }
+  version: 1
+  recovery: {
+    enabled: boolean
+  }
+  editing: {
+    snapping: SnappingPreferences
+    nudge: NudgeAmounts
+  }
+  navigation: {
+    zoomSpeed: ZoomSpeed
+    /** An overview of the page in the canvas's corner; View → Minimap. */
+    showMinimap: boolean
+  }
+  designCheck: DesignCheckPreferences
+  comments: CommentPreferences
+  toolbar: ToolbarLayout
+  /** Where the desktop toolbar floats over the canvas. */
+  toolbarDock: ToolbarDock
+  /** What the title above each frame and component shows: its marks and its buttons. */
+  frameHeader: FrameHeaderLayout
+  editor: {
+    /** A new person starts in `simple`; `src/app/editor/simple/first-run.ts` tells who is new. */
+    mode: EditorMode
+  }
+  onboarding: {
+    aiSetup: AISetupState
+    tour: TourState
+  }
+  notifications: NotificationPreferences
+  prompts: PromptPreferences
+}
+
+export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
+  appearance: {
+    animations: 'system',
+    accent: { ...DEFAULT_ACCENT },
+    interfaceScale: 100,
+    mirrorInterface: true,
+    windowFrame: 'compact'
+  },
+  chat: {
+    reasoningDisplay: 'collapsed',
+    maxAgentSteps: DEFAULT_AGENT_STEPS,
+    changePreviewSize: 'medium',
+    followAgents: true,
+    compactAutomatically: true,
+    tokenUsage: 'hover',
+    promptSuggestions: true
+  },
+  files: { recentLimit: DEFAULT_RECENT_FILES_LIMIT, autosave: false },
+  tabs: { warmEditors: DEFAULT_WARM_TABS },
+  import: { nameIcons: true, webPageSize: 'desktop', runPageScripts: true },
+  version: 1,
+  recovery: { enabled: true },
+  editing: {
+    snapping: { ...DEFAULT_SNAPPING_PREFERENCES },
+    nudge: defaultNudge
+  },
+  navigation: { zoomSpeed: 1, showMinimap: true },
+  designCheck: { showOnCanvas: false, preset: 'recommended', disabledRules: [] },
+  comments: {
+    showOnCanvas: true,
+    showResolved: false,
+    onlyPage: false,
+    onlyMine: false,
+    sort: 'newest'
+  },
+  toolbar: structuredClone(DEFAULT_TOOLBAR_LAYOUT),
+  toolbarDock: { ...DEFAULT_TOOLBAR_DOCK },
+  frameHeader: structuredClone(DEFAULT_FRAME_HEADER),
+  editor: { mode: 'full' },
+  onboarding: { aiSetup: 'pending', tour: 'pending' },
+  notifications: {
+    agentNeedsInput: true,
+    agentFinished: false,
+    agentFailed: false,
+    saveFailed: true
+  },
+  prompts: { review: null, title: null, summary: null, design: { mode: 'add', text: '' } }
+}
+
+const STORAGE_KEY = 'open-pencil:preferences:v1'
+/** An object whose fields each fall back to their default, and that is all defaults when absent. */
+function section<TEntries extends v.ObjectEntries>(entries: TEntries) {
+  const schema = v.object(entries)
+  return v.fallback(schema, () => v.parse(schema, {}))
+}
+
+const defaults = DEFAULT_APP_PREFERENCES
+const snapping = defaults.editing.snapping
+
+/** Stored preferences, read field by field so one bad value keeps the rest. */
+const appPreferencesSchema = section({
+  appearance: section({
+    interfaceScale: v.fallback(v.picklist(INTERFACE_SCALES), defaults.appearance.interfaceScale),
+    mirrorInterface: v.fallback(v.boolean(), defaults.appearance.mirrorInterface),
+    animations: v.fallback(v.picklist(ANIMATION_PREFERENCES), defaults.appearance.animations),
+    windowFrame: v.fallback(v.picklist(WINDOW_FRAMES), defaults.appearance.windowFrame),
+    accent: v.fallback(accentPreferenceSchema, () => ({ ...DEFAULT_ACCENT }))
+  }),
+  chat: section({
+    reasoningDisplay: v.fallback(v.picklist(REASONING_DISPLAYS), defaults.chat.reasoningDisplay),
+    maxAgentSteps: v.fallback(
+      v.pipe(v.unknown(), v.transform(resolveAgentStepLimit)),
+      defaults.chat.maxAgentSteps
+    ),
+    changePreviewSize: v.fallback(
+      v.picklist(CHANGE_PREVIEW_SIZES),
+      defaults.chat.changePreviewSize
+    ),
+    followAgents: v.fallback(v.boolean(), defaults.chat.followAgents),
+    compactAutomatically: v.fallback(v.boolean(), defaults.chat.compactAutomatically),
+    tokenUsage: v.fallback(v.picklist(TOKEN_USAGE_DISPLAYS), defaults.chat.tokenUsage),
+    promptSuggestions: v.fallback(v.boolean(), defaults.chat.promptSuggestions)
+  }),
+  files: section({
+    recentLimit: v.fallback(recentFilesLimitSchema, defaults.files.recentLimit),
+    autosave: v.fallback(v.boolean(), defaults.files.autosave)
+  }),
+  tabs: section({
+    warmEditors: v.fallback(warmTabsSchema, defaults.tabs.warmEditors)
+  }),
+  import: section({
+    nameIcons: v.fallback(v.boolean(), defaults.import.nameIcons),
+    webPageSize: v.fallback(v.picklist(WEB_PAGE_SIZES), defaults.import.webPageSize),
+    runPageScripts: v.fallback(v.boolean(), defaults.import.runPageScripts)
+  }),
+  version: v.fallback(v.literal(1), 1),
+  recovery: section({ enabled: v.fallback(v.boolean(), defaults.recovery.enabled) }),
+  editing: section({
+    snapping: section({
+      geometry: v.fallback(v.boolean(), snapping.geometry),
+      objects: v.fallback(v.boolean(), snapping.objects),
+      pixelGrid: v.fallback(v.boolean(), snapping.pixelGrid)
+    }),
+    nudge: nudgeSchema
+  }),
+  navigation: section({
+    zoomSpeed: v.fallback(v.picklist(ZOOM_SPEEDS), defaults.navigation.zoomSpeed),
+    showMinimap: v.fallback(v.boolean(), defaults.navigation.showMinimap)
+  }),
+  designCheck: section({
+    showOnCanvas: v.fallback(v.boolean(), defaults.designCheck.showOnCanvas),
+    preset: v.fallback(v.picklist(DESIGN_CHECK_PRESETS), defaults.designCheck.preset),
+    disabledRules: v.fallback(
+      v.pipe(
+        v.array(v.unknown()),
+        v.transform((rules) => uniq(rules.filter((rule) => typeof rule === 'string')))
+      ),
+      () => []
+    )
+  }),
+  comments: section({
+    showOnCanvas: v.fallback(v.boolean(), defaults.comments.showOnCanvas),
+    showResolved: v.fallback(v.boolean(), defaults.comments.showResolved),
+    onlyPage: v.fallback(v.boolean(), defaults.comments.onlyPage),
+    onlyMine: v.fallback(v.boolean(), defaults.comments.onlyMine),
+    sort: v.fallback(v.picklist(COMMENT_SORTS), defaults.comments.sort)
+  }),
+  toolbar: toolbarLayoutSchema,
+  toolbarDock: section({
+    side: v.fallback(v.picklist(TOOLBAR_SIDES), defaults.toolbarDock.side),
+    align: v.fallback(v.picklist(TOOLBAR_ALIGNS), defaults.toolbarDock.align)
+  }),
+  frameHeader: frameHeaderSchema,
+  editor: section({
+    mode: v.fallback(v.picklist(EDITOR_MODES), defaults.editor.mode)
+  }),
+  onboarding: section({
+    aiSetup: v.fallback(v.picklist(AI_SETUP_STATES), defaults.onboarding.aiSetup),
+    tour: v.fallback(v.picklist(TOUR_STATES), defaults.onboarding.tour)
+  }),
+  notifications: section({
+    agentNeedsInput: v.fallback(v.boolean(), defaults.notifications.agentNeedsInput),
+    agentFinished: v.fallback(v.boolean(), defaults.notifications.agentFinished),
+    agentFailed: v.fallback(v.boolean(), defaults.notifications.agentFailed),
+    saveFailed: v.fallback(v.boolean(), defaults.notifications.saveFailed)
+  }),
+  prompts: section({
+    review: v.fallback(v.nullable(v.string()), null),
+    title: v.fallback(v.nullable(v.string()), null),
+    summary: v.fallback(v.nullable(v.string()), null),
+    design: section({
+      mode: v.fallback(v.picklist(DESIGN_PROMPT_MODES), defaults.prompts.design.mode),
+      text: v.fallback(v.string(), defaults.prompts.design.text)
+    })
+  })
+})
+
+/** Reads stored preferences, keeping every valid field and defaulting the rest. */
+export function parseAppPreferences(value: unknown): AppPreferences {
+  return v.parse(appPreferencesSchema, value)
+}
+
+const storedPreferencesSchema = v.pipe(v.string(), v.parseJson(), appPreferencesSchema)
+
+/** Opens the preferences kept in `storage`, writing the starting ones there when it has none. */
+export function openAppPreferences(storage: Storage | undefined): Ref<AppPreferences> {
+  const mode = settleEditorMode(storage, STORAGE_KEY)
+  const starting = { ...structuredClone(DEFAULT_APP_PREFERENCES), editor: { mode } }
+  return useStorage<AppPreferences>(STORAGE_KEY, starting, storage, {
+    // Every read fills in what is missing, also of what a tab with an older version just stored.
+    serializer: {
+      read: (text) => v.parse(storedPreferencesSchema, text),
+      write: (preferences) => JSON.stringify(preferences)
+    }
+  })
+}
+
+export const appPreferences = openAppPreferences(
+  // oxlint-disable-next-line @open-pencil/runtime/no-direct-storage-access -- The first run is read before VueUse opens it.
+  'window' in globalThis ? window.localStorage : undefined
+)
+
+/**
+ * The preferences as stored, for updates to spread. Reading `appPreferences` wraps every section
+ * in a reactive proxy; spread into the next value, those would be stored too and make the
+ * preferences impossible to clone or save.
+ */
+function stored(): AppPreferences {
+  return toRaw(appPreferences.value)
+}
+
+export function updateAnimationPreference(animations: AnimationPreference): void {
+  appPreferences.value = {
+    ...stored(),
+    appearance: { ...stored().appearance, animations }
+  }
+}
+
+export function updateAccentPreference(accent: AccentPreference): void {
+  appPreferences.value = {
+    ...stored(),
+    appearance: { ...stored().appearance, accent }
+  }
+}
+
+export function updateRecoveryEnabled(enabled: boolean): void {
+  appPreferences.value = { ...stored(), recovery: { ...stored().recovery, enabled } }
+}
+
+export function updateFileAutosave(autosave: boolean): void {
+  appPreferences.value = { ...stored(), files: { ...stored().files, autosave } }
+}
+
+export function updateAISetupState(aiSetup: AISetupState): void {
+  appPreferences.value = { ...stored(), onboarding: { ...stored().onboarding, aiSetup } }
+}
+
+export function updateTourState(tour: TourState): void {
+  appPreferences.value = { ...stored(), onboarding: { ...stored().onboarding, tour } }
+}
+
+export function updateEditorMode(mode: EditorMode): void {
+  appPreferences.value = { ...stored(), editor: { ...stored().editor, mode } }
+}
+
+export function updateNotificationPreferences(changes: Partial<NotificationPreferences>): void {
+  appPreferences.value = {
+    ...stored(),
+    notifications: { ...stored().notifications, ...changes }
+  }
+}
+
+export function updateNavigationPreferences(changes: Partial<AppPreferences['navigation']>): void {
+  appPreferences.value = {
+    ...stored(),
+    navigation: { ...stored().navigation, ...changes }
+  }
+}
+
+export function updateImportPreferences(changes: Partial<AppPreferences['import']>): void {
+  appPreferences.value = { ...stored(), import: { ...stored().import, ...changes } }
+}
+
+export function updateNameImportedIcons(nameIcons: boolean): void {
+  updateImportPreferences({ nameIcons })
+}
+
+export function updateSnappingPreferences(changes: Partial<SnappingPreferences>): void {
+  appPreferences.value = {
+    ...stored(),
+    editing: {
+      ...stored().editing,
+      snapping: {
+        ...stored().editing.snapping,
+        ...changes
+      }
+    }
+  }
+}
+
+export function updateDesignCheckPreferences(changes: Partial<DesignCheckPreferences>): void {
+  appPreferences.value = {
+    ...stored(),
+    designCheck: { ...stored().designCheck, ...changes }
+  }
+}
+
+export function updateCommentPreferences(changes: Partial<CommentPreferences>): void {
+  appPreferences.value = {
+    ...stored(),
+    comments: { ...stored().comments, ...changes }
+  }
+}
+
+export function updateToolbarLayout(toolbar: ToolbarLayout): void {
+  appPreferences.value = { ...stored(), toolbar }
+}
+
+export function updateToolbarDock(changes: Partial<ToolbarDock>): void {
+  appPreferences.value = {
+    ...stored(),
+    toolbarDock: { ...stored().toolbarDock, ...changes }
+  }
+}
+
+export function updateFrameHeader(frameHeader: FrameHeaderLayout): void {
+  appPreferences.value = { ...stored(), frameHeader }
+}
+
+export function updateInterfaceScale(interfaceScale: InterfaceScale): void {
+  appPreferences.value = {
+    ...stored(),
+    appearance: { ...stored().appearance, interfaceScale }
+  }
+}
+
+export function updateMirrorInterface(mirrorInterface: boolean): void {
+  appPreferences.value = {
+    ...stored(),
+    appearance: { ...stored().appearance, mirrorInterface }
+  }
+}
+
+export function updateWindowFrame(windowFrame: WindowFrame): void {
+  appPreferences.value = {
+    ...stored(),
+    appearance: { ...stored().appearance, windowFrame }
+  }
+}
+
+export function updatePromptPreferences(changes: Partial<PromptPreferences>): void {
+  // Raw, so the stored value holds plain objects rather than reactive views of them.
+  const current = toRaw(appPreferences.value)
+  appPreferences.value = {
+    ...current,
+    prompts: { ...current.prompts, design: { ...current.prompts.design }, ...changes }
+  }
+}

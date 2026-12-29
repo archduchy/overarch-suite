@@ -1,0 +1,62 @@
+/* Overarch core: second tab row, toast, modal, chart bits. Colours come only from the page's variables.
+   Never set scrollbar-width / scrollbar-color here: in Chromium 121+ they switch off the ::-webkit-scrollbar styles. */
+.subrow{display:none;justify-content:flex-start;padding:0 16px 8px;margin:-2px 0 0}
+.subtabs{flex:0 1 auto;min-width:0}
+.subrow.on{display:flex}
+.subtabs{max-width:100%;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;border-radius:99px}
+.subtabs::-webkit-scrollbar{width:0;height:0}
+/* a second row wider than the window scrolls sideways, with the same edge fade as the main row (.tabs.ovf) */
+.subtabs.ovf{-webkit-mask-image:linear-gradient(90deg,transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(90deg,transparent,#000 22px,#000 calc(100% - 22px),transparent)}
+.subtabs button{white-space:nowrap;border-radius:99px;padding:3px 12px}
+#oagear.on{color:var(--blue);background:var(--fill)}
+#oagear[hidden]{display:none}
+
+/* text size (Settings): the page body and the reader; the full-bleed graph keeps 1 so its pointer maths stay exact */
+#main,#rbody{zoom:var(--oa-zoom,1)}body.gfull #main{zoom:1}
+
+/* toast */
+#oatoasts{position:fixed;right:16px;z-index:300;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.oatoast{pointer-events:auto;max-width:420px;padding:9px 14px;border-radius:12px;font-size:13px;background:var(--pop);color:var(--ink);
+ -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);border-left:3px solid var(--blue);
+ opacity:0;transform:translateY(-6px);transition:opacity .25s var(--ease),transform .25s var(--ease)}
+.oatoast.on{opacity:1;transform:none}
+.oatoast.oahasbtn{display:flex;align-items:center;gap:12px}.oatoast.oahasbtn .pbtn{flex:none}
+.oatoast.ok{border-left-color:var(--green)}.oatoast.warn{border-left-color:var(--orange)}.oatoast.error{border-left-color:var(--red)}
+
+/* modal and confirm */
+.oamodal{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+ display:flex;align-items:flex-start;justify-content:center;padding:9vh 20px 20px;overflow:auto}
+.oampanel{width:min(560px,100%);max-height:82vh;display:flex;flex-direction:column}
+.oampanel.wide{width:min(1000px,100%)}
+.oambody{overflow:auto;min-height:0}
+.oaq{margin:0 0 18px;font-size:14.5px;line-height:1.5;white-space:pre-wrap}
+.oabtns{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.pbtn.danger,:root:not(.light) .pbtn.danger{background:var(--red);color:#fff;box-shadow:none}
+/* light: a primary danger button deepens in red on hover, never to the primary blue */
+:root.light .pbtn.danger:hover{background:var(--red)}:root.light .pbtn.danger:hover:not(:disabled){background:color-mix(in srgb,var(--red) 88%,#000)}
+/* keyboard focus on a blue button: the ring lies outside it with a gap, a ring inside blue cannot be seen */
+:root:not(.bym) .pbtn.pri:not(#_):focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:2px}
+
+/* charts */
+.oachart .oahz{position:absolute;inset:0;display:flex}.oachart .oahz i{flex:1;min-width:0}
+.oachart .oahz i:hover{background:linear-gradient(90deg,transparent calc(50% - .5px),var(--line) calc(50% - .5px),var(--line) calc(50% + .5px),transparent calc(50% + .5px))}
+.oacols{display:flex;align-items:flex-end;gap:3px;margin-top:10px}
+.oacol{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end}.oacol span{display:block;width:100%;border-radius:4px 4px 2px 2px;min-height:0}
+.oacol:hover span{filter:brightness(1.2)}
+.oaheat{overflow-x:auto;padding-bottom:4px}.oaheat svg{display:block}.oaheat rect:hover{stroke:var(--ink);stroke-width:1}
+.oaax{fill:var(--mute);font-size:10px}
+.oastrip{display:flex;flex-wrap:wrap;gap:3px}
+.oacell{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:22px;padding:0 3px;border-radius:4px;font-size:10px;color:var(--ink);flex:0 0 auto}
+.oacell.clk{cursor:pointer}.oacell:hover{outline:1px solid var(--ink)}
+.oatip{position:fixed;transform:translate(-50%,-100%);z-index:320;display:none;pointer-events:none}
+.oatip b{color:var(--ink);font-weight:600}.oatip .sep{color:var(--mute);margin:0 6px}
+.oaent{margin-top:12px}
+.oa-verr{border:1px solid color-mix(in srgb,var(--red) 40%,transparent)}
+
+/* reader tools added by modules */
+.rbar .oatool{padding:5px 9px;display:inline-flex;align-items:center;gap:6px}.rbar .oatool svg{width:15px;height:15px}
+
+.oachart .oadots{position:absolute;inset:0;pointer-events:none}
+.oachart .oadot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px var(--card)}
+.oachart .oadot.hollow{background:var(--card);border:2px solid var(--c);box-sizing:border-box}
+.oamark{position:absolute;left:0;transform:translateY(-100%);max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.3;color:var(--mute);pointer-events:none;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--card) 72%,transparent)}

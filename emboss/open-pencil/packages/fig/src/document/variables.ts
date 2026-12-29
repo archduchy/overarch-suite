@@ -1,0 +1,375 @@
+import { sortBy } from 'es-toolkit/array'
+
+import type { GUID } from '@open-pencil/kiwi/fig'
+import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
+import type {
+  SceneGraph,
+  VariableFormula,
+  VariableType,
+  VariableValue
+} from '@open-pencil/scene-graph'
+import { appendAll } from '@open-pencil/std/arrays'
+
+import { extractPluginData } from '../node-change/plugin-data'
+import { visitVariableReferences } from '../node-change/variable/expression'
+import { readVariableMetadata } from '../node-change/variable/metadata'
+import {
+  readLibraryModeIds,
+  readModeAttribute,
+  readModeConditions,
+  readVariableToken,
+  withoutTokenPluginData
+} from '../node-change/variable/token'
+import {
+  keptExpression,
+  UnsupportedExpressionError,
+  variableValueFromKiwi
+} from '../node-change/variable/value/read'
+import { createResourceResolver } from './resource-reference'
+
+export interface UnsupportedVariableExpressionDiagnostic {
+  sourceId: string
+  modeId: string
+  reason: 'unsupported-variable-expression'
+}
+type ExpressionReporter = (diagnostic: UnsupportedVariableExpressionDiagnostic) => void
+
+function modeValues(
+  resource: NodeChange,
+  modes: readonly string[],
+  resolve: ReturnType<typeof createResourceResolver>,
+  onUnsupportedExpression?: ExpressionReporter
+): Record<string, VariableValue> {
+  const entries = resource.variableDataValues?.entries ?? []
+  if (!entries.length) throw new Error('Missing mode values')
+  const values: Record<string, VariableValue> = {}
+  for (const entry of entries) {
+    const modeId = guidToString(entry.modeID)
+    // A file can hold a value for a mode its collection no longer has; Figma ignores it. The record
+    // keeps the entry; the graph has no mode to hold it.
+    if (!modes.includes(modeId)) continue
+    let value: VariableValue
+    try {
+      value = variableValueFromKiwi(entry.variableData, resolve)
+      // Formulas compute colors, numbers, text and booleans; one held by a timing or an easing is
+      // kept as the file wrote it.
+      const type = resource.variableResolvedType
+      if (isFormula(value) && (type === 'TIMING' || type === 'EASING'))
+        throw new UnsupportedExpressionError(
+          `A formula cannot give ${resource.variableResolvedType}`
+        )
+    } catch (error) {
+      if (!(error instanceof UnsupportedExpressionError) || !onUnsupportedExpression) throw error
+      value = keptExpression(entry.variableData, resolve)
+      onUnsupportedExpression({
+        sourceId: resource.guid ? guidToString(resource.guid) : '',
+        modeId,
+        reason: 'unsupported-variable-expression'
+      })
+    }
+    if (isFormula(value) && value.type !== resource.variableResolvedType)
+      throw new Error(`Expression result type does not match ${resource.variableResolvedType}`)
+    values[modeId] = value
+  }
+  if (Object.keys(values).length === 0) throw new Error('Missing mode values')
+  return values
+}
+
+function isFormula(value: VariableValue): value is VariableFormula {
+  return typeof value === 'object' && 'expression' in value && value.expression === 'FORMULA'
+}
+
+type SavedMode = NonNullable<NodeChange['variableSetModes']>[number]
+
+/** Figma lists modes by `sortPosition`; modes without one follow, in saved order. */
+function modesInListedOrder(resource: NodeChange): SavedMode[] {
+  const modes = (resource.variableSetModes ?? []).filter(({ id }: { id?: GUID }) => id)
+  return sortBy(modes, [(mode) => !mode.sortPosition, (mode) => mode.sortPosition ?? ''])
+}
+
+export function defaultModesByCollection(records: readonly NodeChange[]): Map<string, string> {
+  const defaults = new Map<string, string>()
+  for (const record of records) {
+    if (record.type !== 'VARIABLE_SET' || !record.guid) {
+      continue
+    }
+    const first = modesInListedOrder(record).at(0)
+    if (first) {
+      defaults.set(guidToString(record.guid), guidToString(first.id))
+    }
+  }
+  return defaults
+}
+
+export interface DocumentVariables {
+  readonly defaultModes: ReadonlyMap<string, string>
+  readonly variableIdOf: (reference: NodeChange['variableSetID']) => string | undefined
+  collectionsReachedFrom(variableId: string): ReadonlySet<string>
+}
+
+interface VariableLinks {
+  readonly collection: string | undefined
+  readonly aliases: readonly string[]
+}
+
+function isVariableResource(record: NodeChange): boolean {
+  return record.type === 'VARIABLE' || record.type === 'VARIABLE_SET'
+}
+
+export function createDocumentVariables(
+  records: readonly NodeChange[],
+  whole: (record: NodeChange) => NodeChange = (record) => record
+): DocumentVariables {
+  const resources = records.filter(isVariableResource)
+  const resolve = createResourceResolver(resources)
+  const modesOf = collectionModeIds(resources, whole)
+  const variables = new Map<string, NodeChange>()
+  for (const resource of resources) {
+    if (resource.type === 'VARIABLE' && resource.guid) {
+      variables.set(guidToString(resource.guid), resource)
+    }
+  }
+  const links = new Map<string, VariableLinks | undefined>()
+  const linksOf = (id: string): VariableLinks | undefined => {
+    if (!links.has(id)) {
+      const header = variables.get(id)
+      links.set(id, header ? variableLinks(whole(header), resolve, modesOf) : undefined)
+    }
+    return links.get(id)
+  }
+  const reached = new Map<string, ReadonlySet<string>>()
+  let defaultModes: ReadonlyMap<string, string> | undefined
+  return {
+    get defaultModes() {
+      defaultModes ??= defaultModesByCollection(
+        resources.filter((resource) => resource.type === 'VARIABLE_SET').map(whole)
+      )
+      return defaultModes
+    },
+    variableIdOf: resolve,
+    collectionsReachedFrom(variableId) {
+      let collections = reached.get(variableId)
+      if (!collections) {
+        collections = collectionsThrough(variableId, linksOf)
+        reached.set(variableId, collections)
+      }
+      return collections
+    }
+  }
+}
+
+/** The modes of each collection record, by collection, read when first asked for. */
+export function collectionModeIds(
+  resources: readonly NodeChange[],
+  whole: (record: NodeChange) => NodeChange = (record) => record
+): (collectionId: string) => ReadonlySet<string> | undefined {
+  const records = new Map(
+    resources.flatMap((record) =>
+      record.type === 'VARIABLE_SET' && record.guid ? [[guidToString(record.guid), record]] : []
+    )
+  )
+  const modes = new Map<string, ReadonlySet<string>>()
+  return (collectionId) => {
+    const record = records.get(collectionId)
+    if (!record) return undefined
+    let ids = modes.get(collectionId)
+    if (!ids) {
+      ids = new Set(modesInListedOrder(whole(record)).map((mode) => guidToString(mode.id)))
+      modes.set(collectionId, ids)
+    }
+    return ids
+  }
+}
+
+/**
+ * The collection a variable record names: by its reference, or else as its parent. A key that
+ * names more than one collection, as OpenPencil 0.17 saved a library collection pasted twice,
+ * names the one whose modes the variable's values are for. Remove that case in 0.19.
+ */
+export function variableCollectionId(
+  variable: NodeChange,
+  resolve: ReturnType<typeof createResourceResolver>,
+  modesOf: (collectionId: string) => ReadonlySet<string> | undefined
+): string | undefined {
+  if (variable.variableSetID) {
+    const candidates = resolve.candidates(variable.variableSetID)
+    if (candidates.length < 2) return candidates[0]
+    const mode = variable.variableDataValues?.entries?.[0]?.modeID
+    const modeId = mode ? guidToString(mode) : undefined
+    return (
+      candidates.find((id) => modeId !== undefined && modesOf(id)?.has(modeId)) ?? candidates[0]
+    )
+  }
+  const parent = variable.parentIndex?.guid
+  return parent ? guidToString(parent) : undefined
+}
+
+function variableLinks(
+  variable: NodeChange,
+  resolve: ReturnType<typeof createResourceResolver>,
+  modesOf: (collectionId: string) => ReadonlySet<string> | undefined
+): VariableLinks {
+  const collection = variableCollectionId(variable, resolve, modesOf)
+  const aliases: string[] = []
+  for (const entry of variable.variableDataValues?.entries ?? []) {
+    visitVariableReferences(entry.variableData, (reference) => {
+      const alias = resolve(reference)
+      if (alias) {
+        aliases.push(alias)
+      }
+    })
+  }
+  return { collection: collection || undefined, aliases }
+}
+
+function collectionsThrough(
+  variableId: string,
+  linksOf: (id: string) => VariableLinks | undefined
+): ReadonlySet<string> {
+  const collections = new Set<string>()
+  const seen = new Set<string>()
+  const pending = [variableId]
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (seen.has(id)) {
+      continue
+    }
+    seen.add(id)
+    const links = linksOf(id)
+    if (links?.collection) {
+      collections.add(links.collection)
+    }
+    appendAll(pending, links?.aliases ?? [])
+  }
+  return collections
+}
+
+/** No invented values or fallback collections: unsupported resources remain explicit. */
+export interface VariableResourceReporters {
+  /** A record the reader cannot read, such as a variable whose collection is missing. */
+  onUnsupported?: (resource: NodeChange) => void
+  onUnsupportedExpression?: ExpressionReporter
+  /**
+   * A variable of a type OpenPencil does not model, such as PAINT. It is left out of the graph
+   * and the file keeps its record; without a reporter it refuses the file like any other.
+   */
+  onUnsupportedType?: (resource: NodeChange) => void
+}
+
+export function materializeVariableResources(
+  graph: SceneGraph,
+  resources: readonly NodeChange[],
+  { onUnsupported, onUnsupportedExpression, onUnsupportedType }: VariableResourceReporters = {}
+): void {
+  const report = (resource: NodeChange, reason: string): void => {
+    if (!onUnsupported) throw new Error(`Unsupported document resource ${resource.type}: ${reason}`)
+    onUnsupported(structuredClone(resource))
+  }
+  for (const resource of resources) {
+    if (resource.type !== 'VARIABLE_SET') continue
+    const modes = modesInListedOrder(resource)
+    if (!resource.guid || modes.length === 0) {
+      report(resource, 'missing collection identity or modes')
+      continue
+    }
+    const pluginData = withoutTokenPluginData(extractPluginData(resource))
+    const conditions = readModeConditions(resource)
+    const sources = readLibraryModeIds(resource)
+    graph.addCollection({
+      id: guidToString(resource.guid),
+      name: resource.name ?? 'Variables',
+      modes: modes.map((mode) => {
+        const modeId = guidToString(mode.id)
+        return {
+          modeId,
+          name: mode.name,
+          condition: conditions[modeId],
+          libraryModeId: sources[modeId],
+          ...(mode.sortPosition ? { sortPosition: mode.sortPosition } : {})
+        }
+      }),
+      defaultModeId: guidToString(modes[0].id),
+      variableIds: [],
+      modeAttribute: readModeAttribute(resource),
+      pluginData: pluginData.length > 0 ? pluginData : undefined,
+      key: typeof resource.key === 'string' ? resource.key : undefined,
+      version: typeof resource.version === 'string' ? resource.version : undefined,
+      ...(resource.isSoftDeleted ? { deleted: true } : {})
+    })
+  }
+  addVariables(graph, resources, { report, onUnsupportedExpression, onUnsupportedType })
+}
+
+const MODELED_VARIABLE_TYPES = new Set<string>([
+  'COLOR',
+  'BOOLEAN',
+  'STRING',
+  'FLOAT',
+  'EASING',
+  'TIMING'
+] satisfies VariableType[])
+
+/** Whether OpenPencil models variables of this type; one it does not, such as PAINT, is not read. */
+export function isModeledVariableType(
+  type: NodeChange['variableResolvedType']
+): type is VariableType {
+  return type !== undefined && MODELED_VARIABLE_TYPES.has(type)
+}
+
+function addVariables(
+  graph: SceneGraph,
+  resources: readonly NodeChange[],
+  {
+    report,
+    onUnsupportedExpression,
+    onUnsupportedType
+  }: {
+    report: (resource: NodeChange, reason: string) => void
+    onUnsupportedExpression?: ExpressionReporter
+    onUnsupportedType?: (resource: NodeChange) => void
+  }
+): void {
+  const resolve = createResourceResolver(resources)
+  const modesOf = collectionModeIds(resources)
+  for (const resource of resources) {
+    if (resource.type !== 'VARIABLE') continue
+    const type = resource.variableResolvedType
+    if (!isModeledVariableType(type)) {
+      if (onUnsupportedType) onUnsupportedType(structuredClone(resource))
+      else report(resource, `unsupported type ${String(type)}`)
+      continue
+    }
+    const collectionId = variableCollectionId(resource, resolve, modesOf)
+    const collection = collectionId && graph.variableCollections.get(collectionId)
+    if (!resource.guid || !collection || !collectionId) {
+      report(resource, 'unresolved collection or identity')
+      continue
+    }
+    const valuesByMode: Record<string, VariableValue> = {}
+    try {
+      Object.assign(
+        valuesByMode,
+        modeValues(
+          resource,
+          collection.modes.map((mode) => mode.modeId),
+          resolve,
+          onUnsupportedExpression
+        )
+      )
+    } catch (error) {
+      report(resource, error instanceof Error ? error.message : 'Invalid mode value')
+      continue
+    }
+    const metadata = readVariableMetadata(resource)
+    graph.addVariable({
+      id: guidToString(resource.guid),
+      name: resource.name ?? 'Variable',
+      type,
+      collectionId,
+      valuesByMode,
+      ...metadata,
+      ...readVariableToken(resource, valuesByMode),
+      ...(resource.isSoftDeleted || collection.deleted ? { deleted: true } : {})
+    })
+  }
+}

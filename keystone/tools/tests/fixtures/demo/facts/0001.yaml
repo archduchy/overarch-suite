@@ -1,0 +1,17 @@
+chapter: 1
+title: The Gate
+pov: lin-feng
+date: Year 1, Spring, Day 1
+day: 1
+location: lin-village
+summary: >
+  Lin Feng finds a warm jade pendant in the riverbank. The beggar Old Wu tells him to hide it.
+present: [lin-feng, old-wu]
+new: [lin-feng, old-wu, jade-pendant]
+facts:
+  - {id: jade-pendant, text: Green and cracked; warm to the touch}
+bonds:
+  - {a: lin-feng, b: old-wu, kind: confidence, text: Old Wu warns him to keep the pendant hidden}
+threads:
+  open:
+    - {id: pendant-secret, title: What is the jade pendant?, kind: mystery, due: [3, 6], about: [lin-feng]}

@@ -1,0 +1,13 @@
+{
+  "about": {
+    "label": "About Emboss"
+  },
+  "settings": {
+    "label": "Settings…",
+    "accelerator": "CmdOrCtrl+,"
+  },
+  "quit": {
+    "label": "Quit Emboss",
+    "accelerator": "CmdOrCtrl+Q"
+  }
+}
