@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 'Details left out.'
 import base64
+import copy
 import json
 import os
 import re
@@ -244,7 +245,8 @@ Answer in `.pixelhub/answers.md`, one line per note; only the owner closes a not
     if d["drops"]:
         head += "\n## Drawings dropped in the app\nMeasured only (shape, background, copies). Look at each one before you use it, then close or redo its card.\n"
         head += "".join(f"- {x['t']} `{x['name']}` ({x['card']}): {'filed in source/' if x['ok'] else 'sent back to source/rejected/'}"
-                        f"{', although the check said no' if x.get('forced') else ''}{'. ' + x['text'] if x['text'] else ''}\n" for x in d["drops"][-20:][::-1])
+                        f"{', although the check said no' if x.get('forced') else ''}"
+                        f"{', PASTED, NOT EXACT: its pixels may differ from the saved picture, so do not measure or cut from it before the owner gives the file' if x.get('pasted') else ''}{'. ' + x['text'] if x['text'] else ''}\n" for x in d["drops"][-20:][::-1])
     return head + "\n" + ("\n\n".join(anim_text(root, d, k, ans, rs) for k in keys) or "Nothing marked and no open notes.") + "\n"
 
 
@@ -402,6 +404,15 @@ def mark(root, d, b):
     (d["seen"] or {}).update({akey(a): a["v"]} if v == a["v"] else {})
 
 
+def marks(root, d, b):
+    """One mark for several animations: all of them or none (an error on the way saves nothing)."""
+    its = b.get("items")
+    if not isinstance(its, list) or not 0 < len(its) <= 500 or not all(isinstance(i, dict) for i in its):
+        raise ValueError("nothing chosen")
+    for i in its:
+        mark(root, d, {"anim": i.get("anim"), "v": i.get("v"), "mark": b.get("mark")})
+
+
 def seen(root, d, b):
     d["seen"] = d["seen"] or {}
     for k in (b.get("anims") if isinstance(b.get("anims"), list) else [b.get("anim")])[:500]:
@@ -498,7 +509,82 @@ def save_png(root, hub, b):
     return {"file": p.name, "folder": "exports"}
 
 
-CHANGES = {"note.add": note_add, "note.set": note_set, "note.del": note_del, "mark": mark, "seen": seen, "flag": flag}
+# ---------------------------------------------------------------- taking back (Ctrl+Z): marks, notes, pictures put on a request
+UNDO = {}                                            # str(root) -> the last steps, oldest first; gone when Easel is closed
+UNDO_KEEP = 20
+UNDOABLE = ("mark", "marks", "note.set", "note.del")
+
+
+def remember(root, step):
+    UNDO[str(root)] = UNDO.get(str(root), [])[-(UNDO_KEEP - 1):] + [step]
+
+
+def _step(root, path, old, d):
+    """What one change made different, exactly: enough to put it back, and to see whether something else touched it since."""
+    its, seen = [], []
+    for k in {**old["marks"], **d["marks"]}:
+        p, q = old["marks"].get(k) or {}, d["marks"].get(k) or {}
+        its += [{"mark": (k, v), "was": p.get(v), "now": q.get(v), "had": k in old["marks"]} for v in {**p, **q} if p.get(v) != q.get(v)]
+        a, c = (old["seen"] or {}).get(k), (d["seen"] or {}).get(k)
+        if a != c:
+            seen.append((k, a, c))
+    now_, ans = {n["id"]: n for n in d["notes"]}, answers(root)
+    its += [{"note": n["id"], "was": n, "now": now_.get(n["id"]), "ans": ans.get(n["id"])} for n in old["notes"] if now_.get(n["id"]) != n]
+    if not its:
+        return None
+    names = {akey(a): a["name"] for a in LAST.get(str(root)) or []}
+    if path in ("mark", "marks"):
+        i = its[0]
+        say = lambda e: e["mark"] if e else "no mark"
+        what = f"{names.get(i['mark'][0], i['mark'][0])}: {say(i['was'])} again, not {say(i['now'])}" if len(its) == 1 else f"The marks of {len(its)} animations are as before"
+    else:
+        n = its[0]["was"]
+        what = f"Note {n['id']} of {names.get(n['anim'], n['anim'])} is {'back' if path == 'note.del' else n['status'] + ' again'}"
+    return copy.deepcopy({"what": what, "items": its, "seen": seen, "log": d["log"][len(old["log"]):]})
+
+
+def undo(root, hub, d):
+    """Take the last step back, all of it or nothing: when a session or another window changed the same thing since, it says so
+    and changes nothing."""
+    steps = UNDO.get(str(root)) or []
+    if not steps:
+        return {"none": True}
+    s = steps.pop()
+    if "drop" in s:
+        _extra().drop_undo(root, hub, d, s["drop"])
+        return {"undone": s["what"], "files": True}
+    ans, notes = answers(root), {n["id"]: n for n in d["notes"]}
+    for i in s["items"]:
+        if "mark" in i:
+            if (d["marks"].get(i["mark"][0]) or {}).get(i["mark"][1]) != i["now"]:
+                raise ValueError("That mark was changed since, so nothing was taken back.")
+        elif notes.get(i["note"]) != i["now"] or ans.get(i["note"]) != i["ans"]:
+            raise ValueError(f"Note {i['note']} was changed since, so nothing was taken back.")
+    for i in s["items"]:
+        if "mark" in i:
+            k, v = i["mark"]
+            ms = d["marks"].setdefault(k, {})
+            if i["was"]:
+                ms[v] = i["was"]
+            else:
+                ms.pop(v, None)
+            if not ms and not i["had"]:
+                del d["marks"][k]
+        else:
+            num = lambda n: int(n["id"][1:])
+            d["notes"] = sorted([n for n in d["notes"] if n["id"] != i["note"]] + [i["was"]], key=num)
+    for k, was, was_now in s["seen"]:
+        if (d["seen"] or {}).get(k) == was_now:
+            d["seen"] = {**(d["seen"] or {}), k: was}
+            if was is None:
+                del d["seen"][k]
+    for e in s["log"]:
+        if e in d["log"]:
+            d["log"].remove(e)
+    return {"undone": s["what"]}
+
+
+CHANGES = {"note.add": note_add, "note.set": note_set, "note.del": note_del, "mark": mark, "marks": marks, "seen": seen, "flag": flag}
 ASKS = {"info": info, "png": save_png}
 
 
@@ -512,8 +598,19 @@ def handle(path, body, root, hub):
         if path in changes:
             with LOCK(root):
                 d = load(root)
+                old = copy.deepcopy(d) if path in UNDOABLE else None
                 r = changes[path](root, d, body) or {}
                 save(root, d)
+                step = old and _step(root, path, old, d)
+                if step:
+                    remember(root, step)
+                return 200, {"ok": True, **r, "more": public(root, d)}
+        if path == "undo":
+            with LOCK(root):
+                d = load(root)
+                r = undo(root, hub, d)
+                if not r.get("none"):
+                    save(root, d)
                 return 200, {"ok": True, **r, "more": public(root, d)}
         if path == "copy-feedback":
             with LOCK(root):

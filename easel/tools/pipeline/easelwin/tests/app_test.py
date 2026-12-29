@@ -11,6 +11,8 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.request
 from ctypes import wintypes as W
 from pathlib import Path
 
@@ -164,6 +166,26 @@ def first(t):
     t.app.open_link = real
     t.check("a file's link goes to the owner's own browser, the window stays", len(got) == 1 and got[0].get("url") == href and "/f/" in href and t.js("window.stay") == 1, [got, href])
     t.check("but only after a real press", real({"url": href, "gesture": False}) is False and real({"url": href, "gesture": True}) is True)
+    # the server's pass
+    port, secret = t.app.url.rsplit(":", 1)[1].strip("/"), t.app.secret
+
+    def get(path, **head):
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=head), timeout=10) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    t.check("another program without the pass gets nothing", len(secret) >= 40 and get("/api/state", **{"X-Hub": "1"})[0] == 403 and get(href.split(port, 1)[1])[0] == 403
+            and json.loads(get("/api/hello")[1]) == {"hub": "pixelhub"}, [get("/api/state", **{"X-Hub": "1"})[0], get("/api/hello")])
+    mine = t.app.outside(href)
+    t.check("the file that was clicked opens in the owner's browser all the same", get(mine.split(port, 1)[1])[0] == 200 and secret not in mine, mine.replace(secret, "PASS"))
+    seen = t.js("[location.href,document.title,document.cookie,document.documentElement.outerHTML,JSON.stringify({...localStorage}),String(history.length)]")
+    t.check("the pass is in no address, title or page text", not any(secret in x for x in seen) and seen[0] == t.app.url and seen[2] == "" and seen[5] == "1", [seen[0], seen[1], seen[2], seen[5]])
+    line = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={os.getpid()} or ProcessId={os.getpid()}').CommandLine"],
+                          capture_output=True, text=True, creationflags=0x08000000).stdout
+    t.check("nor in a program's arguments", len(line) > 20 and secret not in line, len(line))
+    log = t.root / ".pixelhub" / "app.log"
+    t.check("nor in the log", not log.exists() or secret not in log.read_text(encoding="utf-8", errors="replace"))
     # what 1.2.4 left behind
     p = t.app.place()
     t.check("the window's place is taken over", p and list(p["rect"]) == [100, 80, 1200, 780], p)
@@ -297,8 +319,10 @@ def check(name, ok, more=""):
 
 
 def start(part, root, port):
+    own = Path(root).parent / "local"
+    own.mkdir(exist_ok=True)
     return subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "--child", part, str(root), str(port)], text=True, encoding="utf-8",
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "EASEL_PORT": str(port)}, creationflags=0x08000000)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "EASEL_PORT": str(port), "LOCALAPPDATA": str(own)}, creationflags=0x08000000)
 
 
 def end(p, part, limit=150):

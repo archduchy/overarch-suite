@@ -3,9 +3,11 @@
 import argparse
 import fnmatch
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,7 @@ PING = {"last": time.time(), "bye": 0.0, "ok": 0, "said": False}    # said: the 
 VERSION_FILES = []                                   # extra project-relative code files a launcher adds to a version
 VER = {"on": False, "id": None, "fallback": ""}      # on: versions are kept; id: this start's; fallback: date, if one runs
 SECOND_WAIT = 60                                     # app mode: seconds a second start waits for the first one's window (its end can take 51: shellwin's limits)
+PASS = {"now": ""}                                 # app mode: this start's random pass; the window's page and a second start have it
 DRAW_WAIT = 0                                        # app mode: seconds for the page to draw before the window closes
 BETA = None                                          # the beta build's marker (beta-build.json); the launcher sets it
 BACKUP_ITEMS = None                                  # what the daily backup zips (globs); None: pixelver.BACKUP_ITEMS
@@ -1226,8 +1229,8 @@ Retry { [System.Windows.Forms.Clipboard]::SetText($t) }
 '''
 
 
-def _clipboard(fmt, data):
-    """Put one format on the clipboard directly. Raises OSError when another program keeps it open."""
+def _clipboard(*items):
+    """Put something on the clipboard directly, as one or more (format, bytes). Raises OSError when another program keeps it open."""
     import ctypes
     from ctypes import wintypes as W
     u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1236,13 +1239,16 @@ def _clipboard(fmt, data):
                          (u.OpenClipboard, [W.HWND], W.BOOL), (u.EmptyClipboard, [], W.BOOL), (u.CloseClipboard, [], W.BOOL),
                          (u.SetClipboardData, [W.UINT, W.HANDLE], W.HANDLE)):
         f.argtypes, f.restype = args, res
-    mem = k.GlobalAlloc(0x0002, len(data))           # GMEM_MOVEABLE; Windows owns it once it is on the clipboard
-    at = k.GlobalLock(mem) if mem else None
-    if not at:
-        raise ctypes.WinError(ctypes.get_last_error())
-    ctypes.memmove(at, data, len(data))
-    k.GlobalUnlock(mem)
+    mems = []
     try:
+        for fmt, data in items:
+            mem = k.GlobalAlloc(0x0002, len(data))   # GMEM_MOVEABLE; Windows owns it once it is on the clipboard
+            at = k.GlobalLock(mem) if mem else None
+            if not at:
+                raise ctypes.WinError(ctypes.get_last_error())
+            mems.append((fmt, mem))
+            ctypes.memmove(at, data, len(data))
+            k.GlobalUnlock(mem)
         for i in range(30):                          # a clipboard manager may hold it for a moment
             if u.OpenClipboard(None):
                 break
@@ -1250,28 +1256,53 @@ def _clipboard(fmt, data):
         else:
             raise OSError("another program is using the clipboard")
         try:
-            if not u.EmptyClipboard() or not u.SetClipboardData(fmt, mem):
+            if not u.EmptyClipboard():
                 raise ctypes.WinError(ctypes.get_last_error())
-            mem = None
+            while mems:
+                if not u.SetClipboardData(*mems[0]):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                mems.pop(0)
         finally:
             u.CloseClipboard()
     finally:
-        if mem:
+        for _, mem in mems:
             k.GlobalFree(mem)
 
 
 def copy_text(text):
     try:
-        _clipboard(13, text.encode("utf-16-le", "surrogatepass") + b"\0\0")                 # CF_UNICODETEXT
+        _clipboard((13, text.encode("utf-16-le", "surrogatepass") + b"\0\0"))               # CF_UNICODETEXT
     except Exception:
         _powershell(PS_TEXT, text)
+
+
+def picture_formats(im):
+    """An RGBA picture as (PNG, CF_DIBV5): every pixel as it is, with what is clear, in both. Browsers, chats and painting
+    programs read the PNG; older programs the other one."""
+    import io
+    import struct
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    w, h = im.size
+    head = struct.pack("<IiiHHIIiiII4I4s36s3I4I", 124, w, h, 1, 32, 3, w * h * 4, 2835, 2835, 0, 0,          # BI_BITFIELDS, bottom row first
+                       0xFF0000, 0xFF00, 0xFF, 0xFF000000, b"BGRs", b"", 0, 0, 0, 4, 0, 0, 0)
+    return out.getvalue(), head + im.tobytes("raw", "BGRA", 0, -1)
+
+
+def copy_picture(im):
+    """A picture on the clipboard as a picture, not as a file."""
+    import ctypes
+    u = ctypes.WinDLL("user32")
+    u.RegisterClipboardFormatW.argtypes, u.RegisterClipboardFormatW.restype = [ctypes.c_wchar_p], ctypes.c_uint
+    png, dib = picture_formats(im)
+    _clipboard((u.RegisterClipboardFormatW("PNG"), png), (17, dib))                          # CF_DIBV5
 
 
 def copy_files(paths):
     import struct
     names = "".join(str(p) + "\0" for p in paths) + "\0"
     try:
-        _clipboard(15, struct.pack("<IiiII", 20, 0, 0, 0, 1) + names.encode("utf-16-le"))    # CF_HDROP, a DROPFILES
+        _clipboard((15, struct.pack("<IiiII", 20, 0, 0, 0, 1) + names.encode("utf-16-le")))  # CF_HDROP, a DROPFILES
     except Exception:
         _powershell(PS_FILES, "\n".join(str(p) for p in paths))
 
@@ -1424,7 +1455,7 @@ input[type=search]{-webkit-appearance:none;appearance:none}input[type=search]::-
 input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;cursor:pointer;background:var(--ic-clear) center/contain no-repeat}
 .scroller{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;outline:0}
 .shell{max-width:1560px;margin:0 auto;padding:54.2px 28px 170px}
-.view{display:none}.view.on{display:block}
+.view{display:none}.view.on{display:block}.view .card.late{display:none}   /* late: far below the window, drawn when the change of screen is over */
 .titlerow{position:relative;display:flex;align-items:center;gap:14px;margin:6px 0 18px;flex-wrap:wrap}
 .titlerow h1{font:700 34px/1.1 var(--disp);letter-spacing:-.022em;margin:0 4px 0 0}
 .titlerow>.iconbtn{-webkit-backdrop-filter:none;backdrop-filter:none}   /* nothing behind it to blur */
@@ -1648,6 +1679,9 @@ const ICONS={play:["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458
  more:["M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0", "M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0", "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"],
  plus:["M5 12h14m-7-7v14"],
  minus:["M5 12h14"],
+ left:["m12 19l-7-7l7-7m7 7H5"],
+ right:["M5 12h14m-7-7l7 7l-7 7"],
+ both:["m18 8l4 4l-4 4", "M2 12h20", "m6 8l-4 4l4 4"],
  check:["M20 6L9 17l-5-5"]},
  ic=(n,cls)=>`<svg class="ic${cls?' '+cls:''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n].map(d=>`<path d="${d}"/>`).join('')}</svg>`,
  PLAYSVG=ic('play','fill'),PAUSESVG=ic('pause','fill'),CHEV=ic('updown');   /* CHEV: the arrow of a control that opens a menu; folding uses --ic-plus and --ic-minus */
@@ -1746,10 +1780,11 @@ function radOf(inn,k){const a=RAD*k;return[inn.l||inn.t?a:RAD,inn.r||inn.t?a:RAD
 const innerOf=(u,U)=>({l:u.left>U.left+.5,t:u.top>U.top+.5,r:u.left+u.width<U.left+U.width-.5,b:u.top+u.height<U.top+U.height-.5});
 const ALLR=[RAD,RAD,RAD,RAD],P2=[0,1],PN=[...new Set([0,.1,.2,.3,.4,.5,JOIN,.6,.7,.8,LEAVEJ,.9,1])].sort((a,b)=>a-b);
 function morph(change,o){o=o||{};
- if(off()){stopMorph();change();return}
+ if(off()){stopMorph();lateNow();change();return}
  const sc=$('#scroller'),before=o.from||pieces(),lb=o.from?[]:loose(),h0=document.querySelector('.view.on h1'),t0=h0&&!o.from?h0.textContent:null;
  for(const x of lb)x.c=x.el.cloneNode(true);
- stopMorph();
+ if(o.screen&&!LATE.length){const v=$('.view.on');if(v)VH[v.id]=v.offsetHeight}
+ stopMorph();lateNow();
  change();
  const after=pieces(),la=loose(),S=sc.getBoundingClientRect(),D=o.duration||T.warp;
  /* old shapes as they were seen: cut to the scrolling area (the shapes layer is), so nothing jumps at the click */
@@ -1840,7 +1875,20 @@ function morph(change,o){o=o||{};
  if(HOLD)m.anims.forEach(a=>{a.pause();a.currentTime=Math.min(HOLD,D-1)});
  m.wd=setTimeout(()=>{if(MO===m&&!HOLD)stopMorph()},D+600);   /* a watchdog: nothing is left running */
  Promise.all(m.anims.map(a=>a.finished)).then(()=>{if(MO===m)stopMorph()},()=>{})}
-$('#scroller').addEventListener('scroll',()=>{if(MO&&Math.abs($('#scroller').scrollTop-MO.st)>1)stopMorph()},{passive:true});
+$('#scroller').addEventListener('scroll',()=>{const t=$('#scroller').scrollTop;if(MO&&Math.abs(t-MO.st)>1)stopMorph();if(LATE.length&&!MO&&t>1)lateFit(lateNow())},{passive:true});
+/* A screen that opens lays out only the cards that can be seen; those far below follow in small groups when the change is over, or at once with
+   the first turn of the wheel or key. Laying out all of them took longer than the click may take before something moves. */
+const LATEN=8,VH={};let LATE=[],LTW=0,LVW=null;
+const lateFit=L=>{if(L.length)fitCards(L)};
+function lateNow(n){clearTimeout(LTW);LTW=0;const L=LATE.splice(0,n||LATE.length);L.forEach(c=>c.classList.remove('late'));if(!LATE.length&&LVW){LVW.style.minHeight='';LVW=null}return L}
+function lateNext(){LTW=0;if(MO){LTW=setTimeout(lateNext,40);return}lateFit(lateNow(LATEN));if(LATE.length)LTW=setTimeout(lateNext,16)}
+/* the view that opens: how many cards are needed until one starts below the reach of the change (then every row above it is whole) */
+function lateSet(vw){const L=[...vw.querySelectorAll('.card.anim')];if(L.length<=LATEN||off())return;
+ let n=LATEN;for(const c of L.slice(n))c.classList.add('late');$('#scroller').scrollTop=0;   /* only now: it lays the page out */
+ const end=$('#scroller').getBoundingClientRect().bottom+TRAVEL;
+ while(n<L.length&&L[n-1].getBoundingClientRect().top<=end){for(const c of L.slice(n,n+LATEN))c.classList.remove('late');n+=LATEN}
+ LATE=L.slice(n);if(!LATE.length)return;LVW=vw;if(VH[vw.id])vw.style.minHeight=VH[vw.id]+'px';LTW=setTimeout(lateNext,40)}   /* its height of the last time: the scrollbar keeps its length */
+for(const t of['wheel','keydown'])addEventListener(t,()=>{if(LATE.length)lateFit(lateNow())},{passive:true,capture:true});
 
 /* one line of plain text ("Not saved: the reason"), as in Keystone; a second line only for a second piece of information,
    mostly what to do next: toast('Copied',['Press Ctrl+V.'],'ok') */
@@ -1888,7 +1936,7 @@ function placeMenu(m,btn){const r=btn.getBoundingClientRect(),vw=innerWidth,vh=i
  m.style.minWidth=px(Math.min(Math.max(r.width,160),vw-2*pad));m.style.maxWidth=px(Math.min(460,vw-2*pad));
  const full=m.scrollHeight,below=vh-r.bottom-pad-4,above=r.top-pad-4,up=full>below&&above>below,mh=Math.max(80,up?above:below);
  m.style.maxHeight=px(mh);const w=m.offsetWidth,hh=Math.min(full,mh);
- m.style.left=px(clampv(r.left+r.width/2-w/2,pad,Math.max(pad,vw-w-pad)));m.style.top=px(up?Math.max(pad,r.top-4-hh):r.bottom+4)}
+ m.style.left=px(clampv(btn._spot?r.left:r.left+r.width/2-w/2,pad,Math.max(pad,vw-w-pad)));m.style.top=px(up?Math.max(pad,r.top-4-hh):r.bottom+4)}
 function showMenu(m,btn,close){m._btn=btn;document.body.append(m);btn.setAttribute('aria-expanded',true);placeMenu(m,btn);menuKeys(m,btn,close);openOut(m,rectOf(btn))}
 function dropMenu(m,quiet){if(quiet!==true)foldInto(m,rectOf(m._btn));if(m._end)m._end();m.remove();if(m._btn)m._btn.setAttribute('aria-expanded',false)}
 /* the page's own style sheet for a closed dialog's copy, which lives in a shadow root (nothing in the page finds it) */
@@ -1965,14 +2013,14 @@ let view=store.get('view','reqs'),zoom=+store.get('zoom','2')||2,rf=store.get('f
 let ch=store.get('char',''),ra=store.get('anim','');   /* the character shown ('' = all) and the picked animation tab of the requests */
 /* the refresh button and the time of the last read stand in the title row of the view that is open */
 function headTools(v){const t=v==='set'?null:$('#v-'+v+' .titlerow');if(!t)return;const h1=t.querySelector('h1:not(.oa-ghost)'),c=t.querySelector('.cmp:not(#upd)');if($('#refresh').previousElementSibling!==h1)h1.after($('#refresh'));c.after($('#upd'))}
-function showView(v){view=v;store.set('view',v);document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));headTools(v);fitCards();$('#scroller').scrollTop=0;subShow();
+function showView(v,all){view=v;store.set('view',v);document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));headTools(v);if(!all)lateSet($('#v-'+v));$('#scroller').scrollTop=0;fitCards();subShow();
  for(const s of document.querySelectorAll('.view.on .seg2'))lens(s,s.querySelector('button.on'))}
-function setView(v,first){closePick();if(!first&&v===view){$('#scroller').scrollTo({top:0,behavior:off()?'auto':'smooth'});return}
+function setView(v,first){closePick();if(MORE.chosen)MORE.chosen(v);if(!first&&v===view){$('#scroller').scrollTo({top:0,behavior:off()?'auto':'smooth'});return}
  const tb=$(`#tabs button[data-v="${v}"]`),g=$('#oagear'),was=view==='set';
  if(!tb)$('#tabs').querySelectorAll('button').forEach(b=>{b.classList.remove('on');b.setAttribute('aria-pressed',false)});
  lens($('#tabs'),tb,!first);g.classList.toggle('on',v==='set');g.setAttribute('aria-pressed',v==='set');
  if(!first&&(v==='set'||was)&&!off())run(g.firstElementChild,[{rotate:v==='set'?'-90deg':'90deg'},{rotate:'0deg'}]);   /* the gear turns in and out */
- if(first)showView(v);else morph(()=>showView(v),{screen:true})}
+ if(first)showView(v,true);else morph(()=>showView(v),{screen:true})}
 $('#oagear').onclick=()=>setView('set');
 /* Overarch's save(): the server checks and stores the values (.pixelhub/settings.json), the page applies what it returns */
 async function saveSet(values,quiet){try{const r=await api('/api/settings.set',{values});applySettings(r.settings);if(!quiet)toast('Saved','','ok');return r.settings}
@@ -2122,7 +2170,7 @@ function ctlRow(){const b=(a,t,x)=>h('button',{type:'button','data-act':a,title:
   b('back','One frame back',icon('back')),b('fwd','One frame forward',icon('next')),h('span',{class:'rd'}))}
 /* The chosen zoom always applies: the media is native size x zoom on every card. A card grows with its media up to the full width of the
    cards area (CSS: max-width 100%); beyond that the stage scrolls sideways inside the card (drag to pan, Shift+wheel). `pan` marks a stage that does. */
-const fitCards=box=>{const gs=[...(box||document).querySelectorAll(box?'.stage':'.view.on .stage')];gs.forEach(g=>g.classList.remove('snug'));const over=gs.map(g=>g.scrollWidth-g.clientWidth);gs.forEach((g,i)=>{g.classList.toggle('pan',over[i]>4);g.classList.toggle('snug',over[i]>0&&over[i]<=4)})};   /* all reads, then all writes. snug: 1 to 4 px too wide, the side padding gives way instead of a scrollbar */   /* all reads, then all writes */
+const fitCards=box=>{const gs=Array.isArray(box)?box.flatMap(c=>[...c.querySelectorAll('.stage')]):[...(box||document).querySelectorAll(box?'.stage':'.view.on .card:not(.late) .stage')].map(g=>[g,`${g.clientWidth} ${g.firstElementChild?g.firstElementChild.offsetWidth:0} ${zoom}`]).filter(([g,k])=>{const same=g._fit===k;g._fit=k;return!same||box&&!Array.isArray(box)}).map(x=>x[0]);gs.forEach(g=>g.classList.remove('snug'));const over=gs.map(g=>g.scrollWidth-g.clientWidth);gs.forEach((g,i)=>{g.classList.toggle('pan',over[i]>4);g.classList.toggle('snug',over[i]>0&&over[i]<=4)})};   /* all reads, then all writes. snug: 1 to 4 px too wide, the side padding gives way instead of a scrollbar. A card whose sizes are those of the last time is left alone (that would lay the page out twice more), unless it is the one asked for: it may have a new picture */
 /* drag the stage to pan it when the media is wider than the card; the click that ends a drag must not toggle pause */
 function panStage(el){const g=el.querySelector('.stage');g.addEventListener('dragstart',e=>e.preventDefault());
  g.addEventListener('pointerdown',e=>{const q=g.getBoundingClientRect(),y=e.clientY;if(e.button!==0||g.scrollWidth<=g.clientWidth+1||y>=q.top+g.clientTop+g.clientHeight&&y<=q.bottom)return;   /* not on its scrollbar */
@@ -2430,6 +2478,63 @@ def page():
     return out
 
 
+# ---------------------------------------------------------------- the pass
+# In app mode the server answers only who shows this start's random pass. The window's page asks its own window for it and
+# trades it for a cookie; a second start reads it from a file in the person's own AppData, which other accounts on this PC
+# cannot open. It is never in an address, a title, a program's arguments or a log. Browser mode (started by hand, without
+# --app) has no pass: there is no window that could hand it to the page.
+def pass_file(port):
+    return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Easel" / f"pass-{port}.txt"
+
+
+def pass_new(port):
+    PASS["now"] = secrets.token_urlsafe(32)
+    try:
+        pass_file(port).parent.mkdir(exist_ok=True)
+        pass_file(port).write_text(PASS["now"], encoding="ascii")
+    except OSError:                                  # then a second start opens its own window
+        pass
+    return PASS["now"]
+
+
+def pass_read(port):
+    try:
+        return pass_file(port).read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def pass_gone(port):
+    """Only this start's own file: a start that took the port over has written a new one."""
+    if PASS["now"] and same(pass_read(port), PASS["now"]):
+        try:
+            pass_file(port).unlink()
+        except OSError:
+            pass
+
+
+def same(a, b):
+    """Compared in constant time."""
+    return hmac.compare_digest(str(a or "").encode("utf-8", "replace"), str(b).encode("utf-8"))
+
+
+def file_key(secret, i):
+    """Opens one picture or video, and nothing else: for "Open in the browser", which has no cookie."""
+    return hmac.new(secret.encode("ascii"), b"file " + str(i).encode("ascii", "replace"), "sha256").hexdigest()
+
+
+def outside(url):
+    """The address of a file of this server with its key, for the person's own browser. Any other address as it is."""
+    m = re.fullmatch(r"(http://127\.0\.0\.1:\d+/f/([0-9a-f]{12}))(\?[\w=.&-]*)?", url)
+    return f"{m[1]}{m[3] + '&' if m[3] else '?'}k={file_key(PASS['now'], m[2])}" if m and PASS["now"] else url
+
+
+GATE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Easel</title><style>html{background:__BACK__;color:#8a8a92;font:15px system-ui}</style></head><body><p></p><script>
+(async()=>{const say=t=>{document.querySelector('p').textContent=t},w=window.pywebview;if(!w)return say('Easel opens in its own window.');
+try{const p=await w.api.page_pass(),r=await fetch('/api/enter',{method:'POST',headers:{'X-Hub':'1','X-Hub-Pass':p}});if(!r.ok)throw 0;location.replace('/')}catch(e){say('Easel could not open. Close it and open it again.')}})()</script>
+"""
+
+
 # ---------------------------------------------------------------- server
 class Server(ThreadingHTTPServer):
     """One hub per port: Windows lets SO_REUSEADDR sockets share a port, so bind exclusively instead."""
@@ -2521,12 +2626,49 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return not origin or origin.lower() in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
 
+    def _pass_ok(self):
+        """The pass of this start, as a header or as the page's cookie. A server without one (browser mode) asks for none."""
+        want = self.server.ctx.get("pass")
+        if not want or same(self.headers.get("X-Hub-Pass"), want):
+            return True
+        return any(same(c.partition("=")[2], want) for c in (self.headers.get("Cookie") or "").split("; ") if c.startswith("easel="))
+
+    def _gate(self):
+        """The page before the page: it fetches the pass. It stays unfinished until the real one is asked for, so that the
+        window counts only that one as loaded."""
+        ctx = self.server.ctx
+        ev = ctx["in"] = threading.Event()
+        from easelwin.suitewin import BACK
+        body = GATE.replace("__BACK__", BACK["dark" if is_dark(ctx["root"]) else "light"]).encode("utf-8")
+        try:
+            self.send_response(200)
+            for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY")):
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+                self.wfile.flush()
+                ev.wait(10)
+        except ConnectionError:
+            pass
+
     def do_GET(self):
         if not self._host_ok():
             return self._send(403, {"error": "bad host"})
         path = self.path.split("?", 1)[0]
         ctx = self.server.ctx
+        if not self._pass_ok():
+            if path == "/":
+                return self._gate()
+            if path == "/api/hello":                 # that this is Easel, and no more
+                return self._send(200, {"hub": "pixelhub"})
+            m = re.fullmatch(r"/f/([0-9a-f]{12})", path)
+            key = urllib.parse.parse_qs(self.path.partition("?")[2]).get("k", [""])[0]
+            if not m or not same(key, file_key(ctx["pass"], m.group(1))):
+                return self._send(403, {"error": "no pass"})
         if path == "/":
+            if ctx.get("in"):
+                ctx["in"].set()
             return self._send(200, dress(page(), ctx["root"]), "text/html; charset=utf-8")
         if path == "/api/hello":
             return self._send(200, {"hub": "pixelhub", "root": str(ctx["root"]), "window": bool(ctx.get("focus") or ctx.get("app")),
@@ -2585,6 +2727,12 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
+        if not self._pass_ok():
+            if 0 < n <= 4096:
+                self.rfile.read(n)
+            return self._send(403, {"error": "no pass"})
+        if path == "/api/enter":                     # the window's page has shown the pass: from here on its cookie does
+            return self._send(200, {"ok": True}, extra={"Set-Cookie": f"easel={ctx.get('pass') or ''}; Path=/; HttpOnly; SameSite=Strict"})
         more = path.startswith("/api/more/")         # notes, and pictures the page made (one frame, a contact sheet)
         raw = self.rfile.read(min(n, 48 << 20 if more and self.headers.get("X-Hub") == "1" else 4096)) if n else b""
         if path == "/api/ping":
@@ -2716,7 +2864,7 @@ class Handler(BaseHTTPRequestHandler):
 def _get(port, path, post=False):
     import urllib.request
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=b"{}" if post else None,
-                                 headers={"X-Hub": "1", "Content-Type": "application/json"})
+                                 headers={"X-Hub": "1", "Content-Type": "application/json", "X-Hub-Pass": pass_read(port)})
     try:
         with urllib.request.urlopen(req, timeout=3) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -3241,7 +3389,7 @@ def _selftest_video(win, root):
 
     def get(port, path, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
-        c.request("GET", path, headers=headers or {})
+        c.request("GET", path, headers={"X-Hub-Pass": PASS["now"], **(headers or {})})
         r = c.getresponse()
         body = r.read()
         out = (r.status, r.getheader("Content-Range"), r.getheader("Accept-Ranges"), body)
@@ -3344,7 +3492,7 @@ def _selftest_video(win, root):
         # the request that wants an .mp4: missing, then saved once the file is in source/
         def chip():
             c = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
-            c.request("GET", "/api/state", headers={"X-Hub": "1"})
+            c.request("GET", "/api/state", headers={"X-Hub": "1", "X-Hub-Pass": PASS["now"]})
             j = json.loads(c.getresponse().read())
             c.close()
             for g in j.get("groups", []):
@@ -3699,7 +3847,7 @@ def _selftest_player(win, root):
             src = js("%s.querySelector('.mbox').firstElementChild.getAttribute('src')||''" % (card % "zz-plq")) or ""
             sid = src.split("/f/")[-1].split("?")[0]
             conn = http.client.HTTPConnection("127.0.0.1", int(js("location.port")), timeout=10)
-            conn.request("GET", "/strip/%s?w=%d&h=%d&v=1" % (sid, size[0], size[1]))
+            conn.request("GET", "/strip/%s?w=%d&h=%d&v=1" % (sid, size[0], size[1]), headers={"X-Hub-Pass": PASS["now"]})
             r = conn.getresponse()
             body = r.read()
             conn.close()
@@ -4393,6 +4541,7 @@ def run_window(root, url, ctx, relaunch=None, selftest=False):
     d = data_dir(root)
     win = easel.App(d, lambda t: log(root, t), name=APP_NAME, app_id=APP_ID, old=d / ("webview-beta" if BETA else "webview"),
                     beta=bool(BETA), hidden=bool(selftest))
+    win.secret, win.outside = PASS["now"], outside
     _CHROME["win"] = win
     window_look(root)
     win.lock()
@@ -4505,7 +4654,12 @@ def main(argv=None):
             if a.selftest:
                 continue                                   # never borrows or raises a running hub
             j = _get(port, "/api/hello")
-            if (j and j.get("hub") == "pixelhub" and Path(j["root"]).resolve() == root
+            for _ in range(8):                             # an Easel that keeps its folder to itself: it may just have started
+                if not j or j.get("hub") != "pixelhub" or j.get("root"):
+                    break
+                time.sleep(0.25)
+                j = _get(port, "/api/hello")
+            if (j and j.get("hub") == "pixelhub" and j.get("root") and Path(j["root"]).resolve() == root
                     and bool(j.get("beta")) == bool(BETA)):
                 url = f"http://127.0.0.1:{port}/"
                 if a.app:
@@ -4515,7 +4669,7 @@ def main(argv=None):
                     except Exception:
                         pass
                     end = time.time() + SECOND_WAIT
-                    while j and j.get("window") and time.time() < end:    # it may still be opening, or closing
+                    while j and (j.get("window") or not j.get("root")) and time.time() < end:    # it may still be opening, or closing
                         if (_get(port, "/api/focus", post=True) or {}).get("window"):
                             return 0                       # the running window came forward
                         time.sleep(0.25)
@@ -4539,6 +4693,8 @@ def main(argv=None):
         print("No free port between", first, "and", first + 9)
         return 1
     srv.ctx = {"root": root, "ignore": a.ignore, "app": bool(a.app and not a.selftest)}
+    if a.app:
+        srv.ctx["pass"] = pass_new(srv.server_address[1])
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     pv = _ver() if a.selftest in (None, "all") and not BETA else None   # self-test: in its temp copy; beta: none
     if pv:
@@ -4580,6 +4736,7 @@ def main(argv=None):
         finally:
             srv.shutdown()
             srv.server_close()
+            pass_gone(srv.server_address[1])
             if _CHROME["win"]:
                 _CHROME["win"].unlock()
             bp = None if a.selftest else _ver()      # a backup still being zipped is finished first (the window is gone already)

@@ -106,6 +106,7 @@ class App(suitewin.Window):
         self.zoomed_once, self.settling = False, None  # the first maximize: did its size settle, after how many ms
         self.leaving = False  # the window is on its way out: a second start opens its own
         self.sure = False  # a self-test closes its window without the question
+        self.secret, self.outside = "", lambda url: url  # pixelhub's pass for its page, and how a file's address gets its own key
         self.told: dict = {}  # what the window program was told for the taskbar, for the self-test
         self.refused = self.asked = 0
         self.links: list[str] = []
@@ -171,6 +172,8 @@ class App(suitewin.Window):
             return False
         if name == "page_keep":
             return len(args) == 1 and self.page.fits(args[0])
+        if name == "page_pass":
+            return not args
         return self.win_allowed(name, args) is True
 
     def in_order(self, name, args) -> bool:
@@ -211,6 +214,10 @@ class App(suitewin.Window):
     def _redraw(self) -> None:
         time.sleep(1)
         self.shell.post("load", url=self.url)
+
+    def open_link(self, m: dict) -> bool:
+        'Details left out.'
+        return super().open_link({**m, "url": self.outside(str(m.get("url") or ""))})
 
     # ---- closing
     def page_done(self, limit: float) -> None:
@@ -281,6 +288,10 @@ class Api(suitewin.WinApi):
 
     def page_keep(self, new):
         return self._win.page.keep(new)
+
+    def page_pass(self):
+        """pixelhub's server answers only a page that shows this."""
+        return self._win.secret
 
 
 def message_box(text: str, name="Easel") -> None:

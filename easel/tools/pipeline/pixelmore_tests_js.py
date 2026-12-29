@@ -274,6 +274,212 @@ GROUPS["dropping"] = r"""
 """
 
 
+GROUPS["keys"] = r"""
+ const up=()=>document.querySelector('#toasts').textContent,anim=n=>T.anim(n),mk=n=>markOf(anim(n)),store=async()=>{const d=JSON.parse((await T.file('.pixelhub/feedback.json')).text);return JSON.stringify([d.marks,d.notes,d.seen,d.log])};
+ /* Ctrl+Z */
+ setView('anims');await T.wait(500);T.key('z',{ctrlKey:true});T.ok('nothing to take back: it says so',await T.until(()=>/Nothing to take back/.test(up())),up());
+ await T.open('wave');await T.until(()=>RW.info&&!isNew(RW.a));RW.play=false;await T.wait(150);const v=RW.a.v;
+ for(const[a,b,t]of[[3,3,'first'],[9,12,'second'],[6,6,'third']])await moreApi('note.add',{anim:akey(RW.a),v,date:RW.a.date,a,b,ms0:Math.round(RW.A.at[a]),ms1:Math.round(RW.A.at[b+1]),text:t});
+ RVE.main.focus();const s0=await store();T.key('a');await T.wait(80);T.key('a');T.ok('a mark',await T.until(()=>mk('wave')==='approved'));T.key('z',{ctrlKey:true,repeat:true});await T.wait(150);T.ok('a held key does nothing',mk('wave')==='approved');T.key('z',{ctrlKey:true});T.ok('Ctrl+Z takes the mark back',await T.until(()=>mk('wave')===''));T.ok('the file is as before',await store()===s0,[await store(),s0]);T.ok('it says what',/Taken back/.test(up())&&/wave: no mark again, not approved/.test(up()),up());
+ T.key('r');await T.wait(80);T.key('r');await T.until(()=>mk('wave')==='rejected');const s1=await store();await T.wait(420);T.key('a');await T.wait(80);T.key('a');await T.until(()=>mk('wave')==='approved');T.key('z',{ctrlKey:true});T.ok('the mark from before is back',await T.until(()=>mk('wave')==='rejected')&&await store()===s1);
+ T.btn('.rvnote[data-n="n2"]','Close').click();T.ok('a note closed',await T.until(()=>MORE.s.notes[1].status==='closed'));T.key('z',{ctrlKey:true});T.ok('and open again',await T.until(()=>MORE.s.notes[1].status==='open')&&await store()===s1,[await store(),s1]);
+ T.btn('.rvnote[data-n="n2"]','Delete').click();T.ok('the question says that it can come back',/Ctrl\+Z brings it back/.test(T.text('.oamodal')),T.text('.oamodal'));T.key('z',{ctrlKey:true});await T.wait(150);T.ok('not under an open dialog',mk('wave')==='rejected');T.btn('.oamodal','Delete').click();T.ok('a note deleted',await T.until(()=>MORE.s.notes.length===2));await T.wait(50);RVE.main.focus();T.key('z',{ctrlKey:true});T.ok('the same note, in its place',await T.until(()=>MORE.s.notes.length===3)&&MORE.s.notes[1].text==='second'&&await store()===s1,[await store(),s1]);
+ const ta=RVE.pane.querySelector('textarea');ta.focus();T.key('z',{ctrlKey:true});await T.wait(200);T.ok('not while typing',mk('wave')==='rejected'&&document.activeElement===ta);ta.blur();
+ T.btn('.rvnote[data-n="n1"]','Close').click();await T.until(()=>MORE.s.notes[0].status==='closed');await T.put('.pixelhub/answers.md','n1: question - which arm?\n');const s2=await store();RVE.main.focus();T.key('z',{ctrlKey:true});T.ok('answered by a session since: it says so and changes nothing',await T.until(()=>/n1 was changed since/.test(up()))&&await store()===s2,up());await T.put('.pixelhub/answers.md','');await moreApi('note.set',{id:'n1',status:'open'});
+ /* Up and Down */
+ await T.until(()=>MORE.s.notes[0].status==='open');rvRange(null);rvGo(0);const L=[...RVE.pane.querySelectorAll('.rvnote')].map(e=>e.dataset.n);RW.play=true;T.key('ArrowDown');T.ok('Down: the first note of the list, on its frame, standing still',L[0]==='n3'&&RW.f===6&&!RW.play&&T.text('.rvnote.at .go').startsWith('n3'),[L,RW.f]);
+ T.key('ArrowDown');T.ok('the next one',RW.f===9&&RW.note==='n2');T.key('ArrowDown',{repeat:true});T.ok('a held key counts once',RW.note==='n2');T.key('ArrowDown');T.key('ArrowDown');T.ok('it stops at the last one',RW.note==='n1'&&RW.f===3);T.key('ArrowUp');T.ok('Up goes back',RW.note==='n2'&&RW.f===9);
+ RW.tab='checks';rvHead();rvPane();T.key('ArrowUp');T.ok('only when the notes are open',RW.note==='n2'&&RW.f===9);RW.tab='notes';rvHead();rvPane();const t2=RVE.pane.querySelector('textarea');t2.focus();T.key('ArrowUp');T.key('d');T.key(',');T.ok('not while typing',RW.note==='n2'&&RW.f===9&&RW.dir==='fwd');t2.blur();
+ /* , and . */
+ rvGo(5);T.key('.');T.key('.',{repeat:true});T.ok('full stop: a frame on, also held',RW.f===7,RW.f);T.key(',');T.key(',',{repeat:true});T.key(',');T.ok('comma: a frame back',RW.f===4,RW.f);T.key('ArrowRight');T.ok('the arrows as before',RW.f===5);
+ /* D */
+ const pass=(f,n)=>{RW.turn=1;const o=[f];for(let i=0;i<n;i++){f=rvNext(f).f;o.push(f)}return o.join(' ')};rvRange(2,5);
+ T.ok('forwards, in the range that loops',pass(2,5)==='2 3 4 5 2 3',pass(2,5));T.key('d');T.ok('D: backwards',RW.dir==='rev'&&pass(5,5)==='5 4 3 2 5 4'&&/backwards/.test(RVE.q('[data-rv="dir"]').title),pass(5,5));T.key('d',{repeat:true});T.ok('held: once',RW.dir==='rev');T.key('d');T.ok('D: there and back, no frame twice',RW.dir==='both'&&pass(2,8)==='2 3 4 5 4 3 2 3 4',pass(2,8));
+ RW.turn=1;{const seen=[];RW.sp=2;rvGo(2);RW.turn=1;RW.play=true;rvDirty();const e=performance.now()+2500;while(performance.now()<e&&seen.length<9){if(seen[seen.length-1]!==RW.f)seen.push(RW.f);await T.wait(4)}T.ok('played: it turns and stays in the range',seen.every(f=>f>=2&&f<=5)&&seen.some((f,i)=>i&&f<seen[i-1])&&seen.every((f,i)=>!i||Math.abs(f-seen[i-1])<=2),seen)}
+ T.key('p');T.ok('once, there and back: ends where it began',await T.until(()=>!RW.play,6000)&&RW.f===2,[RW.play,RW.f]);RW.once=false;T.key('d');T.ok('D: forwards again',RW.dir==='fwd');T.key('d');T.key('p');T.ok('once, backwards',RW.f===5&&await T.until(()=>!RW.play,6000)&&RW.f===2,RW.f);T.key(' ');T.ok('Space starts it again from the end',RW.play&&RW.f===5,RW.f);RW.once=false;RW.dir='fwd';RW.sp=1;rvRange(null);rvHead();
+ /* Ctrl+C */
+ const pics=async()=>(await T.calls()).filter(c=>c[0]==='picture'),bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));rvGo(8);T.key('c',{ctrlKey:true});T.ok('Ctrl+C: a picture',await T.until(async()=>(await pics()).length===1));
+ {const[,w,hh,b]=(await pics())[0],p=bytes(b),q=art(RW.A,8,0).getContext('2d').getImageData(0,0,40,60).data;T.ok('the frame you see, every pixel, clear background',w===40&&hh===60&&p.length===q.length&&p.every((x,i)=>x===q[i])&&p[3]===0,[w,hh])}
+ RW.fitted=false;RW.z=3;T.key('C',{ctrlKey:true,shiftKey:true});T.ok('with Shift as large as shown',await T.until(async()=>(await pics()).length===2));{const[,w,hh,b]=(await pics())[1],p=bytes(b),q=art(RW.A,8,0).getContext('2d').getImageData(0,0,40,60).data;let bad=0;for(let y=0;y<180;y++)for(let x=0;x<120;x++)for(let c=0;c<4;c++)if(p[(y*120+x)*4+c]!==q[((y/3|0)*40+(x/3|0))*4+c])bad++;T.ok('sharp edges, every pixel 3 by 3',w===120&&hh===180&&!bad,[w,hh,bad])}
+ T.key('c',{ctrlKey:true,repeat:true});await T.wait(150);T.ok('held: once',(await pics()).length===2);{const e=RVE.pane.querySelector('.rvnote .go');e.style.userSelect='text';getSelection().selectAllChildren(e);const ev=new KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true,cancelable:true});RVE.main.dispatchEvent(ev);await T.wait(150);T.ok('selected text wins',!!String(getSelection())&&!ev.defaultPrevented&&(await pics()).length===2,String(getSelection()));getSelection().removeAllRanges()}
+ const cm=RW.mode;T.key('c');T.ok('C alone still compares',RW.mode!==cm);RW.mode='one';
+ /* on a card, and the lists of keys */
+ T.key('Escape');const card=[...document.querySelectorAll('#alist .card')].find(e=>e._a.name==='wave');card.querySelector('.rvopen').focus();await T.until(()=>card._pl&&card._pl.live);{const p=card._pl;T.key('.');const a=p.fr;T.key('.');const b=p.fr;T.key(',');T.ok('comma and full stop on a card',b===(a+1)%24&&p.fr===a,[a,b,p.fr])}
+ T.key('z',{ctrlKey:true});T.ok('Ctrl+Z on the cards too',await T.until(()=>MORE.s.notes[0].status==='closed'||/Taken back.*n1/.test(up())),up());
+ T.key('?');const h_=T.text('.oakeys');T.ok('in the list of keys',['Ctrl+Z','Ctrl+V','Ctrl+C','Ctrl+Shift+C','Shift+F10','comma, full stop','there and back','Note before and after'].every(x=>h_.includes(x)),h_);T.key('Escape');
+"""
+
+GROUPS["menus"] = r"""
+ const rc=(e,x,y)=>{const r=e.getBoundingClientRect(),ev=new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:x==null?r.left+30:x,clientY:y==null?r.top+30:y});e.dispatchEvent(ev);return ev},m=()=>document.querySelector('#pickmenu'),its=()=>[...m().querySelectorAll('button')].map(b=>b.firstElementChild.textContent),pick=t=>[...m().querySelectorAll('button')].find(b=>b.firstElementChild.textContent===t).click(),card=n=>[...document.querySelectorAll('#alist .card')].find(e=>e._a.name===n),mk=n=>markOf(T.anim(n)),gone=()=>T.until(()=>!m(),2000);
+ setView('anims');await T.wait(500);const w=()=>card('wave'),ev=rc(w());T.ok('a right click on a card: only what is there anyway',ev.defaultPrevented&&its().join()==='Open in Review,Note here,Approve,Reject,Copy the file,Show in folder',m()&&its());
+ {const a=w().getBoundingClientRect(),b=m().getBoundingClientRect();T.ok('at the pointer',Math.abs(b.left-(a.left+30))<=2&&Math.abs(b.top-(a.top+30))<=8,[b.left,a.left+30,b.top,a.top+30])}
+ T.ok('the first entry has the focus',document.activeElement===m().querySelector('button'));T.key('ArrowDown');T.ok('arrows',document.activeElement.textContent.startsWith('Note here'));T.key('Escape');T.ok('Escape closes',await gone());
+ rc(w(),innerWidth-3,innerHeight-3);{const b=m().getBoundingClientRect();T.ok('inside the window at its edge',b.right<=innerWidth-4&&b.bottom<=innerHeight-4&&b.left>=4&&b.top>=4,[b.right,b.bottom,innerWidth,innerHeight])}rc(card('idle'));T.ok('another right click: one menu, for that card',document.querySelectorAll('#pickmenu').length===1);pick('Approve');T.ok('marked from the menu',await T.until(()=>mk('idle')==='approved')&&mk('wave')==='');rc(card('idle'));T.ok('it shows the mark',its()[2]==='Approved: take back'&&m().querySelectorAll('button')[2].classList.contains('on'),its());pick('Approved: take back');T.ok('and takes it back',await T.until(()=>mk('idle')===''));
+ document.activeElement.blur();{const r=w().getBoundingClientRect();w().dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+20,clientY:r.top+20}));document.querySelector('#tabs').dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:-1,clientX:1,clientY:1}));T.ok('Shift+F10 with nothing in focus: the card under the pointer',!!m()&&its()[0]==='Open in Review');T.key('Escape');await gone()}
+ rc(w());pick('Copy the file');T.ok('copy the file',await T.until(async()=>(await T.calls()).some(c=>c[0]==='files'&&c[1][0]==='wave.webp')));rc(w());pick('Show in folder');T.ok('show in folder',await T.until(async()=>(await T.calls()).some(c=>c[0]==='run'&&/select,.*wave\.webp/.test(c[1]))));
+ const old=T.anim('wave').versions[0];CHOICE.set(T.anim('wave').id,{ver:old.key});rc(w());pick('Reject');T.ok('the round the card shows is the one that is marked',await T.until(()=>(marksOf(T.anim('wave'))[old.v]||{}).mark==='rejected')&&mk('wave')==='',marksOf(T.anim('wave')));CHOICE.delete(T.anim('wave').id);await moreApi('undo',{});
+ const p=w()._pl;await T.until(()=>p.live);hold(p,true);draw(p,4);rc(w());pick('Note here');T.ok('a note on the frame the card stood on',await T.until(()=>RW.on&&RW.A)&&await T.until(()=>document.activeElement.tagName==='TEXTAREA')&&RW.f===4&&!RW.play,[RW.f,document.activeElement.tagName]);document.activeElement.blur();
+ rvFit();const e2=rc(RVE.main);T.ok('on the picture in Review',e2.defaultPrevented&&/^Note here,Copy this frame,Copy it \d+× as large,Approve,Reject,Copy the file,Show in folder$/.test(its().join()),its());pick('Copy this frame');T.ok('copies the frame',await T.until(async()=>(await T.calls()).some(c=>c[0]==='picture'&&c[1]===40)));
+ T.ok('the picture has the focus again',document.activeElement===RVE.main||document.activeElement===document.body,document.activeElement.outerHTML.slice(0,100));rc(RVE.main);const f=RW.f;T.key('.');T.ok('keys do not reach the picture under the menu',RW.f===f&&!!m());T.key('Escape');await gone();T.ok('Escape closes only the menu',RW.on);
+ document.activeElement.blur();document.querySelector('#tabs').dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:-1}));T.ok('Shift+F10 with nothing in focus: the menu of the picture',!!m()&&its()[0]==='Note here');T.key('Escape');await gone();T.ok('a right click beside the picture still opens nothing',!rc(document.querySelector('#tabs')).defaultPrevented&&!m());
+ rc(RVE.main);pick('Reject');T.ok('marked in Review',await T.until(()=>mk('wave')==='rejected'));const ta=RVE.pane.querySelector('textarea');T.ok('a text field keeps its own menu',!rc(ta).defaultPrevented&&!m());T.key('Escape');T.key('Escape');await T.until(()=>!RW.on);
+ modal('x',{title:'x'});rc(w());T.ok('nothing under a dialog',!m());T.key('Escape');await T.wait(50);T.ok('beside a card: nothing',!rc(document.querySelector('#tabs')).defaultPrevented&&!m());
+"""
+
+GROUPS["pasting"] = r"""
+ if(!MORE.s.check){T.ok('no check in this folder: no pasting',true)}else{const up=()=>document.querySelector('#toasts').textContent,m=()=>document.querySelector('.oamodal'),c=n=>document.querySelector(`.card.req[data-id="anim-wave:${n}"]`),list=async d=>(await T.file(d)).list;
+ const pic=(name,col)=>new Promise(r=>{const k=document.createElement('canvas');k.width=60;k.height=80;const g=k.getContext('2d');g.fillStyle='#00ff00';g.fillRect(0,0,60,80);g.fillStyle=col;g.fillRect(10,10,20,30);k.toBlob(b=>r(new File([b],name,{type:'image/png'})),'image/png')});
+ const paste=(files,el)=>{const d=new DataTransfer();files.forEach(f=>d.items.add(f));const e=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d});(el||document.activeElement||document.body).dispatchEvent(e);return e};
+ const shot=await pic('image.png','#804020'),file=await pic('wave-arm-2.png','#205080');setView('reqs');await T.until(()=>c(2)&&c(2).querySelector('.xpics'));document.querySelector('#rfilter [data-f="all"]').click();await T.wait(500);document.activeElement.blur();
+ T.ok('no card under the pointer: it says so and nothing opens',paste([shot]).defaultPrevented&&!m()&&/No request card under the pointer/.test(up()),up());
+ const b=n=>c(n).querySelector('button');b(3).focus();T.ok('text on the clipboard is left alone',!paste([]).defaultPrevented&&!m());paste([shot,file]);T.ok('several pictures: it says so and nothing opens',!m()&&/2 pictures were copied/.test(up()),up());paste([new File(['x'],'a.txt',{type:'text/plain'})]);T.ok('no picture: it says so',!m()&&/Only PNG, WebP and JPG/.test(up()));
+ paste([shot]);T.ok('onto the card with the focus, as a dropped one',m()&&m().querySelector('select').value==='wave-hand.png'&&/Third|Optional hand/.test(m().textContent),m()&&m().textContent);T.ok('before it is filed it says: pasted, not exact',/Pasted, not exact/.test(m().textContent));paste([file]);T.ok('nothing under the open window',document.querySelectorAll('.oamodal').length===1);
+ T.ok('nothing is saved before the owner says so',!(await list('source')).includes('wave-hand.png'));T.btn(m(),'Check and file').click();T.ok('filed',await T.until(()=>/Filed in source/.test(m().textContent)),m().textContent);T.key('Escape');T.ok('the card says it too',await T.until(()=>/pasted, not exact/.test(c(3).textContent)),c(3).textContent.slice(0,300));T.ok('and the sessions read it',/wave-hand\.png.*PASTED, NOT EXACT/.test((await T.file('.pixelhub/REVIEW.md')).text));
+ T.key('z',{ctrlKey:true});T.ok('Ctrl+Z takes it back, nothing is lost',await T.until(async()=>!(await list('source')).includes('wave-hand.png'))&&(await list('source/replaced')).some(x=>x.startsWith('wave-hand-'))&&await T.until(()=>!/pasted, not exact/.test(c(3).textContent)),c(3).textContent.slice(0,300));T.ok('gone from what the sessions read',!/wave-hand/.test((await T.file('.pixelhub/REVIEW.md')).text));
+ b(2).focus();paste([file]);T.ok('a copied file is that file: no mark',m()&&m().querySelector('select').value==='wave-arm-2.png'&&!/not exact/.test(m().textContent));T.btn(m(),'Check and file').click();await T.until(()=>/Filed in source/.test(m().textContent));T.key('Escape');await T.until(()=>counts(allReqs().find(r=>r.id==='anim-wave:2')).all);T.ok('and none on the card',!/not exact/.test(c(2)?c(2).textContent:''));
+ {const x=allReqs().find(r=>r.id==='anim-wave:2'),i=xreq(x).saved[0],bm=async s=>{const im=await createImageBitmap(s),k=new OffscreenCanvas(im.width,im.height),g=k.getContext('2d');g.drawImage(im,0,0);return[im.width,im.height,...g.getImageData(0,0,im.width,im.height).data]},p=await bm(await(await fetch(`/f/${i.id}?v=${i.v}`)).blob()),q=await bm(file);T.ok('the filed one is the copied file, pixel by pixel',p.length===q.length&&p.every((v,k)=>v===q[k]),[p.length,q.length])}
+ }
+"""
+
+
+GROUPS["measuring"] = r"""
+ await T.open('wave');await T.until(()=>RW.info&&RW.A);RW.play=false;RVE.main.setPointerCapture=()=>{};RW.fitted=false;RW.z=6;rvDirty();await T.wait(120);const R=RVE.main.getBoundingClientRect(),d=RVE.main.width/R.width;
+ const at=(x,y,t,o)=>RVE.main.dispatchEvent(new PointerEvent(t,Object.assign({clientX:R.left+(org(0)[0]+(x+.5)*RW.z)/d,clientY:R.top+(org(0)[1]+(y+.5)*RW.z)/d,button:0,buttons:t==='pointerup'?0:1,pointerId:1,bubbles:true,cancelable:true},o||{}))),px=(x,y,t,o)=>RVE.main.dispatchEvent(new PointerEvent(t,Object.assign({clientX:R.left+x,clientY:R.top+y,button:0,buttons:t==='pointerup'?0:1,pointerId:1,bubbles:true,cancelable:true},o||{})));
+ /* Shift+drag measures */
+ const c0=[RW.cx,RW.cy];at(5,10,'pointerdown',{shiftKey:true});at(9,8,'pointermove',{shiftKey:true});at(14,29,'pointermove',{shiftKey:true});await T.wait(120);T.ok('Shift and drag: wide, high, long, in art pixels',/10 wide, 20 high, 22\.4 long/.test(RVE.hint.textContent),RVE.hint.textContent);T.ok('the picture does not move',RW.cx===c0[0]&&RW.cy===c0[1]);at(14,29,'pointerup',{shiftKey:true});await T.wait(80);T.ok('it stays after letting go',/22\.4 long/.test(RVE.hint.textContent));
+ T.key('m');await T.wait(80);at(5,10,'pointerdown',{shiftKey:true});at(7,10,'pointermove',{shiftKey:true});at(7,10,'pointerup',{shiftKey:true});await T.wait(80);T.ok('mirrored: the same size',/3 wide, 1 high/.test(RVE.hint.textContent),RVE.hint.textContent);T.key('m');
+ T.key('Escape');await T.wait(80);T.ok('Escape takes only the measure away',RW.on&&!RW.ruler&&!/wide/.test(RVE.hint.textContent));RW.z=60;rvDirty();await T.wait(100);const c1=RW.cx;at(18,30,'pointerdown');at(20,30,'pointermove');at(20,30,'pointerup');T.ok('a plain drag still pans',RW.cx!==c1&&!RW.ruler,[RW.cx,c1]);RW.z=6;RW.cx=c0[0];RW.cy=c0[1];rvDirty();await T.wait(100);
+ T.key('x');at(5,10,'pointerdown',{shiftKey:true});at(14,29,'pointermove',{shiftKey:true});at(14,29,'pointerup',{shiftKey:true});T.ok('X still draws the box',!!RW.box&&!RW.ruler,RW.box);RW.box=null;RW.tool='';rvHead();document.activeElement.blur();RVE.main.focus();
+ /* lines that stay */
+ const L=()=>rvLines();T.ok('no line at first',L().length===0);px(3,R.height/2,'pointerdown');at(12,20,'pointermove');at(12,20,'pointerup');T.ok('pulled out of the left edge',L().length===1&&L()[0][0]==='v',L());const x0=rvLineAt(L()[0],0);T.ok('it lies on an edge between two pixels',(x0-org(0)[0])%RW.z===0,x0);T.ok('and the picture did not move',RW.cx===c0[0]);
+ px(R.width/2,3,'pointerdown');at(20,55,'pointermove');at(20,55,'pointerup');T.ok('and out of the top edge',L().length===2&&L()[1][0]==='h',L());const s=JSON.stringify(L());rvGo(9);await T.wait(80);T.ok('the same in every frame',JSON.stringify(L())===s);{const y=rvLineAt(L()[1],0),p=RVE.main.getContext('2d').getImageData(4,Math.round(y),1,1).data;T.ok('it is drawn over the whole width',p[0]===0x19&&p[1]===0xc3&&p[2]===0xd6,[...p])}
+ T.ok('kept for the view only',JSON.parse(store.get('rvlines','{}'))[akey(RW.a)].length===2&&!/rvlines/.test((await T.file('.pixelhub/feedback.json')).text));
+ const mv=L()[0][1];{const x=(rvLineAt(L()[0],0))/d;px(x,R.height/2,'pointerdown');px(x+4*RW.z/d,R.height/2,'pointermove');px(x+4*RW.z/d,R.height/2,'pointerup')}T.ok('taken hold of and moved',L().length===2&&L().find(l=>l[0]==='v')[1]===mv+4,[mv,L()]);
+ T.key('Escape');await T.until(()=>!RW.on);await T.open('idle');await T.until(()=>RW.A);T.ok('another animation has its own',L().length===0,L());T.key('Escape');await T.until(()=>!RW.on);await T.open('wave');await T.until(()=>RW.A);T.ok('back again: they are there',L().length===2);RW.fitted=false;RW.z=6;RW.play=false;RW.cx=c0[0];RW.cy=c0[1];rvDirty();await T.wait(100);
+ {const y=rvLineAt(L().find(l=>l[0]==='h'),0)/d;RVE.main.dispatchEvent(new MouseEvent('dblclick',{clientX:R.left+R.width/3,clientY:R.top+y,bubbles:true}))}T.ok('a double click takes it away',L().length===1&&L()[0][0]==='v',L());{const x=rvLineAt(L()[0],0)/d;px(x,R.height/2,'pointerdown');px(2,R.height/2,'pointermove');px(2,R.height/2,'pointerup')}T.ok('and so does dragging it back to the edge',L().length===0,L());
+ LN[akey(RW.a)]='broken';T.ok('a broken value is no line',L().length===0);delete LN[akey(RW.a)];T.key('?');T.ok('in the list of keys',/Measure in art pixels/.test(T.text('.oakeys'))&&/A line that stays/.test(T.text('.oakeys')));T.key('Escape');
+"""
+
+GROUPS["choosing"] = r"""
+ const cards=()=>choCards(),nm=e=>e._a.name,click=(e,o)=>{const t=e.querySelector('h3')||e;for(const k of['pointerdown','mousedown','pointerup','mouseup','click'])t.dispatchEvent(new (k.startsWith('p')?PointerEvent:MouseEvent)(k,Object.assign({bubbles:true,cancelable:true,button:0},o||{})))},bar=()=>document.querySelector('#chobar'),on=()=>cards().filter(e=>e.classList.contains('chosen')).map(nm),mk=n=>markOf(T.anim(n));
+ const store_=async()=>{const x=JSON.parse((await T.file('.pixelhub/feedback.json')).text||'{}');return JSON.stringify([x.marks||{},x.log||[]])};setView('anims');await T.wait(500);await T.until(()=>cards().length>1);const all=cards().map(nm),n=Math.min(3,all.length);T.ok('nothing is chosen at first',!on().length&&(!bar()||bar().hidden));
+ click(cards()[0],{ctrlKey:true});T.ok('Ctrl and click chooses one, Review stays closed',on().join()===all[0]&&!RW.on&&!bar().hidden&&/^1 chosen/.test(bar().textContent),[on(),bar().textContent]);click(cards()[n-1],{shiftKey:true});T.ok('Shift and click: up to there',on().join()===all.slice(0,n).join(),on());click(cards()[1],{ctrlKey:true});T.ok('Ctrl and click again: out',!on().includes(all[1])&&on().length===n-1,on());click(cards()[1],{ctrlKey:true});
+ T.key('Escape');T.ok('Escape: none',!on().length&&bar().hidden);click(cards()[n-1],{ctrlKey:true});click(cards()[0],{shiftKey:true});T.ok('a range upwards',on().length===n,on());
+ await moreApi('mark',{anim:akey(T.anim(all[0])),v:T.anim(all[0]).v,mark:'rejected'});await T.until(()=>mk(all[0])==='rejected');T.ok('still chosen after the list was drawn again',on().length===n,on());const s0=await store_();
+ T.btn('#chobar','Approve').click();T.ok('one mark for all',await T.until(()=>all.slice(0,n).every(x=>mk(x)==='approved')),all.map(mk));T.ok('and none is chosen any more',await T.until(()=>!on().length&&bar().hidden));T.key('z',{ctrlKey:true});T.ok('Ctrl+Z: all of them in one step',await T.until(()=>mk(all[0])==='rejected'&&all.slice(1,n).every(x=>!mk(x))),all.map(mk));T.ok('the file is as before',await store_()===s0,[await store_(),s0]);
+ click(cards()[0],{ctrlKey:true});click(cards()[1],{ctrlKey:true});{const c=cards()[1],r=c.getBoundingClientRect();c.dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:r.left+20,clientY:r.top+20}));const m=document.querySelector('#pickmenu'),t=m?[...m.querySelectorAll('button')].map(b=>b.firstElementChild.textContent).join():'';T.ok('the menu speaks of all of them',t==='Approve 2,Reject 2,Take 2 marks back,Choose none',t);[...m.querySelectorAll('button')].find(b=>/Choose none/.test(b.textContent)).click();T.ok('none from the menu',!on().length)}
+ click(cards()[0],{ctrlKey:true});setView('reqs');await T.wait(400);setView('anims');await T.wait(400);T.ok('another page: none is chosen',!on().length&&bar().hidden);let e='';try{await moreApi('marks',{items:[{anim:akey(T.anim(all[1])),v:T.anim(all[1]).v},{anim:'gone',v:'1'}],mark:'approved'})}catch(x){e=String(x.message||x)}T.ok('one that is gone: none of them is marked',!!e&&await store_()===s0,[e,await store_(),s0]);
+"""
+
+
+def undoing(make_project, check):
+    """Taking back, on the server: the store as before, twenty steps, all or nothing, pictures; and the copied picture's pixels."""
+    import base64
+    import io
+    import json
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from PIL import Image
+    from PIL.BmpImagePlugin import DibImageFile
+    import pixelextra as px
+    import pixelhub as hub
+    import pixelmore as pm
+    r, tmp = {}, Path(tempfile.mkdtemp(prefix="arthub-more-"))
+    ok = lambda n, c, x="": r.__setitem__(n, True if c else f"FAILED: {x}"[:600])
+    try:
+        root = tmp / "project"
+        root.mkdir()
+        make_project(root)
+        s = hub.scan(root, [])
+        A = {a["name"]: a for a in s["animations"]}
+        do = lambda p, **b: pm.handle(p, b, root, hub)
+        store = lambda: json.loads((root / ".pixelhub/feedback.json").read_text(encoding="utf-8"))
+        mark = lambda n, m, v=None: do("mark", anim=pm.akey(A[n]), v=v or A[n]["v"], mark=m)
+        ok("nothing yet", do("undo")[1].get("none") is True)
+        a0 = store()
+        mark("wave", "approved")
+        st, j = do("undo")
+        ok("a mark and back: the store as before, also what was seen and the log", st == 200 and store() == a0 and j["undone"] == "wave: no mark again, not approved", (j.get("undone"), store(), a0))
+        for i in range(25):
+            mark("wave", ("approved", "rejected")[i % 2])
+        n = 0
+        while not do("undo")[1].get("none"):
+            n += 1
+        ok("the last twenty steps, not more", n == 20 and store()["marks"]["wave-rig/wave"][A["wave"]["v"]]["mark"] == "approved", (n, store()["marks"]))
+        mark("idle", "approved")
+        d = pm.load(root)
+        d["marks"]["idle-rig/idle"][A["idle"]["v"]] = {"mark": "rejected", "t": "2026-01-01 10:00"}
+        pm.save(root, d)
+        was = store()
+        st, j = do("undo")
+        ok("changed meanwhile: it says so, and nothing is changed", st == 400 and "changed since" in j["error"] and store() == was, j)
+        ok("and that step does not block the ones before", do("undo")[1].get("none") is True)
+        do("note.add", anim="wave-rig/wave", a=1, b=2, ms0=80, ms1=250, text="one")
+        do("note.add", anim="wave-rig/wave", a=3, b=3, ms0=240, ms1=330, text="two")
+        ok("a new note is not a step", do("undo")[1].get("none") is True)
+        was = store()
+        do("note.del", id="n1")
+        do("note.set", id="n2", status="closed")
+        do("undo")
+        st, j = do("undo")
+        ok("a deleted note is back in its place with its number", store() == was and "n1" in j["undone"], (j.get("undone"), store()["notes"]))
+        do("note.del", id="n1")
+        do("note.add", anim="wave-rig/wave", a=5, b=5, ms0=400, ms1=500, text="three")
+        do("undo")
+        ok("also when another was written since", [x["id"] for x in store()["notes"]] == ["n1", "n2", "n3"])
+        # a copied frame: the export's own pixels, in both formats
+        got = []
+        hub.copy_picture = lambda im: got.append(im)
+        src = px.frames(root / "output/bad-rig/bad.webp")
+        for f, k in ((6, 1), (6, 5), (0, 2)):
+            st, j = do("copy-frame", id=A["bad"]["id"], v=A["bad"]["links"][0]["v"], f=f, zoom=k)
+            im = src[f][0]
+            big = Image.new("RGBA", (im.width * k, im.height * k))
+            big.putdata([im.getpixel((x // k, y // k)) for y in range(big.height) for x in range(big.width)])
+            png, dib = hub.picture_formats(got[-1]) if st == 200 else (b"", b"")
+            same = st == 200 and Image.open(io.BytesIO(png)).convert("RGBA").tobytes() == big.tobytes() == got[-1].tobytes()
+            ok(f"frame {f + 1} at {k}: every pixel, also half-clear and clear ones", same, (st, j))
+            q = DibImageFile(io.BytesIO(dib)) if dib else None
+            ok(f"frame {f + 1} at {k}: the older format too", q and q.size == big.size and q.convert("RGBA").tobytes() == big.tobytes() and dib[:4] == (124).to_bytes(4, "little") and len(dib) == 124 + big.width * big.height * 4, q and (q.mode, q.size))
+        ok("the test picture has half-clear pixels", src[6][0].getpixel((20, 30))[3] == 120)
+        for what, b in {"an old render": {"v": "1-1"}, "a frame too far": {"f": 10}, "no whole zoom": {"zoom": 0}, "a huge zoom": {"zoom": 10 ** 6}}.items():
+            st, j = do("copy-frame", **{"id": A["bad"]["id"], "v": A["bad"]["links"][0]["v"], "f": 1, "zoom": 1, **b})
+            ok(what + " is refused", st == 400 and len(got) == 3, (st, j))
+        if not Path(check).is_file():
+            return r
+        # pictures
+        srcdir = root / "source"
+        files = lambda: {p.relative_to(root).as_posix(): p.read_bytes() for p in srcdir.rglob("*") if p.is_file()}
+
+        def data(col):
+            im, b = Image.new("RGB", (60, 80), (0, 255, 0)), io.BytesIO()
+            im.paste(col, (10, 10, 30, 40))
+            im.save(b, "PNG")
+            return b.getvalue()
+        put = lambda col, **k: do("drop", id="anim-wave:2", name="wave-arm-2.png", data=base64.b64encode(data(col)).decode(), **k)
+        f0, d0 = files(), store()
+        put((120, 60, 30), pasted=True)
+        ok("noted as pasted", store()["drops"][-1].get("pasted") is True and "PASTED, NOT EXACT" in (root / ".pixelhub/REVIEW.md").read_text(encoding="utf-8"))
+        f1, d1 = files(), store()
+        put((30, 60, 120))
+        ok("a copied file is not", "pasted" not in store()["drops"][-1])
+        st, j = do("undo")
+        ok("a picture that replaced another: the other is back", st == 200 and files()["source/wave-arm-2.png"] == data((120, 60, 30)) and store()["drops"] == d1["drops"], (j, sorted(files())))
+        ok("and the one taken back is kept", data((30, 60, 120)) in [v for k, v in files().items() if k.startswith("source/replaced/")])
+        do("undo")
+        f = files()
+        ok("the first one too: source/ as before", {k: v for k, v in f.items() if "/replaced/" not in k} == f0 and store()["drops"] == d0["drops"] and len([k for k in f if "/replaced/" in k]) == 2, sorted(f))
+        put((120, 60, 30))
+        (srcdir / "wave-arm-2.png").write_bytes(data((1, 2, 3)))
+        f2 = files()
+        st, j = do("undo")
+        ok("a picture changed by a session since stays", st == 400 and "changed since" in j["error"] and files() == f2, j)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return r
+
+
 def drops(make_project, check):
     """Drawings dropped on a request: what is filed, what is sent back, what can never be written."""
     import base64
