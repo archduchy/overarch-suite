@@ -151,5 +151,14 @@ class Mine:
                     e[k] = {"v": v, "at": time.time()}
         return self._change(gid, change)
 
+    def drop(self, gid: str, field: str) -> dict | None:
+        """Takes one entry out and hands it over, with its time, so that it can come back. None: there was none, or not saved."""
+        was = self.of(gid).get(field)
+        return was if was and self._change(gid, lambda e: e.pop(field, None)) else None
+
+    def put_back(self, gid: str, field: str, was: dict) -> bool:
+        """What drop() gave, as it was. Something he entered since then stays."""
+        return self._change(gid, lambda e: e.setdefault(field, dict(was)))
+
     def pin(self, gid: str, on: bool) -> bool:
         return self._change(gid, lambda e: e.update(pinned=True) if on else e.pop("pinned", None))

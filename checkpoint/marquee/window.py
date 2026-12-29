@@ -18,7 +18,7 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import suitewin
+from . import shellwin, suitewin
 from .control import Control
 from .mine import LIMITS, valid
 from .registry import ID, Registry
@@ -26,9 +26,10 @@ from .registry import ID, Registry
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
 LOG_CAP = 200_000
-ACTIONS = ("folder", "studio", "hub", "page", "pin", "unpin", "new_folder", "settings", "refresh")
-SORTS = ("updated", "name", "status")
+ACTIONS = ("folder", "studio", "hub", "page", "pin", "unpin", "new_folder", "settings", "refresh", "use_notes", "undo_notes")
+SORTS = ("updated", "name", "status", "opened")
 ORIGIN = "app://marquee"  # the page's own address; the window shows nothing else
+ENDING = shellwin.END_LIMIT + shellwin.KILL_LIMIT + 5  # seconds a second start waits for a copy that is just ending
 FLUSH_LIMIT = 2.0  # seconds the page gets to hand over what he has just typed, when the window closes
 LONGEST = 40_000  # characters of one message from the page: a full note, twice escaped
 
@@ -50,6 +51,11 @@ class Window(suitewin.Window):
     """One window. data: its own folder (window place, theme, log, browser profile). hidden: for the self-test,
     not to be seen, never active, no taskbar button."""
 
+    # What the shared kit adds (its suiteparts.py). keep: what the list looked like, never anything he typed
+    parts = {"text": True, "size": True, "words": True,
+             "keep": {"status": ("all", "live", "in progress", "paused", "idea", "retired", "unknown"), "scroll": range(0, 100_001),
+                      "game": "id", "retired": bool}}
+
     def __init__(self, config: Path = ROOT / "games.json", data: Path = ROOT / "data", hidden=False, control_kw=None):
         self.data, self.hidden = Path(data), hidden
         self.data.mkdir(parents=True, exist_ok=True)
@@ -59,16 +65,23 @@ class Window(suitewin.Window):
         self.title = a["name"]
         self.app_id = a["app_id"] + (f".Test{os.getpid()}" if hidden else "")
         self.icon = ROOT / (a["icon"] or "icon/none.ico")
-        self.look_load()
-        sort = self.kept(self.LOOK).get("sort")  # beside the theme and "Reduce motion"
-        self.sort = sort if sort in SORTS else "updated"
         if hidden:
             control_kw = {**{k: (lambda _x: None) for k in ("open_link", "open_folder", "open_text")}, **(control_kw or {})}
-        self.control = Control(self.reg, self.data, log=self.log, **(control_kw or {}))
-        self.mutex = None
+        self.control_kw = control_kw or {}
+        self.mutex, self.waited = None, False
         self.blocked: list[str] = []
         self.refused = 0
         self.ready = threading.Event()
+        self.read_kept()
+
+    def read_kept(self) -> None:
+        """What the data folder holds: the look, his own entries, the places he had last."""
+        self.look_load()
+        sort = self.kept(self.LOOK).get("sort")  # beside the theme and "Reduce motion"
+        self.sort = sort if sort in SORTS else "updated"
+        self.control = Control(self.reg, self.data, log=self.log, **self.control_kw)
+        self.names = self.control.names()
+        self.control.renamed = self._renamed
 
     # ---- small files -------------------------------------------------------------------------------------------------
     def log(self, text: str) -> None:
@@ -146,15 +159,47 @@ class Window(suitewin.Window):
 
     def in_order(self, name, args) -> bool:
         """What saves: one after another, so the last thing he did is the one that stays."""
-        return name in ("mq_save", "mq_set") or (name == "mq_do" and args[1] in ("pin", "unpin"))
+        return name in ("mq_save", "mq_set") or (name == "mq_do" and args[1] in ("pin", "unpin", "use_notes", "undo_notes"))
 
     def page(self) -> str:
         return build_page(self.look_class(), {**self.control.list(), "sort": self.sort})
 
+    # ---- red lines: names of games are never wrong, and neither are the words he added (words.json) ----------------------
+    def own_words(self) -> set[str]:
+        w = self.kept("words.json")
+        mine, no = ({str(x) for x in w.get(k) or []} for k in ("words", "not"))
+        return mine | {n for n in self.names if n.lower() not in no}
+
+    def own_word(self, word: str, add: bool) -> bool:
+        """"Add to my words" and "Remove from my words". A game's name that he removes is remembered as removed."""
+        low = word.lower()
+        try:
+            w = self._read("words.json")
+            mine, no = ([x for x in w.get(k) or [] if str(x).lower() != low] for k in ("words", "not"))
+            if add:
+                mine.append(word)
+            elif low in {n.lower() for n in self.names}:
+                no.append(low)
+            self._write("words.json", {"words": sorted(mine, key=str.lower), "not": sorted(no)})
+            return True
+        except OSError as e:
+            self.log(f"words.json: {e!r}")
+            return False
+
+    def _renamed(self) -> None:
+        names = self.control.names()
+        if names != self.names:
+            self.names = names
+            if self.more and self.ready.is_set():
+                try:
+                    self.more.new_words()
+                except shellwin.ShellError:
+                    pass  # the window has gone meanwhile
+
     # ---- one window at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 25  # on a full PC the window's program needs up to 20 s to end after closing, and only then is the way free
+        end = time.time() + ENDING  # on a full PC the window's program needs a while to end after closing, and only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -173,14 +218,17 @@ class Window(suitewin.Window):
             if time.time() > end:
                 self.log("another start holds the lock but has no window")
                 if not self.hidden:
-                    message_box(f"{self.title} is already starting, or it is not responding. Try again in a moment.", self.title)
+                    message_box(f"{self.title} was just closed and is still ending, or it is not responding. Try again in a moment.", self.title)
                 return False
+            self.waited = True
             time.sleep(0.2)
 
     # ---- running -----------------------------------------------------------------------------------------------------
     def run(self, then=None) -> int:
         if not self.first():
             return 0
+        if self.waited:  # the copy that was ending may have saved his last words since this one read them
+            self.read_kept()
         self.control.start()
         try:
             self.show_window(Api(self), html=self.page(), origin=ORIGIN, profile=self.data / ".window", icon=self.icon,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import subprocess
 import threading
 import time
@@ -76,6 +77,8 @@ class Control:
         self.figures: dict = {}
         self.rev, self.looked, self.reading, self.root_gone = 1, 0.0, True, False
         self.seen, self.opened = time.time(), {}
+        self.dropped: dict[str, dict] = {}  # next steps of his that "Use the notes" took out, for Undo
+        self.renamed = lambda: None  # called when a name of a game may be another now
         for g in reg.games:  # what the last run read, until this run has looked itself
             k = self.reader.kept.get(g["id"])
             if k:
@@ -111,6 +114,8 @@ class Control:
         with self.lock:
             self.reading = True
         new = self.reg.load()
+        if new:
+            self.renamed()
         root, games = self.reg.root, self.reg.games
         if not self.reg.error:
             self.last.tidy({g["id"]: {p["id"] for p in g["places"]} for g in games})
@@ -162,6 +167,22 @@ class Control:
         n = self.last.of(g["id"])
         return next((p for p in g["places"] if p["id"] == n), None)
 
+    def names(self) -> set[str]:
+        """Every word in the names of his games, places and folders: none of them is a spelling mistake."""
+        out = set()
+        for g in self.reg.games:
+            for name in (g["name"], *g["also"], self.mine.of(g["id"]).get("name", {}).get("v", ""), *(p["name"] for p in g["places"]), *g["folders"]):
+                out.update(re.findall(r"[^\W\d_]+(?:['\u2019][^\W\d_]+)*", name))
+        return out
+
+    @staticmethod
+    def newer(own: dict | None, notes: dict) -> dict | None:
+        """What the notes name as next, when that was written on a later day than his own next step and says something else."""
+        first = next((i["text"] for i in notes["items"] if not i.get("head")), "")
+        if not own or not first or first == own["v"] or notes["date"] <= time.strftime("%Y-%m-%d", time.localtime(own["at"])):
+            return None
+        return {"date": notes["date"], "text": first}
+
     def card(self, g: dict) -> dict:
         r, m = self.readings.get(g["id"]), self.mine.of(g["id"])
         status = dict(r["status"]) if r else {"is": "", "why": "Not read yet."}
@@ -169,6 +190,7 @@ class Control:
         if "status" in m:
             status = {"is": m["status"]["v"], "own": m["status"]["at"]}
         nxt = r["next"] if r else {"items": [], "why": "Not read yet."}
+        newer = self.newer(m.get("next"), nxt)
         if "next" in m:
             nxt = {"items": [{"text": m["next"]["v"], "line": 0, "deep": 0}], "own": m["next"]["at"]}
         start = next((p for p in g["places"] if p["start"]), g["places"][0] if g["places"] else None)
@@ -176,9 +198,9 @@ class Control:
         words = [g["name"], *g["also"], g["about"], *(p["name"] for p in g["places"]), *(str(p["id"]) for p in g["places"]),
                  *(i["text"] for i in nxt["items"]), *g["folders"], m.get("note", {}).get("v", "")]
         return {"id": g["id"], "name": m.get("name", {}).get("v") or g["name"], "real_name": g["name"], "about": g["about"],
-                "status": status, "read_status": read_status, "updated": r and r["updated"], "next": nxt, "pinned": bool(m.get("pinned")),
+                "status": status, "read_status": read_status, "updated": r and r["updated"], "next": nxt, "newer": newer, "pinned": bool(m.get("pinned")),
                 "note": m.get("note", {}).get("v", ""), "held": (r or {}).get("held", ""),
-                "missing": missing, "start": brief(start), "last": brief(last), "universe": str((start or g)["universe"] or ""),
+                "missing": missing, "start": brief(start), "last": brief(last), "opened": self.last.when(g["id"]), "universe": str((start or g)["universe"] or ""),
                 "names": " ".join([m.get("name", {}).get("v", ""), g["name"], *g["also"]]).lower(),
                 "places": [{**brief(p), "universe": str(p["universe"] or "")} for p in g["places"]],
                 "paths": [{"path": str(self.reg.root / f), "gone": f in missing} for f in g["folders"]],
@@ -240,6 +262,10 @@ class Control:
                 ok = self.mine.pin(gid, action == "pin")
                 self.rev += ok
                 return {"ok": ok} if ok else {"ok": False, "say": "Not saved: the details are in data/app.log"}
+            if action == "use_notes":
+                return self._use_notes(gid)
+            if action == "undo_notes":
+                return self._undo_notes(gid)
             if action == "folder" and arg.isdigit() and int(arg) < len(g["folders"]):
                 return self._folder(self.reg.root / g["folders"][int(arg)])
             if action == "studio":
@@ -257,6 +283,34 @@ class Control:
         self.open_folder(path)
         return {"ok": True}
 
+    def _use_notes(self, gid: str) -> dict:
+        """His own next step goes, so that the notes' one shows. It is kept as it was until Checkpoint closes."""
+        if "next" not in self.mine.of(gid):
+            return {"ok": False, "say": "There is no next step of yours any more."}
+        r = self.readings.get(gid)
+        if not r or not self.newer(self.mine.of(gid)["next"], r["next"]):
+            return {"ok": False, "say": "Nothing changed: your own next step is not the older one any more."}
+        was = self.mine.drop(gid, "next")
+        if not was:
+            return {"ok": False, "say": "Not saved: the details are in data/app.log"}
+        self.dropped[gid] = was
+        with self.lock:
+            self.rev += 1
+        return {"ok": True}
+
+    def _undo_notes(self, gid: str) -> dict:
+        was = self.dropped.get(gid)
+        if not was:
+            return {"ok": False}
+        if "next" in self.mine.of(gid):
+            return {"ok": False, "say": "Nothing changed: you have entered another next step since."}
+        if not self.mine.put_back(gid, "next", was):
+            return {"ok": False, "say": "Not saved: the details are in data/app.log"}
+        del self.dropped[gid]
+        with self.lock:
+            self.rev += 1
+        return {"ok": True, "text": was["v"]}
+
     def _studio(self, g: dict, arg: str) -> dict:
         p = next((p for p in g["places"] if str(p["id"]) == arg), None)
         if not p:
@@ -268,10 +322,9 @@ class Control:
                 return {"ok": True, "say": f"Studio is already opening {p['name']}."}
             self.open_link(studio_link(p["id"], p["universe"]))
             self.opened[p["id"]] = time.time()
-        new = self.last.of(g["id"]) != p["id"]
         self.last.opened(g["id"], p["id"])
         with self.lock:
-            self.rev += new
+            self.rev += 1  # another last place, or only another place in "Last opened by you"
         return {"ok": True, "say": f"Opening {p['name']} in Roblox Studio. This can take a minute."}
 
     def _web(self, g: dict, what: str, arg: str) -> dict:
@@ -297,4 +350,6 @@ class Control:
         ok = self.mine.save(gid, fields)
         with self.lock:
             self.rev += ok
+        if ok and "name" in fields:
+            self.renamed()
         return {"ok": ok, "say": "Saved." if ok else "Not saved: the details are in data/app.log"}

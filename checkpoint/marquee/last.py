@@ -51,6 +51,11 @@ class Last:
         with self.lock:
             return self.games.get(gid, {}).get("place", 0)
 
+    def when(self, gid: str) -> float:
+        """The moment he last opened one of its places from here, 0 when he never did."""
+        with self.lock:
+            return self.games.get(gid, {}).get("at", 0)
+
     def _save(self) -> None:
         if self.unread:
             self.unread = not self._open()

@@ -1,5 +1,5 @@
 """The real window, hidden (cloaked, never active, no taskbar button) on made-up games; what it would open is only recorded.
-Run: python tests/window_check.py [place|places|closing|kit] (about a minute). One line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|places|closing|again|left|more|words|kit] (about a minute). One line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
@@ -120,7 +120,8 @@ def main():
             check("odd messages refused", wait(lambda: me.refused == n + 7 and js("window.no") == 7, 6), f"{me.refused - n} of 7")
             check("only the named messages are there", js("Object.keys(window.pywebview.api).sort().join()") == ",".join(sorted(
                 ["mq_list", "mq_state", "mq_game", "mq_file", "mq_do", "mq_save", "mq_set", "win_state", "win_frame", "win_theme", "win_motion",
-                 "win_min", "win_zoom", "win_fullscreen", "win_close", "win_drag"])), js("Object.keys(window.pywebview.api).join()"))
+                 "win_min", "win_zoom", "win_fullscreen", "win_close", "win_drag", "win_edit", "win_size", "win_keep", "win_kept", "win_words", "win_spell",
+                 "win_word", "win_spelling", "win_parts"])), js("Object.keys(window.pywebview.api).join()"))
             check("no way to the program from the page", js("[typeof require,typeof process,typeof module,typeof window.chrome?.webview].join()") == "undefined,undefined,undefined,undefined")
             js("window.pywebview.api.mq_save('alpha',{note:'x'.repeat(41000)}).catch(e=>{window.long=String(e)});1")
             check("a message that is too long is refused", wait(lambda: "too long" in (js("window.long") or ""), 6))
@@ -153,7 +154,7 @@ def main():
             click("#gear")
             check("Settings opens", rims() > 0 and js("document.getElementById('grid').offsetParent===null") is True)
             check("Settings is there, nothing left moving", wait(lambda: rims() == 0, 3)
-                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Games list,Keys",
+                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,This app,Games list,Keys",
                   js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()"))
             click(".setgrid .btn", "Edit")
             check("the list opens as text", wait(lambda: b.texts == [me.reg.path], 5))
@@ -314,6 +315,48 @@ def place():
     return end()
 
 
+def session(b, steps, outside=False):
+    """One start of the app; closed with its red button, or from outside as Alt+F4 does."""
+    me = mw.Window(b.write(), b.data, hidden=True, control_kw=b.seams())
+
+    def drive(me):
+        js = me.shell.js
+        try:
+            check("window opens", me.ready.wait(40) and wait(lambda: js("!!document.querySelector('.card[data-id=alpha]')"), 10))
+            js("Object.defineProperty(navigator,'clipboard',{value:{writeText:async(t)=>{if(window.deaf)throw 1;window.copied=t}}});1")
+            wait(lambda: js("document.querySelector('.card[data-id=alpha] .badge').textContent") == "Live", 15)
+            steps(me, js)
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            if outside:
+                u.PostMessageW(W.HWND(me.hwnd), 0x0010, 0, 0)
+            else:
+                js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
+            if not wait(lambda: not u.IsWindow(W.HWND(me.hwnd)), 20):
+                check("closes", False)
+                me.shell.kill()
+    check("ends cleanly", me.run(drive) == 0)
+
+
+def tools(js):
+    class T:
+        text = staticmethod(lambda sel: js(f"(document.querySelector({json.dumps(sel)})||{{}}).textContent") or "")
+        title = staticmethod(lambda sel: js(f"(document.querySelector({json.dumps(sel)})||{{}}).title") or "")
+        click = staticmethod(lambda sel, label="": js(f"(()=>{{const n=[...document.querySelectorAll({json.dumps(sel)})].find(x=>!{json.dumps(label)}"
+                                                      f"||x.textContent==={json.dumps(label)});if(!n)return false;n.click();return true}})()"))
+        key = staticmethod(lambda k, **m: js("(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown'," + json.dumps({"key": k, "bubbles": True, "cancelable": True, **m}) + "))"))
+        find = staticmethod(lambda v: js(f"(()=>{{const n=document.getElementById('q');n.focus();n.value={json.dumps(v)};n.dispatchEvent(new Event('input'));return document.activeElement===n}})()"))
+        right = staticmethod(lambda sel, x=None, y=None: js(f"(()=>{{const n=document.querySelector({json.dumps(sel)}),r=n.getBoundingClientRect(),e=new MouseEvent('contextmenu',{{button:2,bubbles:true,cancelable:true,"
+                                                            f"clientX:{'r.left+20' if x is None else x},clientY:{'r.top+20' if y is None else y}}});n.dispatchEvent(e);return e.defaultPrevented}})()"))
+        menu = staticmethod(lambda: js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(n=>n.textContent)") or [])
+        pick = staticmethod(lambda label: js(f"(()=>{{const n=[...document.querySelectorAll('.menu:not(.leaving) .item')].find(x=>x.textContent==={json.dumps(label)});if(!n)return false;n.click();return true}})()"))
+        seen = staticmethod(lambda sel: js(f"!document.querySelector({json.dumps(sel)}).hidden") is True)
+        rows = staticmethod(lambda: js("[...document.querySelectorAll('#g-rest [data-row]')].map(n=>n.dataset.row)"))
+        copied = staticmethod(lambda what: wait(lambda: js("window.copied") == what, 4))
+    return T
+
+
 def places():
     """The place he had last, the search for a place, copying, the right-click menu and the two Roblox pages. What would be
     opened is recorded, and the clipboard is a stand-in: the real one is never touched."""
@@ -326,41 +369,8 @@ def places():
     POND, LAB = studio(111222333444555, 7770001), studio(111222333444556, 7770001)
     HUB, PAGE = "https://create.roblox.com/dashboard/creations/experiences/%s/overview", "https://www.roblox.com/games/%s"
 
-    def run(steps):
-        me = mw.Window(b.write(), b.data, hidden=True, control_kw=b.seams())
+    run = lambda steps: session(b, steps)
 
-        def drive(me):
-            js = me.shell.js
-            try:
-                check("window opens", me.ready.wait(40) and wait(lambda: js("!!document.querySelector('.card[data-id=alpha]')"), 10))
-                js("Object.defineProperty(navigator,'clipboard',{value:{writeText:async(t)=>{if(window.deaf)throw 1;window.copied=t}}});1")
-                wait(lambda: js("document.querySelector('.card[data-id=alpha] .badge').textContent") == "Live", 15)
-                steps(me, js)
-            except Exception as e:
-                check("the check itself", False, repr(e))
-            finally:
-                js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
-                if not wait(lambda: not u.IsWindow(W.HWND(me.hwnd)), 20):
-                    check("closes", False)
-                    me.shell.kill()
-        check("ends cleanly", me.run(drive) == 0)
-
-    def tools(js):
-        class T:
-            text = staticmethod(lambda sel: js(f"(document.querySelector({json.dumps(sel)})||{{}}).textContent") or "")
-            title = staticmethod(lambda sel: js(f"(document.querySelector({json.dumps(sel)})||{{}}).title") or "")
-            click = staticmethod(lambda sel, label="": js(f"(()=>{{const n=[...document.querySelectorAll({json.dumps(sel)})].find(x=>!{json.dumps(label)}"
-                                                          f"||x.textContent==={json.dumps(label)});if(!n)return false;n.click();return true}})()"))
-            key = staticmethod(lambda k, **m: js("(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown'," + json.dumps({"key": k, "bubbles": True, "cancelable": True, **m}) + "))"))
-            find = staticmethod(lambda v: js(f"(()=>{{const n=document.getElementById('q');n.focus();n.value={json.dumps(v)};n.dispatchEvent(new Event('input'));return document.activeElement===n}})()"))
-            right = staticmethod(lambda sel, x=None, y=None: js(f"(()=>{{const n=document.querySelector({json.dumps(sel)}),r=n.getBoundingClientRect(),e=new MouseEvent('contextmenu',{{button:2,bubbles:true,cancelable:true,"
-                                                                f"clientX:{'r.left+20' if x is None else x},clientY:{'r.top+20' if y is None else y}}});n.dispatchEvent(e);return e.defaultPrevented}})()"))
-            menu = staticmethod(lambda: js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(n=>n.textContent)") or [])
-            pick = staticmethod(lambda label: js(f"(()=>{{const n=[...document.querySelectorAll('.menu:not(.leaving) .item')].find(x=>x.textContent==={json.dumps(label)});if(!n)return false;n.click();return true}})()"))
-            seen = staticmethod(lambda sel: js(f"!document.querySelector({json.dumps(sel)}).hidden") is True)
-            rows = staticmethod(lambda: js("[...document.querySelectorAll('#g-rest [data-row]')].map(n=>n.dataset.row)"))
-            copied = staticmethod(lambda what: wait(lambda: js("window.copied") == what, 4))
-        return T
     A, B, G = (f".card[data-id={i}]" for i in ("alpha", "beta", "gamma"))
 
     def first(me, js):
@@ -392,13 +402,17 @@ def places():
         check("a copy that fails is said", wait(lambda: "Copying did not work" in t.text(".toasts"), 4))
         js("window.deaf=0")
         js("document.querySelector('#g-rest [data-row=\"111222333444556\"] button').focus()")
+        time.sleep(0.4)  # the focus may scroll the page, and scrolling closes a menu
         t.key("F10", shiftKey=True)
         check("Shift F10 on a place", wait(lambda: t.menu() == ["Open in Studio", "Open in Creator Hub", "Open the game\u2019s page", "Copy place id", "Copy universe id"], 3), t.menu())
-        t.pick("Copy place id")
-        check("copies that place's id", t.copied("111222333444556"))
+        did = t.pick("Copy place id")
+        check("copies that place's id", t.copied("111222333444556"), f"{did} {js('window.copied')}")
         js("document.getElementById('my-note').focus()")
         t.key("F10", shiftKey=True)
-        check("no menu of ours while he types", t.menu() == [] and t.right("#my-note") is False and t.menu() == [], t.menu())
+        check("no menu of a game while he types, a right click there gives the one for text", t.menu() == [] and t.right("#my-note") is True and wait(lambda: t.menu() == ["Cut", "Copy", "Paste", "Select all"], 3), t.menu())
+        t.key("Escape")
+        wait(lambda: t.menu() == [], 3)
+        js("document.getElementById('my-note').focus()")
         t.key("Enter", ctrlKey=True)
         time.sleep(0.4)
         check("and Ctrl Enter opens nothing there", len(b.links) == 2, b.links)
@@ -522,7 +536,9 @@ def places():
         t.key("Enter", ctrlKey=True)
         time.sleep(0.5)
         check("nothing of it under Settings", t.menu() == [] and len(b.links) == n)
-        check("the keys are listed there", "Ctrl Enter" in t.text(".kbds") and "Shift F10" in t.text(".kbds"))
+        check("the keys are listed there", t.click(".setgrid .btn", "Show") is True and wait(lambda: all(k in t.text(".dialog .keys") for k in ("CtrlEnter", "ShiftF10", "CtrlShiftF")), 3), t.text(".dialog"))
+        t.key("Escape")
+        check("Escape closes the list of keys, not Settings", wait(lambda: js("!document.querySelector('.dialog:not(.leaving)')"), 3) and js("document.getElementById('grid').offsetParent===null") is True)
         t.click("#gear")
         t.find("")
         check("a game without a place says so", t.find("gamma") is True and t.key("Enter", ctrlKey=True) is False and wait(lambda: "No place ids known for Gamma" in t.text(".toasts"), 4) and len(b.links) == n)
@@ -598,9 +614,471 @@ def closing():
     return end()
 
 
+def again():
+    """Closed, and started again at once, while the first one's window program needs 33 s more to end: the second start waits,
+    opens by itself, and everything is as it was. Nothing of it is an error."""
+    b = Bench().usual()
+    me, two, t = (mw.Window(b.write(), b.data, hidden=True, control_kw=b.seams()) for _ in range(2)), None, {}
+    me, two = me
+    two.app_id = me.app_id
+    show = me.show_window
+
+    def late(*a, **k):
+        try:
+            return show(*a, **k)
+        finally:
+            t["gone"] = time.monotonic()
+            time.sleep(33)
+            t["free"] = time.monotonic()
+    me.show_window = late
+
+    def drive(me):
+        try:
+            check("window opens", me.ready.wait(40) and wait(lambda: me.shell.js("!!document.querySelector('.card[data-id=beta]')"), 10))
+            me.shell.js("[...document.querySelectorAll('.card[data-id=beta] .btn')].find(x=>x.textContent==='Details').click();1")
+            check("a game is open", wait(lambda: me.shell.js("!!document.getElementById('my-note')"), 10))
+            time.sleep(0.6)
+            me.shell.js("(()=>{const n=document.getElementById('my-note');n.value='just before';n.dispatchEvent(new Event('input'))})()")
+        finally:
+            u.PostMessageW(W.HWND(me.hwnd), 0x0010, 0, 0)
+    one = threading.Thread(target=lambda: t.update(code=me.run(drive)))
+    try:
+        one.start()
+        check("closed", wait(lambda: "gone" in t, 90))
+
+        def then(two):
+            t["open"] = two.ready.wait(40) and time.monotonic()
+            js = two.shell.js
+            check("the second start waited for the first one's end and opened by itself", t.get("free") and t["open"] > t["free"] > t["gone"] + 32, t)
+            check("the marked game is marked again", wait(lambda: js("(document.querySelector('.card.sel')||{dataset:{}}).dataset.id") == "beta", 8))
+            check("what was typed last is there", two.control.mine.of("beta").get("note", {}).get("v") == "just before")
+            js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
+            wait(lambda: not u.IsWindow(W.HWND(two.hwnd)), 20)
+        check("and ends cleanly", two.run(then) == 0 and two.lost == "")
+        one.join(60)
+        log = b.data / "app.log"
+        check("the first one ended cleanly, nothing in the log", t.get("code") == 0 and me.lost == "" and not log.exists(), log.read_text("utf-8") if log.exists() else t)
+    finally:
+        b.clean()
+    return end()
+
+
+def retired(b, *ids):
+    for i in ids:
+        b.note(f"{i}/CLAUDE.md", "# Old\nLast updated: 2026-01-05\nThis one is finished for good.\n")
+        b.games.append(game(i, i, status={"is": "retired", "file": "CLAUDE.md", "quote": "is finished for good"}))
+
+
+def left():
+    """It opens as he left it: the statuses, how far down, the marked game, whether the retired ones are unfolded. Not the search."""
+    b = Bench().usual()
+    b.games += [game(f"more{i}", "gamma") for i in range(9)]
+    retired(b, "olda", "oldb")
+    f = b.data / "left.json"
+
+    def kept():
+        for _ in range(40):
+            try:
+                return json.loads(f.read_text()) if f.exists() else {}
+            except PermissionError:  # just being replaced
+                time.sleep(0.05)
+        raise OSError("left.json can't be read")
+    now = lambda js: js("({y:Math.round(document.getElementById('scroller').scrollTop),sel:(document.querySelector('.card.sel')||{dataset:{}}).dataset.id||'',"
+                        "chip:document.querySelector('#filter button.on').firstChild.textContent,q:document.getElementById('q').value,"
+                        "fold:document.getElementById('fold').getAttribute('aria-expanded'),list:!document.getElementById('v-all').hidden})")
+    plain = {"y": 0, "sel": "", "chip": "All", "q": "", "fold": "false", "list": True}
+
+    def first(me, js):
+        t = tools(js)
+        time.sleep(0.8)
+        check("nothing kept yet: the top of the whole list, nothing marked, and nothing is written", now(js) == plain and not f.exists(), (now(js), kept()))
+        t.click("#fold")
+        js("document.querySelector('.card[data-id=more7]').querySelector('.acts .btn').click()")
+        check("a game is open", wait(lambda: t.seen("#v-game"), 8))
+        t.key("Escape")
+        wait(lambda: t.seen("#v-all"), 5)
+        js("document.getElementById('scroller').scrollTop=230")
+        check("kept: the marked game, the fold, how far down", wait(lambda: kept() == {"game": "more7", "retired": True, "scroll": 230}, 5), kept())
+        t.click("#gear")
+        js("document.getElementById('scroller').scrollTop=0")
+        time.sleep(0.6)
+        t.click("#gear")
+        js("document.getElementById('scroller').scrollTop=230")
+        time.sleep(0.6)
+        js("document.querySelector('.card[data-id=more6]').querySelector('.acts .btn').click()")
+        wait(lambda: t.seen("#v-game"), 8)
+        js("document.getElementById('scroller').scrollTop=90")
+        check("closed with a game open: that one is the marked one, and Settings or its page move nothing", wait(lambda: kept().get("game") == "more6", 5) and kept()["scroll"] == 230, kept())
+
+    def second(me, js):
+        t = tools(js)
+        check("as he left it", wait(lambda: now(js) == {**plain, "y": 230, "sel": "more6", "fold": "true"}, 6), now(js))
+        check("the retired games are there", js("document.querySelector('.card[data-id=olda]').offsetHeight") > 50)
+        t.click("#filter button", "Paused1")
+        check("the status is kept", wait(lambda: kept().get("status") == "paused", 5), kept())
+        t.find("beta")
+        time.sleep(0.6)
+
+    def third(me, js):
+        t = tools(js)
+        check("the same status, and never the search", wait(lambda: now(js)["chip"] == "Paused", 6) and now(js)["q"] == "" and "beta" not in json.dumps({k: v for k, v in kept().items() if k != "game"}), (now(js), kept()))
+        check("the row of statuses is right", js("document.querySelectorAll('#filter button.on').length") == 1)
+
+    def shown(want, says, **more):
+        text = f.read_text()
+
+        def steps(me, js):
+            time.sleep(1)
+            check(says, now(js) == {**plain, **want}, now(js))
+            check("  and the file is left as it was", f.read_text() == text, f.read_text())
+        return steps
+
+    def nothing(says):
+        def steps(me, js):
+            time.sleep(1)
+            check(says, now(js) == plain, now(js))
+        return steps
+    try:
+        session(b, first, outside=True)
+        session(b, second)
+        session(b, third)
+        f.write_text(json.dumps({"status": "idea", "game": "gone-game", "retired": True}))
+        session(b, shown({"fold": "true"}, "a status no game has any more shows all, a game that is gone marks nothing"))
+        f.write_text(json.dumps({"game": "olda"}))
+        session(b, shown({}, "a marked game that lies behind the line marks nothing"))
+        f.write_text(json.dumps({"status": "great", "scroll": -5, "game": "../x", "retired": "yes", "more": 1}))
+        session(b, nothing("odd values count as nothing"))
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+        f.write_text("{ oops")
+        session(b, nothing("a damaged file too"))
+    finally:
+        b.clean()
+    return end()
+
+
+def more():
+    """Old next steps, retired games, "Last opened by you", the folder key, the search in a file, Back, the list of keys, text size."""
+    b = Bench().usual()
+    retired(b, "olda", "oldb", "oldc")
+    b.games[1].update(universe=7770002, places=[{"id": 500000000000, "name": "Arena", "start": True}])
+    b.note("gamma/HANDOFF.md", "# Long\n" + "".join(f"line {i} has a needle\n" if i % 1000 == 0 else f"line {i}\n" for i in range(1, 6001)))
+    old = time.mktime((2026, 11, 10, 12, 0, 0, 0, 0, -1))
+    (b.data / "mine.json").write_text(json.dumps({"games": {"alpha": {"next": {"v": "My old plan", "at": old}}, "olda": {"pinned": True}}}))
+    A = ".card[data-id=alpha]"
+    ids = lambda js: js("[...document.querySelectorAll('#grid .card:not([hidden])')].map(n=>n.dataset.id).join()")
+    mine = lambda: json.loads((b.data / "mine.json").read_text())["games"].get("alpha", {}).get("next")
+
+    def steps(me, js):
+        t = tools(js)
+        sel = lambda: js("(document.querySelector('.card.sel')||{dataset:{}}).dataset.id")
+        # ---- his own next step is older than the notes
+        check("an old next step is said, with the notes' date", "Your next step may be old: the notes are from 2026-11-19." in t.text(A) and "My old plan" in t.text(A), t.text(A))
+        check("only there", js("document.querySelectorAll('.stale').length") == 1)
+        t.click(A + " .btn", "Use the notes")
+        check("Use the notes: they name the next step again, and his is gone from the file", wait(lambda: "Fix the Duck* pond" in t.text(A) and not js("document.querySelector('.stale')"), 6) and mine() is None, t.text(A))
+        check("Undo is offered", t.click(".toast button", "Undo") is True, t.text(".toasts"))
+        check("and gives it back as it was, with its time", wait(lambda: "My old plan" in t.text(A) and mine() == {"v": "My old plan", "at": old}, 6), mine())
+        t.click(A + " .btn", "Details")
+        check("the details say it too", wait(lambda: t.seen("#v-game") and "may be old" in t.text("#g-left"), 8))
+        t.click("#g-left .btn", "Use the notes")
+        check("the field empties with it", wait(lambda: js("document.getElementById('my-next').value") == "" and "may be old" not in t.text("#g-left"), 6))
+        t.click(".toast button", "Undo")
+        check("and is filled again", wait(lambda: js("document.getElementById('my-next').value") == "My old plan", 6))
+        check("the text can be marked and copied", js("['#g-left li','#g-rest .t'].map(s=>getComputedStyle(document.querySelector(s)).userSelect).join()") == "text,text")
+
+        # ---- the folder key, in the details, in a field, in the list
+        n = len(b.folders)
+        press = lambda **k: t.key("F", ctrlKey=True, shiftKey=True, **k)
+        js("document.activeElement.blur()")
+        press()
+        press(repeat=True)
+        check("Ctrl Shift F opens the open game's folder, once", wait(lambda: len(b.folders) == n + 1, 5) and b.folders[-1] == b.root / "alpha", b.folders)
+        js("document.getElementById('my-note').focus()")
+        press()
+        js("document.activeElement.blur()")
+        t.click("#gear")
+        press()
+        t.click("#gear")
+        time.sleep(0.5)
+        check("not while he types, not under Settings", len(b.folders) == n + 1, b.folders)
+
+        # ---- Back
+        mouse = lambda: js("(()=>{const e=new MouseEvent('mouseup',{button:3,bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented})()")
+        t.click("#g-left .link")
+        wait(lambda: t.seen("#v-file"), 8)
+        t.key("ArrowLeft", altKey=True)
+        t.key("ArrowLeft", altKey=True, repeat=True)
+        check("Alt Left goes back one step, held down too", t.seen("#v-game") and not t.seen("#v-all"))
+        mouse()
+        check("the mouse's Back button too", wait(lambda: t.seen("#v-all"), 5))
+        mouse()
+        t.key("ArrowLeft", altKey=True)
+        check("on the list there is nothing to go back to", t.seen("#v-all") and sel() == "alpha")
+        t.click("#gear")
+        mouse()
+        check("Back leaves Settings first", js("document.getElementById('grid').offsetParent!==null") is True)
+        t.find("beta")
+        press()
+        check("Ctrl Shift F in the search field: the marked game's folder", wait(lambda: b.folders[-1] == b.root / "beta", 5), b.folders)
+        t.find("")
+        js("document.activeElement.blur()")
+
+        # ---- retired games
+        fold = lambda: js("(n=>[!n.hidden,n.textContent,n.getAttribute('aria-expanded'),n.previousElementSibling.dataset.id])(document.getElementById('fold'))")
+        check("retired games lie behind a line, a pinned one stays on top", ids(js) == "olda,gamma,alpha,beta" and fold() == [True, "Retired (2)", "false", "beta"], (ids(js), fold()))
+        check("they are counted all the same", t.text("#count") == "6 games" and "Retired3" in t.text("#filter"), t.text("#count"))
+        t.click("#fold")
+        check("a click brings them", ids(js) == "olda,gamma,alpha,beta,oldb,oldc" and fold()[2] == "true", ids(js))
+        js("document.activeElement.blur()")
+        t.key("Escape")
+        t.key("ArrowDown")
+        walk = [sel()]
+        for _ in range(8):
+            t.key("ArrowDown")
+            walk.append(sel())
+        cols = js("new Set([...document.querySelectorAll('#grid .card:not([hidden])')].map(c=>c.offsetLeft)).size")
+        tops = js("[...document.querySelectorAll('#grid .card:not([hidden])')].map(c=>c.offsetTop)")
+        check("Down goes row by row, over the line too, in the same column", walk[0] == "olda" and walk[-1] == "oldb" and len(dict.fromkeys(walk)) == len(set(tops)), (walk, cols, tops))
+        for _ in range(8):
+            t.key("ArrowUp")
+        check("and Up back again", sel() == "olda", sel())
+        t.click("#fold")
+        check("and away again", ids(js) == "olda,gamma,alpha,beta", ids(js))
+        t.find("oldb")
+        check("the search finds one behind the line", ids(js) == "oldb" and not t.seen("#fold") and sel() == "oldb", ids(js))
+        t.find("old")
+        check("all of them, the pinned one first and the retired ones last (Alpha holds water)", ids(js) == "olda,alpha,oldb,oldc" and t.text("#count") == "4 of 6", ids(js))
+        t.find("")
+        t.click("#filter button", "Retired3")
+        check("the filter shows them without a line", ids(js) == "olda,oldb,oldc" and not t.seen("#fold"), ids(js))
+        t.click("#filter button", "Paused1")
+        check("no line where none is retired", ids(js) == "beta" and not t.seen("#fold"))
+        t.click("#filter button", "All6")
+        b.games[0]["status"], keep = {"is": "retired", "file": "CLAUDE.md", "quote": "is live since May"}, b.games[0]["status"]
+        b.write()
+        check("a game that is retired now goes behind it", wait(lambda: ids(js) == "olda,gamma,beta" and fold()[1] == "Retired (3)", 12), (ids(js), fold()))
+        b.games[0]["status"] = keep
+        b.write()
+        check("and comes back", wait(lambda: ids(js) == "olda,gamma,alpha,beta", 12), ids(js))
+
+        # ---- last opened by you
+        js("(()=>{const n=document.getElementById('sort');n.value='opened';n.dispatchEvent(new Event('change'))})()")
+        check("Last opened by you: nothing opened yet, so by last update", ids(js) == "olda,gamma,alpha,beta" and wait(lambda: me._read("settings.json").get("sort") == "opened", 5), ids(js))
+        t.click(".card[data-id=beta] .acts .btn", "Studio")
+        check("the one just opened comes first", wait(lambda: ids(js) == "olda,beta,gamma,alpha", 8), ids(js))
+        t.click(A + " .acts .btn", "Studio")
+        check("then the next", wait(lambda: ids(js) == "olda,alpha,beta,gamma", 8), ids(js))
+        me.control.opened.clear()
+        t.click(".card[data-id=beta] .acts .btn", "Studio")
+        check("the same place opened again counts too", wait(lambda: ids(js) == "olda,beta,alpha,gamma", 8), ids(js))
+        check("Studio itself was only asked, never started", len(b.links) == 3 and all(x.startswith("roblox-studio:1+") for x in b.links), b.links)
+
+        # ---- the search in a notes file
+        t.click(A + " .btn", "Details")
+        wait(lambda: t.seen("#v-game"), 8)
+        t.click("#g-left .link", "HANDOFF.md")
+        wait(lambda: t.seen("#v-file"), 8)
+        t.key("f", ctrlKey=True)
+        check("Ctrl F goes into the file's own search", js("document.activeElement.id") == "find")
+        look = lambda v: js(f"(()=>{{const n=document.getElementById('find');n.value={json.dumps(v)};n.dispatchEvent(new Event('input'))}})()")
+        here = lambda: js("[document.getElementById('found').textContent,[...(CSS.highlights.get('mq-here')||[])].map(String).join(),(CSS.highlights.get('mq-found')||{size:0}).size,"
+                          "(r=>r?+r.startContainer.parentElement.closest('[data-n]').dataset.n:0)([...(CSS.highlights.get('mq-here')||[])][0])]")
+        markup = js("document.querySelector('.doc').innerHTML")
+        look("THE")
+        check("every hit counts, whatever its letters", here() == ["1 of 5", "The", 5, 3], here())
+        t.key("Enter")
+        two = here()
+        t.key("Enter", shiftKey=True)
+        t.key("Enter", shiftKey=True)
+        check("Enter the next, Shift Enter the one before, round the end", two[0] == "2 of 5" and here()[0] == "5 of 5" and here()[3] == 8, (two, here()))
+        t.click(".find [data-step='1']")
+        check("the buttons too", here()[0] == "1 of 5")
+        look("duck*  pond so")
+        check("signs are signs, and a hit may run over bold and code", here()[:3] == ["1 of 1", "Duck* pond so", 1], here())
+        look("zebra")
+        check("nothing there is said", here()[:3] == ["Not found", "", 0] and js("document.querySelector('.find [data-step]').disabled") is True, here())
+        check("the text itself is untouched", js("document.querySelector('.doc').innerHTML") == markup)
+        look("the")
+        t.key("Escape")
+        check("Escape empties the search", here() == ["", "", 0, 0] and t.seen("#v-file") and js("document.activeElement.id") == "scroller", here())
+        look("the")
+        t.key("Escape")
+        t.key("Escape")
+        check("and then goes back", t.seen("#v-game") and js("CSS.highlights.size") == 0)
+        t.key("Escape")
+        wait(lambda: t.seen("#v-all"), 5)
+        t.click(".card[data-id=gamma] .btn", "Details")
+        wait(lambda: t.seen("#v-game") and t.text("#v-game h1") == "Gamma", 8)
+        t.click("#g-left .link", "HANDOFF.md")
+        wait(lambda: "line 6" in t.text(".doc") and t.seen("#v-file"), 8)
+        t.key("/")
+        check("/ goes there too", js("document.activeElement.id") == "find")
+        look("needle")
+        y, all_ = js("document.getElementById('scroller').scrollTop"), here()
+        t.key("Enter")
+        on = js("(r=>r.top>60&&r.bottom<innerHeight)([...CSS.highlights.get('mq-here')][0].getBoundingClientRect())")
+        check("a long file: only the lines shown, and that is said", all_[0].endswith(" in these lines") and 2 <= all_[2] < 6 and "Only the lines shown" in js("document.getElementById('found').title"), all_)
+        check("the hit is brought on screen", on is True and js("document.getElementById('scroller').scrollTop") != y, (y, on))
+        n = js("+document.querySelector('.doc div').dataset.n")
+        t.click(".more .btn", "Later lines")
+        check("later lines of it: still looking for the same word", wait(lambda: js("+document.querySelector('.doc div').dataset.n") > n, 8) and wait(lambda: here()[1] == "needle", 3), here())
+        t.key("Escape")
+        t.key("k", ctrlKey=True)
+        check("Ctrl K still goes to the games", wait(lambda: t.seen("#v-all"), 5) and js("document.activeElement.id") == "q")
+        js("document.activeElement.blur()")
+        t.key("f", ctrlKey=True)
+        check("on the list Ctrl F is the search for a game", js("document.activeElement.id") == "q")
+        js("document.activeElement.blur()")
+
+        # ---- keys and Settings
+        t.key("?", shiftKey=True)
+        rows = js("[...document.querySelectorAll('.dialog .keyrow')].map(n=>[...n.querySelectorAll('kbd')].map(k=>k.textContent).join(' '))") or []
+        check("? shows every key", {"Ctrl K", "Ctrl Enter", "Ctrl Shift F", "Shift F10", "Ctrl F", "/", "Alt \u2190", "Ctrl ,", "Ctrl +", "?"} <= set(rows), rows)
+        press()
+        t.key("ArrowDown")
+        check("the app's keys rest under it", b.folders[-1] == b.root / "beta" and js("document.activeElement.id") != "q")
+        t.key("Escape")
+        wait(lambda: js("!document.querySelector('.dialog:not(.leaving)')"), 3)
+        t.find("")
+        check("in a field ? is only a letter", t.key("?", shiftKey=True) is True and js("!document.querySelector('.dialog:not(.leaving)')") is True)
+        js("document.activeElement.blur()")
+        t.key(",", ctrlKey=True)
+        check("Ctrl , opens Settings", js("document.getElementById('grid').offsetParent===null") is True)
+        t.key("Escape")
+
+        # ---- text size, in the smallest window there is
+        u.SetWindowPos(W.HWND(me.hwnd), None, 0, 0, round(800 * js("devicePixelRatio")), round(500 * js("devicePixelRatio")), 0x0002 | 0x0004 | 0x0010)
+        for _ in range(5):
+            t.key("+", ctrlKey=True)
+        check("Ctrl + up to 150 %", wait(lambda: round(me.shell.do("stand", what="state")["zoom"], 2) == 1.5, 5))
+        time.sleep(0.8)
+        wide = lambda where: check(f"150 % in a small window: nothing sticks out, {where}", (js("""(()=>{const o=[],s=document.getElementById('scroller');if(document.documentElement.scrollWidth>innerWidth)o.push('page');if(s.scrollWidth>s.clientWidth)o.push('list '+s.scrollWidth+' '+s.clientWidth);
+          for(const n of document.querySelectorAll('.chrome button,.chrome input,.bar2 *,.card *,.stick *,.back,.fold')){const r=n.getBoundingClientRect();if(r.width&&(r.right>innerWidth+1||r.left<-1))o.push(n.className+' '+Math.round(r.right)+' of '+innerWidth)}return o.slice(0,6)})()""") or []) == [],
+                                     js("[innerWidth,document.getElementById('scroller').scrollWidth,document.getElementById('scroller').clientWidth,[...document.querySelectorAll('.bar2 *,.card *,.stick *')].filter(n=>n.getBoundingClientRect().right>innerWidth+1).map(n=>n.className+n.tagName).slice(0,5).join()]"))
+        wide("the list")
+        t.click(A + " .btn", "Details")
+        wait(lambda: t.seen("#v-game"), 8)
+        time.sleep(0.5)
+        wide("a game")
+        t.click("#g-left .link", "HANDOFF.md")
+        wait(lambda: t.seen("#v-file"), 8)
+        time.sleep(0.5)
+        wide("a notes file")
+        check("no message was refused", me.refused == 0 and not me.blocked, (me.refused, me.blocked))
+
+    def second(me, js):
+        t = tools(js)
+        check("the text size and the sorting are still there", round(me.shell.do("stand", what="state")["zoom"], 2) == 1.5 and js("document.getElementById('sort').value") == "opened" and ids(js).startswith("olda,beta,alpha"), ids(js))
+        t.key("0", ctrlKey=True)
+        check("Ctrl 0: normal again", wait(lambda: round(me.shell.do("stand", what="state")["zoom"], 2) == 1, 5))
+    try:
+        session(b, steps)
+        session(b, second)
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+    finally:
+        b.clean()
+    return end()
+
+
+def words():
+    """Red lines under wrong words in his next step and his note, never under the names of his games; and the menu of a text field."""
+    b = Bench().usual()
+    b.games[1].update(name="Zorvath Rising", also=["Quimble"])
+
+    def steps(me, js):
+        t = tools(js)
+        marked, take = [], me.window_event
+        me.window_event = lambda m: (marked.append(m["word"]) if m.get("ev") == "marked" else None, take(m))[1]
+        me.shell.do("stand", what="state")
+        t.click(".card[data-id=alpha] .btn", "Details")
+        wait(lambda: t.seen("#v-game"), 8)
+        check("only the next step and the note are looked at", js("[...document.querySelectorAll('input,textarea')].filter(n=>n.getAttribute('spellcheck')==='true').map(n=>n.id).join()") == "my-next,my-note")
+        js("window.raw=false;addEventListener('contextmenu',e=>{if(raw)e.stopImmediatePropagation()},true);"
+           "(n=>{n.value='recieve Zorvath quimble Pond wrongg walked';n.scrollIntoView({block:'center'})})(document.getElementById('my-note'))")
+
+        def press(at, button):
+            for kind in ("mouseDown", "mouseUp"):
+                me.shell.do("stand", what="input", event={"type": kind, "button": button, "x": round(at[0]), "y": round(at[1]), "clickCount": 1})
+        aside = lambda: press(js("(r=>[r.left+r.width-30,r.bottom-8])(document.getElementById('my-note').getBoundingClientRect())"), "left")
+        aside()
+        time.sleep(1.5)
+
+        def at(word):
+            return js(f"""(()=>{{const n=document.getElementById('my-note'),c=document.createElement('div'),s=getComputedStyle(n),b=n.getBoundingClientRect();
+              for(const p of ['font','letterSpacing','padding','border','width','lineHeight','overflowWrap','boxSizing'])c.style[p]=s[p];c.style.cssText+=`;position:fixed;left:${{b.left}}px;top:${{b.top}}px;visibility:hidden;white-space:pre-wrap`;
+              c.textContent=n.value;document.body.append(c);let r=document.createRange();const i=n.value.indexOf({json.dumps(word)});r.setStart(c.firstChild,i);r.setEnd(c.firstChild,i+{len(word)});r=r.getBoundingClientRect();c.remove();return [r.left+r.width/2,r.top+r.height/2]}})()""")
+
+        def red(word):  # Chromium itself says whether the word under the pointer is marked
+            n = len(marked)
+            js("raw=true")
+            press(at(word), "right")
+            wait(lambda: len(marked) > n, 5)
+            js("raw=false")
+            return marked[-1] if len(marked) > n else "no click"
+
+        def menu(word):
+            press(at(word), "right")
+            wait(lambda: t.menu() != [], 3)
+            time.sleep(0.4)
+            return t.menu()
+
+        def pick(label):  # with the mouse, as he does it: the field keeps the keyboard
+            wait(lambda: not js("document.querySelector('.menu').getAnimations({subtree:true}).length"), 5)
+            press(js(f"(r=>[r.left+r.width/2,r.top+r.height/2])([...document.querySelectorAll('.menu:not(.leaving) .item')].find(r=>r.textContent==={json.dumps(label)}).getBoundingClientRect())"), "left")
+            wait(lambda: t.menu() == [], 3)
+            time.sleep(0.4)
+        got = {}
+        for w in ("recieve", "Zorvath", "quimble", "Pond", "wrongg", "walked"):
+            want = w if w in ("recieve", "wrongg") else ""
+            wait(lambda: got.update({w: red(w)}) or got[w] == want, 8)
+        check("wrong words are marked, names of his games, their other names and places are not", got == {"recieve": "recieve", "Zorvath": "", "quimble": "", "Pond": "", "wrongg": "wrongg", "walked": ""}, got)
+        rows = menu("recieve")
+        check("the menu begins with what was meant", rows[:1] == ["receive"] and rows[-4:] == ["Cut", "Copy", "Paste", "Select all"], rows)
+        pick("receive")
+        check("and puts it in, as if typed: it is saved", wait(lambda: me.control.mine.of("alpha").get("note", {}).get("v", "").startswith("receive Zorvath"), 6), me.control.mine.of("alpha"))
+        menu("wrongg")
+        pick("Add to my words")
+        check("a word of his own is kept", wait(lambda: me._read("words.json") == {"words": ["wrongg"], "not": []}, 5), me._read("words.json"))
+        wait(lambda: red("wrongg") == "", 8)
+        check("and no longer marked", marked[-1:] == [""], marked[-3:])
+        rows = menu("Zorvath")
+        pick("Remove from my words")
+        check("a game's name can be taken out", "Remove from my words" in rows and wait(lambda: me._read("words.json") == {"words": ["wrongg"], "not": ["zorvath"]}, 5), (rows, me._read("words.json")))
+        got.clear()
+        aside()  # Chromium marks no word the caret stands in
+        time.sleep(1)
+        wait(lambda: got.update({"Zorvath": red("Zorvath")}) or got["Zorvath"] == "Zorvath", 8)
+        check("and is marked then", got == {"Zorvath": "Zorvath"}, (got, js("window.pywebview.api.win_words(['Zorvath'])"), js("document.activeElement.id")))
+        b.games[2]["name"] = "Wrumbel"
+        n = len(marked)
+        check("not a name yet", js("window.pywebview.api.win_words(['wrumbel','quimble','wrongg'])") == ["wrumbel"])
+        b.write()
+        check("a new game's name counts as soon as it is in the list", wait(lambda: js("window.pywebview.api.win_words(['wrumbel'])") == [], 12))
+        js("(n=>{n.value='Snarfblat';n.dispatchEvent(new Event('input'));n.dispatchEvent(new Event('blur'))})(document.getElementById('my-name'))")
+        check("and one he types himself", wait(lambda: js("window.pywebview.api.win_words(['snarfblat'])") == [], 8))
+        js("(n=>{n.focus();n.setSelectionRange(0,7)})(document.getElementById('my-note'))")
+        check("Copy in a field: the kit's menu", t.right("#my-note") is True and wait(lambda: "Copy" in t.menu(), 3) and t.pick("Copy") is True and wait(lambda: me.shell.do("board") == "receive", 4), me.shell.do("board"))
+        js("(()=>{const n=document.querySelector('#g-left li').firstChild,r=document.createRange();r.setStart(n,0);r.setEnd(n,3);const s=getSelection();s.removeAllRanges();s.addRange(r)})()")
+        check("marked text in the details: Copy", t.right("#g-left li", "getSelection().getRangeAt(0).getBoundingClientRect().left+3", "getSelection().getRangeAt(0).getBoundingClientRect().top+4") is True and wait(lambda: t.menu() == ["Copy"], 3), t.menu())
+        t.key("Escape")
+        t.click("#gear")
+        js("[...document.querySelectorAll('.setgrid .setrow')].find(n=>n.textContent.includes('misspelled')).querySelector('.switch').click()")
+        check("switched off in Settings: nothing is wrong any more", wait(lambda: js("window.pywebview.api.win_words(['wrungle'])") == [], 5) and wait(lambda: me._read("settings.json").get("spelling") is False, 5))
+        t.click("#gear")
+    try:
+        session(b, steps)
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+    finally:
+        b.clean()
+    return end()
+
+
 def kit():
     """The shared files are the kit's, unchanged (only where the kit is on this PC)."""
-    sync = Path(r"D:\claude\claude app\kit\sync.py")
+    sync = Path(os.environ.get("CHECKPOINT_KIT") or r"D:\claude\claude app\kit") / "sync.py"  # another kit: only for a build made ahead of it
     if not sync.is_file():
         print("skipped: no kit here")
         return 0
@@ -613,4 +1091,5 @@ def end():
 
 
 if __name__ == "__main__":
-    sys.exit(kit() if "kit" in sys.argv else closing() if "closing" in sys.argv else place() if "place" in sys.argv else places() if "places" in sys.argv else main())
+    parts = {"kit": kit, "closing": closing, "again": again, "left": left, "more": more, "words": words, "place": place, "places": places}
+    sys.exit(parts[sys.argv[1]]() if len(sys.argv) > 1 else main())
