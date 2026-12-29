@@ -4,7 +4,7 @@ One window that finds every sound and asset on this PC, plays or shows it, says 
 
 ## Screens (one page; since 1.1.0 the types are the tabs of the top bar)
 
-1. **Library**: search field, type chips (All, Sounds, Music, Icons, Textures, Models, Effects, Other) with counts, filter pills (source, license, length or size, folder, collection, sort), results as a list or as tiles. Loads 100 at a time while scrolling.
+1. **Library**: search field (`-word` leaves a word out), type chips (All, Sounds, Music, Icons, Textures, Models, Effects, Other) with counts, filter pills (source, license, length or size, folder, collection, sort), results as a list or as tiles. Loads 100 at a time while scrolling.
 2. **Details** (right side): preview (waveform and play, picture, animated flipbook, picture of a model or a plain placeholder), license with where that came from, credit line, where the file is, which projects have it, star, collections, "Send to project".
 3. **Send** (dialog): project, subfolder, then the exact list of what is copied where. Copy only after that list is on screen.
 4. **Scan** line: last scan, progress, Stop.

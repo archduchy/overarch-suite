@@ -8,7 +8,7 @@ from .store import GROUPS, LENGTHS, SIZES, SORTS, TYPES
 
 ID_MAX = 1 << 53
 NONE = {"info", "quiet", "projects", "pick_folder", "send_state", "send_stop", "sent_open", "scan_start", "scan_stop", "scan_state",
-        "settings_open"}
+        "settings_open", "heard_clear"}
 
 
 def num(v) -> bool:
@@ -29,7 +29,8 @@ def coll(v) -> bool:
 
 QUERY = {"text": lambda v: text(v, 200), "type": lambda v: v in TYPES, "source": lambda v: text(v, 40), "folder": lambda v: text(v, 400),
          "lic": lambda v: v in GROUPS, "length": lambda v: v in LENGTHS, "size": lambda v: v in SIZES, "coll": coll,
-         "used": lambda v: text(v, 200), "sort": lambda v: v in SORTS, "offset": lambda v: type(v) is int and 0 <= v < 1_000_000}
+         "used": lambda v: text(v, 200), "sort": lambda v: v in SORTS, "heard": lambda v: v == "yes",
+         "offset": lambda v: type(v) is int and 0 <= v < 1_000_000}
 
 
 def query(q) -> bool:
@@ -39,7 +40,15 @@ def query(q) -> bool:
         return False
 
 
+LISTEN = {"volume": lambda v: type(v) is int and 0 <= v <= 100, "loop": lambda v: type(v) is bool, "follow": lambda v: type(v) is bool}
+
+
+def listen(d) -> bool:
+    return type(d) is dict and 0 < len(d) and all(k in LISTEN and LISTEN[k](v) for k, v in d.items())
+
+
 RULES = {
+    "listen": (listen,), "heard": (num,), "paths": (ids,),
     "find": (query,), "item": (num,), "folders": (lambda v: text(v, 40), lambda v: text(v, 400)), "thumbs": (lambda v: ids(v, 24),),
     "big": (num,), "sheet": (num,), "sound": (num,), "star": (ids, lambda v: type(v) is bool), "coll_new": (lambda v: text(v, 100),),
     "coll_rename": (num, lambda v: text(v, 100)), "coll_delete": (num,), "coll_put": (num, ids, lambda v: type(v) is bool), "lost": (coll,),

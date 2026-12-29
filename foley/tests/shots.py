@@ -3,6 +3,7 @@ With --pages: only the page as two files, dark.html and light.html (for the kit'
 Nothing is sent, scanned or played: every answer the page gets is made here beforehand."""
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -28,7 +29,10 @@ def readonly(data, log=None, why=""):
     ro = lambda f: (Path(data) / f).resolve().as_uri() + "?mode=ro&immutable=1"
     db = sqlite3.connect(ro("index.db"), uri=True, check_same_thread=False, timeout=10)
     db.row_factory = sqlite3.Row
-    db.execute("ATTACH DATABASE ? AS mine", (ro("mine.db"),))
+    mine = Path(tmp.name) / "mine.db"  # a copy: one from before 1.3.0 still lacks the list of played sounds
+    shutil.copyfile(Path(data) / "mine.db", mine)
+    db.execute("ATTACH DATABASE ? AS mine", (str(mine),))
+    db.executescript(store.MINE.replace("EXISTS ", "EXISTS mine."))
     db.execute("PRAGMA query_only=ON")
     return db
 
@@ -52,6 +56,8 @@ one = threading.Lock()
 def answers(q, pick=0, plan=0, scan=None):
     f = lib.find(q)
     rows = f["rows"]
+    for r in rows[2:5]:
+        r["heard"] = 1  # played today
     pick = next((i for i, r in enumerate(rows) if pick(r)), 0) if callable(pick) else pick
     a = {"find": f, "info": info, "win_state": {"max": False, "fullscreen": False, "hidden": False}, "lost": [], "scan_state": scan or {"on": False, "end": "", "text": ""}}
     a["thumbs"] = media.thumbs([r["id"] for r in rows[:36] if r["thumb"]])
@@ -129,6 +135,8 @@ looks = {  # number and name: what is found, width, height, what is clicked
     "b-icons": (lambda: answers({"type": "icon"}), 1240, 820, CHOOSE),
     "c-big-picture": (lambda: answers({"type": "texture"}, lambda r: r["thumb"]), 1240, 820, "$('.stage').click()"),
     "d-small-settings": (lambda: answers(door), 800, 500, GEAR),
+    "e-right-click": (lambda: answers(door), 1240, 820, "$('.again').click();const r=rows()[5],b=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:b.left+200,clientY:b.top+20}))"),
+    "f-small-player": (lambda: answers(door), 800, 500, "$('.again').click()"),
 }
 jobs = [(k, v, look) for k, v in looks.items() for look in ("dark", "light") if len(sys.argv) < 3 or k[0] in sys.argv[2:]]
 made = {}
