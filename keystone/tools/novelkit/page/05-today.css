@@ -1,0 +1,19 @@
+/* Today view (05-today.js) */
+.wfhead{display:flex;align-items:baseline;gap:12px}.wfhead h2{margin:0;font-size:22px}
+.wfjobline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wfbook .chead{gap:10px}
+.wflast{margin:2px 0 8px}.clkb{cursor:pointer}.clkb:hover{color:var(--blue)}
+.wfat{display:flex;align-items:center;gap:10px;margin:0 0 6px}
+.wfstep{display:inline-block;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--blue) 22%,transparent);color:var(--ink);font-size:12px;white-space:nowrap}
+.wfh{margin:14px 0 8px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.wfneeds{display:flex;flex-wrap:wrap;gap:8px}
+.wfneed{text-align:left;border-left:3px solid var(--blue)}
+.wfneed.wf-errors,.wfneed.wf-overdue{border-left-color:var(--red)}.wfneed.wf-ingest,.wfneed.wf-summaries{border-left-color:var(--orange)}
+.wfneed.wf-drafts,.wfneed.wf-notes,.wfneed.wf-read{border-left-color:var(--green)}
+.wfcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media (max-width:900px){.wfcols{grid-template-columns:1fr}}
+.wfsmall{margin:4px 0;font-size:12.5px}
+.wfgoal{margin:0 0 8px}.wfgl{font-size:13px;margin-bottom:4px}.wfgl span:first-child{margin-right:8px}
+.wfbar{height:6px;border-radius:99px;background:var(--soft);overflow:hidden}.wfbar span{display:block;height:100%;background:var(--green);border-radius:99px}
+.wfrel{font-size:13.5px}
+.wfprob{border:1px solid color-mix(in srgb,var(--red) 40%,transparent)}.wfprob p{margin:6px 0 0;overflow-wrap:anywhere}

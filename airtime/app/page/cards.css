@@ -1,0 +1,38 @@
+/* charts and figure cards. Colours checked for colour-blind viewers on both cards (2026-12-24): platforms c1-c3, brands c4-c5 */
+:root{--c1:#4b76ff;--c2:#d95926;--c3:#1fa37a;--c4:#9a8cf2;--c5:#c98500;--pos:#4b76ff;--neg:#d95926}
+:root.light{--c1:#2f5bff;--c2:#d9541e;--c3:#12906a;--c4:#6a4ce2;--c5:#b07400;--pos:#2f5bff;--neg:#d9541e}
+.fig .means{margin:14px 0 0;color:var(--ink2);max-width:95ch}.fig .means b{font-weight:600;color:var(--ink)}
+.sheetbox.inset{margin-top:14px;max-height:340px;overflow:auto}
+.plot{width:100%;overflow:hidden}.chart{display:block}
+.chart text{fill:var(--mute);font:11.5px var(--sans);font-variant-numeric:tabular-nums;pointer-events:none}.chart text.name{fill:var(--ink);font-size:13px}.chart text.val{fill:var(--ink2);font-size:12px}
+.chart .gridl{stroke:var(--line)}.chart .base{stroke:var(--sb)}.chart .cross{stroke:var(--mute)}.chart .ref{stroke:var(--mute);stroke-width:1.5;stroke-dasharray:6 4}.chart .trend{stroke:var(--mute);stroke-width:1.5}
+.chart text.refname{fill:var(--ink2);paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+.chart .now{stroke:var(--ink);stroke-width:2}.chart .mid{fill:var(--ctlh)}
+.chart .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.chart .ln.soft{stroke-opacity:.55}.chart .ln.thin{stroke-width:1;stroke-opacity:.35}
+.chart .dot{stroke:var(--card);stroke-width:2}.chart .hit,.chart .clear{fill:transparent}.chart .hit:hover,.chart .hit.on{fill:var(--soft)}.chart .nohit{pointer-events:none}
+.chart .go:focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-1px}
+.card .notice{margin-top:12px}.every{margin:0 8px 4px}.every .note{margin:6px 0 0}
+.legend{display:flex;gap:6px 16px;flex-wrap:wrap;margin:0 0 10px;font-size:12.5px;color:var(--ink2)}.legend span{display:inline-flex;align-items:center;gap:7px}.legend i{width:9px;height:9px;border-radius:50%}.legend small{color:var(--mute);font-size:12px}
+.heat{display:grid;gap:2px;font-size:12px;font-variant-numeric:tabular-nums}.heat .hc{text-align:center;color:var(--mute);padding-bottom:4px}.heat .hr{color:var(--mute);padding-right:10px;align-self:center}
+.heat .cell{min-height:30px;display:grid;place-items:center;border-radius:5px;background:var(--soft);color:var(--ink)}
+.heat [data-l="-2"]{background:color-mix(in srgb,var(--neg) 42%,var(--card))}.heat [data-l="-1"]{background:color-mix(in srgb,var(--neg) 20%,var(--card))}.heat [data-l="1"]{background:color-mix(in srgb,var(--pos) 24%,var(--card))}.heat [data-l="2"]{background:color-mix(in srgb,var(--pos) 48%,var(--card))}
+.heat .few{opacity:.72}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media (max-width:1080px){.two{grid-template-columns:minmax(0,1fr)}}
+@media (forced-colors:active){.chart .dot,.legend i{forced-color-adjust:none}}
+/* jump and keys */
+#jump{width:min(620px,100%);padding:14px;overflow:hidden}#jump .body{display:flex;flex-direction:column;overflow:hidden;margin:0;padding:0}#jump .search{flex:none}
+#jump .rows{margin:10px 0 0;max-height:min(460px,60vh);overflow-y:auto}#jump .row{flex:none;padding:7px 11px;border-radius:10px}#jump .row.on{background:var(--infobg)}#jump .row .pic{width:24px;height:42px}#jump .empty{padding:10px 11px}
+#keys{width:min(520px,100%)}#keys .facts{grid-template-columns:112px minmax(0,1fr);align-items:baseline}
+.sheetbox .save{padding:0 24px 8px;text-align:right}
+.preview{position:fixed;z-index:250;width:150px;height:267px;border-radius:12px;overflow:hidden;background:#000;box-shadow:var(--shadow);opacity:0;pointer-events:none}.preview.on{opacity:1}.preview video{width:100%;height:100%;object-fit:cover;display:block}
+/* going on, system, replies */
+.gonrow .gonhead,.sysline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gonrow small b{font-weight:600}.gonopen{color:var(--infofg)!important}
+.goncols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:18px}
+.gonnum{width:18px;flex:none;color:var(--mute)}.gonact>summary{width:auto}
+.reptext,.systext{white-space:pre-wrap;overflow-wrap:anywhere}
+.sysbox{margin:0 -24px;border-radius:0}.sysbox .sheet :is(th,td){text-align:left;white-space:normal;vertical-align:top;overflow-wrap:break-word}.look .card+.card{margin-top:18px}.sysitem+.sysitem{margin-top:14px}
+.plot.bars path{stroke:none}
+/* seven screens in the narrowest window */
+@media (max-width:900px){.top{gap:8px}.tabs button{padding-inline:8px}.tabs .n{margin-left:4px;min-width:16px;padding:0 4px}}

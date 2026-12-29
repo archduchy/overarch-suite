@@ -1,0 +1,16 @@
+{
+  "_help": "Copy this file to settings.json. Add a folder: copy a block in \"sources\", give it a new id (small letters, digits and dashes), a name and a folder. Everything named here is only ever read. \"projects\" is the folder whose subfolders Foley can copy sounds into.",
+  "sources": [
+    {
+      "id": "music",
+      "name": "Music folder",
+      "folder": "{HOME}\\Music"
+    }
+  ],
+  "catalogues": {},
+  "projects": {
+    "inside": "{HOME}\\Documents",
+    "skip": []
+  },
+  "cache_mb": 400
+}

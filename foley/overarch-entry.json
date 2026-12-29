@@ -1,0 +1,12 @@
+{
+  "id": "foley",
+  "name": "Foley",
+  "about": "Find, hear and see every sound and asset on this PC, and copy them into a game.",
+  "folder": "D:\\claude\\foley",
+  "icon": "icon/foley-2.ico",
+  "run": ["C:\\Users\\you\\AppData\\Local\\Programs\\Python\\Python310\\pythonw.exe", "Foley.pyw"],
+  "log": "data/app.log",
+  "version": { "file": "version.json", "key": "version" },
+  "wordmark": { "dark": "logo/foley/svg/foley-wordmark-on-dark.svg", "light": "logo/foley/svg/foley-wordmark.svg", "baseline": 320 },
+  "updated": { "files": ["Foley.pyw", "app/*.py", "app/page/*"] }
+}

@@ -1,0 +1,7 @@
+export { supportsWideGamutPresentation } from './color-space'
+export { useCanvas } from './use'
+export type { UseCanvasOptions } from './use'
+export { createMediaPlayer, readVideoPoster } from './media'
+export type { MediaPlayer, MediaPlayerOptions, MediaRoot } from './media'
+export { holdShaderAddresses, mayDrawShader } from './shader/addresses'
+export { canDrawShaders, createShaderRasterizer } from './shader/rasterizer'

@@ -1,0 +1,7 @@
+b000fbeb {"r":4,"m":"Uss-Vq4spw","c":"YKzC9xjoPV","n":2,"ops":[["-","6mAah5DGvBqW"]]}
+ca838ed8 {"r":4,"sr":1,"side":{"vote":{"id":"C4_6mbDh","name":"Old vote","open":1,"max":2,"one":0,"by":"Uss-Vq4spw","at":1798337130737,"end":0,"area":null,"frame":"","kinds":[],"v":{},"done":{}}}}
+ca16502f {"r":4,"sr":2,"side":{"vote":{"id":"C4_6mbDh","name":"Old vote","open":1,"max":2,"one":0,"by":"Uss-Vq4spw","at":1798337130737,"end":0,"area":null,"frame":"","kinds":[],"v":{"yoUBTGWMlg":{"llYJmxDvno-x":1}},"done":{}}}}
+ba0dda80 {"r":4,"sr":3,"side":{"vote":{"id":"C4_6mbDh","name":"Old vote","open":0,"max":2,"one":0,"by":"Uss-Vq4spw","at":1798337130737,"end":0,"area":null,"frame":"","kinds":[],"v":{"yoUBTGWMlg":{"llYJmxDvno-x":1}},"done":{}},"past":[{"id":"C4_6mbDh","name":"Old vote","at":1798337130737,"max":2,"people":1,"all":{"llYJmxDvno-x":1},"names":{"llYJmxDvno-x":"first words"}}]}}
+201cffde {"r":4,"sr":4,"side":{"priv":{"by":"Uss-Vq4spw","each":0,"end":0}}}
+32062a0a {"r":4,"sr":5,"hush":["bYPvq1PjAYxd",{"m":"Uss-Vq4spw","tx":"secret plum words"}]}
+63bee465 {"r":5,"m":"Uss-Vq4spw","c":"YKzC9xjoPV","n":3,"ops":[["+",{"id":"bYPvq1PjAYxd","t":"note","x":900,"y":0,"w":200,"h":200,"z":0,"f":"","g":"","lk":0,"tx":"","fs":0,"al":"c","b":0,"i":0,"c":"yellow","by":"Uss-Vq4spw","at":1798337130907,"pv":1}]]}

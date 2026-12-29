@@ -1,0 +1,186 @@
+// File > Export…: the window that asks what to make, with a small picture of how it will look, then the progress and the result.
+import { app } from "./app.js";
+import * as shots from "./shots.js";
+import { video, series, sheet, easel, EASEL, gridOf, SHEET, Stopped } from "./encode.js";
+import { wasCut } from "./flat-pixels.js";
+import { isPixel } from "../../shared/pixel.mjs";
+import { hold as holdPictures } from "./flat-pictures.js";
+import { prepare, save, STEPS, PARTS, PRIORITIES } from "./to-roblox.js";
+
+const TITLE = "Export";
+const KINDS = { mp4: "Video (MP4)", webm: "Video (WebM)", series: "Pictures (PNG Series)", sheet: "Sprite Sheet (PNG)", easel: "For Easel (Folder)", roblox: "For Roblox Studio (.rbxmx)" };
+const SIZES = [["1920x1080", "1920 × 1080"], ["1280x720", "1280 × 720"], ["3840x2160", "3840 × 2160 (4K)"], ["1080x1920", "1080 × 1920 (Tall)"], ["1080x1080", "1080 × 1080 (Square)"]];
+const CELLS = [["64x64", "64 × 64"], ["128x128", "128 × 128"], ["256x256", "256 × 256"], ["512x512", "512 × 512"]];
+const VIEWS = { camera: "Scene Camera", now: "As Shown Now", front: "Front", left: "Left", top: "Top", "three-quarter": "From the Corner" };
+const RATES = [60, 30, 24, 12];
+const MOST = 8192; // pixels on a side
+const isVideo = (kind) => kind === "mp4" || kind === "webm";
+const say = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, tidy = (n) => String(+n.toFixed(2));
+
+/** What was picked last, for as long as the app is open: once for each kind of file, the rest for all. */
+const first = (kind) => ({ size: kind === "sheet" ? "256x256" : "1920x1080", w: kind === "sheet" ? "256" : "1920", h: kind === "sheet" ? "256" : "1080", rate: kind === "sheet" ? "12" : "own", back: isVideo(kind) ? "app" : "none" });
+/** The same for a 2D project: the size of its stage and its own background, until something else is picked. */
+const flatFirst = () => ({ size: null, w: "", h: "", rate: "own", back: "app" });
+const inSpace = Object.fromEntries(Object.keys(KINDS).map((k) => [k, first(k)])), inFlat = Object.fromEntries(Object.keys(KINDS).map((k) => [k, flatFirst()]));
+/** In pixel mode the sizes are whole multiples of the stage: "x4" is four times as large. */
+const inPixels = Object.fromEntries(Object.keys(KINDS).map((k) => [k, flatFirst()])), TIMES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32];
+const all = { kind: "mp4", view: null, part: "work", colour: "#ffffff", grid: false, shadow: true, columns: "", priority: "Action", parts: "used" };
+
+const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const options = (select, list, value) => { select.replaceChildren(...list.map(([v, text]) => { const o = make("option", "", text); o.value = v; return o; })); select.value = list.some(([v]) => v === value) ? value : list[0][0]; return select.value; };
+
+const scene = (doc) => app.isScene(doc);
+const settings = (doc) => isPixel(doc) ? inPixels : app.isFlat(doc) ? inFlat : inSpace;
+const timesSize = (doc, n) => [doc.stage.width, doc.stage.height].map((v) => isVideo(all.kind) ? n * v + n * v % 2 : n * v);
+/** The stage's size as a picture's; a video needs even sides. */
+const stageSize = (doc) => [doc.stage.width, doc.stage.height].map((n) => isVideo(all.kind) ? n + n % 2 : n);
+const grounds = (doc) => { if (all.kind === "easel") return [["none", "See-Through"]]; if (isPixel(doc) && !isVideo(all.kind)) return doc.stage.background !== null ? [["app", "As in the Project"], ["none", "See-Through"]] : [["none", "See-Through"]]; const clear = isVideo(all.kind) ? [] : [["none", "See-Through"]], own = ["own", "Own Colour"]; return !app.isFlat(doc) ? [["app", "As in the App"], own, ...clear] : doc.stage.background !== null ? [["app", "As in the Project"], own, ...clear] : [...clear, own]; };
+/** What is picked, or the first of the list when that is not in it. */
+const groundOf = (doc) => { const { back } = settings(doc)[all.kind], list = grounds(doc); return list.some(([v]) => v === back) ? back : list[0][0]; };
+/** A video of a small stage is made large enough to watch; pictures and sheets come at their own size. */
+const pixelSize = (doc) => { if (!isVideo(all.kind)) return "x1"; const n = Math.floor(1080 / Math.max(doc.stage.width, doc.stage.height)); return `x${TIMES.findLast((t) => t <= n) ?? 1}`; };
+const sizeOf = (doc) => all.kind === "easel" ? "x1" : settings(doc)[all.kind].size ?? (isPixel(doc) ? pixelSize(doc) : null) ?? (all.kind === "sheet" && Math.max(doc.stage.width, doc.stage.height) > 512 ? "256x256" : "stage");
+
+/** The settings as something to draw with, or a sentence about what does not work. */
+function plan(doc, view) {
+	const me = settings(doc)[all.kind], flat = app.isFlat(doc), size = sizeOf(doc), ground = groundOf(doc), { comp } = doc, whole = (s) => /^\d{1,5}$/.test(s.trim()) ? Number(s) : NaN;
+	const [w, h] = size === "own" ? [whole(me.w), whole(me.h)] : size === "stage" ? stageSize(doc) : size[0] === "x" ? timesSize(doc, Number(size.slice(1))) : size.split("x").map(Number), fps = all.kind === "easel" ? EASEL.fps : me.rate === "own" ? comp.fps : Number(me.rate), bad = new Set();
+	if (all.kind === "roblox") return { kind: all.kind, w: 1280, h: 720, fps: comp.fps, ...shots.timesOf(comp, all.part, comp.fps), view: scene(doc) ? "now" : "three-quarter", background: window.Look.css("--v3-bg"), grid: false, shadow: true, bad, says: "" };
+	const pixel = isPixel(doc), least = pixel && !isVideo(all.kind) ? 1 : 16, good = (n) => n >= least && n <= MOST;
+	if (!good(w)) bad.add("w"); if (!good(h)) bad.add("h");
+	if (bad.size) return { bad, why: `Width and height are whole numbers from ${least} to ${MOST}.` };
+	if (pixel && (w < doc.stage.width || h < doc.stage.height)) return { bad: new Set([w < doc.stage.width ? "w" : "", h < doc.stage.height ? "h" : ""]), why: `Pixel art can't be made smaller than its stage: ${doc.stage.width} × ${doc.stage.height} at least.` };
+	if (isVideo(all.kind) && (w % 2 || h % 2)) return { bad: new Set([w % 2 ? "w" : "", h % 2 ? "h" : ""]), why: "A video needs an even width and height." };
+	const times = shots.timesOf(comp, all.part, fps), asked = all.columns.trim(), columns = asked === "" ? null : whole(asked);
+	const out = { kind: all.kind, w, h, fps, ...times, view, columns, background: ground === "none" ? null : ground === "own" ? all.colour : flat ? doc.stage.background : window.Look.css("--v3-bg"), grid: all.grid, shadow: all.shadow, bad };
+	if (all.kind === "easel") {
+		const sw = EASEL.columns * w, sh = Math.ceil(times.count / EASEL.columns) * h; if (sw > SHEET.side || sh > SHEET.side || sw * sh > SHEET.all) return { bad, why: `The sheet would be ${sw} × ${sh}, which is too large. Pick a shorter work area.` };
+		return { ...out, colors: doc.stage.colors, says: `${say(times.count, "picture")} at 12 a second: a sheet, its .json and a GIF` };
+	}
+	if (all.kind !== "sheet") return { ...out, says: `${say(times.count, "picture")}, ${tidy(times.count / fps)} s` };
+	if (columns !== null && !(columns >= 1)) return { bad: new Set(["columns"]), why: "Columns is a whole number from 1, or empty: then the sheet is about square." };
+	const { across, down } = gridOf(times.count, columns), sw = across * w, sh = down * h;
+	if (sw > SHEET.side || sh > SHEET.side || sw * sh > SHEET.all) return { bad, why: `The sheet would be ${sw} × ${sh}, which is too large. Pick a smaller size or a lower frame rate.` };
+	return { ...out, says: `${say(times.count, "picture")}, ${across} across and ${down} down: ${sw} × ${sh}` };
+}
+
+/** Asks what to make. Gives the plan, or null. */
+function choose(store, lost) {
+	const doc = store.doc, scene = app.isScene(doc), flat = app.isFlat(doc), mine = settings(doc), eyes = scene ? doc.layers.some((l) => l.kind === "camera") ? ["camera", "now"] : ["now"] : ["now", "front", "left", "top", "three-quarter"];
+	const back = make("div", "modal"), box = make("div", "dialog"); box.dataset["dialog"] = "export"; box.append(make("h2", "", TITLE));
+	const pic = make("canvas", "export-pic"); pic.setAttribute("role", "img"); pic.setAttribute("aria-label", "How it will look"); box.append(pic);
+	const row = (label, ...inside) => { const r = make("div", "row"), l = make("label", "lbl", label); r.append(l, ...inside); box.append(r); if (inside[0].matches("input,select")) { inside[0].id = `export-${inside[0].dataset["export"]}`; l.htmlFor = inside[0].id; } return r; };
+	const pick = (key) => { const s = make("select", "view-select"); s.dataset["export"] = key; return s; }, field = (key, name) => { const i = make("input", "txt"); i.type = "text"; i.dataset["export"] = key; if (name) i.setAttribute("aria-label", name); return i; };
+	const tick = (key, text) => { const l = make("label", "export-tick"), i = make("input"); i.type = "checkbox"; i.dataset["export"] = key; i.checked = all[key]; l.append(i, text); i.addEventListener("change", () => { all[key] = i.checked; read(); }); return l; };
+	const kind = pick("kind"), size = pick("size"), w = field("w", "Width"), h = field("h", "Height"), rate = pick("rate"), view = pick("view"), part = pick("part"), columns = field("columns"), ground = pick("back"), colour = make("input", "colour");
+	colour.type = "color"; colour.dataset["export"] = "colour"; colour.title = "Colour"; colour.value = all.colour; columns.placeholder = "Automatic"; columns.value = all.columns;
+	const priority = pick("priority"), limbs = pick("parts"); row("Format", kind); const orders = row("Priority", priority), limb = row("Body Parts", limbs), views = row("View", view); const sizes = row("Size", size), own = row("Width, Height", w, make("span", "", "×"), h); const rates = row("Frame Rate", rate), parts = row("Frames", part), cols = row("Columns", columns);
+	const backs = row("Background", ground, colour), shows = row("Show", tick("shadow", "Shadow"), tick("grid", "Grid"));
+	const hint = make("div", "hint export-says"); hint.setAttribute("role", "status"); const steps = make("div", "hint export-steps"); steps.append(...STEPS.split("\n").map((line) => make("p", "", line))); steps.dataset["export"] = "steps"; box.append(hint, steps);
+	if (all.kind === "easel" && !isPixel(doc)) all.kind = "sheet"; if (all.kind === "roblox" && scene) all.kind = "mp4";
+	const { comp } = doc, n = Math.round(comp.length * comp.fps), [a, b] = comp.workArea.map((t) => Math.round(t * comp.fps));
+	options(kind, Object.entries(KINDS).filter(([k]) => k === "easel" ? isPixel(doc) : k !== "roblox" || !flat), all.kind);
+	const eye = { value: options(view, eyes.map((v) => [v, VIEWS[v]]), all.view ?? (scene ? eyes[0] : "now")) };
+	const cut = a > 0 || b < n; parts.hidden = !cut; options(part, [["work", `Work Area (${a} to ${b})`], ["all", `All (0 to ${n})`]], cut ? all.part : "work");
+	options(priority, PRIORITIES.map(([name]) => [name, name]), all.priority); options(limbs, Object.entries(PARTS), all.parts);
+	/** The fields that differ from one kind of file to the next. */
+	const fill = () => {
+		const me = mine[all.kind], list = isPixel(doc) ? TIMES.filter((t) => timesSize(doc, t).every((v) => v <= MOST)).map((t) => [`x${t}`, `${timesSize(doc, t).join(" × ")}${t === 1 ? " (the Stage)" : ` (${t} Times)`}`]) : [...flat ? [["stage", `${stageSize(doc).join(" × ")} (the Stage)`]] : [], ...all.kind === "sheet" ? CELLS : SIZES];
+		const shown = options(size, [...list, ["own", "Other Size"]], flat ? sizeOf(doc) : me.size); if (!flat) me.size = shown; w.value = me.w; h.value = me.h;
+		me.rate = options(rate, [["own", `${tidy(comp.fps)} (as in the ${flat ? "project" : scene ? "scene" : "animation"})`], ...RATES.filter((r) => r !== comp.fps).map((r) => [String(r), String(r)])], me.rate);
+		const picked = options(ground, grounds(doc), groundOf(doc)); if (!flat) me.back = picked;
+	};
+	let now = null, waiting = 0;
+	const draw = () => {
+		waiting = 0; if (!box.isConnected || !now?.at) return;
+		const room = [512, 200], fit = Math.min(room[0] / now.w, room[1] / now.h), k = Math.min(2, window.devicePixelRatio), cw = Math.max(1, Math.round(now.w * fit)), ch = Math.max(1, Math.round(now.h * fit));
+		Object.assign(pic.style, { width: `${cw}px`, height: `${ch}px` }); pic.width = Math.round(cw * k); pic.height = Math.round(ch * k); pic.classList.toggle("clear", now.background === null);
+		const t = Math.min(now.at(now.count - 1), Math.max(now.at(0), store.time));
+		pic.getContext("2d").drawImage(shots.camera(shots.subject(now.kind === "roblox" && !scene ? { ...doc, weapon: null } : doc), { ...now, w: pic.width, h: pic.height })(t), 0, 0);
+	};
+	/** For Roblox the keys are worked out while the window is open; the newest wish wins, the others stop. */
+	let wish = 0; const worked = new Map();
+	const work = async () => {
+		const key = `${all.part} ${all.parts}`, mine = ++wish, tell = (o) => { now = { ...now, why: undefined, ...o, priority: PRIORITIES.find(([name]) => name === all.priority)[1] }; hint.textContent = now.why ?? now.says; go.disabled = !!now.why || !now.result; steps.hidden = !!now.why; };
+		if (!worked.has(key)) {
+			tell({ says: "Working out the keys…" });
+			try { worked.set(key, await prepare(doc, { part: all.part, parts: all.parts }, (done) => { if (mine !== wish) throw new Stopped(); hint.textContent = `Working out the keys… ${Math.floor(100 * done)} %`; })); } catch (e) { if (e instanceof Stopped) return; console.error(e); worked.set(key, { why: `The keys could not be worked out: ${e.message}` }); }
+			if (mine !== wish) return;
+		}
+		tell(worked.get(key));
+	};
+	const read = () => {
+		const forEasel = all.kind === "easel", forRoblox = all.kind === "roblox", set = forEasel || forRoblox; sizes.hidden = rates.hidden = backs.hidden = set; own.hidden = size.value !== "own" || set; orders.hidden = limb.hidden = !forRoblox || scene; pic.hidden = forRoblox && scene; steps.hidden = !forRoblox; views.hidden = shows.hidden = flat || forRoblox; cols.hidden = all.kind !== "sheet"; colour.hidden = ground.value !== "own";
+		now = plan(doc, eye.value);
+		w.classList.toggle("bad", now.bad.has("w")); h.classList.toggle("bad", now.bad.has("h")); columns.classList.toggle("bad", now.bad.has("columns"));
+		wish++; if (forRoblox) void work(); else hint.textContent = [now.why ?? now.says, ...now.why ? [] : lost].join("\n"); if (!forRoblox) go.disabled = !!now.why;
+		waiting ||= requestAnimationFrame(draw);
+	};
+	const buttons = make("div", "row buttons"), go = make("button", "btn", "Export…"), no = make("button", "btn", "Cancel"); go.dataset["export"] = "go"; no.dataset["export"] = "cancel"; buttons.append(go, no); box.append(buttons);
+	const on = (n, what, put) => n.addEventListener(what, () => { put(); read(); });
+	on(kind, "change", () => { all.kind = kind.value; fill(); }); on(view, "change", () => { all.view = eye.value = view.value; }); on(part, "change", () => { all.part = part.value; });
+	on(priority, "change", () => { all.priority = priority.value; }); on(limbs, "change", () => { all.parts = limbs.value; });
+	on(size, "change", () => { const me = mine[all.kind]; if (size.value === "own" && me.size !== "own") [w.value, h.value] = [me.w, me.h] = sizeOf(doc) === "stage" ? stageSize(doc).map(String) : sizeOf(doc)[0] === "x" ? timesSize(doc, Number(sizeOf(doc).slice(1))).map(String) : sizeOf(doc).split("x"); me.size = size.value; });
+	on(rate, "change", () => { mine[all.kind].rate = rate.value; }); on(ground, "change", () => { mine[all.kind].back = ground.value; }); on(colour, "input", () => { all.colour = colour.value; });
+	on(w, "input", () => { mine[all.kind].w = w.value; }); on(h, "input", () => { mine[all.kind].h = h.value; }); on(columns, "input", () => { all.columns = columns.value; });
+	fill();
+	return new Promise((resolve) => {
+		const done = (v) => { wish++; back.remove(); resolve(v); }, start = () => { if (!go.disabled) done(now); };
+		go.addEventListener("click", start); no.addEventListener("click", () => done(null));
+		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target !== no && !e.target.matches("select")) { e.preventDefault(); start(); } else if (e.key === "Escape") done(null); });
+		back.append(box); read(); document.body.append(back); kind.focus();
+	});
+}
+
+/** The window while it runs. `stopped()` tells whether the owner wants it to end. */
+function progress(name, count, one = "Picture") {
+	const back = make("div", "modal"), box = make("div", "dialog"); box.dataset["dialog"] = "exporting"; box.append(make("h2", "", `Exporting ${name}`));
+	const bar = make("div", "meter"), fill = make("i"), text = make("div", "hint export-says", "Getting ready…"), buttons = make("div", "row buttons"), stop = make("button", "btn", "Stop");
+	bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", "Progress"); bar.append(fill); stop.dataset["export"] = "stop"; buttons.append(stop); box.append(bar, text, buttons);
+	let off = false, asking = false, began = 0, t0 = 0;
+	stop.addEventListener("click", () => { off = true; });
+	box.addEventListener("keydown", async (e) => {
+		e.stopPropagation(); if (e.key !== "Escape" || asking) return;
+		// Escape and a press beside the window come easily by accident; the Stop button does not
+		asking = true; const v = await app.showMessage("Stop the export?", "Nothing of it is kept then.", ["Stop", "Cancel"], 1); asking = false; if (v === "Stop") off = true;
+	});
+	back.append(box); document.body.append(back); stop.focus();
+	return {
+		stopped: () => off, close: () => back.remove(),
+		step(n) {
+			const now = performance.now(); if (n <= began) { began = n; t0 = now; } else if (n === 1) t0 = now; began = n;
+			const left = n > 9 ? (now - t0) / (n - 1) * (count - n) / 1000 : NaN;
+			fill.style.setProperty("--p", `${(100 * n / count).toFixed(1)}%`); bar.setAttribute("aria-valuenow", String(Math.round(100 * n / count)));
+			text.textContent = n === count ? "Finishing the file…" : `${one} ${n} of ${count}${left > 1 ? left > 90 ? `, about ${Math.round(left / 60)} min left` : `, about ${Math.round(left)} s left` : ""}`;
+		}
+	};
+}
+
+async function run(doc, p) {
+	const got = await window.results.begin(p.kind, doc.meta.name); if (!got) return;
+	const { id } = got, roblox = p.kind === "roblox", bar = progress(got.name, roblox ? p.result.times.length : p.count, roblox ? "Key" : "Picture"); let end = null, wrong = null, edge = 0; wasCut();
+	const check = () => { if (bar.stopped()) throw new Stopped(); };
+	app.viewport.rest(true);
+	try {
+		if (!roblox) await shots.ready(doc); check();
+		const job = { ...p, shoot: roblox ? null : shots.camera(shots.subject(doc), p), check, step: bar.step, send: (b, at) => window.results.write(id, b, at), picture: (b) => window.results.picture(id, b), again: () => window.results.again(id), name: got.name, file: (which, b) => window.results.file(id, which, b) };
+		if (roblox) await save(doc, p, job.send, (n) => { bar.step(n); check(); }); else if (p.kind === "easel") ({ edge } = await easel(job)); else await (p.kind === "series" ? series(job) : p.kind === "sheet" ? sheet(job) : video(p.kind, job)); check();
+		end = await window.results.end(id);
+	} catch (e) { await window.results.stop(id).catch(() => { }); if (!(e instanceof Stopped)) wrong = e; } finally { app.viewport.rest(false); shots.tidy(); bar.close(); }
+	if (wrong) { if (wrong.message !== "This export was stopped.") await app.showMessage("The export did not work", wrong.message); return; }
+	if (!end) { app.timeline.notice("The export was stopped"); return; }
+	const text = [wasCut() ? "A frame of this project holds more than Armature can draw, so a part of it is left out." : "", edge ? `In ${say(edge, "picture")} something touches the edge of the stage. Easel's own check wants the edge free.` : "", roblox ? "" : `${p.says}${p.kind === "sheet" ? "" : `, ${p.w} × ${p.h}`}`, `In ${end.folder}`, end.other ? `The name you picked was taken or in use, so it is called ${end.name}.` : "", roblox ? `\n${STEPS}` : ""].filter(Boolean).join("\n");
+	if (await app.showMessage(`Exported ${end.name}`, text, ["OK", "Show in Folder"]) === "Show in Folder") await window.results.show();
+}
+
+let busy = false;
+export async function exportResult() {
+	if (busy || document.querySelector(".modal")) return;
+	busy = true; let letGo = null;
+	try {
+		const { store } = app.tabs.active(), doc = store.doc;
+		if (window.__animator.commands.playing()) app.store.setTime(app.store.time); // whatever moves the time stops playing
+		letGo = holdPictures(doc); const lost = await shots.ready(doc), p = await choose(store, lost);
+		if (p) await run(doc, p); else shots.tidy();
+	} catch (e) { await app.showMessage(TITLE, e.message); } finally { busy = false; letGo?.(); }
+}

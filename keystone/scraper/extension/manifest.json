@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Novel Researcher",
+  "version": "1.2.1",
+  "description": "Fetches pages on webnovel.com, royalroad.com and scribblehub.com in YOUR browser, only when the local scraper opens one of them with a #wnscrape=PORT.TOKEN address, and hands the raw page to a receiver on 127.0.0.1. Does nothing on any other URL, solves no challenges, sends nothing anywhere except 127.0.0.1.",
+  "host_permissions": [
+    "https://www.webnovel.com/*",
+    "https://www.royalroad.com/*",
+    "https://www.scribblehub.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.webnovel.com/*",
+        "https://www.royalroad.com/*",
+        "https://www.scribblehub.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

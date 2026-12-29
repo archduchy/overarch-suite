@@ -1,0 +1,85 @@
+# The look (0.3.0 on)
+
+Armature has the look of the owner's other apps. New screens follow it too. Source, in this order: Keystone's own code (`D:\claude\web novel stuff\tools\novelkit`),
+`D:\claude\claude app\docs\keystone-reference.md` (the K numbers below), `D:\claude\claude app\work\look-audit\RULES.md`.
+
+## Where it lives
+
+| File | What |
+|---|---|
+| `app/out/renderer/kit/` | `suite.css`, `suite.js`, `icons.js`: byte for byte from `D:\claude\claude app\kit\`. Never edit them; `tools/check.py` compares their hashes. A newer kit: copy all three, put the new hashes in `check.py`, run the suite. |
+| `app/out/renderer/look/app.css` | Our own rules and **every colour the canvases use**, dark and light, as variables (`--tl-*` timeline, `--gr-*` graphs, `--cv-*` curves, `--pv-*` presets, `--v3-*` 3D view, `--box-*` the pulled box). |
+| `app/out/renderer/look/head.js`, `look.js` | The theme before the first paint; menus, dialogs, notices and keys of the app joined to the kit. |
+| `app/out/renderer/look/icons.css` | The small icons, made by `tools/look/make-icons.mjs` from the Lucide set of the kit (ISC licence, some from Feather: MIT). |
+| `app/out/main/look.js` | The window without Windows' title bar: size and place, theme, reduced motion, kept in `look.json` in the settings folder; questions of the main program asked in the page. |
+
+Rules for new work: no colour written in a script (add a variable for both themes, read it with `Look.colours`); a list is a `<select>` (the kit draws it) or
+`Suite.menu`; a dialog is `.modal > .dialog` with `h2` and `.buttons` (look.js dresses it: Cancel, then the blue one at the right); icons only from the kit, never a
+typed sign; glass only for bars, menus and dialogs, flat inside the timeline, graph and 3D view.
+
+## Which K point applies where
+
+| Points | Armature |
+|---|---|
+| K1, K2, K41 | Page, cards, text, and all canvases, both themes; the class stands on the root before the body exists. |
+| K3, K4 | Starts dark, never asks Windows, kept in `look.json`; switched in Settings only. |
+| K5, K6, K7 | Type of the kit; panels 12 px as Emboss' dense ones, their headings 13 px; the timeline's clock is the thin number. Page title only in Settings. |
+| K8 to K15 | Title bar (42) and the menu row under it (34) are one glass block; logo in the middle; round buttons; no version number. |
+| K16, K17 | The menus (File, Edit, …) stand where the other apps have their tabs; the gear is at their right. The open files are a pill at the left end of the title bar; its light patch glides from file to file. |
+| K21 to K24, K37 | Buttons, fields, lists. 31 high in dialogs and Settings, 24 in the panels, timeline and over the 3D view. |
+| K25 | In Settings. |
+| K26 | In Settings, and everywhere one of several is chosen: Rotate / Move, the camera's tool, the kind of graph (`Look.choose`; grey or white pill, never blue). A blue tint (`.btn.on`) is only for what is on or off by itself. |
+| K27, K28 | Every list, the menus, the right-click menu of a key. |
+| K29 | The 3D view, the right column, the timeline: three cards, 6 apart. |
+| K32, K33, K39 | Every dialog (a press beside it closes it, and asks first when something was typed or chosen), also the questions about unsaved work and Claude's requests, which were Windows' boxes before. |
+| K34 | Notices, but over the top right of the 3D view (see below). |
+| K35, K36, K38, K40 | Everywhere. |
+| K42 | Shadow, corners, border colour, 800 x 500 at the least. |
+| K45 | Everywhere; takes show "2026-12-22 5:31 PM". |
+
+## What differs, and why
+
+- **K14**: F11 stays "Custom View 1", as before: no shortcut may change. Full screen is the round button; Esc leaves it. Whoever frees F11 in Keyboard Shortcuts gets it for full screen.
+- **K8**: the second row is 34 high, not 50.85, and rows, gaps and small buttons are tighter than in the other apps: at the same window size the 3D view, the right
+  column and the timeline must show as much as 0.2.1 did. `tools/look/room.cjs` measures it, `look-fixes-2.cjs` keeps it.
+- **Panel headings** are 13 px, smaller than the suite's card titles (15), for the same reason.
+- **Selected keys** have an edge of their own (`--tl-key-sel-line`: white in dark, dark blue in light), so that they show on the blue of a highlighted row.
+- **Lists in the rows of a model** are 18 high, others 24: the timeline's rows are 22, because its canvas draws them so.
+- **K19, K20, K30, K31**: only in Settings; the work area fills the window and has no tables or badges. Rows of the timeline are 22 high because its canvas draws them so.
+- **K18**: no second row under the menus.
+- **K33**: only a press beside a dialog asks before typed text is lost; Escape, Cancel and Close go at once, as they always did here.
+- **K34**: a notice at the window's top right would lie on the right column's buttons for 9 seconds; the 3D view is free there. With a dialog open it stands beside, under or
+  above the dialog, in Settings at the bottom right.
+- **Glass**: the bar on top has no blur behind it (nothing ever moves under it) and the rows' icons are pictures in two colours, not masks: both cost the graphics process
+  a pass per frame while scrubbing. `frame-work.cjs` keeps it so: no mask in a row, no blur on the work screen.
+- **K43**: no 440 ms morph for maximise and full screen. The other apps move a picture that Windows itself composes in a second window (DWM), which needs native code;
+  Electron has none of it. The two ways it does have, measured (`tools/look/morph.cjs`, 1200 x 800 to 1920 x 1040): sizing the window step by step gives 10 to 11 sizes in
+  440 ms (a smooth movement needs 26), and in a third of the frames the page is not at the window's size, up to 200 px short, so an empty edge would show (measured in a hidden window, not watched); a second window with
+  a picture of the page needs about 275 ms before anything can move. Maximise keeps Windows' own short movement (the window still has Windows' caption style), full screen
+  is one step. The green button has no snap menu: Keystone's has none either. Edges, Win + arrows and double click work.
+- **Bone lines (0.4.0)**: the bones of the selected model are drawn over it in `--v3-bone`, the selected bone in `--v3-bone-on`: a green and a warm one, so they show on both grounds and
+  aren't taken for the blue of a selection. Each has a faint body, the selected one a solid body twice as wide with an edge in the colour of the ground (`--v3-bg`): with lines alone it was
+  lost on a model of a like colour. Never in a picture or a saved frame. A light's rays and the rim round its lamp use `--v3-null`: a pale lamp was lost on the light ground.
+- **Colour field (0.4.0)**: the kit has none, so `input.colour` in `app.css` draws it at the size of the panel's number fields (52 x 20); what opens is the runtime's own colour picker.
+- **Importing (0.5.1)**: the window while Blender works is the export's own (bar, one line, Stop; Escape asks first). Choosing an animation is a dialog with the suite's list. No new colours or icons.
+- **Export (0.5.0)**: the picture on top of the dialog is drawn by the export itself, on the ground picked; see-through shows as the usual small squares (`--fill`), whose edge is `--rim`. While
+  it runs, a second dialog has the kit's `.meter` and one button, Stop. The 3D view behind rests meanwhile.
+- **Export to Roblox (0.8.0)** is one more Format of that dialog. The steps for Studio are a `.hint.export-steps` block under a line in `--line`, one paragraph a step, the first line in `--text`. A row that means nothing for the format isn't shown; in a scene only Format is.
+- **The 2D stage (0.6.0)** lies over the 3D view on the same ground. Its colours are `--v3-check-a/-b` (squares under see-through), `--v3-flat-edge`, `-sel`, `-handle`, `-lost`, `-lost-ink`, in both themes. The eye and the lock in a layer's row are Lucide's,
+  as two-colour pictures like the row's other icons (no masks). "New 2D" stands beside "New Scene from This Animation" (its letters a little closer), so the File panel has no extra row. The zoom list on the stage is the suite's list at the height of the view's other controls.
+- **Drawing (0.6.1)**: the four tools, size and colour stand over the stage at the height of the zoom list; their icons are Lucide's from the kit. Frames are boxes in the drawing's row, the frame buttons come first in its panel. Ghosts: orange before, blue after.
+- **Auto Key (0.7.0)** is the kit's switch with its word, in the timeline's bar for every kind of project: the knob's side tells the state, not only the green. To fit it in the old 380 (340 in a narrow window) the clock is 17 px, the speed list 46 wide,
+  and "Graph Editor" is "Graph" there, with the full name in its tip. `auto-key.cjs` measures that everything fits.
+- **What was not saved (0.7.0)**: a dialog with one row for each file, name in bold, kind, time and place as hints, and a two-part choice Restore or Throw Away; the main button counts what comes back.
+- **Dots at limbs (0.9.0)**: pink (`--v3-pull`, `-on`, `-edge`), a colour nothing else in the 3D view has, with an edge in the ground's own shade so they show on a part of any colour; 11 px, 14 under the pointer, where they turn white with a pink ring in both themes. The bend's handle is a diamond on a dotted stem.
+- **"Point Light"**, not "Light": in this app "Light" is the theme.
+- **K44**: the window's title keeps "<file> - Armature", as before, so several files can be told apart.
+- **X, Y, Z**: red, green, blue in both themes; in light they are darker so that they show on the light ground.
+
+## Checks
+
+`tools/tests/look.cjs` measures sizes and colours; `tools/look/window.cjs` asks Windows about the finished program's window, on a desktop nobody sees;
+`tools/look/speed.cjs` and `pictures.cjs` (through `before-after.sh`) are the before and after, `scrub.cjs` scrubbing alone (only the frames in which the time moved: `speed.cjs`' "middle" mostly sees the empty frames between them), `pictures-3d.cjs` the pictures of models, bones, objects and lights. All of them open windows: run them through `tools/look/locked.sh`.
+`tools/tests/look-fixes.cjs`, `look-fixes-2.cjs` and `look-fixes-3.cjs` hold what the review and the picture comparison of 0.3.0 found. `tools/look/room.cjs` = how much a window shows,
+`morph.cjs` = the numbers under K43, `ending.cjs` = two copies at once, signing out and a crash with the finished program.
+`look.cjs` also presses at both ends and in the middle of every control in four window sizes: the timeline's canvas lies over whatever sticks out of its left column.

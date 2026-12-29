@@ -1,0 +1,3 @@
+# The apps' own folders have their own .gitignore files
+__pycache__/
+*.log

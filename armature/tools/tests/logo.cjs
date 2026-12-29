@@ -1,0 +1,24 @@
+// The app's logo: drawn in the middle of the title bar (whole, clear of the window's top edge, nothing over it, in the ink of either theme) and as the window's icon file.
+module.exports = async (h) => {
+	const { fs, path, electron } = h, root = path.join(process.env.R6T_APP, "out"), size = (w, ht, k) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: k, mobile: false });
+	const same = (a, b) => fs.readFileSync(a).equals(fs.readFileSync(b)), top = path.join(root, "..", ".."), shapes = (f) => [...fs.readFileSync(f, "utf8").matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+	const drawn = await h.js(`[...document.querySelectorAll(".wlogo path")].map(p=>p.getAttribute("d"))`), word = shapes(path.join(top, "logo/armature/svg/armature-wordmark-on-dark.svg")), mark = shapes(path.join(top, "logo/armature/svg/armature-icon-small.svg"));
+	h.check("the bar draws the approved lettering, unchanged", word.length === 16 && drawn.slice(1).join("|") === word.join("|"), drawn.length); h.check("and the approved mark before it", mark.includes(drawn[0]));
+	h.check("the kept wordmark file is the approved one", same(path.join(root, "renderer/logo/armature-wordmark-on-dark.svg"), path.join(top, "logo/armature/svg/armature-wordmark-on-dark.svg")));
+	h.check("the window's icon is the approved one", same(path.join(root, "icon/armature-1.ico"), path.join(top, "icon/armature-1.ico")) && !electron.nativeImage.createFromPath(path.join(root, "icon/armature-1.ico")).isEmpty());
+	const src = fs.readFileSync(path.join(root, "main/index.js"), "utf8"), id = src.indexOf('electron.app.setAppUserModelId("Armature.App.1");'); h.check("the program names itself to Windows at the very start, before it asks whether it is already open", id > 0 && id < src.indexOf("electron.app.requestSingleInstanceLock()"));
+	for (const theme of ["dark", "light"]) for (const [w, ht] of [[1600, 1000], [800, 500], [700, 480]]) for (const k of [1, 1.5]) {
+		await h.js(`Look.theme("${theme}")`); await size(w, ht, k); await h.nap(400); const at = `${theme}, ${w} x ${ht} at ${k * 100}%`;
+		const g = await h.js(`(()=>{const R=s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]},m=[...document.querySelectorAll(".menu-title")].map(e=>e.getBoundingClientRect()),r=R(".wlogo"),f=document.elementFromPoint((r[0]+r[2])/2,(r[1]+r[3])/2);return {r,word:R(".wlogo svg:not(.mark)"),mark:R(".wlogo .mark"),bar:R(".tbar"),files:R(".filetabs"),full:R("#wfull"),tops:m.map(x=>x.top),last:m.at(-1).right,front:!!f&&!!f.closest(".chrome")&&!f.closest("button,.pill"),k:devicePixelRatio,w:innerWidth}})()`);
+		h.check(`${at}: the lettering keeps its shape, 15 high, the mark 16`, g.k === k && g.w === w && Math.abs((g.word[2] - g.word[0]) / (g.word[3] - g.word[1]) - 1847.56 / 320) < .03 && Math.abs(g.word[3] - g.word[1] - 15) < .1 && Math.abs(g.mark[2] - g.mark[0] - 16) < .1, g);
+		h.check(`${at}: it stands in the middle of the window, off the top edge, between the files and the buttons`, Math.abs((g.r[0] + g.r[2]) / 2 - w / 2) < 1 && g.word[1] > 6 && g.files[2] < g.r[0] && g.r[2] < g.full[0], [g.r, g.files, g.full]); h.check(`${at}: nothing lies over it`, g.front); h.check(`${at}: the menus stay on one line in the window`, new Set(g.tops).size === 1 && g.last < w, [g.tops, g.last]);
+		// what is really painted: the letters against the bar, in screen pixels
+		const x = Math.floor(g.word[0]) - 2, y = Math.floor(g.word[1]) - 4, cw = Math.ceil(g.word[2] - g.word[0]) + 4, ch = 23, im = electron.nativeImage.createFromBuffer(Buffer.from((await h.send("Page.captureScreenshot", { format: "png", clip: { x, y, width: cw, height: ch, scale: 1 } })).data, "base64")), s = im.getSize(), px = im.toBitmap(); let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1, n = 0;
+		for (let j = 0; j < s.height; j++) for (let i = 0; i < s.width; i++) { const v = px[(j * s.width + i) * 4 + 1]; if (theme === "dark" ? v > 140 : v < 110) { n++; x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); } }
+		h.check(`${at}: its letters are painted whole`, n > 150 * k * k && x1 - x0 > 75 * k && y0 >= 2 * k && y1 < (ch - 2) * k, { n, x: [x0, x1], y: [y0, y1], of: s });
+		if (w !== 700) fs.writeFileSync(path.join(process.env.R6T_OUT, `logo-${theme}-${w}-${k}.png`), Buffer.from((await h.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: w, height: 94, scale: 1 } })).data, "base64"));
+	}
+	await h.js(`Look.theme("dark")`); await h.send("Emulation.clearDeviceMetricsOverride"); await h.nap(300);
+	await h.press(".menu-title", "File"); h.check("the menus still open under it", await h.js(`!document.querySelector('[data-menu-list="File"]').hidden`)); await h.key("Escape");
+	h.check("no old name is on the page", !(await h.js("document.body.innerText")).includes("R6 Animator") && !(await h.st()).title.includes("R6"));
+};

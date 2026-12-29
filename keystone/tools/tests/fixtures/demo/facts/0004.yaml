@@ -1,0 +1,17 @@
+chapter: 4
+title: Ashes
+pov: lin-feng
+date: Year 1, Spring, Day 11
+day: 11
+location: azure-peak
+summary: >
+  Lin Feng and Mei Ling bury Old Wu. A steward tells Lin Feng the pendant is a sect key.
+present: [lin-feng, mei-ling]
+mentioned: [old-wu]
+relationships:
+  - {a: lin-feng, b: mei-ling, value: friends}
+facts:
+  - {id: old-wu, text: Buried at sunrise below the grove}
+threads:
+  close:
+    - {id: pendant-secret, outcome: paid, note: it is a sect key}

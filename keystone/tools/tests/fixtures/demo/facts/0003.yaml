@@ -1,0 +1,22 @@
+chapter: 3
+title: The Bamboo Grove
+pov: lin-feng
+date: Year 1, Spring, Day 10
+day: 10
+location: azure-peak
+summary: >
+  Lin Feng meets the herb girl Mei Ling. He overhears that Old Wu was once sect master; a masked man kills Old Wu. The pendant glows.
+present: [lin-feng, old-wu, mei-ling]
+new: [mei-ling]
+changes:
+  - {id: old-wu, field: status, value: dead, note: killed by the masked man}
+secrets:
+  learn:
+    - {id: wu-identity, who: lin-feng, note: overheard}
+threads:
+  open:
+    - {id: masked-man, title: Who is the masked man?, kind: mystery, due: [20, 80], about: [old-wu]}
+  touch:
+    - {id: pendant-secret, note: glowed when Old Wu died}
+timeline:
+  - {event: Old Wu is killed by the masked man, where: azure-peak, who: [old-wu]}

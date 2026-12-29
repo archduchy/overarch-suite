@@ -1,0 +1,20 @@
+- Saving a `.fig` file no longer fails because of one value the format cannot hold, such as a null character in a text or a formula of another type in a variable; that value is left out or replaced, and everything around it is kept.
+- A document where two pages, layers, variables, or collections share an ID saves with all of them, instead of losing layers or writing a file that does not open.
+- The host of a shared board turns away a guest's edit that holds a value no `.fig` file can keep.
+- A save that runs out of memory now fails and leaves your file as it was, instead of replacing it with a broken one, in Firefox too. Every save is also checked for being complete before it takes the place of the file.
+- When a save has to leave out a damaged value, the app says how many were lost and on which layers, and so does a save made by an AI assistant or the command line.
+- One damaged layer no longer changes the row spacing of other wrapped layouts when the document is saved.
+- Moving, resizing, or recolouring many layers on a shared board takes far less of the room a guest has there, so a guest can go on working for much longer.
+- A document with more pictures than one `.fig` file can hold still saves: pictures nothing uses are left out first, then those guests added, and the app says how many. Guests can also no longer fill a shared board with that many pictures.
+- Saving to a file opened through a symbolic link no longer empties that file when the design can't be written out.
+- When someone on a shared board may only view from now on and their last change was not sent yet, the board no longer reloads; that change is undone and the app says so.
+- Guests can add JPEG pictures with padding before a marker or with arithmetic coding to a shared board, and a JPEG can no longer pass for a smaller one there.
+- Guests on a shared board can copy, paste, and bring back layers of older files that still name a component they no longer belong to.
+- An AI assistant is told when a change it made on a shared board was left out.
+- A guest's mesh gradient or shader fill on a shared board stays, instead of disappearing after a moment.
+- Someone who joins a shared board sees the current values of its variables on every layer, instead of outdated ones on some.
+- Dragging a variable that many layers use on a shared board, or a guest's change that the host's app reacts to, no longer fills the board.
+- With many tabs open, the New tab and Settings buttons keep their round shape, and the active tab stays in view as the window gets narrower.
+- Home lists the files you open or save in Emboss's own app, with their covers, and opens them again.
+- A design you open with Emboss from your file manager opens in a tab, wherever on your computer it is, and saves in place.
+- The shortcuts for opening a file and for a new design or tab work on Home after the last design was closed.

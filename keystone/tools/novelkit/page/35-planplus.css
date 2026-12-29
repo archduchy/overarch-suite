@@ -1,0 +1,67 @@
+/* Chapter plan, Payoffs and Scene bank (page/35-planplus.js). Page variables only; no scrollbar-width / scrollbar-color. */
+.oapp{display:grid;gap:18px;min-width:0}
+.oapp>*{min-width:0}
+.oapp .card+.card{margin-top:0}
+.oapp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}
+.oapp-cols>div{display:grid;gap:18px;min-width:0}
+.oapp-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.oapp-bar{margin-top:12px}
+.oapp-sp{flex:1}
+.oapp-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.oapp-two>*{min-width:0}
+.oapp-lab{display:grid;gap:4px;margin-top:10px;font-size:12.5px;color:var(--mute);min-width:0}
+.oapp-lab input,.oapp-lab textarea,.oapp-lab select{color:var(--ink);width:100%;box-sizing:border-box;min-width:0}
+.oapp-lab .oapp-row>select,.oapp-lab .oapp-row>input{width:auto;flex:1 1 140px}
+.oapp-chips{display:flex;flex-wrap:wrap;gap:6px;min-height:22px;align-items:center}
+.oapp-unknown{color:var(--mute)}
+.oapp-x{border:0;background:none;color:var(--mute);cursor:pointer;padding:0 2px;font-size:14px;line-height:1}
+.oapp-small{font-size:12.5px;margin-top:4px}
+.oapp-pill{font-size:11.5px;padding:2px 9px}
+.oapp-pill.ok{background:var(--okbg);color:var(--okfg)}.oapp-pill.warn{background:var(--warnbg);color:var(--warnfg)}
+.oapp-pill.bad{background:var(--badbg);color:var(--badfg)}
+.oapp-pill.clk{cursor:pointer}
+.oapp-gen{background:var(--warnbg);color:var(--warnfg);border-radius:10px;padding:9px 12px;margin:12px 0 0;font-size:13px}
+.oapp-gen code{color:inherit}
+.oapp-warns{display:grid;gap:6px}
+.oapp-w{display:flex;gap:10px;align-items:baseline;font-size:13px;padding:7px 10px;border-radius:8px;background:var(--soft)}
+.oapp-w b{flex:none;min-width:44px;font-weight:600;color:var(--mute)}
+.oapp-w.warn b{color:var(--warnfg)}
+.oapp-kv{padding:6px 0;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.oapp-kv .pk{color:var(--mute);font-size:11.5px;margin-right:6px}
+.oapp-item{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px;overflow-wrap:anywhere}
+.oapp-item[hidden]{display:none}
+.oapp-grow{flex:1 1 260px;min-width:0}
+.oapp-pre{white-space:pre-wrap}
+.oapp-end.done{color:var(--mute)}
+.oapp-endnote{flex:1 1 180px;min-width:0}
+.oapp-list{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
+.oapp-ch{cursor:pointer}.oapp-ch:hover{color:var(--blue)}
+.oapp-diff{margin:0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px;max-height:40vh;overflow:auto}
+.oapp-diff .a{color:var(--okfg);background:var(--okbg);display:inline-block;width:100%}
+.oapp-diff .d{color:var(--badfg);background:var(--badbg);display:inline-block;width:100%}
+/* calendar: one axis, scrolling inside its card when wide */
+.oapp-scroll{overflow-x:auto;max-width:100%;margin-top:12px}
+.oapp-axis{position:relative;padding-bottom:6px}
+.oapp-ticks{position:relative;height:18px;font-size:11px;color:var(--mute);border-top:1px solid var(--line);margin-top:6px}
+.oapp-ticks span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
+#oapp-bwho{max-width:240px}
+.oapp-arcs{position:relative;height:22px}
+.oapp-arc{position:absolute;top:2px;height:18px;line-height:18px;border-radius:6px;background:var(--soft);color:var(--mute);font-size:11px;padding:0 6px;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.oapp-lanes{position:relative;margin-top:4px}
+.oapp-pbar{position:absolute;height:22px;border:0;border-radius:7px;background:color-mix(in srgb,var(--blue) 28%,var(--card));color:var(--ink);font-size:11.5px;padding:0 7px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;box-sizing:border-box;min-width:8px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 60%,transparent)}
+.oapp-pbar:hover{background:color-mix(in srgb,var(--blue) 45%,var(--card))}
+/* subplot grid */
+.oapp-gridwrap{max-height:62vh;overflow:auto}
+.oapp-grid{border-collapse:separate;border-spacing:0;font-size:12px}
+.oapp-grid th,.oapp-grid td{border-bottom:1px solid var(--line);padding:3px 2px;text-align:center;min-width:24px;font-weight:500;white-space:nowrap}
+.oapp-grid th{color:var(--mute);font-size:11px}
+.oapp-grid .oapp-name{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;color:var(--ink);font-size:12.5px;padding-right:10px;min-width:180px;max-width:280px;white-space:normal}
+.oapp-grid .oapp-pl{background:var(--soft)}
+.oapp-grid small{font-size:9.5px;color:var(--mute)}
+/* marks differ in shape and colour */
+.oapp-m{display:inline-block;width:9px;height:9px;box-sizing:border-box;vertical-align:middle}
+.oapp-m.open{border-radius:50%;border:2px solid var(--blue)}
+.oapp-m.touch{border-radius:50%;background:var(--orange);width:7px;height:7px}
+.oapp-m.paid{background:var(--green);transform:rotate(45deg)}
+.oapp-m.drop{background:var(--red)}
+.oapp-m.plan{border-radius:50%;border:1.5px dashed var(--mute)}

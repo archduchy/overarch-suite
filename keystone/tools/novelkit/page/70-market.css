@@ -1,0 +1,18 @@
+/* Research extras: Watchlist, Gaps, Weekly brief, Other sites. Colours from the page's variables only. */
+.oamkbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.oamkadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.oamkadd input.oafield{flex:1 1 220px;min-width:160px;background:var(--fill);border:0;border-radius:8px;padding:7px 11px;color:var(--ink);font-size:13px;outline:0;box-shadow:inset 0 0 0 1px var(--rim)}
+.oamkadd input.oafield:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.oamkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.oamkitem{background:var(--soft);border-radius:14px;padding:14px 16px}
+.oamkhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px}
+.oamkrow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.oamkhead+.oamkrow{border-top:0}
+.oamkrow>span:last-child{text-align:right}
+.oamkknown{max-height:60vh;overflow:auto;margin-top:8px}
+.oamksort{cursor:pointer;user-select:none;white-space:nowrap}.oamksort:hover,.oamksort.on{color:var(--blue)}
+.oamklab{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+.oamkmd{max-width:820px;line-height:1.6}.oamkmd table{border-collapse:collapse;font-size:13px;margin:10px 0}
+.oamkmd th,.oamkmd td{padding:4px 10px;text-align:left}
+.oamktags{display:flex;flex-wrap:wrap;gap:6px}
+.oamkh{margin:16px 0 8px;font-weight:600;font-size:13px}

@@ -1,0 +1,7 @@
+{
+  "name": "emboss-window",
+  "productName": "Emboss",
+  "version": "0.0.0",
+  "private": true,
+  "main": "main.cjs"
+}

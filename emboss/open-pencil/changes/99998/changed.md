@@ -1,0 +1,9 @@
+- Home, the tab bar, menus, dialogs, Settings, notifications, and the command palette have a new, calmer look with rounded glass controls, in the dark and light themes.
+- Menus and dialogs grow out of the control that opened them and go back into it, and take no clicks or keys once they close. With Reduce motion on, nothing moves.
+- The tab bar has a full-screen button at its end.
+- Someone who opens the app for the first time starts in the dark theme. A theme chosen before, or one that follows the system, stays.
+- Settings › General chooses Dark or Light with one switch, and Animations is now Reduce motion.
+- Settings closes with one button at its top, and a question asked over it dims it and stands in front.
+- Lists and pages in dialogs fade at the edge that hides more.
+- A notice about the browser floats above the page and can be put away.
+- The last icons in the design panel that came from another set are now Lucide icons too: corners, gaps, grid gutters, text resizing, line height, and letter spacing.

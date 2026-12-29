@@ -1,0 +1,323 @@
+import contextlib
+import ctypes
+import json
+import sqlite3
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import unittest.mock
+from pathlib import Path
+
+from common import Bench, HERE  # noqa: F401
+from app import check, config, store
+
+
+class LibraryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = Bench()
+        cls.b.scan()
+        cls.lib = cls.b.lib()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.lib.close()
+        cls.b.clean()
+
+    def names(self, **q):
+        self.assertTrue(check.query(q), q)
+        return sorted(r["name"] for r in self.lib.find(q)["rows"])
+
+    def test_words(self):
+        for text, want in {"creak": ["creak_01.wav"], "doors slam": ["SlamHeavy02.wav"], "heavy 02": ["SlamHeavy02.wav"], "slamheavy": ["SlamHeavy02.wav"], "bob": ["SlamHeavy02.wav"],
+                           "tag:wood": ["creak_01.wav"], '"heavy slam"': ["SlamHeavy02.wav"], '"slam heavy"': ["SlamHeavy02.wav"], "smoke": ["flipbook.png"], "zzz": [], "*": [], '"': [], "a OR b": [],
+                           "tag:": [], "') --": []}.items():
+            self.assertEqual(self.names(text=text), want, text)
+
+    def test_filters(self):
+        self.assertEqual(self.names(type="model"), ["barrel.glb", "rock.glb", "tree.glb"])  # one of each, not three formats
+        self.assertEqual(self.names(folder="kit\\Models\\OBJ format", source="packs", type="model"), ["barrel.obj", "tree.obj"])
+        self.assertEqual(self.names(lic="credit"), ["SlamHeavy02.wav", "heart.png"])
+        self.assertEqual(self.names(length="5"), ["SlamHeavy02.wav", "theme.wav"])
+        self.assertEqual(self.names(used="Game One"), ["creak_01.wav"])
+        self.assertEqual(self.names(used="any"), ["creak_01.wav", "heart.png"])
+        self.assertEqual(self.lib.find({"text": "door"})["counts"], {"sound": 2})
+        self.assertEqual([r["name"] for r in self.lib.find({"source": "sounds", "sort": "short"})["rows"]], ["loose.wav", "creak_01.wav", "SlamHeavy02.wav", "theme.wav"])
+        self.assertEqual([f["name"] for f in self.lib.folders("packs", "")], ["flipbook", "icons", "kit", "odd"])
+        self.assertEqual([f["path"] for f in self.lib.folders("packs", "flipbook")], ["flipbook\\smoke"])
+
+    def test_stars_and_collections(self):
+        i = self.lib.find({"text": "creak"})["rows"][0]["id"]
+        self.lib.star([i], True)
+        self.assertEqual(self.names(coll="stars"), ["creak_01.wav"])
+        c = self.lib.coll_new("  Doors  ")
+        self.assertEqual(c["name"], "Doors")
+        self.assertFalse(self.lib.coll_new("doors")["ok"])
+        self.assertFalse(self.lib.coll_new(" ")["ok"])
+        self.lib.coll_put(c["id"], [i], True)
+        self.assertEqual(self.names(coll=str(c["id"])), ["creak_01.wav"])
+        (self.b.sounds / "doors" / "creak_01.wav").rename(self.b.root / "elsewhere.wav")
+        self.b.scan()
+        self.assertEqual(len(self.lib.lost("stars")), 1)  # gone from the disk: still in the collection, said as missing
+        (self.b.root / "elsewhere.wav").rename(self.b.sounds / "doors" / "creak_01.wav")
+        self.b.scan()
+        self.assertEqual((self.lib.lost("stars"), self.names(coll="stars")), ([], ["creak_01.wav"]))
+        self.assertTrue(self.lib.coll_rename(c["id"], "Old doors")["ok"])
+        self.lib.coll_delete(c["id"])
+        self.assertEqual([x["name"] for x in self.lib.collections()], ["Starred"])
+        self.lib.star([self.lib.find({"text": "creak"})["rows"][0]["id"]], False)
+
+
+class DamageTest(unittest.TestCase):
+    def test_damaged_index_starts_new_and_stars_stay(self):
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.scan()
+        lib = b.lib()
+        lib.star([1], True)
+        lib.close()
+        (b.data / "index.db").write_bytes(b"rubbish" * 1000)
+        lib = b.lib()
+        self.assertEqual((lib.summary()["total"], len(lib.lost("stars"))), (0, 1))
+        lib.close()
+        b.scan()
+        lib = b.lib()
+        self.assertEqual(lib.lost("stars"), [])
+        lib.close()
+
+    def test_damage_inside_is_met_by_a_query(self):
+        """The file opens, but a page in the middle is rubbish: the window puts it aside, the stars stay."""
+        from app import window
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.scan()
+        lib = b.lib()
+        lib.star([1], True)
+        with lib.db:
+            lib.db.executemany("INSERT INTO files(path, source, dir, name, ext, type, size, mtime) VALUES(?,'sounds','d','n','.wav','sound',1,1)",
+                               [(f"x{i}" * 20,) for i in range(4000)])
+        lib.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        lib.close()
+        f = b.data / "index.db"
+        d = bytearray(f.read_bytes())
+        hit = [at for at in range(4096 * 8, len(d), 4096) if d[at] == 0x0D and b"x123x123" in d[at:at + 4096]]  # rows, not an index: it still opens
+        self.assertTrue(hit)
+        for at in hit:
+            d[at:at + 4096] = b"\x55" * 4096
+        f.write_bytes(d)
+        app = window.App(b.settings, b.data, hidden=True)
+        app.lib = store.Library(b.data, app.log)
+        self.addCleanup(app.lib.close)
+        with self.assertRaises(sqlite3.DatabaseError):
+            app.lib.db.execute("SELECT max(length(path)), max(name) FROM files").fetchone()
+        api = window.Api(app)
+        r = api._do(lambda: app.lib.db.execute("SELECT max(length(path)), max(name) FROM files").fetchone())
+        self.assertIn("stars and collections are safe", r["say"])
+        self.assertEqual((api.find({})["rows"], len(app.lib.lost("stars")), api.info()["error"]), ([], 1, app.note))
+        self.assertEqual(len(list(b.data.glob("index.damaged-*.db"))), 1)
+
+    def test_damaged_stars_are_never_replaced(self):
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.scan()
+        for n in ("index.db", "mine.db"):
+            (b.data / n).write_bytes(b"rubbish" * 1000)
+        with self.assertRaises(store.MineDamaged):
+            b.lib()
+        self.assertEqual((b.data / "mine.db").read_bytes(), b"rubbish" * 1000)
+
+    def test_settings(self):
+        b = Bench()
+        self.addCleanup(b.clean)
+        for bad in ("{", "[]", '{"sources":[{"id":"A b","name":"x","folder":"C:\\\\x"}]}', '{"sources":[{"id":"a","name":"x","folder":"x"}]}', '{"sources":[{"id":"a","name":"x"}]}'):
+            b.settings.write_text(bad)
+            with self.assertRaises(config.ConfigError):
+                b.cfg()
+        config.load(HERE.parent / "settings.json")
+
+
+@contextlib.contextmanager
+def held(path):
+    """Another program has the file open for itself alone: nobody can read, replace or rename it."""
+    k = ctypes.WinDLL("kernel32")
+    k.CreateFileW.restype, k.CreateFileW.argtypes = ctypes.c_void_p, [ctypes.c_wchar_p] + [ctypes.c_uint32] * 2 + [ctypes.c_void_p] + [ctypes.c_uint32] * 2 + [ctypes.c_void_p]
+    h, open_ = k.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None), [1]
+    assert h != ctypes.c_void_p(-1).value, "not held"
+
+    def free():
+        if open_:
+            open_.clear()
+            k.CloseHandle(ctypes.c_void_p(h))
+    try:
+        yield free
+    finally:
+        free()
+
+
+class KeptTest(unittest.TestCase):
+    """window-settings.json: theme, last project, picked folders. A file that can't be read is never empty."""
+
+    def app(self):
+        from app.window import App
+        return App(self.b.settings, self.b.data, hidden=True)
+
+    def setUp(self):
+        self.b = Bench()
+        self.addCleanup(self.b.clean)
+        self.b.data.mkdir(exist_ok=True)
+        self.p = self.b.data / "window-settings.json"
+        self.now = lambda: json.loads(self.p.read_text("utf-8"))
+
+    def test_kept_and_read_again(self):
+        a = self.app()
+        self.assertEqual((a.picked_folders(), a.last_used()), ([], None))
+        for f in ("one", "two", "one"):
+            a.keep_picked(f)
+        a.keep_last({"project": "p", "sub": "s"})
+        self.assertTrue(a.look_save(theme="light"))
+        self.assertEqual(self.now(), {"picked": ["two", "one"], "last": {"project": "p", "sub": "s"}, "theme": "light"})
+        b = self.app()
+        self.assertEqual((b.picked_folders(), b.last_used(), b.theme), (["two", "one"], {"project": "p", "sub": "s"}, "light"))
+        for i in range(25):
+            b.keep_picked(str(i))
+        self.assertEqual(self.now()["picked"], [str(i) for i in range(5, 25)])
+
+    def test_held_at_the_start_and_while_saving(self):
+        was = {"picked": ["old"], "last": {"project": "p", "sub": ""}, "theme": "light"}
+        self.p.write_text(json.dumps(was))
+        with held(self.p):
+            a = self.app()
+            self.assertEqual((a.theme, a.picked_folders(), a.last_used()), ("dark", [], None))
+            a.keep_picked("new")
+            a.keep_last({"project": "q", "sub": ""})
+            self.assertEqual((a.picked_folders(), a.last_used()["project"]), (["new"], "q"))  # they count all the same
+        self.assertEqual(self.now(), was)
+        a.keep_picked("newer")
+        self.assertEqual((self.now()["picked"], self.now()["theme"]), (["old", "new", "newer"], "light"))
+        with held(self.p) as free:
+            threading.Timer(0.3, free).start()  # for a moment only
+            a.keep_picked("last")
+        self.assertEqual(self.now()["picked"], ["old", "new", "newer", "last"])
+
+    def test_damaged_is_put_aside(self):
+        self.p.write_text("{ broken")
+        a = self.app()
+        self.assertEqual((a.theme, a.picked_folders()), ("dark", []))
+        self.assertEqual((self.b.data / "window-settings.json.damaged").read_text(), "{ broken")
+
+
+class FolderWindowTest(unittest.TestCase):
+    """Windows' folder window up to the moment it would appear, and what comes after it."""
+
+    def pick(self, answer, start=""):
+        from app import folderdialog as fd
+        real, seen, opt = fd._call, [], ctypes.c_uint32()
+
+        def call(obj, place, *args, types=()):
+            seen.append(place)
+            if place == fd.SHOW:
+                real(obj, fd.GET_OPTIONS, ctypes.byref(opt), types=[ctypes.c_void_p])
+                return answer
+            return real(obj, 13 if place == fd.GET_RESULT else place, *args, types=types)  # 13: the folder it stands in
+        with unittest.mock.patch.object(fd, "_call", call):
+            try:
+                return fd.pick(0, start), seen, opt.value
+            finally:
+                self.assertEqual(seen.count(fd.RELEASE), 1 + bool(start) + (fd.GET_RESULT in seen))
+
+    def test_a_folder_comes_back(self):
+        d = tempfile.mkdtemp(prefix="foleytest-\u00e4 ")
+        self.addCleanup(os.rmdir, d)
+        got, _, opt = self.pick(0, d)
+        self.assertTrue(os.path.samefile(got, d), got)
+        self.assertEqual(opt & 0x68, 0x68)
+
+    def test_cancel_and_failure(self):
+        self.assertEqual(self.pick(0x800704C7)[0], "")
+        with self.assertRaisesRegex(OSError, "80004005"):
+            self.pick(0x80004005)
+
+
+class CheckTest(unittest.TestCase):
+    def test_only_the_list(self):
+        for name, args in [("find", [{}]), ("find", [{"text": "a", "offset": 100}]), ("item", [5]), ("thumbs", [[1, 2]]), ("star", [[1], True]), ("plan", [[1], "D:\\x", "a/b"]), ("scan_start", [])]:
+            self.assertTrue(check.allowed(name, args), (name, args))
+        for name, args in [("find", [{"text": "a", "x": 1}]), ("find", [{"sort": "name; DROP"}]), ("find", [{"offset": -1}]), ("find", [{"type": ["a"]}]), ("find", [[]]), ("find", []), ("find", [{"coll": "1 OR 1"}]),
+                           ("find", [{"offset": ""}]), ("find", [{"text": "a\0b"}]), ("item", ["5"]), ("item", [True]), ("item", [0]), ("thumbs", [list(range(1, 40))]), ("star", [[1], 1]), ("_hub", []), ("__class__", []),
+                           ("send", ["../x"]), ("plan", [[], "a", "b"]), ("plan", [list(range(1, 600)), "a", "b"]), ("theme", ["dark"]), ("win_theme", ["dark"]), ("win_close", []), ("scan_start", [1]), ("info.__class__", []), (["find"], [])]:
+            self.assertFalse(check.allowed(name, args), (name, args))
+
+    def test_every_action_exists(self):
+        from app.window import Api
+        for name in set(check.RULES) | check.NONE:
+            self.assertTrue(callable(getattr(Api, name, None)), name)
+        self.assertEqual({n for n in vars(Api) if not n.startswith("_")}, set(check.RULES) | check.NONE)
+
+    def test_the_window_messages(self):
+        """The page's whole reach is check.py's list and the kit's nine, each with its own check."""
+        from app.window import WINDOW, Api, App
+        self.assertEqual(WINDOW, {"win_state", "win_min", "win_zoom", "win_close", "win_fullscreen", "win_drag", "win_frame", "win_theme", "win_motion"})
+        self.assertEqual({n for n in dir(Api) if not n.startswith("_")}, set(check.RULES) | check.NONE | WINDOW)
+        may = App.__new__(App).allowed  # no window and no data needed for it
+        for name, args in [("win_state", []), ("win_min", []), ("win_zoom", []), ("win_close", []), ("win_fullscreen", []), ("win_drag", ["move"]), ("win_drag", ["nw"]),
+                           ("win_frame", [1240, 820, False]), ("win_theme", ["dark"]), ("win_theme", ["light"]), ("win_motion", [True]), ("find", [{}]), ("scan_start", [])]:
+            self.assertTrue(may(name, args), (name, args))
+        for name, args in [("win_state", [1]), ("win_min", ["x"]), ("win_close", [None]), ("win_fullscreen", [True]), ("win_drag", ["s"]), ("win_drag", []), ("win_frame", [1240, 820]), ("win_frame", ["1", 2, True]), ("win_frame", [1, 2, 1]),
+                           ("win_frame", [-1, 820, False]), ("win_theme", ["red"]), ("win_theme", [["dark"]]), ("win_motion", [1]), ("win_motion", ["true"]), ("theme", ["dark"]), ("win_post", [16]), ("_win", []), ("_do", []), (["win_min"], []), ("win_min", {}), ("find", [{"x": 1}])]:
+            self.assertFalse(may(name, args), (name, args))
+
+    def test_what_saves_runs_in_order(self):
+        'Details left out.'
+        from app.window import SAVES, App
+        app = App.__new__(App)
+        self.assertEqual(SAVES, {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send"})
+        self.assertTrue(SAVES <= set(check.RULES) and all(app.in_order(n, []) for n in SAVES))
+        self.assertFalse(any(app.in_order(n, []) for n in (set(check.RULES) | check.NONE) - SAVES))
+
+    def test_no_edge_anywhere(self):
+        """The window is the family's own program: nothing opens, needs or falls back to Edge or WebView2."""
+        for f in [HERE.parent / "Foley.pyw", *(HERE.parent / "app").rglob("*")]:
+            if f.suffix in (".py", ".pyw", ".js", ".html"):
+                t = f.read_text("utf-8").lower()
+                self.assertFalse([w for w in ("import webview", "webview2_", "edgechromium", "msedge") if w in t], f.name)
+
+    def test_the_kit_is_unchanged(self):
+        """The copies of the suite kit are the kit's own files (kit/sync.py takes a new version over)."""
+        kit = Path(r"D:\claude\claude app\kit\sync.py")
+        if not kit.is_file():
+            self.skipTest("the kit is not on this PC")
+        r = subprocess.run([sys.executable, "-B", str(kit), "--check", str(HERE.parent)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_no_look_or_icon_of_its_own(self):
+        css, js, html = ((HERE.parent / "app" / "page" / f).read_text("utf-8") for f in ("app.css", "app.js", "index.html"))
+        self.assertNotRegex(css, r"(?m)^:root\{|#[0-9a-f]{6}|@keyframes")
+        self.assertNotIn("createElementNS", js)
+        self.assertEqual(html.count("<svg"), 3)  # the logo's two and the kit's search icon
+        self.assertNotRegex(js + html, r"innerHTML|insertAdjacentHTML|https?://(?!www\.w3\.org)")
+
+
+class SecondStartTest(unittest.TestCase):
+    """Closed and opened again at once: the program that is just ending still holds the lock."""
+
+    def test_waits_for_the_one_that_is_ending(self):
+        from app.window import App
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        a, said = App.__new__(App), []
+        a.app_id, a.hidden, a.mutex, a.log = f"Foley.Test.Ending{os.getpid()}", True, None, said.append
+        held = k.CreateMutexW(None, False, "Local\\" + a.app_id)  # made-up name, never the real app's
+        self.assertTrue(held)
+        other = threading.Timer(12, k.CloseHandle, [held])
+        other.start()
+        self.addCleanup(other.join)
+        self.assertTrue(a.first(), said)
+        k.CloseHandle(a.mutex)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,44 @@
+// Autosave (0.7.0): damaged, cut-off, strange and hostile copies, a full disk, limits, and the text of a copy beside the app's own.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const R = require("./lib-recovery.cjs")(h), { check, fs, path } = h, { attempt, K, B, P } = R, tr = { [P]: [K(0, 0), K(.5, 30)] }, old = path.join(R.home, "run-20261226-120000-00000001");
+	const { readCopy, LIMIT } = require(path.join(process.env.R6T_APP, "out/main/recovery.cjs")); await h.js("__animator.studio.recovery.begun"); await R.fresh(tr); const plain = await h.js("__animator.studio.recovery.text(__animator.store.doc)");
+
+	await attempt("same text", async () => {
+		const same = async (what) => { const r = await h.js(`(()=>{const d=__animator.store.doc,a=JSON.parse([...__animator.studio.recovery.pieces(d)].join("")),b=JSON.parse(__animator.studio.recovery.text(__animator.store.doc));return [JSON.stringify(a)===JSON.stringify(b),JSON.stringify(a).slice(0,200),JSON.stringify(b).slice(0,200),b.schema]})()`); check(`${what}: the copy says what the file would say`, r[0], J(r)); return r[3]; };
+		await R.fresh({ [P]: Array.from({ length: 230 }, (_, i) => K(i / 60, i, i % 2 ? B : {})), "RightShoulder.rotation.yaw": [K(1, 5)] }, { length: 4, workArea: [0, 4] }, { statics: { "LeftShoulder.rotation.pitch": 12 }, markers: [{ t: 1, name: "hit", note: "a", length: .5 }] }); await same("an animation with 230 keys"); await R.fresh(); await same("an empty animation");
+		await R.newScene("S"); await h.press("[data-action=new-box]"); await h.store(`s.apply(d=>({...d,tracks:{...d.tracks,"o1.position.x":[${J(K(0, 1))},${J(K(1, 2))}]}}),"k")`); await same("a scene");
+		await R.project("D", 300, 200); await same("an empty 2D project"); await R.bring(R.pic("q.png", R.quarters(40, 20))); await same("a 2D project with a picture"); const I = require("./lib-ink.cjs")(h); await h.press("[data-action=new-drawing]").catch(() => { }); await h.nap(200);
+		const strokes = await I.many(180, 300, 200); await h.store(`s.apply(d=>({...d,layers:d.layers.map(l=>l.kind==="drawing"?{...l,cels:[{t:0,art:${J(strokes)}},{t:.5,art:[]},{t:1,art:${J(strokes.slice(0, 50))}}]}:l)}),"ink")`); check("drawn frames", await same("a 2D project with 180 strokes in frames") === 2);
+	});
+	await attempt("damaged", async () => {
+		await R.clean(); await R.fresh(tr); await R.edit(3); await R.settled(); await R.edit(4); await R.settled(); const [a, b] = R.copies().sort((x, y) => x.f.localeCompare(y.f, "en", { numeric: true })); fs.truncateSync(b.file, 300); fs.writeFileSync(path.join(R.home, a.dir, "1-99.copy.0011aabb.half"), "cut");
+		await R.again(); let l = await R.left(); check("a cut-off newest copy: the one before it is offered", l.length === 1 && !/damaged/.test(await h.modal() + ""), J(l)); check("the half written file is swept away", !R.halves().length); await R.go(); check("and restored", (await h.doc()).comp.length === 3); await R.clean();
+		const f = R.plant({}, plain); const t = fs.readFileSync(f); t[40] ^= 1; fs.writeFileSync(f, t); await R.again(); l = await R.left(); check("a copy with one changed letter is not offered, it is named as damaged", !l.length && /damaged/.test((await h.modal()).join()) && await R.label() === "OK", J([l, await h.modal()])); await R.go(); check("OK takes it away", !fs.existsSync(f)); check("and leaves no folder", !fs.existsSync(old));
+	});
+	await attempt("hostile", async () => {
+		await R.clean(); const far = path.join(process.env.R6T_OUT, "elsewhere.r6anim"); fs.writeFileSync(far, plain); const inside = path.join(R.dir, "t0.r6anim"); const cases = [
+			["not json", {}, "{ nope"], ["another kind", { kind: "toString" }, plain], ["a scene that is none", { kind: "scene" }, "{\"kind\":\"scene\"}"], ["a path elsewhere", { path: far, name: "Far" }, plain.replace(/"length": 2/, '"length": 8')], ["a share", { path: "\\\\server\\x\\a.r6anim", name: "Share" }, plain], ["another ending", { path: inside.replace(/r6anim$/, "exe"), name: "Exe" }, plain], ["climbing", { path: path.join(R.dir, "x").replace(/x$/, "..\\..\\result.json"), name: "Climb" }, plain], ["html in the name", { name: "<img src=x onerror=window.bad=1>" }, plain], ["no time", { time: "now" }, plain], ["a bad fingerprint", { models: ["../../x"] }, plain]];
+		cases.forEach(([, o, b], i) => R.plant(o, b, `${i + 1}-1.copy`)); await R.again(); const l = await R.left(); h.note(l); check("what is no copy at all is only counted as damaged", /3 more copies are damaged/.test((await h.modal()).join()), J((await h.modal()).join().slice(-200))); check("a name is only text", !(await h.js("window.bad??null")) && l.some((x) => x.name.includes("<img"))); check("strange places are said", l.filter((x) => /opens as a new file/.test(x.says[1])).length === 4, J(l.map((x) => x.says[1])));
+		await h.press('[data-recovery="go"]'); const said = []; for (let i = 0; i < 6; i++) { if (await h.until(`!!document.querySelector('[data-dialog="message"]')`, 2500)) { said.push((await h.modal()).join()); await h.press('[data-dialog="message"] button'); await h.nap(400); } }
+		check("a copy that doesn't hold what it says is refused with a sentence", said.length === 2 && said.every((x) => /Could not restore/.test(x) && /kept/.test(x)), J(said)); const d = await R.docs(); check("the good ones open, tied to no file", d.filter((t) => t.dirty).length === 5 && d.every((t) => t.path === null), J(d.map((t) => [t.path, t.dirty]))); check("nothing outside was written", fs.readFileSync(far, "utf8") === plain);
+		check("the page can't write there either", (await h.js(`files.save(${J(far)},"x").then(()=>"written",()=>"refused")`)) === "refused" && fs.readFileSync(far, "utf8") === plain); fs.rmSync(R.home, { recursive: true, force: true });
+	});
+	await attempt("channels", async () => {
+		await R.again(); await R.clean(); const no = (c) => h.js(`${c}.then((v)=>["ok",v],(e)=>["no",e.message])`);
+		for (const [n, c] of [["a tab 0", "copies.begin(0)"], ["a tab '../x'", `copies.begin("../x")`], ["a tab too high", "copies.begin(1e9)"], ["an unknown left-over", "copies.take(12345)"]]) { const r = await no(c); check(`${n} is refused`, r[0] === "no", J(r)); }
+		check("a part of no copy goes nowhere", (await no(`copies.part(999,"x")`))[1] === false); const n = (await no("copies.begin(7)"))[1]; check("a part must be text", (await no(`copies.part(${n},{})`))[0] === "no"); check("an end with a kind that isn't one is refused", (await no(`copies.end(${n},{kind:"constructor",models:[],pictures:[]})`))[0] === "no");
+		const m = (await no("copies.begin(7)"))[1]; const big = await h.js(`(async()=>{const s="x".repeat(8*1048576);for(let i=0;i<8;i++)try{if(!await copies.part(${m},s))return "false "+i}catch(e){return e.message}return "all"})()`); check("more than a file may be is refused", /too large/.test(big), big); check("and leaves nothing", !R.copies().length);
+	});
+	await attempt("full disk", async () => {
+		await R.clean(); await R.fresh(tr); const open = fs.promises.open; let tries = 0; fs.promises.open = async (p, ...a) => { if (/recovery/.test(String(p))) { tries++; throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); } return open.call(fs.promises, p, ...a); };
+		try { await R.edit(3); await h.until(`/disk is full/.test(document.body.innerText)`, 6000); check("a full disk is said in plain words", /can't keep a safety copy of your unsaved work: the disk is full\. Save often/.test(await h.js("document.body.innerText")), tries); check("nothing half is left", !R.copies().length && !R.halves().length); } finally { fs.promises.open = open; }
+		check("it tries again and then has its copy", await R.settled(14000) && R.copies().length === 1);
+	});
+	await attempt("limits", async () => {
+		await R.clean(); const day = 864e5; R.plant({ time: Date.now() - 31 * day, name: "Old" }, plain, "1-1.copy"); R.plant({ time: Date.now() - 29 * day, name: "Younger" }, plain, "2-1.copy"); const all = LIMIT.all; await R.again(); let l = await R.left(); check("what nobody was shown yet doesn't go for its age", l.length === 2, J(l)); await R.later();
+		const days = path.join(R.home, "offered.json"), note = JSON.parse(fs.readFileSync(days, "utf8")), old2 = Object.keys(note.days).find((k) => k.endsWith("/1")); note.days[old2] = 29.5; note.high -= day; fs.writeFileSync(days, J(note)); await R.again(); l = await R.left(); check("after 30 days of being offered a left-over goes", l.length === 1 && l[0].name === "Younger", J(l)); await R.later();
+		R.plant({ name: "New" }, plain, "3-1.copy"); LIMIT.all = Math.round(plain.length * 1.8); try { await R.again(); l = await R.left(); check("when all together are too large the oldest go first", l.length === 1 && l[0].name === "New" && R.copies().length === 1, J(l)); } finally { LIMIT.all = all; } await R.clean();
+		check("the reader finds a good copy good", (await readCopy(R.plant({}, plain)))?.about.name === "Planted");
+	});
+};

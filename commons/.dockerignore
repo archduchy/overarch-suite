@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!name.json
+!version.json
+!host
+!app
+app/*
+!app/page

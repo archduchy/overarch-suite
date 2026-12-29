@@ -1,0 +1,199 @@
+let electron = require("electron");
+// src/preload/index.ts
+/** Main answers { ok, value } or { ok: false, error }, so the page sees main's own message, not Electron's wrapper. */
+async function call(channel, ...args) {
+	const r = await electron.ipcRenderer.invoke(channel, ...args);
+	if (!r.ok) throw new Error(r.error);
+	return r.value;
+}
+var keymap = electron.ipcRenderer.sendSync("keymap:get");
+electron.contextBridge.exposeInMainWorld("keymap", {
+	get: () => keymap,
+	save: async (base, work) => {
+		const r = await call("keymap:save", base, work);
+		keymap = r;
+		return r;
+	}
+});
+var askHandler = null;
+electron.ipcRenderer.on("look:ask", (_e, q) => {
+	if (!askHandler || !electron.ipcRenderer.sendSync("look:seen", q.id)) return;
+	askHandler(q).then((at) => electron.ipcRenderer.send("look:answer", { id: q.id, at }), () => electron.ipcRenderer.send("look:answer", { id: q.id }));
+});
+var lookWindow = null;
+electron.ipcRenderer.on("look:window", () => lookWindow?.());
+electron.contextBridge.exposeInMainWorld("look", {
+	start: electron.ipcRenderer.sendSync("look:get"),
+	state: () => call("look:state"),
+	window: (what) => call("look:window", what),
+	keep: (o) => call("look:keep", o),
+	onWindow: (fn) => {
+		lookWindow = fn;
+	},
+	onAsk: (fn) => {
+		askHandler = fn;
+		electron.ipcRenderer.send("look:ready");
+	}
+});
+var closeHandler = null;
+electron.ipcRenderer.on("files:close-request", () => closeHandler?.());
+var reloadHandler = null;
+electron.ipcRenderer.on("files:reload", (_e, r) => {
+	const p = r?.path;
+	if (typeof p === "string" && p !== "") reloadHandler?.(p);
+});
+var changedHandlers = /* @__PURE__ */ new Set();
+electron.ipcRenderer.on("files:changed", (_e, r) => {
+	const p = r?.path;
+	if (typeof p === "string" && p !== "") for (const fn of [...changedHandlers]) fn(p);
+});
+var openHandler = null;
+electron.ipcRenderer.on("files:open-request", (_e, r) => {
+	const p = r?.path;
+	if (typeof p === "string" && p !== "") openHandler?.(p);
+});
+electron.contextBridge.exposeInMainWorld("files", {
+	open: () => call("files:open"),
+	openPath: (p) => call("files:openPath", p),
+	save: (p, text) => call("files:save", p, text),
+	saveAs: (name, text, from = null) => call("files:saveAs", name, text, from),
+	create: (name, text, kind = "animation") => call("files:create", name, text, kind),
+	readAnim: (rel) => call("files:readAnim", rel),
+	pickAnimation: () => call("files:pickAnimation"),
+	openAnim: (rel) => call("files:openAnim", rel),
+	libraryNames: () => call("files:libraryNames"),
+	recent: () => call("files:recent"),
+	importJson: () => call("files:import"),
+	takes: (p) => call("files:takes", p),
+	root: () => call("files:root"),
+	confirmUnsaved: (name, action) => call("files:confirm", name, action),
+	setOpenFiles: (list) => electron.ipcRenderer.send("files:openFiles", (Array.isArray(list) ? list : []).map((f) => ({
+		path: typeof f?.path === "string" && f.path !== "" ? f.path : null,
+		dirty: f?.dirty === true
+	}))),
+	onCloseRequest: (fn) => {
+		closeHandler = fn;
+	},
+	onReload: (fn) => {
+		reloadHandler = fn;
+	},
+	onChanged: (fn) => {
+		changedHandlers.add(fn);
+		return () => {
+			changedHandlers.delete(fn);
+		};
+	},
+	onOpenRequest: (fn) => {
+		openHandler = fn;
+	},
+	closeNow: () => electron.ipcRenderer.send("files:closeNow")
+});
+electron.contextBridge.exposeInMainWorld("assets", {
+	importModel: () => call("assets:import"),
+	convert: (n) => call("assets:convert", n),
+	converting: () => call("assets:converting"),
+	stop: () => call("assets:stop"),
+	drop: (id) => call("assets:drop", id),
+	read: (scene, id) => call("assets:read", scene, id),
+	keep: (scene, ids) => call("assets:keep", scene, ids)
+});
+electron.contextBridge.exposeInMainWorld("drawings", {
+	pick: () => call("pictures:pick"),
+	series: () => call("pictures:series"),
+	next: (n, i) => call("pictures:next", n, i),
+	drop: (id) => call("pictures:drop", id),
+	read: (project, id) => call("pictures:read", project, id),
+	keep: (project, ids) => call("pictures:keep", project, ids)
+});
+var hurryHandler = null;
+electron.ipcRenderer.on("recovery:now", () => hurryHandler?.());
+electron.contextBridge.exposeInMainWorld("copies", {
+	start: () => call("recovery:start"),
+	shown: () => call("recovery:shown"),
+	begin: (tab) => call("recovery:begin", tab),
+	part: (n, text) => call("recovery:part", n, text),
+	end: (n, about) => call("recovery:end", n, about),
+	clear: (tab) => call("recovery:clear", tab),
+	take: (n) => call("recovery:take", n),
+	drop: (n) => call("recovery:drop", n),
+	onHurry: (fn) => {
+		hurryHandler = fn;
+	}
+});
+electron.contextBridge.exposeInMainWorld("results", {
+	begin: (kind, name) => call("export:begin", kind, name),
+	write: (id, bytes, at) => call("export:write", id, bytes, at),
+	picture: (id, bytes) => call("export:picture", id, bytes),
+	file: (id, which, bytes) => call("export:file", id, which, bytes),
+	again: (id) => call("export:again", id),
+	end: (id) => call("export:end", id),
+	stop: (id) => call("export:stop", id),
+	show: () => call("export:show")
+});
+electron.contextBridge.exposeInMainWorld("mcp", {
+	status: () => call("mcp:status"),
+	copySetup: () => call("mcp:copySetup")
+});
+electron.contextBridge.exposeInMainWorld("presets", {
+	read: () => call("presets:read"),
+	write: (text) => call("presets:write", text)
+});
+var renderHandler = null;
+var rectHandler = null;
+var answer = (id, run) => {
+	run().then((value) => electron.ipcRenderer.send("mcp:answer", {
+		id,
+		ok: true,
+		value
+	}), (e) => electron.ipcRenderer.send("mcp:answer", {
+		id,
+		ok: false,
+		error: e instanceof Error ? e.message : String(e)
+	}));
+};
+var idOf = (r) => {
+	const id = r?.id;
+	return typeof id === "number" ? id : null;
+};
+electron.ipcRenderer.on("mcp:render", (_e, r) => {
+	const id = idOf(r);
+	if (id === null) return;
+	const o = r;
+	answer(id, async () => {
+		if (!renderHandler) throw new Error("the app is not ready to draw yet");
+		const anims = {};
+		if (o.anims && typeof o.anims === "object") {
+			for (const [k, v] of Object.entries(o.anims)) if (typeof v === "string") anims[k] = v;
+		}
+		return renderHandler({
+			docText: String(o.docText ?? ""),
+			anims,
+			frames: Array.isArray(o.frames) ? o.frames : [],
+			view: o.view,
+			size: Number(o.size)
+		});
+	});
+});
+electron.ipcRenderer.on("mcp:snapshot-rect", (_e, r) => {
+	const id = idOf(r);
+	if (id === null) return;
+	const area = r.area;
+	answer(id, async () => {
+		if (!rectHandler) throw new Error("the app is not ready to show yet");
+		if (area !== "viewport" && area !== "timeline" && area !== "window") throw new Error("unknown area");
+		return rectHandler(area);
+	});
+});
+var doneHandler = null;
+electron.ipcRenderer.on("mcp:snapshot-done", () => doneHandler?.());
+electron.contextBridge.exposeInMainWorld("pictures", {
+	onRender: (fn) => {
+		renderHandler = fn;
+	},
+	onSnapshotRect: (fn) => {
+		rectHandler = fn;
+	},
+	onSnapshotDone: (fn) => {
+		doneHandler = fn;
+	}
+});

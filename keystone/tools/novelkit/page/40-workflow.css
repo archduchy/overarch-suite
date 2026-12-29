@@ -1,0 +1,52 @@
+/* Pipeline, Ask the book, Claude and the live job panel (40-workflow.js) */
+.wfsm{font-size:12.5px}
+.wfpipe table{width:100%}.wfpipe td,.wfpipe th{padding:6px 8px}
+.wfc{text-align:center;width:62px}
+.wfst{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;font-size:12px;background:var(--soft);color:var(--mute)}
+.wfst.wf-done{background:color-mix(in srgb,var(--green) 28%,transparent);color:var(--okfg)}
+.wfst.wf-old{background:var(--warnbg);color:var(--warnfg);font-weight:700}
+.wfst.wf-waiting{background:color-mix(in srgb,var(--blue) 26%,transparent);color:var(--ink)}
+.wfst.wf-unknown{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.wfpill{font-size:11.5px;padding:2px 8px}
+.wflegend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--mute);margin:6px 0}
+.wflegend>span{display:inline-flex;align-items:center;gap:6px}
+.wfrules summary{cursor:pointer;color:var(--mute);font-size:12.5px;margin-top:6px}
+.wfrules dl{display:grid;grid-template-columns:80px 1fr;gap:6px 12px;margin:10px 0 0;font-size:13px}.wfrules dt{font-weight:600}.wfrules dd{margin:0;color:var(--ink2,var(--ink))}
+.wfat{display:flex;align-items:center;gap:10px;margin:0 0 6px}
+.wfstep{display:inline-block;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--blue) 22%,transparent);color:var(--ink);font-size:12px;white-space:nowrap}
+
+.wfask{display:flex;gap:8px;align-items:center}
+.wfask input{flex:1;min-width:0}
+.wfq{font-weight:600;margin-bottom:6px}
+.wfans{margin:0 0 8px}.wfans.wfno{color:var(--warnfg)}
+.wfitems{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wfitems li{display:flex;gap:10px;align-items:flex-start}.wfnoch{opacity:.4}
+
+.wfbtns{display:flex;flex-direction:column;gap:10px;margin:14px 0}
+.wfbtn{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wffree textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:70px}
+.wffreebar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.wfwarn{padding:8px 12px;border-radius:10px;background:var(--warnbg);color:var(--warnfg);margin:0 0 10px}
+.wfnote{padding:6px 12px;border-radius:10px;background:var(--fill);margin:0 0 8px;font-size:13px}
+.wfbad{color:var(--badfg);font-weight:500}
+.wfkp{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 12px;font-size:13px;color:var(--mute)}.wfkp b{color:var(--ink);font-weight:600}
+.wfjs{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--fill)}
+.wfjs.wf-done{background:var(--okbg);color:var(--okfg)}.wfjs.wf-failed{background:var(--badbg);color:var(--badfg)}.wfjs.wf-stopped{background:var(--warnbg);color:var(--warnfg)}
+.wfh{margin:14px 0 8px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.wfpre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px;margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace;max-height:40vh;overflow:auto;color:var(--ink)}
+.wfcmd{max-height:none}
+
+/* job panel: fixed at the bottom right, above the page, below modals */
+.wfpanel{position:fixed;right:16px;bottom:16px;z-index:150;width:min(520px,calc(100vw - 32px));background:var(--pop);color:var(--ink);border-radius:14px;
+ -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 0 0 1px var(--rim),0 10px 30px rgba(0,0,0,.35);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.wfpanel[hidden]{display:none}
+.wfph{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wfpt{font-size:13.5px}.wfps{font-size:12px}
+.wfpbtns{margin-left:auto;display:flex;gap:8px}.wfpbtns .pbtn{padding:3px 10px;font-size:12px}.wfpbtns [hidden]{display:none}
+.wfdot{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:0 0 auto}
+.wfpanel.wf-running .wfdot{background:var(--blue);animation:wfpulse 1.2s ease-in-out infinite}
+.wfpanel.wf-done .wfdot{background:var(--green)}.wfpanel.wf-failed .wfdot{background:var(--red)}.wfpanel.wf-stopped .wfdot{background:var(--orange)}
+@keyframes wfpulse{50%{opacity:.35}}
+.wfpl{max-height:220px;min-height:60px}
+.wfpanel.min .wfpl,.wfpanel.min .wfpu:empty{display:none}
+.wfpu{font-size:12px}.wfpu:empty{display:none}
+.wfjb .pbtn{margin:3px 6px 3px 0}

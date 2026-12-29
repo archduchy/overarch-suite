@@ -1,0 +1,12 @@
+// Scrubbing and dragging in a 2D project: 30 moving pictures of 1000 x 1000 on a stage of 1920 x 1080. Only the frames in which the time (or the picture) moved count.
+module.exports = async (h) => {
+	const D = require("../tests/lib-draw.cjs")(h);
+	await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+	await D.project("Many", 1920, 1080, { rate: 60 }); await D.bring(D.pic("disc.png", D.M.png(1000, 1000, (x, y) => Math.hypot(x - 500, y - 500) < 480 ? [x >> 2, y >> 2, 120, 200] : [0, 0, 0, 0])));
+	await h.store(`s.apply(d=>{const l=d.layers[0],n=Array.from({length:30},(_,i)=>i+1),k=(t,v)=>({t,v,inInterp:"bezier",outInterp:"bezier",inEase:{speed:0,influence:33.33},outEase:{speed:0,influence:33.33},continuous:true});return {...d,layers:n.map(i=>({...l,id:"p"+i,name:"Disc "+i})),statics:Object.fromEntries(n.flatMap(i=>[["p"+i+".scale.x",.4],["p"+i+".scale.y",.4]])),tracks:Object.fromEntries(n.flatMap(i=>[["p"+i+".position.x",[k(0,i*60),k(d.comp.length,1900-i*60)]],["p"+i+".position.y",[k(0,i*35),k(d.comp.length,1000-i*30)]],["p"+i+".rotation",[k(0,0),k(d.comp.length,i*30)]]]))}},"many")`); await h.nap(500);
+	const run = async (name, go) => { await h.js(`(()=>{const o=window.__f=[],now=()=>JSON.stringify([__animator.store.time,__animator.store.doc.statics["p1.scale.x"],__animator.store.doc.tracks["p1.position.x"]]);let l=performance.now(),t0=now();window.__run=true;const t=()=>{const n=performance.now(),c=now();o.push([n-l,c!==t0]);t0=c;l=n;if(window.__run)requestAnimationFrame(t)};requestAnimationFrame(t)})()`); await go(); const f = await h.js("(window.__run=false,window.__f)"), a = f.filter((x) => x[1]).map((x) => x[0]).sort((x, y) => x - y), q = (p) => a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : "-"; h.note(`${name}: ${a.length} frames, middle ${q(.5)} p95 ${q(.95)} worst ${q(1)}`); };
+	const c = await h.js(`(()=>{const c=[...document.querySelectorAll(".tl-right canvas")].find(c=>c.offsetParent).getBoundingClientRect();return [c.left,c.top,c.width,c.height]})()`);
+	for (let r = 0; r < 3; r++) await run("scrub", () => h.drag([c[0] + 40, c[1] + 9], [c[0] + c[2] - 60, c[1] + 9], { steps: 150, gap: 8 }));
+	await D.autoKey(true); await D.select("p1"); await h.store("s.setTime(0)"); await h.nap(100); await run("drag", async () => { await h.drag(await D.at(60, 35), await D.at(900, 600), { steps: 100, gap: 8 }); });
+	h.check("measured", true);
+};

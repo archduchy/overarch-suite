@@ -1,0 +1,36 @@
+import { params } from '@nanostores/i18n'
+
+export const storageMessageDefaults = {
+  saveHeading: 'Choose where to save',
+  saveDescription: 'Keep this design in your storage and open it on your other devices.',
+  saveWhere: 'Location',
+  saveAction: 'Save',
+  saveName: 'Name',
+  saveOfflineHeading: 'You’re offline',
+  saveOfflineDescription:
+    'Connect to the internet to save to your storage. Nothing has changed on this device.',
+  saveFailedHeading: 'Couldn’t save',
+  saveFailedDescription: 'The server didn’t accept the file. Try again in a moment.',
+  saveUploading: params('Uploading… {sent} of {total}'),
+  saveNote:
+    'The saved copy opens in this tab and saves as you work. The file on this device stays as it is.',
+  workspace: 'Storage workspace',
+  openWorkspace: 'Open workspace',
+  newStoredDocument: 'New document',
+  emptyStorageWorkspace: 'No stored documents yet.',
+  loadingDocuments: 'Loading documents…',
+  notConfigured: 'Configure storage before using this workspace.',
+  providerS3: 'S3 bucket',
+  notAServer: 'Documents and libraries are kept in your bucket, with no server in between.',
+  providerR2: 'Cloudflare R2',
+  providerAmazonS3: 'Amazon S3',
+  providerBackblaze: 'Backblaze B2',
+  loadingWorkspace: 'Loading storage workspace…',
+  copyCors: 'Copy CORS JSON',
+  endpoint: 'Endpoint',
+  bucket: 'Bucket',
+  region: 'Region',
+  accessKeyID: 'Access key ID',
+  secretAccessKey: 'Secret access key',
+  providerS3Description: 'AWS S3, Backblaze B2, Cloudflare R2, MinIO, and compatible storage'
+} as const

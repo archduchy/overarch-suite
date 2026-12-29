@@ -1,0 +1,1 @@
+- Simple mode shows the controls most designs need and hides the rest: a short toolbar with words, one design panel without tabs, and shorter menus. Whatever a layer already uses stays in sight or is named at the foot of the panel. Show everything, View → Simple mode, and Settings → General switch between it and the full editor, and the design itself never changes.

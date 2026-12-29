@@ -1,0 +1,1 @@
+export { usePrototypeBackground } from './background'

@@ -1,0 +1,88 @@
+import type { SceneNode, VariableWidthPoint, VectorNetwork } from '@open-pencil/scene-graph'
+import type { Rect } from '@open-pencil/scene-graph/primitives'
+
+import type { NodeEditOverlayState } from '#core/canvas/overlays/node-edit'
+import type { UpdateNodeWithUndo } from '#core/editor/shapes/pen/draw'
+import type { ShownHandles, VectorHandleField } from '#core/vector/handle-selection'
+
+/** How a host opens a path for editing. */
+export interface NodeEditOptions {
+  /**
+   * Keeps the path open: clicking off it, Escape, Enter, another tool, or another layer leave it
+   * open, and the host ends it, with `exitNodeEditMode(commit, { release: true })`. Switching to
+   * another page, deleting the layer, replacing the document, or going read-only end it too. A
+   * game whose canvas is the one path being shaped keeps it open.
+   */
+  keepOpen?: boolean
+  /**
+   * Which points show their handles; by default those near the selection, as in Figma. Which
+   * handles may move is `pathEdits`' to say.
+   */
+  showHandles?: ShownHandles
+}
+
+/** How the host leaves vector edit mode. */
+export interface NodeEditExitOptions {
+  /** Ends a path the host keeps open, too. */
+  release?: boolean
+}
+
+/** An open path as it was at some moment. */
+export interface PathSnapshot {
+  network: VectorNetwork
+  widthPoints: VariableWidthPoint[]
+}
+
+/**
+ * A vector path being edited point by point. Its geometry is page-absolute, mapped through the
+ * node's world matrix, so nested, rotated, and flipped vectors edit in place; the canvas draws it
+ * through the `NodeEditOverlayState` fields.
+ */
+export interface NodeEditState extends NodeEditOverlayState {
+  /** Whether the host keeps the path open (`NodeEditOptions.keepOpen`). */
+  keepOpen: boolean
+  origNetwork: VectorNetwork
+  origBounds: Rect
+  /** Session geometry as entered (page-absolute) — commit is a no-op when unchanged */
+  origAbsNetwork: VectorNetwork
+  origWidthPoints: VariableWidthPoint[]
+  /** The path as the change in progress started, which cancelling the change puts back. */
+  changeStart: PathSnapshot | null
+  /** Where the stroke changes width; the sides of a point are along the layer's own path. */
+  widthPoints: VariableWidthPoint[]
+  /** The width points picked with the Variable width tool. */
+  selectedWidthPoints: Set<number>
+  /** Segments selected as segments, apart from their endpoints, as in Figma */
+  selectedSegmentIndices: Set<number>
+  draggedHandleInfo: {
+    vertexIndex: number
+    handleType: VectorHandleField
+    segmentIndex: number
+  } | null
+  selectedHandles: Set<number>
+  hoveredHandleInfo: { segmentIndex: number; tangentField: VectorHandleField } | null
+  /** The region under the pointer, hatched as in Figma. */
+  hoveredRegion: number | null
+  /** Regions picked by clicking inside them; their points are selected with them. */
+  selectedRegions: Set<number>
+}
+
+export interface HandleInfo {
+  segmentIndex: number
+  tangentField: VectorHandleField
+  neighborIndex: number
+}
+
+/**
+ * Commits what changed on the open path as one undo step, with `also`, what else the change does
+ * to the layer.
+ */
+export type CommitNodeEdit = (es: NodeEditState, also?: Partial<SceneNode>) => void
+
+/** The editor actions vector edit mode commits, selects, and deletes through. */
+export interface VectorEditActionDeps {
+  updateNodeWithUndo: UpdateNodeWithUndo
+  select: (ids: string[]) => void
+  deleteSelected: () => void
+  penCommit: (closed: boolean) => void
+}

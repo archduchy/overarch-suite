@@ -1,0 +1,83 @@
+ARMATURE (was R6 Animator)
+==========================
+
+START
+1. Unzip this folder first (don't run the app from inside the zip).
+2. Double-click "Armature.exe". There is nothing to install. The first start takes a few seconds.
+3. Windows may say "Windows protected your PC", because the app isn't signed.
+   Click "More info", then "Run anyway".
+
+It needs 64-bit Windows 10 or 11.
+
+YOUR FILES
+Animations are saved in Documents\R6 Animator\Animations (the old name, so your files stay where they are).
+(On a PC that has a folder E:\RPG test, they go to E:\RPG test\Animations instead.)
+To open an animation someone sends you, press Ctrl+O and pick its .r6anim file.
+
+BASICS
+- Light or dark: the gear at the right of the menus.
+- The round buttons at the top right: full screen (Esc leaves it), yellow = minimise, green = maximise, red = close.
+- Click a body part and drag the rings to turn it.
+- Or drag the pink dot at a hand or foot: the arm or leg follows (new in 0.9.0).
+- Auto Key is on: move the playhead, pose a part, and the keyframe is recorded. The switch is in the bar over the timeline's rows (or Shift+A).
+  Off: no new keyframes. A part without keyframes turns for the whole animation, on a keyframe that keyframe changes, and between keyframes nothing changes until you set one there.
+- Unsaved work is copied to a safe place every few seconds (new in 0.7.0). If the app or the PC stops, the next start offers it back. Ctrl+S is still what saves your file.
+- One row per body part. The small arrow opens Rotation and Position.
+- Graph (the button beside it) opens the Graph Editor: drag the two yellow dots to shape the move between two keyframes.
+
+YOUR OWN 3D MODELS
+- File > Import 3D Model... takes .glb, .gltf and .obj files, and since 0.5.1 also .fbx and .blend.
+- For .fbx and .blend it needs Blender 4.2 or newer on this PC. Armature runs it unseen for a few seconds and changes nothing in your file; Stop ends it.
+- An animation inside a model becomes keyframes you can change (new in 0.5.1). If there are several, you pick one. Changes of size and face shapes are left out.
+- The model comes into the scene you are in, or into a new scene, with a row for each bone.
+- Click the model in the 3D view, then click a bone (or its row), and drag the rings to turn it. P gives arrows to move, R the rings again.
+- S gives handles to make a model or an object larger or smaller.
+- With a model selected, drag the pink dots at the ends of its arms, legs or tail: the bones above bend along (new in 0.9.0).
+  With the bone selected, the diamond beside the elbow or knee swings the bend round, and "Bones that Bend" in the Layer panel says how many bones follow.
+- The diamond in a bone's row makes a keyframe. Everything else (undo, Easy Ease, graphs) works as usual.
+- The model is copied into an "assets" folder beside your scene. Keep that folder with the scene.
+
+OBJECTS, LIGHTS AND THINGS THAT HANG TOGETHER (new in 0.4.0, in scenes)
+- Box, Ball, Plane and Point Light: the buttons in the Layer panel, or the Layer menu. Colour and a light's Brightness are in that panel too.
+- Parent, in the Layer panel, hangs a layer from another one, also from a bone of a model ("Robot > Hand"). It stays where it is and goes along from then on.
+- View > Onion Skin shows ghosts of a model or an object too, at its keys before and after.
+
+2D PROJECTS (new in 0.6.0)
+- File > New 2D Project... asks for a name, the size of the stage and its background. It is a .r6draw file, opened like any other.
+- Import Pictures... (Layer panel, or the File menu) brings in PNG, JPG and WebP, several at once. Each picture is a layer; the top one in the timeline lies in front.
+- Drag a picture to move it, its corners and sides to change its size, the round knob to turn it. Alt + drag moves the point it turns around. The mouse wheel zooms.
+- Position, Scale, Rotation and Opacity get keyframes as everywhere else. The eye hides a layer, the lock protects it.
+- To Front, Forward, Backward and To Back change the order; so does dragging a layer's name in the timeline.
+- Drawing (since 0.6.1): B brush, E eraser, G fill, V back to selecting, [ and ] for the size. F7 makes the next frame, F6 a copy of this one, F5 holds a frame longer, J and K go from frame to frame.
+
+PIXEL ART (new in 0.6.2)
+- File > New 2D Project..., Style: Pixel Art. The stage is at most 1024 x 1024 and has up to 255 colours of its own, in the bar at the bottom of the stage.
+- Every pixel is one of those colours or see-through, also when you turn or enlarge a picture. Stage Settings turns a smooth project into pixel art and back.
+- Import Series... (Layer panel, or the File menu): pick one picture of a numbered series (walk_1.png, walk_2.png ...) and all of them come in, one frame each. It works in smooth projects too.
+- File > Export..., For Easel: a folder with a sprite sheet at 12 pictures a second, its .json and a GIF, as Easel wants them.
+
+SAVE THE RESULT AS A VIDEO OR PICTURES (new in 0.5.0)
+- File > Export... makes a video (MP4, or WebM), a PNG series (one picture per frame, for video programs) or a sprite sheet (all pictures in one PNG, for games).
+- The small picture shows how it will look. Pick the view, the size, the frame rate and the background; pictures and sheets can be see-through.
+- With a work area on the timeline, only that part is saved, unless you pick All.
+- Stop ends it at any time and leaves nothing behind. A file that is there already is only replaced after you say so.
+
+SHORTCUTS
+Space            Play / stop
+Shift+A          Auto Key on / off
+Shift+K          Keyframe on every part
+Delete           Delete the selected keys
+Ctrl+X / C / V   Cut / copy / paste keys
+F9               Easy ease
+Shift+F3         Graph editor
+Ctrl+Z           Undo
+Ctrl+Shift+Z     Redo
+Ctrl+N / O / S   New / open / save
+All of them: Edit > Keyboard Shortcuts
+
+USE IT WITH CLAUDE CODE (optional)
+1. Open the app. In the "Claude (MCP)" panel on the right, click "Copy setup command".
+2. Paste it into a terminal once, then restart Claude Code.
+3. Keep the app open while Claude uses it.
+The command has a private key in it for your PC. Don't share it.
+Importing the game's own moves also needs the game's script folder and Lune on your PC. Everything else works without them.

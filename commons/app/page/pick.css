@@ -1,0 +1,27 @@
+/* The picker for templates (js/pick.js), on the board and on the home page */
+.pickbox{height:min(760px,82vh)}
+.pickbox .body{flex:1;display:flex;flex-direction:column}
+.picker{flex:1;min-height:0;display:flex;gap:20px}.picker[hidden]{display:none}
+.pcats{flex:none;width:150px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.pcats button{flex:none;border:0;border-radius:9px;padding:8px 12px;background:none;color:var(--ink2);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.pcats button:hover{background:var(--soft)}.pcats button.on{background:var(--soft);color:var(--ink);font-weight:600}
+.pmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pfind{flex:none;width:100%}
+.pgrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;align-content:start;margin:-4px;padding:4px}
+.pcard{position:relative;min-width:0}
+.pcard .temp{width:100%;display:flex;flex-direction:column;gap:7px;padding:8px;border:0;border-radius:12px;background:var(--soft);color:var(--ink);font:500 13px var(--sans);text-align:left;cursor:pointer}
+.pcard .temp:hover{background:var(--menuh)}
+.pcard .temp>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.pcard canvas,.pown{display:block;width:100%;aspect-ratio:16/10;border-radius:8px;background:var(--canvas);overflow:hidden}
+.pown{display:grid;place-items:center;color:var(--mute)}.pown img{width:100%;height:100%;object-fit:cover}
+.pmore{position:absolute;right:13px;top:13px;display:flex;gap:4px;opacity:0;transition:opacity .12s}
+.pcard:hover .pmore,.pcard:focus-within .pmore,.pmore:has(.on){opacity:1}
+.pmore .iconbtn{width:30px;height:30px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 2px 6px rgba(0,0,0,.16)}
+.pmore .iconbtn.on .ic{fill:#e5484d;color:#e5484d}
+.pcard:not(:hover):not(:focus-within) .pmore:has(.on) .iconbtn:not(.on){visibility:hidden}
+.pnone{color:var(--mute);text-align:center;margin:0 0 30px}
+.pfoot{flex:none;padding-top:12px}.pstart{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);cursor:pointer}.pstart input{width:16px;height:16px;accent-color:var(--blue)}
+.plarge{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}.plarge canvas{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:12px;background:var(--canvas)}
+.plarge .btns{align-items:center}.plarge .grow{flex:1}
+@media (hover:none){.pmore{opacity:1}.pcard .pmore .iconbtn:not(.on){visibility:visible!important}}
+@media (max-width:640px){.pickbox{height:86vh}.picker{flex-direction:column;gap:10px}.pcats{width:auto;flex-direction:row;overflow-x:auto;scrollbar-width:none;margin:0 -2px}.pcats button{min-height:40px;white-space:nowrap}.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pmore .iconbtn{width:34px;height:34px}.pmore .iconbtn:not(:last-child){display:none}.pstart{min-height:40px}}

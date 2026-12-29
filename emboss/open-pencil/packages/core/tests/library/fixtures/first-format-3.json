@@ -1,0 +1,3379 @@
+{
+  "layer": {
+    "type": "INSTANCE",
+    "name": "icon",
+    "parentId": "77:183",
+    "childIds": [],
+    "x": 0,
+    "y": 0,
+    "width": 100,
+    "height": 100,
+    "rotation": 0,
+    "skew": 0,
+    "source": {
+      "format": null,
+      "id": null,
+      "orderKey": null,
+      "editedFields": [],
+      "fig": {
+        "rawSize": null,
+        "rawTransform": null,
+        "rawNodeFields": {},
+        "layout": null,
+        "symbolOverrides": [],
+        "componentPropAssignments": [],
+        "hiddenSlotAssignments": [],
+        "derivedSymbolData": [],
+        "derivedSymbolDataLayoutVersion": null,
+        "uniformScaleFactor": null
+      }
+    },
+    "derivedLayout": null,
+    "fills": [],
+    "strokes": [],
+    "effects": [],
+    "layoutGrids": [],
+    "guides": [],
+    "fillStyleId": null,
+    "strokeStyleId": null,
+    "textStyleId": null,
+    "effectStyleId": null,
+    "gridStyleId": null,
+    "sharedStyleType": null,
+    "opacity": 1,
+    "cornerRadius": 0,
+    "topLeftRadius": 0,
+    "topRightRadius": 0,
+    "bottomRightRadius": 0,
+    "bottomLeftRadius": 0,
+    "independentCorners": false,
+    "cornerSmoothing": 0,
+    "visible": true,
+    "locked": false,
+    "clipsContent": false,
+    "text": "",
+    "fontSize": 14,
+    "fontFamily": "Inter",
+    "fontWeight": 400,
+    "italic": false,
+    "fontStyle": null,
+    "textAlignHorizontal": "LEFT",
+    "textDirection": "AUTO",
+    "textLanguage": null,
+    "leadingTrim": "NONE",
+    "lineHeight": null,
+    "letterSpacing": {
+      "value": 0,
+      "unit": "PERCENT"
+    },
+    "layoutMode": "NONE",
+    "layoutDirection": "AUTO",
+    "layoutWrap": "NO_WRAP",
+    "primaryAxisAlign": "MIN",
+    "counterAxisAlign": "MIN",
+    "primaryAxisSizing": "FIXED",
+    "counterAxisSizing": "FIXED",
+    "itemSpacing": 0,
+    "counterAxisSpacing": 0,
+    "paddingTop": 0,
+    "paddingRight": 0,
+    "paddingBottom": 0,
+    "paddingLeft": 0,
+    "blendMode": "PASS_THROUGH",
+    "layoutPositioning": "AUTO",
+    "layoutGrow": 0,
+    "layoutAlignSelf": "AUTO",
+    "vectorNetwork": null,
+    "handleMirroring": "NONE",
+    "fillGeometry": [],
+    "strokeGeometry": [],
+    "arcData": null,
+    "textAlignVertical": "TOP",
+    "textAutoResize": "NONE",
+    "textCase": "ORIGINAL",
+    "textDecoration": "NONE",
+    "textDecorationStyle": "SOLID",
+    "textDecorationThickness": null,
+    "textDecorationFills": [],
+    "textDecorationSkipInk": true,
+    "textUnderlineOffset": null,
+    "maxLines": null,
+    "textParagraphs": [],
+    "listSpacing": 0,
+    "paragraphSpacing": 0,
+    "paragraphIndent": 0,
+    "hangingList": false,
+    "styleRuns": [],
+    "fontVariations": [],
+    "opticalSizeFromFontSize": true,
+    "fontFeatures": [],
+    "horizontalConstraint": "MIN",
+    "verticalConstraint": "MIN",
+    "strokeCap": "NONE",
+    "strokeJoin": "MITER",
+    "dashPattern": [],
+    "borderTopWeight": 0,
+    "borderRightWeight": 0,
+    "borderBottomWeight": 0,
+    "borderLeftWeight": 0,
+    "independentStrokeWeights": false,
+    "strokeWeight": 1,
+    "strokeAlign": "INSIDE",
+    "strokeMiterLimit": 4,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "targetAspectRatio": null,
+    "relativeWidth": null,
+    "relativeHeight": null,
+    "connectorStart": null,
+    "connectorEnd": null,
+    "connectorLineType": "ELBOWED",
+    "connectorStartCap": "ROUND",
+    "connectorEndCap": "ARROW_LINES",
+    "connectorControlPoints": [],
+    "connectorCurveHandles": null,
+    "connectorLabelPosition": null,
+    "isMask": false,
+    "maskType": "ALPHA",
+    "maskIsOutline": false,
+    "gridTemplateColumns": [],
+    "gridTemplateRows": [],
+    "gridColumnGap": 0,
+    "gridRowGap": 0,
+    "gridPosition": null,
+    "counterAxisAlignContent": "AUTO",
+    "itemReverseZIndex": false,
+    "strokesIncludedInLayout": false,
+    "shrinksPastPadding": false,
+    "expanded": true,
+    "textTruncation": "DISABLED",
+    "autoRename": true,
+    "pointCount": 5,
+    "starInnerRadius": 0.3819660112501051,
+    "shapeWithTextType": "SQUARE",
+    "slide": null,
+    "animation": null,
+    "keyframeTracks": {},
+    "timeline": null,
+    "motionPresets": [],
+    "shapeUserHeight": 0,
+    "shapeTruncates": false,
+    "componentId": null,
+    "instanceOverrides": {
+      "self": {
+        "$openPencilType": "openpencil/map",
+        "entries": []
+      },
+      "layers": {
+        "$openPencilType": "openpencil/map",
+        "entries": []
+      }
+    },
+    "componentPropertyDefinitions": [],
+    "componentPropertyReferences": [],
+    "componentPropertyAssignments": {},
+    "componentPropertyValues": {},
+    "componentKey": null,
+    "sourceLibraryKey": null,
+    "publishId": null,
+    "overrideKey": null,
+    "sharedSymbolVersion": null,
+    "publishedVersion": null,
+    "librarySource": null,
+    "libraryLayerId": null,
+    "isPublishable": false,
+    "isSymbolPublishable": false,
+    "isExposedInstance": false,
+    "symbolDescription": "",
+    "symbolLinks": [],
+    "variantPropSpecs": [],
+    "boundVariables": {},
+    "variableBindingScales": {},
+    "variableAssignmentScales": {},
+    "componentScale": 1,
+    "variableModes": {},
+    "exportSettings": [],
+    "status": null,
+    "pluginData": [],
+    "pluginRelaunchData": [],
+    "internalOnly": false,
+    "deletedFrom": [],
+    "flipX": false,
+    "flipY": false,
+    "textPicture": null,
+    "derivedTextGlyphs": null,
+    "derivedTextHeight": null,
+    "textPathData": null,
+    "textPathBox": null
+  },
+  "revision": {
+    "manifest": {
+      "schemaVersion": 3,
+      "libraryId": "ds",
+      "name": "DS",
+      "revisionId": "75d9dc2633b91749d7f324cbe6989a36905fb489914d8b029fae255c39cd8f32",
+      "previousRevisionId": null,
+      "publishedAt": "2026-01-01T00:00:00.000Z",
+      "description": "",
+      "assets": [
+        {
+          "key": "icon",
+          "type": "COMPONENT",
+          "name": "icon",
+          "description": "",
+          "sourceId": "77:206",
+          "contentHash": "2d267065d4436120b7af60407d794635af64df7c95379f0494fa4f6cb0cb4929"
+        },
+        {
+          "key": "icon2",
+          "type": "COMPONENT",
+          "name": "icon2",
+          "description": "",
+          "sourceId": "77:216",
+          "contentHash": "2dbc20feea1bb0080a171487e510160d92507082b0ad6bbe837e191f6174f2d6"
+        },
+        {
+          "key": "button",
+          "type": "COMPONENT_SET",
+          "name": "button",
+          "description": "",
+          "sourceId": "77:199",
+          "contentHash": "84800fce232765bdd908c5781c9ddb787e8102bca10d0a2ad2165a174402e80c"
+        },
+        {
+          "key": "card",
+          "type": "COMPONENT",
+          "name": "card",
+          "description": "",
+          "sourceId": "77:210",
+          "contentHash": "c3e68d103896d3414faa3b43e57f81237c456626388ea5c373848495191b5791"
+        },
+        {
+          "key": "panel",
+          "type": "COMPONENT",
+          "name": "panel",
+          "description": "",
+          "sourceId": "77:196",
+          "contentHash": "5c79e67bf44ff156210c6b5918d0c1834b07ad5b778f2e4277c9c8b0fdeac536"
+        },
+        {
+          "key": "shapes",
+          "type": "COMPONENT",
+          "name": "shapes",
+          "description": "",
+          "sourceId": "77:184",
+          "contentHash": "9efc854cf80841426fa46459d71cb95316eea733b50e682a983f405ecbf420b9"
+        },
+        {
+          "key": "31ae3ae54af76a3d30f647a4cacaaaf25752d633",
+          "type": "STYLE",
+          "name": "surface",
+          "description": "",
+          "sourceId": "77:217",
+          "contentHash": "398471b68341dba2a6257baf99a3737bda051cc48efe063d2a3ce9615f1505c1"
+        },
+        {
+          "key": "63f1daec3747070388b9c53cced6d8f63fc91581",
+          "type": "STYLE",
+          "name": "stroke",
+          "description": "",
+          "sourceId": "77:218",
+          "contentHash": "2bd9ce1a4e991db5f4e25ee9fff9ae8fcfb21838d71f2762655287470b57b969"
+        },
+        {
+          "key": "47e090075a1a27eddf47c9ccdca45f19a684075b",
+          "type": "STYLE",
+          "name": "photo",
+          "description": "",
+          "sourceId": "77:219",
+          "contentHash": "1b9bedd2cc4116e5a6c0a61cdde0397aefec68f930f7f1f8298bcd611c95f627"
+        },
+        {
+          "key": "a69d4031cf7f14ce356df097e32602e571a3559f",
+          "type": "STYLE",
+          "name": "heading",
+          "description": "",
+          "sourceId": "77:220",
+          "contentHash": "4a9ec4b03fa03dc8657b36e9aa4ce8e1d8cf847b81cebeaa0115612910ea265b"
+        },
+        {
+          "key": "7581fc334d5f14714227edb3a6b34537b1755e7d",
+          "type": "STYLE",
+          "name": "elevate",
+          "description": "",
+          "sourceId": "77:221",
+          "contentHash": "81d4c3506389129659bd0057963eeac120530a730c9ab6286a480cca29759478"
+        },
+        {
+          "key": "b4ab593e6634cb38f039311684c425d9b30393ad",
+          "type": "STYLE",
+          "name": "columns",
+          "description": "",
+          "sourceId": "77:222",
+          "contentHash": "7581ae83a3ae3b3e7a25a8e8131b708d68ffbcd20009c573c261d54ebdeb123b"
+        },
+        {
+          "key": "be31a671b39b9c73dc5436a54bc6efe77ae3fe3e",
+          "type": "VARIABLE_COLLECTION",
+          "name": "Tokens",
+          "description": "",
+          "sourceId": "77:133",
+          "contentHash": "3217e5f897d6cdc92e55b42479ae1c9c38225bad4aaa5363875054413903dc63"
+        }
+      ]
+    },
+    "graph": {
+      "rootId": "77:182",
+      "nodes": [
+        [
+          "77:182",
+          {
+            "id": "77:182",
+            "type": "FRAME",
+            "name": "Document",
+            "parentId": null,
+            "childIds": [
+              "77:183"
+            ],
+            "width": 0,
+            "height": 0
+          }
+        ],
+        [
+          "77:183",
+          {
+            "id": "77:183",
+            "type": "CANVAS",
+            "name": "Library definitions",
+            "parentId": "77:182",
+            "childIds": [
+              "77:184",
+              "77:196",
+              "77:199",
+              "77:206",
+              "77:210",
+              "77:216",
+              "77:217",
+              "77:218",
+              "77:219",
+              "77:220",
+              "77:221",
+              "77:222"
+            ],
+            "width": 0,
+            "height": 0,
+            "internalOnly": true
+          }
+        ],
+        [
+          "77:184",
+          {
+            "id": "77:184",
+            "type": "COMPONENT",
+            "name": "shapes",
+            "childIds": [
+              "77:185",
+              "77:186",
+              "77:187",
+              "77:190",
+              "77:192",
+              "77:193",
+              "77:194",
+              "77:195"
+            ],
+            "width": 300,
+            "height": 300,
+            "componentKey": "shapes",
+            "libraryLayerId": "77:170"
+          }
+        ],
+        [
+          "77:185",
+          {
+            "id": "77:185",
+            "type": "LINE",
+            "name": "Line",
+            "parentId": "77:184",
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:171"
+          }
+        ],
+        [
+          "77:186",
+          {
+            "id": "77:186",
+            "type": "POLYGON",
+            "name": "Poly",
+            "parentId": "77:184",
+            "pointCount": 6,
+            "libraryLayerId": "77:172"
+          }
+        ],
+        [
+          "77:187",
+          {
+            "id": "77:187",
+            "type": "BOOLEAN_OPERATION",
+            "name": "Union",
+            "parentId": "77:184",
+            "childIds": [
+              "77:188",
+              "77:189"
+            ],
+            "libraryLayerId": "77:173",
+            "booleanOperation": "UNION"
+          }
+        ],
+        [
+          "77:188",
+          {
+            "id": "77:188",
+            "type": "RECTANGLE",
+            "name": "A",
+            "parentId": "77:187",
+            "width": 20,
+            "height": 20,
+            "libraryLayerId": "77:174"
+          }
+        ],
+        [
+          "77:189",
+          {
+            "id": "77:189",
+            "type": "ELLIPSE",
+            "name": "B",
+            "parentId": "77:187",
+            "width": 20,
+            "height": 20,
+            "libraryLayerId": "77:175"
+          }
+        ],
+        [
+          "77:190",
+          {
+            "id": "77:190",
+            "type": "GROUP",
+            "name": "Group",
+            "parentId": "77:184",
+            "childIds": [
+              "77:191"
+            ],
+            "width": 40,
+            "height": 40,
+            "libraryLayerId": "77:176"
+          }
+        ],
+        [
+          "77:191",
+          {
+            "id": "77:191",
+            "type": "RECTANGLE",
+            "name": "Mask",
+            "parentId": "77:190",
+            "width": 20,
+            "height": 20,
+            "isMask": true,
+            "libraryLayerId": "77:177"
+          }
+        ],
+        [
+          "77:192",
+          {
+            "id": "77:192",
+            "type": "STICKY",
+            "name": "Sticky",
+            "parentId": "77:184",
+            "libraryLayerId": "77:178"
+          }
+        ],
+        [
+          "77:193",
+          {
+            "id": "77:193",
+            "type": "SHAPE_WITH_TEXT",
+            "name": "Shape",
+            "parentId": "77:184",
+            "width": 50,
+            "height": 50,
+            "shapeWithTextType": "DIAMOND",
+            "libraryLayerId": "77:179"
+          }
+        ],
+        [
+          "77:194",
+          {
+            "id": "77:194",
+            "type": "TEXT",
+            "name": "Para",
+            "parentId": "77:184",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "one\ntwo",
+            "leadingTrim": "CAP_HEIGHT",
+            "textDecoration": "UNDERLINE",
+            "listSpacing": 2,
+            "paragraphSpacing": 8,
+            "fontFeatures": [
+              {
+                "tag": "TNUM",
+                "enabled": true
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:180"
+          }
+        ],
+        [
+          "77:195",
+          {
+            "id": "77:195",
+            "type": "CONNECTOR",
+            "name": "Wire",
+            "parentId": "77:184",
+            "source": {
+              "format": null,
+              "id": null,
+              "orderKey": null,
+              "editedFields": [
+                "connectorStart",
+                "connectorEnd"
+              ],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "connectorStart": {
+              "nodeId": "77:192",
+              "magnet": "RIGHT",
+              "position": {}
+            },
+            "connectorEnd": {
+              "nodeId": "77:193",
+              "magnet": "LEFT",
+              "position": {}
+            },
+            "libraryLayerId": "77:181"
+          }
+        ],
+        [
+          "77:196",
+          {
+            "id": "77:196",
+            "type": "COMPONENT",
+            "name": "panel",
+            "childIds": [
+              "77:197",
+              "77:198"
+            ],
+            "width": 400,
+            "height": 300,
+            "layoutMode": "GRID",
+            "componentKey": "panel",
+            "libraryLayerId": "77:167"
+          }
+        ],
+        [
+          "77:197",
+          {
+            "id": "77:197",
+            "name": "card",
+            "parentId": "77:196",
+            "childIds": [
+              "I77:197;77:211",
+              "I77:197;77:212",
+              "I77:197;77:213",
+              "I77:197;77:214"
+            ],
+            "width": 120,
+            "height": 80,
+            "source": {
+              "format": null,
+              "id": null,
+              "orderKey": null,
+              "editedFields": [
+                "componentPropertyAssignments"
+              ],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "layoutGrids": [
+              {
+                "pattern": "COLUMNS",
+                "type": "STRETCH",
+                "count": 12,
+                "gutterSize": 20,
+                "offset": 10,
+                "visible": true,
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                }
+              }
+            ],
+            "gridStyleId": "S:columns,",
+            "layoutMode": "VERTICAL",
+            "itemSpacing": 4,
+            "componentId": "77:210",
+            "componentPropertyAssignments": {
+              "card:title": "Hello",
+              "card:icon": "77:216"
+            },
+            "libraryLayerId": "77:168",
+            "variableModes": {
+              "77:133": "77:135"
+            }
+          }
+        ],
+        [
+          "I77:197;77:211",
+          {
+            "id": "I77:197;77:211",
+            "type": "TEXT",
+            "name": "Title",
+            "parentId": "77:197",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "textStyleId": "S:heading,",
+            "text": "Title",
+            "fontSize": 24,
+            "fontWeight": 700,
+            "lineHeight": {},
+            "letterSpacing": {
+              "value": 1,
+              "unit": "PIXELS"
+            },
+            "textCase": "UPPER",
+            "strokeAlign": "OUTSIDE",
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:title",
+                "field": "TEXT"
+              }
+            ],
+            "libraryLayerId": "77:168/77:162"
+          }
+        ],
+        [
+          "I77:197;77:212",
+          {
+            "id": "I77:197;77:212",
+            "type": "RECTANGLE",
+            "name": "Media",
+            "parentId": "77:197",
+            "height": 50,
+            "fills": [
+              {
+                "type": "IMAGE",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "imageHash": "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+                "imageScaleMode": "FIT"
+              },
+              {
+                "type": "VIDEO",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "imageHash": "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+                "videoHash": "4de47deb3f493e7d51ef02f5056b8b1033efacef",
+                "imageScaleMode": "FILL"
+              }
+            ],
+            "keyframeTracks": {
+              "opacity": {
+                "operation": "SET",
+                "keyframes": [
+                  {
+                    "time": 0,
+                    "value": {
+                      "type": "FLOAT",
+                      "value": 0
+                    },
+                    "easing": {
+                      "type": "LINEAR"
+                    }
+                  },
+                  {
+                    "time": 1,
+                    "value": {
+                      "type": "FLOAT",
+                      "value": 1
+                    },
+                    "easing": {
+                      "type": "EASE_IN"
+                    }
+                  }
+                ]
+              }
+            },
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:show",
+                "field": "VISIBLE"
+              }
+            ],
+            "libraryLayerId": "77:168/77:163",
+            "boundVariables": {
+              "visible": "77:141"
+            }
+          }
+        ],
+        [
+          "I77:197;77:213",
+          {
+            "id": "I77:197;77:213",
+            "parentId": "77:197",
+            "childIds": [
+              "I77:197;77:213;77:207",
+              "I77:197;77:213;77:208",
+              "I77:197;77:213;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:icon",
+                "field": "INSTANCE_SWAP"
+              }
+            ],
+            "libraryLayerId": "77:168/77:164"
+          }
+        ],
+        [
+          "I77:197;77:213;77:207",
+          {
+            "id": "I77:197;77:213;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "I77:197;77:213",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:168/77:164/77:150"
+          }
+        ],
+        [
+          "I77:197;77:213;77:208",
+          {
+            "id": "I77:197;77:213;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "I77:197;77:213",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:168/77:164/77:151"
+          }
+        ],
+        [
+          "I77:197;77:213;77:209",
+          {
+            "id": "I77:197;77:213;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "I77:197;77:213",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:168/77:164/77:152"
+          }
+        ],
+        [
+          "I77:197;77:214",
+          {
+            "id": "I77:197;77:214",
+            "type": "FRAME",
+            "name": "Content",
+            "parentId": "77:197",
+            "childIds": [
+              "I77:197;77:215"
+            ],
+            "width": 80,
+            "height": 40,
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:content",
+                "field": "SLOT_CONTENT"
+              }
+            ],
+            "libraryLayerId": "77:168/77:165"
+          }
+        ],
+        [
+          "I77:197;77:215",
+          {
+            "id": "I77:197;77:215",
+            "name": "State=Default",
+            "parentId": "I77:197;77:214",
+            "childIds": [
+              "I77:197;77:215;77:201",
+              "I77:197;77:215;77:202"
+            ],
+            "height": 32,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "fillStyleId": "S:surface,",
+            "strokeStyleId": "S:stroke,",
+            "effectStyleId": "S:elevate,",
+            "cornerRadius": 6,
+            "layoutMode": "HORIZONTAL",
+            "primaryAxisSizing": "HUG",
+            "counterAxisSizing": "HUG",
+            "itemSpacing": 8,
+            "paddingRight": 12,
+            "paddingLeft": 12,
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "componentId": "77:200",
+            "libraryLayerId": "77:168/77:166",
+            "boundVariables": {
+              "itemSpacing": "77:137"
+            },
+            "variableBindingScales": {
+              "itemSpacing": 1
+            }
+          }
+        ],
+        [
+          "I77:197;77:215;77:201",
+          {
+            "id": "I77:197;77:215;77:201",
+            "parentId": "I77:197;77:215",
+            "childIds": [
+              "I77:197;77:215;77:201;77:207",
+              "I77:197;77:215;77:201;77:208",
+              "I77:197;77:215;77:201;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "libraryLayerId": "77:168/77:166/77:156"
+          }
+        ],
+        [
+          "I77:197;77:215;77:201;77:207",
+          {
+            "id": "I77:197;77:215;77:201;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "I77:197;77:215;77:201",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:168/77:166/77:156/77:150"
+          }
+        ],
+        [
+          "I77:197;77:215;77:201;77:208",
+          {
+            "id": "I77:197;77:215;77:201;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "I77:197;77:215;77:201",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:168/77:166/77:156/77:151"
+          }
+        ],
+        [
+          "I77:197;77:215;77:201;77:209",
+          {
+            "id": "I77:197;77:215;77:201;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "I77:197;77:215;77:201",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:168/77:166/77:156/77:152"
+          }
+        ],
+        [
+          "I77:197;77:215;77:202",
+          {
+            "id": "I77:197;77:215;77:202",
+            "type": "TEXT",
+            "name": "Label",
+            "parentId": "I77:197;77:215",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "Save now",
+            "fontWeight": 600,
+            "styleRuns": [
+              {
+                "start": 0,
+                "length": 4,
+                "style": {
+                  "fontWeight": 700,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 1,
+                        "a": 1
+                      },
+                      "opacity": 1,
+                      "visible": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:168/77:166/77:157",
+            "boundVariables": {
+              "fontFamily": "77:138",
+              "fontSize": "77:140"
+            },
+            "variableBindingScales": {
+              "fontSize": 1
+            },
+            "derivedTextHeight": 17
+          }
+        ],
+        [
+          "77:198",
+          {
+            "id": "77:198",
+            "name": "State=Hover",
+            "parentId": "77:196",
+            "childIds": [
+              "I77:198;77:204",
+              "I77:198;77:205"
+            ],
+            "height": 32,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "fillStyleId": "S:surface,",
+            "strokeStyleId": "S:stroke,",
+            "effectStyleId": "S:elevate,",
+            "cornerRadius": 6,
+            "layoutMode": "HORIZONTAL",
+            "primaryAxisSizing": "HUG",
+            "counterAxisSizing": "HUG",
+            "itemSpacing": 8,
+            "paddingRight": 12,
+            "paddingLeft": 12,
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "componentId": "77:203",
+            "libraryLayerId": "77:169",
+            "boundVariables": {
+              "itemSpacing": "77:137"
+            },
+            "variableBindingScales": {
+              "itemSpacing": 1
+            },
+            "variableModes": {
+              "77:133": "77:135"
+            }
+          }
+        ],
+        [
+          "I77:198;77:204",
+          {
+            "id": "I77:198;77:204",
+            "parentId": "77:198",
+            "childIds": [
+              "I77:198;77:204;77:207",
+              "I77:198;77:204;77:208",
+              "I77:198;77:204;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "libraryLayerId": "77:169/77:159"
+          }
+        ],
+        [
+          "I77:198;77:204;77:207",
+          {
+            "id": "I77:198;77:204;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "I77:198;77:204",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:169/77:159/77:150"
+          }
+        ],
+        [
+          "I77:198;77:204;77:208",
+          {
+            "id": "I77:198;77:204;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "I77:198;77:204",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:169/77:159/77:151"
+          }
+        ],
+        [
+          "I77:198;77:204;77:209",
+          {
+            "id": "I77:198;77:204;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "I77:198;77:204",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:169/77:159/77:152"
+          }
+        ],
+        [
+          "I77:198;77:205",
+          {
+            "id": "I77:198;77:205",
+            "type": "TEXT",
+            "name": "Label",
+            "parentId": "77:198",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "Go",
+            "fontSize": 18,
+            "fontWeight": 600,
+            "styleRuns": [
+              {
+                "start": 0,
+                "length": 4,
+                "style": {
+                  "fontWeight": 700,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 1,
+                        "a": 1
+                      },
+                      "opacity": 1,
+                      "visible": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:169/77:160",
+            "boundVariables": {
+              "fontFamily": "77:138",
+              "fontSize": "77:140"
+            },
+            "variableBindingScales": {
+              "fontSize": 1
+            },
+            "derivedTextHeight": 17
+          }
+        ],
+        [
+          "77:199",
+          {
+            "id": "77:199",
+            "type": "COMPONENT_SET",
+            "name": "button",
+            "childIds": [
+              "77:200",
+              "77:203"
+            ],
+            "width": 300,
+            "componentPropertyDefinitions": [
+              {
+                "id": "button:state",
+                "name": "State",
+                "type": "VARIANT",
+                "defaultValue": "Default",
+                "variantOptions": [
+                  "Default",
+                  "Hover"
+                ]
+              }
+            ],
+            "componentKey": "button",
+            "libraryLayerId": "77:154"
+          }
+        ],
+        [
+          "77:200",
+          {
+            "id": "77:200",
+            "type": "COMPONENT",
+            "name": "State=Default",
+            "parentId": "77:199",
+            "childIds": [
+              "77:201",
+              "77:202"
+            ],
+            "height": 32,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "fillStyleId": "S:surface,",
+            "strokeStyleId": "S:stroke,",
+            "effectStyleId": "S:elevate,",
+            "cornerRadius": 6,
+            "layoutMode": "HORIZONTAL",
+            "primaryAxisSizing": "HUG",
+            "counterAxisSizing": "HUG",
+            "itemSpacing": 8,
+            "paddingRight": 12,
+            "paddingLeft": 12,
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "componentPropertyValues": {
+              "State": "Default"
+            },
+            "componentKey": "button-0",
+            "libraryLayerId": "77:155",
+            "boundVariables": {
+              "itemSpacing": "77:137"
+            },
+            "variableBindingScales": {
+              "itemSpacing": 1
+            }
+          }
+        ],
+        [
+          "77:201",
+          {
+            "id": "77:201",
+            "parentId": "77:200",
+            "childIds": [
+              "I77:201;77:207",
+              "I77:201;77:208",
+              "I77:201;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "libraryLayerId": "77:156"
+          }
+        ],
+        [
+          "I77:201;77:207",
+          {
+            "id": "I77:201;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "77:201",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:156/77:150"
+          }
+        ],
+        [
+          "I77:201;77:208",
+          {
+            "id": "I77:201;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "77:201",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:156/77:151"
+          }
+        ],
+        [
+          "I77:201;77:209",
+          {
+            "id": "I77:201;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "77:201",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:156/77:152"
+          }
+        ],
+        [
+          "77:202",
+          {
+            "id": "77:202",
+            "type": "TEXT",
+            "name": "Label",
+            "parentId": "77:200",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "Save now",
+            "fontWeight": 600,
+            "styleRuns": [
+              {
+                "start": 0,
+                "length": 4,
+                "style": {
+                  "fontWeight": 700,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 1,
+                        "a": 1
+                      },
+                      "opacity": 1,
+                      "visible": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:157",
+            "boundVariables": {
+              "fontFamily": "77:138",
+              "fontSize": "77:140"
+            },
+            "variableBindingScales": {
+              "fontSize": 1
+            },
+            "derivedTextHeight": 17
+          }
+        ],
+        [
+          "77:203",
+          {
+            "id": "77:203",
+            "type": "COMPONENT",
+            "name": "State=Hover",
+            "parentId": "77:199",
+            "childIds": [
+              "77:204",
+              "77:205"
+            ],
+            "height": 32,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "fillStyleId": "S:surface,",
+            "strokeStyleId": "S:stroke,",
+            "effectStyleId": "S:elevate,",
+            "cornerRadius": 6,
+            "layoutMode": "HORIZONTAL",
+            "primaryAxisSizing": "HUG",
+            "counterAxisSizing": "HUG",
+            "itemSpacing": 8,
+            "paddingRight": 12,
+            "paddingLeft": 12,
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "componentPropertyValues": {
+              "State": "Hover"
+            },
+            "componentKey": "button-1",
+            "libraryLayerId": "77:158",
+            "boundVariables": {
+              "itemSpacing": "77:137"
+            },
+            "variableBindingScales": {
+              "itemSpacing": 1
+            }
+          }
+        ],
+        [
+          "77:204",
+          {
+            "id": "77:204",
+            "parentId": "77:203",
+            "childIds": [
+              "I77:204;77:207",
+              "I77:204;77:208",
+              "I77:204;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "libraryLayerId": "77:159"
+          }
+        ],
+        [
+          "I77:204;77:207",
+          {
+            "id": "I77:204;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "77:204",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:159/77:150"
+          }
+        ],
+        [
+          "I77:204;77:208",
+          {
+            "id": "I77:204;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "77:204",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:159/77:151"
+          }
+        ],
+        [
+          "I77:204;77:209",
+          {
+            "id": "I77:204;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "77:204",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:159/77:152"
+          }
+        ],
+        [
+          "77:205",
+          {
+            "id": "77:205",
+            "type": "TEXT",
+            "name": "Label",
+            "parentId": "77:203",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "Save now",
+            "fontWeight": 600,
+            "styleRuns": [
+              {
+                "start": 0,
+                "length": 4,
+                "style": {
+                  "fontWeight": 700,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 1,
+                        "a": 1
+                      },
+                      "opacity": 1,
+                      "visible": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:160",
+            "boundVariables": {
+              "fontFamily": "77:138",
+              "fontSize": "77:140"
+            },
+            "variableBindingScales": {
+              "fontSize": 1
+            },
+            "derivedTextHeight": 17
+          }
+        ],
+        [
+          "77:206",
+          {
+            "id": "77:206",
+            "type": "COMPONENT",
+            "childIds": [
+              "77:207",
+              "77:208",
+              "77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentKey": "icon",
+            "libraryLayerId": "77:149"
+          }
+        ],
+        [
+          "77:207",
+          {
+            "id": "77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "77:206",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:150"
+          }
+        ],
+        [
+          "77:208",
+          {
+            "id": "77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "77:206",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:151"
+          }
+        ],
+        [
+          "77:209",
+          {
+            "id": "77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "77:206",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:152"
+          }
+        ],
+        [
+          "77:210",
+          {
+            "id": "77:210",
+            "type": "COMPONENT",
+            "name": "card",
+            "childIds": [
+              "77:211",
+              "77:212",
+              "77:213",
+              "77:214"
+            ],
+            "width": 120,
+            "height": 80,
+            "source": {
+              "format": null,
+              "id": null,
+              "orderKey": null,
+              "editedFields": [
+                "componentPropertyDefinitions"
+              ],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "layoutGrids": [
+              {
+                "pattern": "COLUMNS",
+                "type": "STRETCH",
+                "count": 12,
+                "gutterSize": 20,
+                "offset": 10,
+                "visible": true,
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                }
+              }
+            ],
+            "guides": [
+              {
+                "id": "g1",
+                "axis": "x",
+                "position": 10
+              }
+            ],
+            "gridStyleId": "S:columns,",
+            "layoutMode": "VERTICAL",
+            "itemSpacing": 4,
+            "componentPropertyDefinitions": [
+              {
+                "id": "card:content",
+                "name": "Content",
+                "type": "SLOT",
+                "defaultValue": ""
+              },
+              {
+                "id": "card:icon",
+                "name": "Icon",
+                "type": "INSTANCE_SWAP",
+                "defaultValue": "77:206"
+              },
+              {
+                "id": "card:title",
+                "name": "Title",
+                "type": "TEXT",
+                "defaultValue": "Title"
+              },
+              {
+                "id": "card:show",
+                "name": "Show",
+                "type": "BOOLEAN",
+                "defaultValue": "true"
+              }
+            ],
+            "componentKey": "card",
+            "libraryLayerId": "77:161",
+            "exportSettings": [
+              {
+                "format": "PNG",
+                "scale": 2,
+                "suffix": "@2x"
+              }
+            ]
+          }
+        ],
+        [
+          "77:211",
+          {
+            "id": "77:211",
+            "type": "TEXT",
+            "name": "Title",
+            "parentId": "77:210",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "textStyleId": "S:heading,",
+            "text": "Title",
+            "fontSize": 24,
+            "fontWeight": 700,
+            "lineHeight": {},
+            "letterSpacing": {
+              "value": 1,
+              "unit": "PIXELS"
+            },
+            "textCase": "UPPER",
+            "strokeAlign": "OUTSIDE",
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:title",
+                "field": "TEXT"
+              }
+            ],
+            "libraryLayerId": "77:162"
+          }
+        ],
+        [
+          "77:212",
+          {
+            "id": "77:212",
+            "type": "RECTANGLE",
+            "name": "Media",
+            "parentId": "77:210",
+            "height": 50,
+            "fills": [
+              {
+                "type": "IMAGE",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "imageHash": "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+                "imageScaleMode": "FIT"
+              },
+              {
+                "type": "VIDEO",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "imageHash": "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+                "videoHash": "4de47deb3f493e7d51ef02f5056b8b1033efacef",
+                "imageScaleMode": "FILL"
+              }
+            ],
+            "keyframeTracks": {
+              "opacity": {
+                "operation": "SET",
+                "keyframes": [
+                  {
+                    "time": 0,
+                    "value": {
+                      "type": "FLOAT",
+                      "value": 0
+                    },
+                    "easing": {
+                      "type": "LINEAR"
+                    }
+                  },
+                  {
+                    "time": 1,
+                    "value": {
+                      "type": "FLOAT",
+                      "value": 1
+                    },
+                    "easing": {
+                      "type": "EASE_IN"
+                    }
+                  }
+                ]
+              }
+            },
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:show",
+                "field": "VISIBLE"
+              }
+            ],
+            "libraryLayerId": "77:163",
+            "boundVariables": {
+              "visible": "77:141"
+            }
+          }
+        ],
+        [
+          "77:213",
+          {
+            "id": "77:213",
+            "parentId": "77:210",
+            "childIds": [
+              "I77:213;77:207",
+              "I77:213;77:208",
+              "I77:213;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:icon",
+                "field": "INSTANCE_SWAP"
+              }
+            ],
+            "libraryLayerId": "77:164"
+          }
+        ],
+        [
+          "I77:213;77:207",
+          {
+            "id": "I77:213;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "77:213",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:164/77:150"
+          }
+        ],
+        [
+          "I77:213;77:208",
+          {
+            "id": "I77:213;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "77:213",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:164/77:151"
+          }
+        ],
+        [
+          "I77:213;77:209",
+          {
+            "id": "I77:213;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "77:213",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:164/77:152"
+          }
+        ],
+        [
+          "77:214",
+          {
+            "id": "77:214",
+            "type": "FRAME",
+            "name": "Content",
+            "parentId": "77:210",
+            "childIds": [
+              "77:215"
+            ],
+            "width": 80,
+            "height": 40,
+            "componentPropertyReferences": [
+              {
+                "propertyId": "card:content",
+                "field": "SLOT_CONTENT"
+              }
+            ],
+            "libraryLayerId": "77:165"
+          }
+        ],
+        [
+          "77:215",
+          {
+            "id": "77:215",
+            "name": "State=Default",
+            "parentId": "77:214",
+            "childIds": [
+              "I77:215;77:201",
+              "I77:215;77:202"
+            ],
+            "height": 32,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "fillStyleId": "S:surface,",
+            "strokeStyleId": "S:stroke,",
+            "effectStyleId": "S:elevate,",
+            "cornerRadius": 6,
+            "layoutMode": "HORIZONTAL",
+            "primaryAxisSizing": "HUG",
+            "counterAxisSizing": "HUG",
+            "itemSpacing": 8,
+            "paddingRight": 12,
+            "paddingLeft": 12,
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "componentId": "77:200",
+            "libraryLayerId": "77:166",
+            "boundVariables": {
+              "itemSpacing": "77:137"
+            },
+            "variableBindingScales": {
+              "itemSpacing": 1
+            }
+          }
+        ],
+        [
+          "I77:215;77:201",
+          {
+            "id": "I77:215;77:201",
+            "parentId": "77:215",
+            "childIds": [
+              "I77:215;77:201;77:207",
+              "I77:215;77:201;77:208",
+              "I77:215;77:201;77:209"
+            ],
+            "width": 16,
+            "height": 16,
+            "componentId": "77:206",
+            "libraryLayerId": "77:166/77:156"
+          }
+        ],
+        [
+          "I77:215;77:201;77:207",
+          {
+            "id": "I77:215;77:201;77:207",
+            "type": "ELLIPSE",
+            "name": "Arc",
+            "parentId": "I77:215;77:201",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "arcData": {
+              "startingAngle": 0,
+              "endingAngle": 3,
+              "innerRadius": 0.5
+            },
+            "libraryLayerId": "77:166/77:156/77:150"
+          }
+        ],
+        [
+          "I77:215;77:201;77:208",
+          {
+            "id": "I77:215;77:201;77:208",
+            "type": "STAR",
+            "name": "Star",
+            "parentId": "I77:215;77:201",
+            "width": 8,
+            "height": 8,
+            "starInnerRadius": 0.4,
+            "libraryLayerId": "77:166/77:156/77:151"
+          }
+        ],
+        [
+          "I77:215;77:201;77:209",
+          {
+            "id": "I77:215;77:201;77:209",
+            "type": "VECTOR",
+            "name": "Path",
+            "parentId": "I77:215;77:201",
+            "width": 10,
+            "height": 10,
+            "strokes": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "weight": 2,
+                "align": "INSIDE",
+                "cap": "ROUND",
+                "join": "BEVEL",
+                "dashPattern": [
+                  2,
+                  3
+                ]
+              }
+            ],
+            "vectorNetwork": {
+              "vertices": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 10,
+                  "y": 10
+                }
+              ],
+              "segments": [
+                {
+                  "start": 0,
+                  "end": 1,
+                  "tangentStart": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "tangentEnd": {
+                    "x": 0,
+                    "y": 0
+                  }
+                }
+              ],
+              "regions": []
+            },
+            "strokeCap": "ROUND",
+            "strokeJoin": "BEVEL",
+            "dashPattern": [
+              2,
+              3
+            ],
+            "strokeWeight": 2,
+            "libraryLayerId": "77:166/77:156/77:152"
+          }
+        ],
+        [
+          "I77:215;77:202",
+          {
+            "id": "I77:215;77:202",
+            "type": "TEXT",
+            "name": "Label",
+            "parentId": "77:215",
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "text": "Save now",
+            "fontWeight": 600,
+            "styleRuns": [
+              {
+                "start": 0,
+                "length": 4,
+                "style": {
+                  "fontWeight": 700,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 1,
+                        "a": 1
+                      },
+                      "opacity": 1,
+                      "visible": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "77:166/77:157",
+            "boundVariables": {
+              "fontFamily": "77:138",
+              "fontSize": "77:140"
+            },
+            "variableBindingScales": {
+              "fontSize": 1
+            },
+            "derivedTextHeight": 17
+          }
+        ],
+        [
+          "77:216",
+          {
+            "id": "77:216",
+            "type": "COMPONENT",
+            "name": "icon2",
+            "width": 16,
+            "height": 16,
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "componentKey": "icon2",
+            "libraryLayerId": "77:153",
+            "status": "READY_FOR_DEV"
+          }
+        ],
+        [
+          "77:217",
+          {
+            "id": "77:217",
+            "type": "RECTANGLE",
+            "name": "surface",
+            "source": {
+              "format": null,
+              "id": "S:surface,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "sharedStyleType": "FILL",
+            "libraryLayerId": "S:surface,",
+            "boundVariables": {
+              "fills/0/color": "77:142"
+            }
+          }
+        ],
+        [
+          "77:218",
+          {
+            "id": "77:218",
+            "type": "RECTANGLE",
+            "name": "stroke",
+            "source": {
+              "format": null,
+              "id": "S:stroke,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              },
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 0.5,
+                "visible": true
+              }
+            ],
+            "sharedStyleType": "FILL",
+            "libraryLayerId": "S:stroke,"
+          }
+        ],
+        [
+          "77:219",
+          {
+            "id": "77:219",
+            "type": "RECTANGLE",
+            "name": "photo",
+            "source": {
+              "format": null,
+              "id": "S:photo,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "fills": [
+              {
+                "type": "VIDEO",
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true,
+                "imageHash": "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+                "videoHash": "4de47deb3f493e7d51ef02f5056b8b1033efacef",
+                "imageScaleMode": "FILL"
+              }
+            ],
+            "sharedStyleType": "FILL",
+            "libraryLayerId": "S:photo,"
+          }
+        ],
+        [
+          "77:220",
+          {
+            "id": "77:220",
+            "type": "TEXT",
+            "name": "heading",
+            "source": {
+              "format": null,
+              "id": "S:heading,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                },
+                "opacity": 1,
+                "visible": true
+              }
+            ],
+            "sharedStyleType": "TEXT",
+            "fontSize": 24,
+            "fontWeight": 700,
+            "lineHeight": {},
+            "letterSpacing": {
+              "value": 1,
+              "unit": "PIXELS"
+            },
+            "textCase": "UPPER",
+            "strokeAlign": "OUTSIDE",
+            "autoRename": false,
+            "libraryLayerId": "S:heading,",
+            "boundVariables": {
+              "fontSize": "77:140",
+              "fontStyle": "77:139",
+              "fontFamily": "77:138"
+            }
+          }
+        ],
+        [
+          "77:221",
+          {
+            "id": "77:221",
+            "type": "RECTANGLE",
+            "name": "elevate",
+            "source": {
+              "format": null,
+              "id": "S:elevate,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "effects": [
+              {
+                "type": "DROP_SHADOW",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              },
+              {
+                "type": "LAYER_BLUR",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 0,
+                  "a": 0.25
+                },
+                "offset": {
+                  "x": 0,
+                  "y": 4
+                },
+                "radius": 4,
+                "spread": 0,
+                "visible": true,
+                "blendMode": "NORMAL"
+              }
+            ],
+            "sharedStyleType": "EFFECT",
+            "libraryLayerId": "S:elevate,"
+          }
+        ],
+        [
+          "77:222",
+          {
+            "id": "77:222",
+            "type": "RECTANGLE",
+            "name": "columns",
+            "source": {
+              "format": null,
+              "id": "S:columns,",
+              "orderKey": null,
+              "editedFields": [],
+              "fig": {
+                "rawSize": null,
+                "rawTransform": null,
+                "rawNodeFields": {},
+                "layout": null,
+                "symbolOverrides": [],
+                "componentPropAssignments": [],
+                "hiddenSlotAssignments": [],
+                "derivedSymbolData": [],
+                "derivedSymbolDataLayoutVersion": null,
+                "uniformScaleFactor": null
+              }
+            },
+            "layoutGrids": [
+              {
+                "pattern": "COLUMNS",
+                "type": "STRETCH",
+                "count": 12,
+                "gutterSize": 20,
+                "offset": 10,
+                "visible": true,
+                "color": {
+                  "r": 1,
+                  "g": 0,
+                  "b": 0,
+                  "a": 1
+                }
+              }
+            ],
+            "sharedStyleType": "GRID",
+            "libraryLayerId": "S:columns,"
+          }
+        ]
+      ],
+      "images": [
+        [
+          "83f083fdfb90b67c33ef592799952e8ca3806cb5",
+          {
+            "$bytes": "iVBORw0KGgoBAg=="
+          }
+        ]
+      ],
+      "variables": [
+        [
+          "77:136",
+          {
+            "id": "77:136",
+            "name": "accent",
+            "type": "COLOR",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": {
+                "r": 1,
+                "g": 0,
+                "b": 0,
+                "a": 1
+              },
+              "77:135": {
+                "r": 0,
+                "g": 0,
+                "b": 1,
+                "a": 1
+              }
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:137",
+          {
+            "id": "77:137",
+            "name": "gap",
+            "type": "FLOAT",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": 8,
+              "77:135": 16
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:138",
+          {
+            "id": "77:138",
+            "name": "family",
+            "type": "STRING",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": "Inter",
+              "77:135": "Roboto"
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:139",
+          {
+            "id": "77:139",
+            "name": "face",
+            "type": "STRING",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": "Bold",
+              "77:135": "Medium"
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:140",
+          {
+            "id": "77:140",
+            "name": "size",
+            "type": "FLOAT",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": 14,
+              "77:135": 20
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:141",
+          {
+            "id": "77:141",
+            "name": "shown",
+            "type": "BOOLEAN",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": true,
+              "77:135": false
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ],
+        [
+          "77:142",
+          {
+            "id": "77:142",
+            "name": "alias",
+            "type": "COLOR",
+            "collectionId": "77:133",
+            "valuesByMode": {
+              "77:134": {
+                "aliasId": "77:136"
+              },
+              "77:135": {
+                "aliasId": "77:136"
+              }
+            },
+            "description": "",
+            "hiddenFromPublishing": false
+          }
+        ]
+      ],
+      "variableCollections": [
+        [
+          "77:133",
+          {
+            "id": "77:133",
+            "name": "Tokens",
+            "modes": [
+              {
+                "modeId": "77:134",
+                "name": "Mode 1"
+              },
+              {
+                "modeId": "77:135",
+                "name": "Dark"
+              }
+            ],
+            "defaultModeId": "77:134",
+            "variableIds": [
+              "77:136",
+              "77:137",
+              "77:138",
+              "77:139",
+              "77:140",
+              "77:141",
+              "77:142"
+            ]
+          }
+        ]
+      ],
+      "documentColorSpace": "srgb"
+    }
+  }
+}

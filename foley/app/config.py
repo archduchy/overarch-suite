@@ -1,0 +1,89 @@
+"""Reads settings.json. A mistake in it gives a plain sentence and the last good settings stay."""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class ConfigError(Exception):
+    pass
+
+
+def norm(p) -> str:
+    return os.path.normcase(os.path.abspath(str(p)))
+
+
+def inside(path, folder) -> bool:
+    """path is folder or lies in it (both as written, links not followed)."""
+    p, f = norm(path), norm(folder).rstrip("\\/")
+    return p == f or p.startswith(f + os.sep)
+
+
+def _text(d: dict, key: str, where: str) -> str:
+    v = d.get(key)
+    if not isinstance(v, str) or not v.strip():
+        raise ConfigError(f'"{key}" is missing {where}')
+    return v
+
+
+def load(path: Path) -> dict:
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except OSError as e:
+        raise ConfigError(f"{Path(path).name} cannot be opened: {e.strerror}") from None
+    except ValueError as e:
+        line = getattr(e, "lineno", None)
+        raise ConfigError(f"{Path(path).name} cannot be read" + (f": line {line}, {e.msg}." if line else ".")) from None
+    if not isinstance(d, dict) or not isinstance(d.get("sources"), list):
+        raise ConfigError(f'{Path(path).name} needs a list of "sources".')
+    sources, seen = [], set()
+    for i, s in enumerate(d["sources"], 1):
+        where = f"in source {i}"
+        if not isinstance(s, dict):
+            raise ConfigError(f"Source {i} is not a block.")
+        sid = _text(s, "id", where)
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", sid) or sid in seen:
+            raise ConfigError(f'The id "{sid}" {where} must be new, in small letters, digits and dashes.')
+        seen.add(sid)
+        folder = _text(s, "folder", where)
+        if not os.path.isabs(folder):
+            raise ConfigError(f"The folder {where} must be a full path.")
+        skip = s.get("skip", [])
+        if not isinstance(skip, list) or not all(isinstance(x, str) for x in skip):
+            raise ConfigError(f'"skip" {where} must be a list of folder names.')
+        sources.append({"id": sid, "name": _text(s, "name", where), "folder": os.path.abspath(folder),
+                        "skip": {x.lower() for x in skip}})
+    cats = d.get("catalogues") if isinstance(d.get("catalogues"), dict) else {}
+    pr = d.get("projects") if isinstance(d.get("projects"), dict) else {}
+    skip = pr.get("skip") if isinstance(pr.get("skip"), list) else []
+    mb = d.get("cache_mb", 400)
+    return {"sources": sources, "catalogues": {k: v for k, v in cats.items() if isinstance(v, str)},
+            "projects_in": pr.get("inside") if isinstance(pr.get("inside"), str) else "",
+            "projects_skip": {str(x).lower() for x in skip},
+            "cache_mb": min(max(mb, 20), 5000) if isinstance(mb, (int, float)) and not isinstance(mb, bool) else 400}
+
+
+def projects(cfg: dict) -> list[dict]:
+    """Every folder right inside the projects folder that is not on the skip list."""
+    out = []
+    if cfg["projects_in"]:
+        try:
+            for e in os.scandir(cfg["projects_in"]):
+                if e.name.lower() in cfg["projects_skip"] or e.name.startswith((".", "_")) or is_link(e):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    out.append({"name": e.name, "folder": e.path})
+        except OSError:
+            pass
+    return sorted(out, key=lambda p: p["name"].lower())
+
+
+def is_link(e: os.DirEntry) -> bool:
+    try:
+        return e.is_symlink() or bool(e.stat(follow_symlinks=False).st_file_attributes & 0x400)  # also junctions
+    except OSError:
+        return True

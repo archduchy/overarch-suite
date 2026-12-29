@@ -1,0 +1,223 @@
+import type { Canvas, CanvasKit, Color as SkColor, Paint } from '@open-pencil/canvaskit'
+import type { Rect } from '@open-pencil/scene-graph/primitives'
+import { expectDefined } from '@open-pencil/test-support/assert'
+
+import { drawnChildren, layOut, modifier, type StudioObject } from './studio'
+
+/** Draws a laid-out model much as Roblox does, so an export can be held against the canvas. */
+interface Studio {
+  ck: CanvasKit
+  canvas: Canvas
+  boxes: ReadonlyMap<StudioObject, Rect>
+  /** The exported PNGs by picture name. */
+  pictures: ReadonlyMap<string, Uint8Array>
+}
+
+const CORNERS = ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius']
+
+const udim = ([scale, offset]: number[], whole: number) => scale * whole + offset
+
+function radiiOf(object: StudioObject, box: Rect): number[] {
+  const corner = modifier(object, 'UICorner')
+  if (!corner) return [0, 0, 0, 0]
+  const shorter = Math.min(box.width, box.height)
+  return CORNERS.map((name) =>
+    Math.min(
+      shorter / 2,
+      udim(corner.numbers[name] ?? corner.numbers.CornerRadius ?? [0, 0], shorter)
+    )
+  )
+}
+
+const rounded = (box: Rect, radii: readonly number[], grow = 0) =>
+  Float32Array.of(
+    box.x - grow,
+    box.y - grow,
+    box.x + box.width + grow,
+    box.y + box.height + grow,
+    ...radii.flatMap((radius) => {
+      const grown = radius > 0 ? Math.max(0, radius + grow) : 0
+      return [grown, grown]
+    })
+  )
+
+function withPaint(ck: CanvasKit, draw: (paint: Paint) => void) {
+  const paint = new ck.Paint()
+  paint.setAntiAlias(true)
+  draw(paint)
+  paint.delete()
+}
+
+function colorOf(ck: CanvasKit, color: number[] | undefined, transparency: number[] | undefined) {
+  const [r, g, b] = color ?? [1, 1, 1]
+  return ck.Color4f(r, g, b, 1 - (transparency?.[0] ?? 0))
+}
+
+/** A gradient's stops, colour and transparency met at the same times. */
+function gradientStops(ck: CanvasKit, gradient: StudioObject): { colors: SkColor[]; at: number[] } {
+  const { Color: colors, Transparency: transparencies } = gradient.numbers
+  const at: number[] = []
+  const stops: SkColor[] = []
+  for (let index = 0; index * 5 < colors.length; index++) {
+    const [time, r, g, b] = colors.slice(index * 5)
+    at.push(time)
+    stops.push(ck.Color4f(r, g, b, 1 - transparencies[index * 3 + 1]))
+  }
+  return { colors: stops, at }
+}
+
+function drawShadow({ ck, canvas }: Studio, shadow: StudioObject, box: Rect, radii: number[]) {
+  const shorter = Math.min(box.width, box.height)
+  const [xs, xo, ys, yo] = shadow.numbers.Offset
+  const moved = {
+    ...box,
+    x: box.x + udim([xs, xo], box.width),
+    y: box.y + udim([ys, yo], box.height)
+  }
+  const sigma = udim(shadow.numbers.BlurRadius, shorter) / 2
+  const inset = shadow.texts.Inset === 'true'
+  withPaint(ck, (paint) => {
+    paint.setColor(colorOf(ck, shadow.numbers.Color, shadow.numbers.Transparency))
+    if (sigma > 0) paint.setMaskFilter(ck.MaskFilter.MakeBlur(ck.BlurStyle.Normal, sigma, true))
+    canvas.save()
+    if (inset) {
+      canvas.clipRRect(rounded(box, radii), ck.ClipOp.Intersect, true)
+      const outside = rounded({ ...moved }, [0, 0, 0, 0], 4 * sigma + 200)
+      canvas.drawDRRect(outside, rounded(moved, radii), paint)
+    } else {
+      if (shadow.texts.ShowBehindParent !== 'true')
+        canvas.clipRRect(rounded(box, radii), ck.ClipOp.Difference, true)
+      canvas.drawRRect(rounded(moved, radii), paint)
+    }
+    canvas.restore()
+  })
+}
+
+function drawBackground({ ck, canvas }: Studio, object: StudioObject, box: Rect, radii: number[]) {
+  const [transparency] = object.numbers.BackgroundTransparency ?? [0]
+  if (transparency >= 1) return
+  withPaint(ck, (paint) => {
+    paint.setColor(colorOf(ck, object.numbers.BackgroundColor3, [transparency]))
+    const gradient = modifier(object, 'UIGradient')
+    if (gradient) {
+      const { colors, at } = gradientStops(ck, gradient)
+      const middle = [box.x + box.width / 2, box.y + box.height / 2]
+      const turn = ((gradient.numbers.Rotation?.[0] ?? 0) * Math.PI) / 180
+      const reach = [(Math.cos(turn) * box.width) / 2, (Math.sin(turn) * box.height) / 2]
+      const elliptical = gradient.numbers.Type[0] === 3
+      const shader = elliptical
+        ? ck.Shader.MakeRadialGradient([0, 0], 1, colors, at, ck.TileMode.Clamp, [
+            box.width / 2,
+            0,
+            middle[0],
+            0,
+            box.height / 2,
+            middle[1],
+            0,
+            0,
+            1
+          ])
+        : ck.Shader.MakeLinearGradient(
+            [middle[0] - reach[0], middle[1] - reach[1]],
+            [middle[0] + reach[0], middle[1] + reach[1]],
+            colors,
+            at,
+            ck.TileMode.Clamp
+          )
+      paint.setShader(shader)
+    }
+    canvas.drawRRect(rounded(box, radii), paint)
+  })
+}
+
+function drawStroke({ ck, canvas }: Studio, stroke: StudioObject, box: Rect, radii: number[]) {
+  const width = stroke.numbers.Thickness[0] * Math.min(box.width, box.height)
+  // Outside, over the edge, or inside, by where the middle of the stroke runs.
+  const grow = [width / 2, 0, -width / 2][stroke.numbers.BorderStrokePosition[0]]
+  withPaint(ck, (paint) => {
+    paint.setStyle(ck.PaintStyle.Stroke)
+    paint.setStrokeWidth(width)
+    paint.setColor(colorOf(ck, stroke.numbers.Color, stroke.numbers.Transparency))
+    canvas.drawRRect(rounded(box, radii, grow), paint)
+  })
+}
+
+function drawPicture({ ck, canvas, pictures }: Studio, object: StudioObject, box: Rect) {
+  const bytes = expectDefined(pictures.get(object.picture ?? ''), `picture ${object.picture}`)
+  const image = expectDefined(ck.MakeImageFromEncoded(bytes), 'the decoded picture')
+  withPaint(ck, (paint) => {
+    paint.setColor(colorOf(ck, undefined, object.numbers.ImageTransparency))
+    canvas.drawImageRectCubic(
+      image,
+      ck.XYWHRect(0, 0, image.width(), image.height()),
+      ck.XYWHRect(box.x, box.y, box.width, box.height),
+      1 / 3,
+      1 / 3,
+      paint
+    )
+  })
+  image.delete()
+}
+
+function drawObject(studio: Studio, object: StudioObject) {
+  const { ck, canvas } = studio
+  const box = expectDefined(studio.boxes.get(object), `the box of ${object.name}`)
+  const radii = radiiOf(object, box)
+  const shadows = object.children
+    .filter(({ className }) => className === 'UIShadow')
+    .toSorted((a, b) => a.numbers.ZIndex[0] - b.numbers.ZIndex[0])
+  const inset = (shadow: StudioObject) => shadow.texts.Inset === 'true'
+  canvas.save()
+  // Roblox turns an object about its middle, whatever its anchor.
+  const [turn] = object.numbers.Rotation ?? [0]
+  canvas.rotate(turn, box.x + box.width / 2, box.y + box.height / 2)
+  const group = object.className === 'CanvasGroup'
+  if (group) {
+    const paint = new ck.Paint()
+    paint.setAlphaf(1 - (object.numbers.GroupTransparency?.[0] ?? 0))
+    canvas.saveLayer(paint)
+    paint.delete()
+  }
+  for (const shadow of shadows) if (!inset(shadow)) drawShadow(studio, shadow, box, radii)
+  if (object.className !== 'ScreenGui') drawBackground(studio, object, box, radii)
+  for (const shadow of shadows) if (inset(shadow)) drawShadow(studio, shadow, box, radii)
+  if (object.className === 'ImageLabel') drawPicture(studio, object, box)
+  const stroke = modifier(object, 'UIStroke')
+  if (stroke) drawStroke(studio, stroke, box, radii)
+  if (group || object.texts.ClipsDescendants === 'true')
+    canvas.clipRect(
+      ck.LTRBRect(box.x, box.y, box.x + box.width, box.y + box.height),
+      ck.ClipOp.Intersect,
+      true
+    )
+  for (const child of drawnChildren(object)) drawObject(studio, child)
+  if (group) canvas.restore()
+  canvas.restore()
+}
+
+/** The model on a see-through screen of `width` by `height`, as unpremultiplied RGBA. */
+export function drawModel(
+  ck: CanvasKit,
+  gui: StudioObject,
+  pictures: ReadonlyMap<string, Uint8Array>,
+  width: number,
+  height: number
+): Uint8Array {
+  const surface = expectDefined(ck.MakeSurface(width, height), 'a surface')
+  const canvas = surface.getCanvas()
+  canvas.clear(ck.TRANSPARENT)
+  drawObject({ ck, canvas, boxes: layOut(gui, width, height), pictures }, gui)
+  surface.flush()
+  const image = surface.makeImageSnapshot()
+  const pixels = image.readPixels(0, 0, {
+    width,
+    height,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace: ck.ColorSpace.SRGB
+  })
+  image.delete()
+  surface.delete()
+  if (!(pixels instanceof Uint8Array)) throw new Error('The drawn screen cannot be read')
+  return pixels
+}

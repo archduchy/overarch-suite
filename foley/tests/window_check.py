@@ -1,0 +1,558 @@
+"""The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
+Run: python tests/window_check.py [place|closing] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+import ctypes
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes as W
+from pathlib import Path
+
+from common import HERE, Bench, tone, wait
+from app import folderdialog, window as fw
+from app.check import KNOWN
+
+u = ctypes.WinDLL("user32")
+bad, last = [], [""]
+
+
+def check(name, ok, more=""):
+    last[0] = name
+    print(("ok    " if ok else "FAIL  ") + name + (f"  {more}" if more and not ok else ""), flush=True)
+    if not ok:
+        bad.append(name)
+
+
+def monitor(h):
+    class Info(ctypes.Structure):
+        _fields_ = [("size", W.DWORD), ("all", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
+    mi = Info(size=ctypes.sizeof(Info))
+    u.MonitorFromWindow.restype = W.HMONITOR
+    u.GetMonitorInfoW(W.HMONITOR(u.MonitorFromWindow(W.HWND(h), 2)), ctypes.byref(mi))
+    return mi.all
+
+
+def watch(b, hwnd):
+    'Details left out.'
+    done = threading.Event()
+
+    def look():
+        while not done.wait(0.1):
+            if hwnd() and u.GetForegroundWindow() == hwnd():
+                print("FAIL  took the focus, stopped at once after:", last[0], flush=True)
+                b.clean()
+                os._exit(1)
+    threading.Thread(target=look, daemon=True).start()
+    return done
+
+
+def end():
+    print(f"{len(bad)} failed" if bad else "all ok")
+    return 1 if bad else 0
+
+
+def main():
+    b = Bench()
+    b.scan()
+    tone(b.sounds / "later.wav", 0.3)
+    before = b.everything()
+    app = fw.App(b.settings, b.data, hidden=True)
+
+    def drive(app):
+        js = app.shell.js
+        S = json.dumps
+        text = lambda sel: js(f"(document.querySelector({S(sel)})||{{}}).textContent")
+        count = lambda sel: js(f"document.querySelectorAll({S(sel)}).length")
+        click = lambda sel, label="": js(f"(()=>{{const b=[...document.querySelectorAll({S(sel)})].find(b=>!{S(label)}||b.textContent.startsWith({S(label)})||b.title.startsWith({S(label)}));"
+                                         "if(b)b.click();return !!b})()")
+        key = lambda k, more="": js(f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{{key:{S(k)},bubbles:true,cancelable:true{more}}}))")
+        typed = lambda t: js(f"(()=>{{const q=document.getElementById('q');q.value={S(t)};q.dispatchEvent(new Event('input'))}})()")
+        names = lambda: js("[...document.querySelectorAll('#rows .nm b,#rows .tile>b')].map(x=>x.textContent)")
+        row = lambda t: js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(t)}));if(r)r.click();return !!r}})()")
+        api = lambda name, *a: js(f"window.r=undefined;window.pywebview.api.{name}(...{S(list(a))}).then(x=>window.r=JSON.stringify(x===undefined?null:x),e=>window.r=JSON.stringify('thrown: '+e));1") and wait(lambda: js("window.r!==undefined"), 25) and json.loads(js("window.r"))
+        try:
+            check("window opens", app.ready.wait(40))
+            js("window.plays=0;window.errs=[];HTMLMediaElement.prototype.play=function(){window.plays++;window.au=this;this.fake=true;this.dispatchEvent(new Event('play'));return Promise.resolve()};"
+               "Object.defineProperty(HTMLMediaElement.prototype,'paused',{get(){return !this.fake}});HTMLMediaElement.prototype.pause=function(){if(this.fake){this.fake=false;this.dispatchEvent(new Event('pause'))}};"
+               "addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)));1")  # no sound comes out while testing
+            total = 10
+            check("everything is listed", wait(lambda: count("#rows>*") == total, 15), f"{count('#rows>*')} {names()}")
+            check("the drawn name, no version number", count(".tbar .wtitle svg") > 0 and js("document.title") == app.title and not any(c.isdigit() for c in text(".chrome .tbar") or ""), text(".tbar"))
+            check("the bar's buttons are there once", [count("#" + i) for i in ("gear", "wfull", "wmin", "wzoom", "wclose")] == [1] * 5)
+            check("type counts", js("[...document.querySelectorAll('#types button')].map(b=>b.textContent).join()") == "All10,Sounds3,Music1,Icons1,Textures1,Models3,Effects1,Other0",
+                  js("[...document.querySelectorAll('#types button')].map(b=>b.textContent).join()"))
+            typed("creak")
+            check("search finds it", wait(lambda: names() == ["Old door creak <img src=x onerror=window.pwned=1>"], 8), names())
+            check("nothing plays by itself", js("window.plays") == 0)
+            row("Old door")
+            check("details show", wait(lambda: "CC0" in (text("#side .lic") or ""), 8), text("#side"))
+            side = text("#side") or ""
+            check("where it came from, where it is, who uses it", all(x in side for x in ("Anna", "creak_01.wav", "_manifest.csv", "Game One", "22.05 kHz")), side)
+            check("text stays text", js("window.pwned===undefined&&!document.querySelector('#rows img[src=x],#side img[src=x]')") is True)
+            check("still nothing plays", js("window.plays") == 0)
+            js("document.getElementById('rows').focus()")
+            key(" ")
+            check("Space plays", wait(lambda: js("window.plays") == 1, 25))
+            check("the browser can read the sound", wait(lambda: js("Math.round((window.au.duration||0)*10)") == 5, 8), js("window.au.duration"))
+            check("row and button show it", count("#rows .playing") == 1 and js("document.querySelector('.big-play').title") == "Pause (Space)")
+            check("waveform is drawn", js("(()=>{const c=document.querySelector('.wave'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n/(d.length/4)})()") > 0.15)
+            key(" ")
+            check("Space pauses", wait(lambda: count("#rows .playing") == 0, 5))
+            typed("")
+            wait(lambda: count("#rows>*") == total, 8)
+            js("(()=>{const r=[...document.querySelectorAll('#rows>*')].filter(r=>r.querySelector('button.lead'));r[0].querySelector('.lead').click();r[1].querySelector('.lead').click()})()")
+            check("only one plays at a time", wait(lambda: js("window.plays") >= 2 and count("#rows .playing") == 1, 25), f"{js('window.plays')} {count('#rows .playing')}")
+            row("barrel")
+            check("another file stops the sound", wait(lambda: count("#rows .playing") == 0 and "3" not in "" and (text("#side h2") or "") == "barrel", 8), text("#side h2"))
+            check("model picture and formats", wait(lambda: count("#side .stage img") == 1, 10) and all(x in text("#side") for x in ("GLB", "FBX", "OBJ")))
+            row("tree")
+            check("a model with no picture says so", wait(lambda: "whole pack" in (text("#side") or ""), 8), text("#side"))
+            row("rock")
+            check("two sources that disagree", wait(lambda: "Another source says" in (text("#side") or ""), 8))
+            check("placeholder for a model with nothing", "No picture of this model yet" in text("#side"))
+            click("#types button", "Effects")
+            check("tiles for pictures", wait(lambda: count("#rows .tile") == 1 and count("#rows .tile img") == 1, 10))
+            row("Smoke puff")
+            wait(lambda: count("#side .filmbar button") == 1, 8)
+            click("#side .filmbar button", "Play")
+            check("flipbook runs", wait(lambda: count("#side canvas.film") == 1, 10) and "14 frames at 20" in text("#side .filmbar"))
+            click("#types button", "All")
+            wait(lambda: count("#rows>*") == total, 8)
+
+            click("#pills .pill", "License")
+            check("menu opens", count(".menu:not(.leaving) .item") > 2)
+            check("its counts stand at the right", js("(()=>{const r=document.querySelectorAll('.menu:not(.leaving) .item')[1];return r.querySelector('span').textContent==='CC0, no credit needed'&&+r.querySelector('small').textContent>0&&r.scrollWidth<=r.clientWidth})()") is True, js("document.querySelector('.menu:not(.leaving)').textContent"))
+            click(".menu:not(.leaving) .item", "Free, credit needed")
+            check("license filter", wait(lambda: count("#rows>*") == 2, 8), names())
+            click("#pills .pill", "Clear")
+            wait(lambda: count("#rows>*") == total, 8)
+            click("#pills .pill", "Source")
+            click(".menu:not(.leaving) .item", "Packs")
+            wait(lambda: count("#rows>*") == 6, 8)
+            click("#pills .pill", "Folder")
+            check("folders to walk", wait(lambda: count(".menu:not(.leaving) .item") == 5, 8), count(".menu:not(.leaving) .item"))
+            click(".menu:not(.leaving) .item", "kit")
+            check("folder filter", wait(lambda: names() == ["barrel", "colormap", "tree"], 8), names())
+            check("the next folders open after the results, and stay", wait(lambda: "Back" in (text(".menu:not(.leaving)") or ""), 8) and (time.sleep(0.6) or count(".menu:not(.leaving)") == 1), text(".menu"))
+            check("a picked folder shows like every filter", js("(b=>b.classList.contains('on')&&b.title==='Folder: kit'&&b.firstChild.textContent==='kit')(document.querySelector('#pills [data-p=folder]'))") is True, text("#pills"))
+            key("Escape")
+            wait(lambda: count(".menu:not(.leaving)") == 0, 3)
+            click("#pills .pill", "Clear")
+            wait(lambda: count("#rows>*") == total, 8)
+            js("(()=>{const r=[...document.querySelectorAll('#rows>*')];r[0].querySelector('.ck').click();r[1].querySelector('.ck').click()})()")
+            check("two chosen", text("#many span") == "2 chosen")
+            click("#many button", "Star")
+            check("starred", wait(lambda: count("#rows .st.on") == 2, 8))
+            click("#many button", "Add to collection")
+            click(".menu:not(.leaving) .item", "New collection")
+            js("(()=>{const i=document.querySelector('.dialog input');i.value='First <b>x</b>'})()")
+            click(".dialog button", "Create")
+            check("a new collection holds them", wait(lambda: [c["n"] for c in (app.lib.collections())] == [2, 2], 8), app.lib.collections())
+            wait(lambda: count(".toast") >= 1, 8)
+            time.sleep(0.5)
+            click("#pills .pill", "Collection")
+            click(".menu:not(.leaving) .item", "First")
+            check("collection filter", wait(lambda: count("#rows>*") == 2, 8) and count("#pills b") == 0)
+            click("#pills .pill", "Clear")
+            click("#many button", "Clear")
+
+            typed("creak slam")
+            wait(lambda: count("#rows>*") == 0, 8)
+            check("says when nothing matches", "Nothing matches" in (text("#empty") or ""))
+            typed("creak")
+            wait(lambda: count("#rows>*") == 1, 8)
+            row("Old door")
+            wait(lambda: "Old door" in (text("#side h2") or ""), 8)
+            click("#side button", "Send to project")
+            check("send dialog", wait(lambda: count(".dialog .drop") == 1, 8))
+            check("the dialog's body does not scroll sideways", js("(b=>b.scrollWidth<=b.clientWidth)(document.querySelector('.dialog .body'))") is True)
+            click(".dialog .drop")
+            check("projects to pick", js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(b=>b.textContent).join()") == "Game One,Game Two,Pick another folder")
+            click(".menu:not(.leaving) .item", "Game Two")
+            js("(()=>{const s=document.getElementById('sub');s.value='../Game One';s.dispatchEvent(new Event('input'))})()")
+            check("a way out is refused in words", wait(lambda: "cannot be a folder name" in (text(".plan") or ""), 8), text(".plan"))
+            # a dialog that is still closing (a slow frame in this hidden window) may stand before it in the page
+            check("and Copy stays off", js("document.querySelector('.veil:not(.leaving) .btns .primary').disabled") is True, js("[...document.querySelectorAll('.dialog .btns')].map(b=>b.outerHTML).join(' ## ')"))
+            js("(()=>{const s=document.getElementById('sub');s.value='assets/sounds';s.dispatchEvent(new Event('input'))})()")
+            goal = str(b.projects / "Game Two" / "assets" / "sounds" / "creak_01.wav")
+            check("the exact list", wait(lambda: goal in (text(".plan") or ""), 8), text(".plan"))
+            check("nothing copied before the click", b.everything() == before)
+            check("Copy is ready", wait(lambda: text(".dialog .btns .primary") == "Copy 1 file", 5), text(".dialog .btns .primary"))
+            click(".dialog .btns button", "Copy")
+            check("copied, with its credits", wait(lambda: "1 file copied into" in (text(".plan") or ""), 15) and Path(goal).is_file(), text(".plan"))
+            now = b.everything()
+            check("only new files, nothing else touched", {k: v for k, v in now.items() if k in before} == before and len(now) == len(before) + 2)
+            click(".dialog .btns button", "Open folder")
+            check("Open folder", wait(lambda: any("sounds" in str(x) for x in app.opened), 5), app.opened)
+            click(".dialog .btns button", "Close")
+            check("dialog gone", wait(lambda: count(".dialog") == 0 and count(".veil") == 0, 3))
+
+            click("#scan")
+            check("scan from the page", wait(lambda: app.scanner.state["end"] == "done" and text("#scan") == "Scan", 200), str(app.scanner.state))
+            typed("later")
+            check("the new file is found", wait(lambda: count("#rows>*") == 1, 8), names())
+            typed("creak")
+            row("Old door")
+            check("the copy shows as a use", wait(lambda: "Game Two" in (text("#side .uses") or ""), 10), text("#side .uses"))
+
+            n = app.refused
+            send = lambda ms: js("window.no=0;for(const [n,a] of " + ms + ")window.pywebview.api[n](...a).catch(()=>window.no++);1")
+            send("""[['find',[{text:'a',where:'1=1'}]],['find',[{},1]],['reveal',['C:\\\\Windows']],['item',['1']],['item',[null]],['info',[{x:1}]],
+                ['plan',[[1],'D:\\\\x']],['send',['x']],['star',[[],true]],['star',[[1],1]],['coll_put',[]],['thumbs',[Array(25).fill(1)]]]""")
+            check("odd messages refused", wait(lambda: app.refused == n + 12 and js("window.no") == 12, 6), f"{app.refused - n} of 12")
+            names_there = js("Object.keys(window.pywebview.api).sort().join()")
+            check("only the named messages are there", names_there == ",".join(sorted(KNOWN | fw.WINDOW)), names_there)
+            check("no way to the program from the page", js("[typeof require,typeof process,typeof module,typeof window.chrome?.webview].join()") == "undefined,undefined,undefined,undefined")
+            check("no text runs as a program in the page", js("(()=>{try{return new Function('return 1')()}catch(e){return e.name}})()") == "EvalError")
+            r = api("find", {"text": "x" * 9100})
+            check("a message that is too long is refused", "too long" in str(r), str(r)[:80])
+            r = api("find", {"text": "a\tb"})
+            check("a refused call is answered", str(r).startswith("thrown: ") and "refused" in r, r)
+            wait(lambda: count(".toast:not(.leaving)") == 0, 8)
+            may = app.allowed
+            app.allowed = lambda name, args: name != "find" and may(name, args)
+            typed("yyy")
+            check("and said in words on the page", wait(lambda: "something Foley does not know" in (text(".toasts") or ""), 8), text(".toasts"))
+            app.allowed = may
+            typed("creak")
+            wait(lambda: count("#rows>*") == 1, 8)
+            r = api("plan", [1], str(b.projects / "skipme"), "")
+            check("a project that is not on the list is refused", r and r["ok"] is False and "from the list" in r["say"], r)
+            app.dialog = str(b.sounds)
+            check("a source cannot be picked as a goal", api("pick_folder")["ok"] is False)
+            check("a made-up send token is refused", api("send", "0" * 24)["ok"] is False)
+            js("window.here=1")
+            for go in ("location.href='https://example.com/'", "window.open('https://example.com/')"):
+                k = len(app.blocked)
+                js(go)
+                check("blocked: " + go, wait(lambda: len(app.blocked) > k, 6))
+            js("location.href='file:///C:/Windows/win.ini'")
+            time.sleep(1)
+            check("goes nowhere", js("window.here") == 1)
+            check("no network", js("fetch('https://example.com/').then(()=>{window.net=1},()=>{window.net=2});1") == 1 and wait(lambda: js("window.net") == 2, 6))
+            n, kept = app.refused, app._read("window-settings.json")
+            send("""[['win_theme',['blue']],['win_theme',[]],['win_motion',[1]],['win_motion',['true']],['win_frame',[1,2]],['win_frame',[1,-2,true]],
+                ['win_frame',[1.5,2,true]],['win_frame',[1,2,0]],['win_drag',['s']],['win_fullscreen',[true]],['win_state',[1]],['win_close',['x']],
+                ['win_min',[16]],['win_zoom',[null]]]""")
+            check("odd window messages refused", wait(lambda: app.refused == n + 14, 6) and app.theme == "dark", f"{app.refused - n} of 14")
+
+            seen = lambda sel: js(f"(n=>!!n&&n.offsetParent!==null)(document.querySelector({S(sel)}))") is True
+            lit = lambda: js("[...document.querySelectorAll('#types .on')].map(b=>b.dataset.v).join()+(document.querySelector('#types .lens:not([hidden])')?'+':'')")
+            was = lit()
+            js("document.getElementById('gear').click()")
+            check("no tab is lit then, only the gear", lit() == "" and js("document.getElementById('gear').classList.contains('on')") is True, lit())
+            check("Settings opens over the library", wait(lambda: count(".rim") == 0 and not seen("#rows"), 3)
+                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Folders,Keys", js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()"))
+            js("document.querySelector('.setgrid .seg [data-v=light]').click()")
+            check("theme is kept, beside what the app keeps", wait(lambda: app._read("window-settings.json") == {**kept, "theme": "light"}, 5) and js("document.documentElement.className") == "light", app._read("window-settings.json"))
+            js("document.querySelector('.setgrid .switch').click()")
+            check("reduce motion is kept", wait(lambda: app._read("window-settings.json").get("reduce_motion") is True, 5) and js("Suite.still()") is True)
+            check("the next start draws it right at once", app.page().split('class="')[1].startswith('light oa-reduced"'))
+            js("[...document.querySelectorAll('.setgrid .btn')].find(b=>b.textContent==='Edit').click()")
+            check("Edit opens the list of folders", wait(lambda: any("settings.json" in str(x) for x in app.opened), 5), app.opened)
+            key("Escape")
+            check("Esc closes Settings", wait(lambda: seen("#rows"), 2))
+            check("the same tab is lit again", lit() == was and was.endswith("+"), f"{was} {lit()}")
+            js("document.getElementById('gear').click();document.querySelector('.setgrid .switch').click();document.querySelector('#types button').click()")
+            check("a type closes Settings too", wait(lambda: seen("#rows") and app._read("window-settings.json").get("reduce_motion") is False, 5))
+            typed("creak")
+            wait(lambda: count("#rows>*") == 1, 8)
+
+            js("document.querySelector('#pills .pill').focus();document.querySelector('#pills .pill').click()")
+            wait(lambda: count(".menu:not(.leaving)") == 1, 3)
+            time.sleep(0.5)
+            js("for(const key of ['ArrowDown','ArrowDown','Enter'])document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))")
+            check("a menu works by keys", wait(lambda: count("#pills .pill.on") == 1, 5) and wait(lambda: count(".menu") == 0, 3), text("#pills"))
+            click("#pills .pill", "Clear")
+            wait(lambda: count("#pills .pill.on") == 0, 5)
+            click("#pills .pill", "Collection")
+            click(".menu:not(.leaving) .item", "First")
+            wait(lambda: count("#pills .pill.on") == 1, 5)
+            click("#pills .pill", "Collection")
+            click(".menu:not(.leaving) .item", "Delete")
+            check("deleting asks first", wait(lambda: "Only the collection goes" in (text(".dialog") or ""), 4) and count(".dialog .btns .danger") == 1, text(".dialog"))
+            time.sleep(0.6)
+            key("Escape")
+            check("Esc is no", wait(lambda: count(".veil") == 0, 3) and len(app.lib.collections()) == 2, app.lib.collections())
+            click("#pills .pill", "Collection")
+            click(".menu:not(.leaving) .item", "Delete")
+            wait(lambda: count(".dialog .danger") == 1, 4)
+            click(".dialog .btns .danger")
+            check("a yes deletes it", wait(lambda: len(app.lib.collections()) == 1 and count("#pills .pill.on") == 0, 6), app.lib.collections())
+
+            r = W.RECT()
+
+            def rect():
+                u.GetWindowRect(W.HWND(app.hwnd), ctypes.byref(r))
+                return [r.left, r.top, r.right, r.bottom]
+            has = lambda c: js(f"document.body.classList.contains('{c}')") is True
+            screen = lambda: (lambda m: [m.left, m.top, m.right, m.bottom])(monitor(app.hwnd))
+            shown = lambda: wait(lambda: not app.full.hidden, 6)
+            usual = rect()
+            for want in (1, 0):
+                js("document.getElementById('wzoom').click()")
+                check("maximize" if want else "restore", wait(lambda: bool(u.IsZoomed(W.HWND(app.hwnd))) == bool(want), 6))
+                wait(lambda: js("document.body.classList.contains('maxed')") is bool(want), 5)
+                time.sleep(0.5)
+            check("same place after restore", rect() == usual, f"{usual} {rect()}")
+            for big in (False, True):  # full screen from the usual size, then from maximized
+                if big:
+                    js("document.getElementById('wzoom').click()")
+                    wait(lambda: bool(u.IsZoomed(W.HWND(app.hwnd))) and has("maxed"), 6)
+                    shown()
+                    time.sleep(0.5)
+                was, name = rect(), "maximized" if big else "usual size"
+                app.full.log.clear()
+                js("document.getElementById('wfull').click()")
+                check(f"full screen from {name}", wait(lambda: app.full.on and rect() == screen() and has("fs"), 6) and shown(), str(rect()))
+                time.sleep(0.3)
+                check("the page fills it", js("[Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio)]") == [r.right - r.left, r.bottom - r.top])
+                app.save_place()
+                check("the place kept is the one from before", app._read("window.json")["max"] is big, app._read("window.json"))
+                js("document.activeElement.blur();document.dispatchEvent(new KeyboardEvent('keydown',{key:'F11',bubbles:true}))")
+                check("F11 leaves it", wait(lambda: not app.full.on and not has("fs"), 6) and shown() and rect() == was, f"{was} {rect()}")
+                time.sleep(0.5)
+                why = [e["why"] for e in app.full.log if e["ev"] == "reveal"]
+                check("both switches were shown by the page or the morph, not by the clock", len(why) == 2 and "timeout" not in why, str(list(app.full.log)))
+            js("document.getElementById('wzoom').click()")
+            wait(lambda: not u.IsZoomed(W.HWND(app.hwnd)) and not has("maxed"), 6)
+            shown()
+            time.sleep(0.5)
+            check("the usual size again", rect() == usual, str(rect()))
+            code = (f"import sys;sys.path.insert(0,{str(HERE.parent)!r});from app import window as w;from pathlib import Path;"
+                    f"h=w.App(Path({str(b.settings)!r}),Path({str(b.data)!r}),hidden=True);h.app_id={app.app_id!r};print(h.run())")
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=40)
+            check("a second start shows the first and ends", out.stdout.strip() == "0" and wait(lambda: app.brought == 1, 5), out.stderr)
+            b.settings.write_text("{ oops")
+            js("window.dispatchEvent(new Event('focus'))")
+            click("#scan")
+            check("a broken settings file is said", wait(lambda: "settings.json" in (text(".toasts") or ""), 8), text(".toasts"))
+            b.write()
+            check("no script errors", js("window.errs") == [], js("window.errs"))
+            app.redraw()
+            check("page comes back after a crash", wait(lambda: js("window.here===undefined&&document.querySelectorAll('#rows>*').length") == total + 1, 15))
+            shutil.copytree(b.sounds / "doors", b.sounds / "more")
+            for i in range(300):
+                tone(b.sounds / "many" / f"t{i}.wav", 0.02, 100 + i)
+            click("#scan")
+            check("a scan is running", wait(lambda: app.scanner.state["on"] and app.scanner.proc.poll() is None, 10))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
+            closed = wait(lambda: not u.IsWindow(W.HWND(app.hwnd)), 20)
+            check("closes from its own button", closed)
+            if not closed:
+                app.shell.kill()
+
+    done = watch(b, lambda: app.hwnd)
+    try:
+        check("ends cleanly", app.run(drive) == 0)
+        done.set()
+        check("the scan ends with the window", wait(lambda: app.scanner.proc.poll() is not None, 10))
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
+def shut(app):
+    """WM_CLOSE from outside, as from Alt+F4 or the taskbar."""
+    u.PostMessageW(W.HWND(app.hwnd), 0x0010, 0, 0)
+    if not wait(lambda: not u.IsWindow(W.HWND(app.hwnd)), 20):
+        check("closes", False)
+        app.shell.kill()
+
+
+def place():
+    """Closed maximized, opens maximized, restoring gives back the place it had before. And what happens when its program dies."""
+    b = Bench()
+    b.scan()
+    rect = [120, 90, 1160, 840]
+    (b.data / "window.json").write_text(json.dumps({"rect": rect, "max": True}))  # as version 1.1.3 wrote it
+    (b.data / "window-settings.json").write_text(json.dumps({"theme": "light", "picked": [str(b.projects / "skipme")], "last": {"project": "x", "sub": "y"}}))
+    now = []
+    open_app = lambda: fw.App(b.settings, b.data, hidden=True)
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+
+    def drive(app):
+        up, h, js = app.ready.wait(40), W.HWND(app.hwnd), app.shell.js
+        try:
+            check("opens maximized", up and wait(lambda: u.IsZoomed(h), 5))
+            check("theme, picked folders and last project moved along", js("document.documentElement.className") == "light"
+                  and app.picked_folders() == [str(b.projects / "skipme")] and app.info()["last"] == {"project": "x", "sub": "y"}, app.info())
+            js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
+            r = W.RECT()
+            wait(lambda: not u.IsZoomed(h), 8)
+            time.sleep(0.5)
+            u.GetWindowRect(h, ctypes.byref(r))
+            check("restores to the old place", [r.left, r.top, r.right, r.bottom] == rect, str([r.left, r.top, r.right, r.bottom]))
+            js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
+            check("maximizes again", wait(lambda: u.IsZoomed(h), 8))
+        finally:
+            js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+    try:
+        app = open_app()
+        now.append(app)
+        app.run(drive)
+        check("saved maximized with the old place", app._read("window.json") == {"rect": rect, "max": True}, str(app._read("window.json")))
+        check("a usual close is no fault", app.lost == "" and not (b.data / "app.log").exists(), app.lost)
+
+        app, other, t, noticed, said = open_app(), open_app(), [], [], []
+        now.append(app)
+
+        def die(app):
+            app.ready.wait(40)
+            app.scanner.start()
+            wait(lambda: app.scanner.proc and app.scanner.proc.poll() is None, 5)
+            app.shell.proc.kill()
+            t.append(time.time())
+        lost = app.window_lost
+        app.window_lost = lambda why: (noticed.append(time.time()), lost(why))
+        other.app_id = app.app_id
+
+        def box():  # stands in for the box "stopped working"
+            said.append((app.mutex, app.shell.proc.poll() is not None, app.scanner.proc.poll() is not None, other.first()))
+        app.say_lost = box
+        code = app.run(die)
+        took = noticed[0] - t[0] if noticed else 99
+        check("the app notices at once when its window's program dies, and ends", code == 0 and took < 4, f"code {code}, {took:.1f} s")
+        check("the box comes once, when everything has ended and a new start gets the lock", said == [(None, True, True, True)], said)
+        if other.mutex:
+            fw._k.CloseHandle(other.mutex)
+        check("the reason is in the log", "the window is gone" in (b.data / "app.log").read_text())
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
+def folder_window_goes():
+    """An open folder window is cancelled when the app closes. Two empty windows far off the screen stand in for both."""
+    make = u.CreateWindowExW
+    make.restype, make.argtypes = W.HWND, [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD] + [ctypes.c_int] * 4 + [W.HWND, W.HMENU, W.HINSTANCE, W.LPVOID]
+    new = lambda owner: make(0x08000080, "Static", "", 0x90000000, -32000, -32000, 5, 5, owner, None, None, None)  # popup, never active, no button
+    m, own = W.MSG(), new(None)
+    try:
+        check("no folder window, nothing to close", folderdialog.close(own) is False and folderdialog.close(0) is False)
+        box = new(own)
+        check("an open folder window is cancelled", folderdialog.close(own) is True
+              and u.PeekMessageW(ctypes.byref(m), W.HWND(box), 0x0111, 0x0111, 1) == 1 and (m.hWnd, m.wParam) == (box, 2), (m.hWnd, m.wParam))
+    finally:
+        u.DestroyWindow(W.HWND(own))  # and with it the one it owns
+
+
+def closing():
+    """Closed from outside or by a sign-out while something is on its way."""
+    b = Bench()
+    b.scan()
+    now = []
+    folder_window_goes()
+    listed = [10]
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+    log = lambda: (b.data / "app.log").read_text("utf-8") if (b.data / "app.log").exists() else ""
+
+    def once(then):
+        app, took = fw.App(b.settings, b.data, hidden=True), []
+        now.append(app)
+        ask = app.on_close
+
+        def timed():
+            t = time.monotonic()
+            yes = ask()
+            took.append(time.monotonic() - t)
+            return yes
+        app.on_close = timed
+
+        def drive(app):
+            try:
+                check("window opens", app.ready.wait(40) and wait(lambda: app.shell.js("document.querySelectorAll('#rows>*').length") == listed[0], 15))
+                then(app, app.shell.js)
+            except Exception as e:
+                check("the check itself", False, repr(e))
+            finally:
+                shut(app)
+        code = app.run(drive)
+        return app, code == 0 and app.lost == "", took
+
+    def stored():
+        lib = b.lib()
+        try:
+            return {c["name"]: c["n"] for c in lib.collections()}
+        finally:
+            lib.close()
+
+    def slow(app, name, seconds):
+        fn = getattr(app.lib, name)
+
+        def late(*a):
+            time.sleep(seconds)
+            return fn(*a)
+        setattr(app.lib, name, late)
+    try:
+        def new(app, js):
+            slow(app, "coll_new", 0.6)
+            js("(()=>{const r=[...document.querySelectorAll('#rows>*')];r[0].querySelector('.ck').click();r[1].querySelector('.ck').click();"
+               "[...document.querySelectorAll('#many button')].find(b=>b.textContent.startsWith('Add to')||b.title.startsWith('Add to')).click()})();1")
+            js("[...document.querySelectorAll('.menu:not(.leaving) .item')].find(b=>b.textContent.startsWith('New')).click();1")
+            check("asks for a name", wait(lambda: js("!!document.querySelector('.dialog input')"), 5))
+            js("document.querySelector('.dialog input').value='Late';[...document.querySelectorAll('.dialog button')].find(b=>b.textContent==='Create').click();1")
+            time.sleep(0.2)
+            check("not there yet", "Late" not in [c["name"] for c in app.lib.collections()])
+        app, ok, took = once(new)
+        check("closed while a new collection is on its way: it is there, with its files", ok and stored().get("Late") == 2, stored())
+        check("the page was asked once, nothing in the log", len(took) == 1 and took[0] < 2 and log() == "", f"{took} {log()}")
+
+        def order(app, js):
+            calls, real = [], app.lib.star
+            app.lib.star = lambda ids, on: (time.sleep(0.3 if on else 0), calls.append(on), real(ids, on))[2]
+            i = js("(()=>{const r=document.querySelector('#rows>*');r.click();return 1})()")
+            first = app.lib.find({})["rows"][0]["id"]
+            js(f"for(const on of [true,false,true,false])window.pywebview.api.star([{first}],on);{i}")
+            check("stars are saved in the order they were clicked", wait(lambda: len(calls) == 4, 8) and calls == [True, False, True, False], calls)
+            js(f"window.pywebview.api.star([{first}],true).catch(()=>0);1")
+            app.signing_out()
+        app, ok, took = once(order)
+        lib = b.lib()
+        check("closed right after a star: it is kept", ok and len(lib.find({"coll": "stars"})["rows"]) == 1, lib.find({"coll": "stars"}))
+        lib.close()
+
+        app, ok, took = once(lambda app, js: js("window.FOLEY_flush=()=>{throw new Error('made up')};1"))
+        check("an error in the page does not hold the window", ok and len(took) == 1 and took[0] < 2 and "did not hand over" in log(), f"{took} {log()}")
+        app, ok, took = once(lambda app, js: js("window.FOLEY_flush=()=>new Promise(()=>0);1"))
+        check("a page that does not answer holds it for two seconds", ok and len(took) == 1 and 1.9 < took[0] < 3, took)
+
+        big = b.sounds / "big.wav"
+        tone(big, 0.2)
+        with open(big, "ab") as f:
+            f.truncate(700_000_000)
+        b.scan()
+        listed[0] = 11
+        for how in ("closed", "signed out"):
+            def copying(app, js):
+                r = app.lib.find({"text": "big"})["rows"]
+                plan = app.sender.plan(app.cfg, [r[0]["id"]], str(b.projects / "Game Two"), how)
+                read, app.t = open, 0
+                js(f"window.pywebview.api.send({json.dumps(plan['token'])}).catch(()=>0);1")
+                check("a copy is running", wait(lambda: app.sender.busy["on"] and app.sender.busy["done"] > 0, 8), app.sender.busy)
+                if how == "signed out":
+                    t = time.monotonic()
+                    app.signing_out()
+                    app.t = time.monotonic() - t
+                    check("a sign-out stops it in time", not app.sender.busy["on"] and app.t < 3, app.t)
+            app, ok, took = once(copying)
+            left = [p.name for p in (b.projects / "Game Two" / how).rglob("*")]
+            check(f"{how} during a copy: it stops, no half file stays", ok and took[-1] < 2 and left == [], f"{took} {left}")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
+if __name__ == "__main__":
+    sys.exit({"place": place, "closing": closing}[sys.argv[1]]() if len(sys.argv) > 1 else main())
