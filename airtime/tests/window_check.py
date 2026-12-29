@@ -235,10 +235,11 @@ def main():
                 ['app_view',["myths","all","all","views"]],['app_view',["all","all","all"]],['app_view',["all","all","all","x"]],['save_table',["../x","a"]],['save_table',["a",""]],['app_load',[1]],['open_post',["https://example.com","tiktok"]],
                 ['win_theme',["blue"]],['win_theme',[]],['win_motion',["yes"]],['win_fullscreen',[1]],['app_unsaved',["yes"]],['app_unsaved',[]],
                 ['win_drag',["s"]],['win_drag',[]],['win_state',[0]],['win_close',["x"]],['win_frame',[1,2]],['win_frame',["9",9,true]],['win_frame',[NaN,9,true]],['show_file',["../../x"]],['show_file',[{x:1}]],['decide_cancel',[null]],
-                ['app_info',['a);alert(1']]]) window.pywebview.api[n](...a).catch(()=>window.no++);1""" % DRAFT)
-            check("odd messages refused, each one answered", wait(lambda: sh.refused == n + 27 and js("window.no") == 27, 6), f"{sh.refused - n} and {js('window.no')} of 27")
+                ['app_info',['a);alert(1']],['drag_why',["../../x"]],['drag_why',[]],['win_dragout',["x"]],['win_dragout',[[]]],['win_dragout',[[5]]],['win_dragout',[Array(51).fill("x")]],
+                ['win_keep',["screen","home"]],['win_keep',["other","today"]],['win_keep',["calendar",7]],['win_size',[160]],['win_size',["100"]],['win_edit',["insertText"]],['win_word',["a b/","add"]]]) window.pywebview.api[n](...a).catch(()=>window.no++);1""" % DRAFT)
+            check("odd messages refused, each one answered", wait(lambda: sh.refused == n + 40 and js("window.no") == 40, 6), f"{sh.refused - n} and {js('window.no')} of 40")
             there = js("Object.keys(window.pywebview.api).sort().join()")
-            check("only the named messages are there", there == ",".join(sorted(x for x in dir(Api) if not x.startswith("_"))) and not {"post", "resume", "app_theme", "close_seen"} & set(there.split(",")), there)
+            check("only the named messages are there", there == ",".join(sorted({*(x for x in dir(Api) if not x.startswith("_")), *sh.more.names})) and not {"post", "resume", "app_theme", "close_seen"} & set(there.split(",")), there)
             check("no way to the program from the page", js("[typeof require,typeof process,typeof module,typeof window.chrome?.webview].join()") == "undefined,undefined,undefined,undefined")
             check("no text runs as a program in the page", js("(()=>{try{return new Function('return 1')()}catch(e){return e.name}})()") == "EvalError")
             took = []
@@ -288,13 +289,15 @@ def main():
             out = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=40, creationflags=0x08000000)
             check("a second one shows the first and ends", out.stdout.strip() == "0" and wait(lambda: sh.brought == 1, 5), out.stderr)
             wait(lambda: js("!reading") is True, 40)
+            tab("results")
+            wait(lambda: sh.left()["screen"] == "results", 5)
             js("window.old=1")
             sh.redraw()
-            check("the page can be drawn anew", wait(lambda: js("window.old===undefined") is True and text("h1") == "Today", 40))
+            check("the page can be drawn anew, on the screen it showed", wait(lambda: js("window.old===undefined") is True and text("h1") == "Results", 40))
             js("window.old=1")
             wait(lambda: js("!reading") is True, 40)
             check("the page's process is ended", end_page(sh) == 1 and wait(lambda: not sh.here.is_set(), 10))
-            check("page comes back after a crash", wait(lambda: sh.here.is_set(), 30) and wait(lambda: js("window.old===undefined") is True and text("h1") == "Today", 40))
+            check("page comes back after a crash", wait(lambda: sh.here.is_set(), 30) and wait(lambda: js("window.old===undefined") is True and text("h1") == "Results", 40))
             tab("drafts")
             wait(lambda: js("reading===false&&!!S.d") is True, 40)
             check("video still loads then", wait(lambda: (js(f"({v}||{{}}).readyState") or 0) >= 1, 20), str(js("(document.querySelector('article')||{}).textContent"))[:300])

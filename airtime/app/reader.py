@@ -1,7 +1,8 @@
 """Helper process: reads the content project once, prints one JSON answer, ends. It cannot write, start or fetch anything.
 
     python -I -B reader.py <code folder> <data folder> load      everything the screens show
-    python -I -B reader.py <code folder> <data folder> thumbs    small covers, as {video id: base64 jpeg}"""
+    python -I -B reader.py <code folder> <data folder> thumbs    small covers, as {video id: base64 jpeg}
+    python -I -B reader.py <code folder> <data folder> leave <video id>    may its file be dragged out of the window?"""
 from __future__ import annotations
 
 import base64
@@ -222,6 +223,32 @@ def thumbs(root: Path) -> dict:
     return out
 
 
+def leave(code: Path, root: Path, vid: str) -> dict:
+    'Details left out.'
+    A = content.approvals(code)
+    why = lambda text: {"ok": False, "why": text}  # noqa: E731
+    if not A.valid_id(vid):
+        return why("This isn't a video of these brands.")
+    if A.no_post_reason(vid):
+        return why(f"The brand {A.ID_RE.fullmatch(vid).group(2)} is never posted, so its videos stay here.")
+    if A.never_post(vid):
+        return why("This video was given up and is never posted, so it stays here.")
+    try:
+        stamp = A.stamp(A.export_of(vid, str(root)))
+    except OSError:
+        return why("The file isn't there any more.")
+    log = look(root / "analytics" / "approvals.jsonl", "approvals.jsonl", "", ())
+    if log["state"] != "ok":
+        return why(f"It isn't certain that you approved this video: approvals.jsonl can't be relied on ({log['note']}).")
+    last = A.latest(str(root)).get(vid) or {}
+    if last.get("decision") != "approve":
+        return why({"changes": "You asked for changes on this video, so it stays here.", "reject": "You rejected this video, so it stays here."}
+                   .get(last.get("decision"), "You haven't approved this video yet, so it stays here."))
+    if last.get("artifact_stamp") != stamp:
+        return why("The file has changed since you approved it. Approve the new one first.")
+    return {"ok": True, "stamp": stamp}
+
+
 def main() -> int:
     code, root, what = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     answer, sys.stdout = sys.stdout, sys.stderr  # the project's code may print; the answer stays clean
@@ -231,7 +258,7 @@ def main() -> int:
     refused = guard.install(read=(code / "tools", root / "analytics", root / "exports", root / "renders" / "_thumbs",
                                   root / "saves" / "other", Path(__file__).parent,
                                   *(root.joinpath(*f) for f in more.READS)))
-    out = load(code, root) if what == "load" else {"thumbs": thumbs(root)}
+    out = load(code, root) if what == "load" else leave(code, root, sys.argv[4]) if what == "leave" else {"thumbs": thumbs(root)}
     out["refused"], out["took"] = refused, round(time.perf_counter() - t, 2)
     answer.buffer.write(json.dumps(clean(out), ensure_ascii=False, allow_nan=False).encode("utf-8"))
     answer.flush()

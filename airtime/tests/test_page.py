@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 sys.dont_write_bytecode = True
 import sandbox  # noqa: E402
+from app.suiteparts import Parts  # noqa: E402
 from app.window import Shell, build_page  # noqa: E402
 from test_core import DRAFT, Decisions  # noqa: E402
 
@@ -40,14 +41,18 @@ class Drafts(Decisions):
             self.assertEqual((v["status"], "approve" in v["may"]), ("ready", True), v["blockers"])
         self.start, self.calls, self.before, self.after = len(self.lines()), [], lambda name, args: None, lambda name, answer: answer
 
-    def page(self, steps, notes=None):
+    def page(self, steps, notes=None, left=None):
         """Runs the steps on the page. Every message goes through the window's own list of allowed ones."""
-        shell = Shell.__new__(Shell)
-        info = {"name": "Test", "version": "0", "host": "x.localhost", "test": True, "view": {"brand": "all", "platform": "all", "range": "all"}, "notes": notes or {}}
+        data = Path(sandbox.tempfile.mkdtemp(prefix="airtime-w-"))
+        self.addCleanup(sandbox.shutil.rmtree, data, True)
+        shell = Shell(data, hidden=True, content=self.root)
+        shell.bridge, parts = self.b, Parts(shell, None, "")
+        info = {"name": "Test", "version": "0", "host": "x.localhost", "test": True, "view": {"brand": "all", "platform": "all", "range": "all"}, "left": left or shell.left(), "notes": notes or {}}
         script = self.root / "page-test.js"
         script.write_text("\n;\n".join(re.findall(r"<script>(.*?)</script>", build_page("dark", info), re.S)), encoding="utf-8")
         answers = {"app_load": self.b.load, "decide_ask": self.b.prepare, "decide_do": self.b.commit, "decide_cancel": self.b.cancel, "app_thumbs": lambda: {"ok": True, "thumbs": {}},
-                   "app_view": lambda *a: {"ok": True}, "app_unsaved": lambda on: {"ok": True}, "app_note": lambda *a: {"ok": True}, "show_file": lambda v: {"ok": True}, "close_seen": lambda: {"ok": True}, "win_close": lambda: {"ok": True}, "win_state": lambda: {"max": False, "fullscreen": False, "hidden": False}, "win_frame": lambda *a: {"ok": True}}
+                   "app_view": lambda *a: {"ok": True}, "app_unsaved": lambda on: {"ok": True}, "app_note": lambda *a: {"ok": True}, "show_file": lambda v: {"ok": True}, "close_seen": lambda: {"ok": True}, "win_close": lambda: {"ok": True}, "win_state": lambda: {"max": False, "fullscreen": False, "hidden": False}, "win_frame": lambda *a: {"ok": True},
+                   "win_keep": parts.win_keep, "win_parts": parts.win_parts, "win_dragout": lambda ids: {"ok": True} if parts._files(ids) else {"ok": False, "why": "gone"}, "drag_why": lambda v: {"why": shell.no_drag.pop(v, "")}}
         p = subprocess.Popen(["node", str(HERE / "page.js"), str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=0x08000000)
         late = threading.Timer(150, p.kill)
         late.start()
@@ -72,7 +77,7 @@ class Drafts(Decisions):
                     self.fail(m["failed"])
                 if "name" in m:
                     name, args = m["name"], m["args"]
-                    self.assertTrue(shell.allowed(name, args), (name, args))
+                    self.assertTrue((parts if name in parts.names else shell).allowed(name, args), (name, args))
                     self.calls.append((name, *args))
                     self.before(name, args)
                     tell({"id": m["id"], "answer": self.after(name, answers[name](*args))})
@@ -384,6 +389,65 @@ class Drafts(Decisions):
         self.assertEqual(self.b.video(B)["mark"], mark, "deciding about one video doesn't change another")
         self.assertTrue(self.b.prepare(B, "approve", "", self.b.video(A)["mark"]).get("old"))
         self.assertEqual(self.saved(), [(A, "approve", self.stamp(A))])
+
+    def test_back_to_where_he_was(self):
+        """Alt Left and the mouse's side button: one place back each, as it was, and never out of a field, a dialog or Settings."""
+        got = self.page("""
+            const out = [], say = () => out.push([S.tab, cal.mode, S.brand, S.q, $('scroller').scrollTop, document.querySelector('#view h1').textContent]);
+            const back = (n) => key('ArrowLeft', n || body, { altKey: true }), body = document.body, side = (n = body) => n.fire('mouseup', { button: 3 });
+            await until(() => $('q') && document.querySelector('.drafts'), 'Drafts'); const first = S.pick;
+            go('calendar'); calMode('month'); S.brand = 'brand1'; draw(); $('q').value = 'o'; $('q').fire('input'); $('scroller').scrollTop = 120;
+            press(document.querySelector('.mday .dh')); await wait(50); say(); const day = String(cal.at);
+            $('scroller').scrollTop = 40; toDraft('2026-10-31_brand2_v05_fourth-video'); await wait(50); say();
+            const stopped = side().defaultPrevented; await wait(50); say(); const again = String(cal.at) === day;
+            $('q').focus(); back($('q')); await wait(20); say(); $('q').blur();
+            back(); await wait(50); say();
+            sheet('2026-10-31_brand2_v05_fourth-video'); await wait(20); const up = !!$('sheet'); back($('sheet')); await wait(400); const down = !$('sheet'); say();
+            sheet('2026-10-31_brand2_v05_fourth-video'); await wait(20); side($('sheet')); await wait(400); const down2 = !$('sheet'); say();
+            back(); await wait(50); say(); back(); await wait(50); say(); for (let i = 0; i < 3; i++) back(); await wait(50); say();
+            return { out, up, down, down2, stopped, again, pick: S.pick === first, left: trail.length };""")
+        month, day, there, start = ["calendar", "month", "brand1", "o", 120, "Calendar"], ["calendar", "day", "brand1", "o", 40, "Calendar"], ["drafts", "day", "all", "", 0, "Drafts"], ["drafts", "week", "all", "", 0, "Drafts"]
+        self.assertEqual(got["out"], [day[:4] + [120, "Calendar"], there, day, day, month, month, month, start, ["today", "week", "all", "", 0, "Today"], ["today", "week", "all", "", 0, "Today"]])
+        self.assertEqual([got[k] for k in ("up", "down", "down2", "stopped", "again", "left")], [True] * 5 + [0])
+
+    def test_opens_on_the_kept_screen(self):
+        got = self.page("""go('results'); await wait(400); return { h: before, tab: S.tab };""".replace("before", "document.querySelector('#view h1').textContent"), left={"screen": "calendar", "calendar": "month"})
+        self.assertEqual(got["tab"], "results")
+        kept = [c[1:] for c in self.calls if c[0] == "win_keep"]
+        self.assertIn(("screen", "results"), kept)
+        script = (self.root / "page-test.js").read_text(encoding="utf-8")
+        self.assertIn('"left": {"screen": "calendar", "calendar": "month"}', script)
+
+    def test_dragging_a_video_out(self):
+        """The page only names the video; the reason comes from Python. A drag is no click on the picture."""
+        got = self.page("""
+            toDraft('%s'); await wait(50); const h1 = document.querySelector('.dragout'), pic = document.querySelector('.drafts video'), out = [];
+            out.push([h1.draggable, pic.draggable, h1.getAttribute('aria-disabled'), h1.getAttribute('title')]);
+            const e = pic.fire('dragstart'); pic.fire('click'); out.push([e.defaultPrevented, pic.paused]);
+            await until(() => /changed since you approved/.test(toasts()), 'the reason');
+            pic.fire('pointerdown'); pic.fire('click'); out.push([pic.paused]);
+            press(h1); out.push([/Only a video you approved can be dragged out/.test(toasts())]);
+            press(document.querySelector('[data-act="approve"]')); await yes(); await until(() => (video('%s').decision || {}).artifact_stamp === video('%s').export_stamp, 'approved');
+            toDraft('%s'); draw(); await wait(50); const b = document.querySelector('.dragout'); out.push([b.getAttribute('aria-disabled'), /A copy goes there/.test(b.getAttribute('title'))]);
+            const n = toasts().length; b.fire('dragstart'); await wait(1500); out.push([!/no longer|stays here|dragged out\\./.test(toasts().slice(n))]);
+            return out;""" % ((DRAFT,) * 4))
+        self.assertEqual(got[0][:3], [True, True, "true"])
+        self.assertIn("Only a video you approved", got[0][3])
+        self.assertEqual(got[1:], [[True, True], [False], [True], [None, True], [True]])
+        self.assertEqual([c for c in self.calls if c[0] == "win_dragout"], [("win_dragout", [DRAFT])] * 2)
+        self.assertEqual([c for c in self.calls if c[0] == "drag_why"], [("drag_why", DRAFT)])
+
+    def test_the_keys_of_the_kit(self):
+        got = self.page("""
+            const body = document.body, out = []; key('/', body); out.push(document.activeElement === $('q')); $('q').blur();
+            key('f', body, { ctrlKey: true }); out.push(document.activeElement === $('q')); $('q').blur();
+            key(',', body, { ctrlKey: true }); await wait(50); out.push(Suite.busy()); Suite.settings(false); await wait(400);
+            key('?', body); await wait(50); const t = $('keys').textContent; out.push(['Ctrl F', 'Alt Left', 'Ctrl ,', 'Ctrl 0', 'side button', 'dragged', 'Drag'].filter((x) => !t.includes(x)));
+            out.push(document.querySelectorAll('.dlg, .dialog').length <= 1, document.querySelector('.decide textarea').getAttribute('spellcheck'));
+            return out;""")
+        self.assertEqual(got[:3], [True, True, True])
+        self.assertEqual(got[3], ["dragged"])
+        self.assertEqual(got[4:], [True, "true"])
 
 
 if __name__ == "__main__":

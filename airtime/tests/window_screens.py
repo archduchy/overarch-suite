@@ -30,6 +30,19 @@ KEY = """(()=>{const k=%s,ctrlKey=%s,e=document.activeElement||document.body,o={
 
 COPY = "window.took=[];document.execCommand=(c,...x)=>{const a=document.activeElement;if(c!=='copy')return Document.prototype.execCommand.call(document,c,...x);took.push(getSelection().toString()||a.value||'');return true};1"
 
+# every screen and every part of it, with everything folded out: what runs out sideways, what fails to draw
+FITS = """(()=>{const out=[],sc=$('scroller'),nav=document.querySelector('.top').getBoundingClientRect();
+              const over=()=>{const l=[];if(sc.scrollWidth>sc.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1)l.push('page '+sc.scrollWidth+'>'+sc.clientWidth);
+                for(const c of document.querySelectorAll('#view .card, #view .notice, #view .kpis > *')){const r=c.getBoundingClientRect(),p=sc.getBoundingClientRect();if(r.width&&(r.right>p.right+1||r.left<p.left-1))l.push('outside: '+(c.querySelector('h3')||c).textContent.slice(0,30));
+                  if(c.matches('.card')&&c.scrollWidth>c.clientWidth+1&&getComputedStyle(c).overflowX!=='auto')l.push('runs out: '+(c.querySelector('h3')||c).textContent.slice(0,30)+' '+c.scrollWidth+'>'+c.clientWidth)}
+                if(/undefined|NaN|\\[object|could not be drawn/.test($('view').textContent))l.push('odd text: '+$('view').textContent.match(/.{0,40}(undefined|NaN|\\[object|could not be drawn).{0,40}/)[0]);return l};
+              for(const [t] of TABS){go(t);document.querySelectorAll('#view details').forEach(d=>d.open=true);out.push(...over().map(x=>t+': '+x));
+                const n=document.querySelectorAll(PARTS).length;
+                for(let i=0;i<n;i++){const b=document.querySelectorAll(PARTS)[i];if(!b)break;const name=b.textContent;b.click();document.querySelectorAll('#view details').forEach(d=>d.open=true);out.push(...over().map(x=>t+'/'+name+': '+x))}}
+              const last=[...document.querySelectorAll('.tabs button')].pop().getBoundingClientRect(),right=document.querySelector('.tright').getBoundingClientRect();
+              if(last.right>right.left+1&&last.bottom>right.top+1&&last.top<right.bottom-1)out.push('tabs under the search: '+last.right+'>'+right.left);if(right.right>innerWidth)out.push('buttons cut off');
+              return JSON.stringify([...new Set(out)])})()""".replace("PARTS", "'.titlerow .seg:not([aria-label=Brand]):not([aria-label=Platform]) button'")
+
 
 def main():
     root = sandbox.make(real_video=DRAFT)
@@ -94,26 +107,15 @@ def main():
             key("Escape")
             key("Escape")
             check("Esc empties it, then leaves it", js("$('q').value") == "" and js("document.activeElement.id") != "q")
-            # every screen and every part at four widths: nothing runs out sideways, nothing fails to draw
+            # every screen and every part at four widths
             q = W.RECT()
             u.GetWindowRect(W.HWND(sh.hwnd), ctypes.byref(q))
             k = js("innerWidth") / (q.right - q.left)
-            code = """(()=>{const out=[],sc=$('scroller'),nav=document.querySelector('.top').getBoundingClientRect();
-              const over=()=>{const l=[];if(sc.scrollWidth>sc.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1)l.push('page '+sc.scrollWidth+'>'+sc.clientWidth);
-                for(const c of document.querySelectorAll('#view .card, #view .notice, #view .kpis > *')){const r=c.getBoundingClientRect(),p=sc.getBoundingClientRect();if(r.width&&(r.right>p.right+1||r.left<p.left-1))l.push('outside: '+(c.querySelector('h3')||c).textContent.slice(0,30));
-                  if(c.matches('.card')&&c.scrollWidth>c.clientWidth+1&&getComputedStyle(c).overflowX!=='auto')l.push('runs out: '+(c.querySelector('h3')||c).textContent.slice(0,30)+' '+c.scrollWidth+'>'+c.clientWidth)}
-                if(/undefined|NaN|\\[object|could not be drawn/.test($('view').textContent))l.push('odd text: '+$('view').textContent.match(/.{0,40}(undefined|NaN|\\[object|could not be drawn).{0,40}/)[0]);return l};
-              for(const [t] of TABS){go(t);document.querySelectorAll('#view details').forEach(d=>d.open=true);out.push(...over().map(x=>t+': '+x));
-                const n=document.querySelectorAll(PARTS).length;
-                for(let i=0;i<n;i++){const b=document.querySelectorAll(PARTS)[i];if(!b)break;const name=b.textContent;b.click();document.querySelectorAll('#view details').forEach(d=>d.open=true);out.push(...over().map(x=>t+'/'+name+': '+x))}}
-              const last=[...document.querySelectorAll('.tabs button')].pop().getBoundingClientRect(),right=document.querySelector('.tright').getBoundingClientRect();
-              if(last.right>right.left+1&&last.bottom>right.top+1&&last.top<right.bottom-1)out.push('tabs under the search: '+last.right+'>'+right.left);if(right.right>innerWidth)out.push('buttons cut off');
-              return JSON.stringify([...new Set(out)])})()""".replace("PARTS", "'.titlerow .seg:not([aria-label=Brand]):not([aria-label=Platform]) button'")
             for wide in (1360, 1000, 900, 800):
                 u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, round(wide / k), q.bottom - q.top, 0x0016)
                 wait(lambda: abs(js("innerWidth") - wide) < 10, 8)
                 time.sleep(0.6)
-                got = json.loads(js(code))
+                got = json.loads(js(FITS))
                 check(f"every screen fits at {wide}", not got, "\n      ".join(got[:20]))
             u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, q.right - q.left, q.bottom - q.top, 0x0016)
             wait(lambda: js("innerWidth") > 1200, 8)
@@ -144,7 +146,7 @@ def main():
                 u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, round(wide / k), q.bottom - q.top, 0x0016)
                 wait(lambda: abs(js("innerWidth") - wide) < 10, 8)
                 time.sleep(0.6)
-                got = json.loads(js(code))
+                got = json.loads(js(FITS))
                 check(f"every screen fits at {wide} with posts planned", not got, "\n      ".join(got[:20]))
             u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, q.right - q.left, q.bottom - q.top, 0x0016)
             js("S.d=window.kept;S.brand='all';go('today');1")

@@ -30,7 +30,7 @@ function calendarView() {
   if (!cal.at) cal.at = newest && weekOf(newest) < weekOf(today) ? newest : today; // opens on the last week that has something
   const { mode } = cal, week = mode === 'week', month = mode === 'month', from = month ? new Date(cal.at.getFullYear(), cal.at.getMonth(), 1) : week ? weekOf(cal.at) : dayOf(cal.at), to = calStep(from, 1);
   const here = all.filter((e) => e.at >= from && e.at < to);
-  const move = (n) => { cal.at = calStep(month ? cal.at : from, n); draw(); }, set = (d, mode) => { if (mode) redrawn(() => { cal.at = d; cal.mode = mode; }); else { cal.at = d; draw(); } };
+  const move = (n) => { cal.at = calStep(month ? cal.at : from, n); draw(); }, set = (d, mode) => { if (mode) { trailAdd(hereNow()); redrawn(() => { cal.at = d; cal.mode = mode; }); } else { cal.at = d; draw(); } };
   const span = month ? from.toLocaleDateString(EN, { month: 'long', year: 'numeric' }) : week ? `${shortDay(from)} to ${shortDay(addDays(from, 6))}` : dayName(from, true);
   const later = all.filter((e) => e.at >= today).length;
   const bar = title('Calendar', h('span.count', null, span + ' · ' + plural(here.length, 'video')),

@@ -17,7 +17,7 @@ function player(v) {
   const rate = h('span.time.rate', { 'aria-live': 'polite', title: 'Speed: < slower, > faster', hidden: true });
   const show = () => { const p = el.duration ? el.currentTime / el.duration : 0; if (el.duration) seek.max = el.duration; if (!seek.matches(':active')) seek.value = el.currentTime; seek.style.setProperty('--p', (el.duration ? seek.value / el.duration : p) * 100 + '%'); seek.setAttribute('aria-valuetext', t(el.currentTime) + ' of ' + t(el.duration)); time.textContent = t(el.currentTime) + ' / ' + t(el.duration); };
   const flip = () => { if (el.paused) el.play().catch(() => {}); else el.pause(); };
-  go.onclick = flip; el.onclick = flip;
+  go.onclick = flip; el.onclick = () => { if (el.dataset.held) delete el.dataset.held; else flip(); }; // the press that began a drag is no click
   mute.onclick = (e) => { if (!e.isTrusted && !INFO.test) return; el.muted = !el.muted; };
   el.onvolumechange = () => { const x = el.muted ? 'Turn the sound on' : 'Turn the sound off'; mute.replaceChildren(icon(el.muted ? 'mute' : 'sound')); mute.title = x; mute.setAttribute('aria-label', x); };
   el.onplay = el.onpause = () => { go.replaceChildren(icon(el.paused ? 'play' : 'pause', true)); go.setAttribute('aria-label', el.paused ? 'Play' : 'Pause'); };
@@ -27,10 +27,30 @@ function player(v) {
   seek.oninput = () => { if (el.duration) el.currentTime = +seek.value; show(); };
   seek.onkeydown = (e) => { const s = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }[e.key]; if (s && el.duration) { e.preventDefault(); e.stopPropagation(); el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + s)); show(); } };
   el.onerror = () => { box.replaceChildren(h('div.none', null, 'This video can\u2019t be played here. "Show the file" opens its folder.')); };
-  box.append(el);
+  box.append(el); dragOut(el, v); el.onpointerdown = () => { delete el.dataset.held; };
   return h('div', null, box, h('div.pbar', null, go, seek, time, rate, mute),
-    h('div.acts', null, h('button.btn.small', { onclick: () => showFile(v) }, 'Show the file'),
+    h('div.acts', null, h('button.btn.small', { onclick: () => showFile(v) }, 'Show the file'), dragButton(v),
       v.cover ? h('button.btn.small', { onclick: (e) => { const on = box.querySelector('img'); if (on) { on.remove(); e.target.textContent = 'Show the cover'; } else { el.pause(); box.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' })); e.target.textContent = 'Show the video'; } } }, 'Show the cover') : null));
+}
+
+// Dragging the finished video into a folder or an upload page. Python looks up the approval anew at every drag and hands over a copy;
+// what the page thinks only decides how the button looks
+const dragNo = (v) => (v.never_post ? `The brand ${v.brand} is never posted, so its videos stay here.` : !approvedNow(v) ? 'Only a video you approved can be dragged out, and only while its file is still the same.' : '');
+const DRAG_HOW = 'Hold the mouse button down on this and drag it into a folder or an upload page. A copy goes there. This app posts nothing.';
+function dragOut(n, v) {
+  n.draggable = true;
+  n.addEventListener('dragstart', async (e) => {
+    e.preventDefault(); n.dataset.held = '1'; previewOff(); tipOff();
+    const slow = setTimeout(() => Suite.toast('Looking up your approval. Keep the button down\u2026', { ms: 1500 }), 700);
+    const r = await Suite.callLong('win_dragout', [v.id]); clearTimeout(slow);
+    if (r && (r.ok || r.why === 'busy')) return;
+    if (r && r.why !== 'gone') { Suite.toast('You let go before the file was ready. Keep the button down until it hangs on the pointer.', { kind: 'warn' }); return; }
+    const a = await call('drag_why', v.id); Suite.toast((a && a.why) || 'This video can\u2019t be dragged out.', { kind: 'warn' });
+  });
+}
+function dragButton(v) {
+  const no = dragNo(v), b = h('button.btn.small.dragout', { 'aria-disabled': no ? 'true' : null, title: no || DRAG_HOW, onclick: () => Suite.toast(no || DRAG_HOW, no ? { kind: 'warn' } : {}) }, 'Drag it out');
+  dragOut(b, v); return b;
 }
 
 async function showFile(v) { const r = await call('show_file', v.id); if (!r || !r.ok) Suite.toast('The file isn\u2019t there.', { kind: 'error' }); }
@@ -150,7 +170,7 @@ function sheet(id) {
     v.status === 'posted' && v.may.length ? h('p.note', null, undecided(v) ? 'It isn\u2019t on every platform yet, and you haven\u2019t decided on the rest. ' : 'Your last decision still counts for ' + openOn(v).join(' and ') + '. ', h('button.link', { onclick: () => { if (!undecided(v)) S.done[v.id] = true; toDrafts(); } }, undecided(v) ? 'Decide in Drafts' : 'Change it in Drafts')) : null));
   if (shown) { stopIn(shown.el); fill(shown.body, body); shown.body.scrollTop = 0; } else {
     const d = shown = panel('sheet', { title: v.title, wide: true, body });
-    d.el.addEventListener('keydown', sheetKey); d.done.then(() => { if (shown === d) shown = null; });
+    d.el.addEventListener('keydown', sheetKey); d.veil.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); sheetClose(); } }); d.done.then(() => { if (shown === d) shown = null; });
   }
   const d = shown, head = d.el.querySelector('.chead h3');
   d.el.dataset.id = id; d.el.setAttribute('aria-label', v.title); head.textContent = v.title;

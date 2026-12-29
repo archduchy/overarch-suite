@@ -58,10 +58,11 @@ class El extends Node {
     super(); this.nodeType = 1; this.tagName = tag.toUpperCase(); this.a = {}; this.on = {}; this.hidden = false; this.open = false; this.value = ''; this.scrollTop = 0; this.paused = true;
     Object.assign(this, { clientWidth: 1200, offsetWidth: 80, offsetHeight: 20, offsetLeft: 0, offsetTop: 0 });
     this.style = { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' };
-    this.dataset = new Proxy({}, { get: (_, k) => this.a['data-' + String(k)], set: (_, k, v) => { this.a['data-' + k] = String(v); return true; } });
+    this.dataset = new Proxy({}, { get: (_, k) => this.a['data-' + String(k)], set: (_, k, v) => { this.a['data-' + k] = String(v); return true; }, deleteProperty: (_, k) => delete this.a['data-' + k] });
     const list = () => (this.a.class || '').split(/\s+/).filter(Boolean), put = (l) => { this.a.class = l.join(' '); };
     this.classList = { contains: (c) => list().includes(c), add: (...c) => put([...new Set([...list(), ...c])]), remove: (...c) => put(list().filter((x) => !c.includes(x))), toggle: (c, on = !list().includes(c)) => { put(list().filter((x) => x !== c).concat(on ? c : [])); } };
   }
+  get type() { return this.a.type ?? (this.tagName === 'INPUT' ? 'text' : ''); } set type(v) { this.a.type = v; }
   get id() { return this.a.id || ''; } set id(v) { this.a.id = v; }
   get className() { return this.a.class || ''; } set className(v) { this.a.class = v; }
   get disabled() { return 'disabled' in this.a; } set disabled(v) { if (v) this.a.disabled = ''; else delete this.a.disabled; }
@@ -80,6 +81,7 @@ class El extends Node {
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   focus() { document.activeElement = this; } blur() { document.activeElement = document.body; } select() {} setSelectionRange() {} scrollTo() {} scrollIntoView() {}
   getBoundingClientRect() { return { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; }
+  getClientRects() { return this.isConnected && !this.hidden ? [this.getBoundingClientRect()] : []; }
   play() { this.paused = false; return Promise.resolve(); } pause() { this.paused = true; } load() {}
 }
 const html = new El('html'), body = new El('body');
@@ -98,7 +100,7 @@ const send = (name, args) => new Promise((r) => { open.set(++count, r); say({ id
 const g = { document, Node, Element: El, Text, innerWidth: 1200, innerHeight: 800, console: { log: (...a) => say({ log: a.map(String).join(' ') }) }, setTimeout, clearTimeout, setInterval() {}, requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame() {}, queueMicrotask, performance,
   on: {}, addEventListener(k, f, o) { hear(g.on, k, f, o); }, removeEventListener(k, f, o) { drop(g.on, k, f, o); }, matchMedia: () => ({ matches: true, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), structuredClone, encodeURIComponent, MouseEvent: class {},
   ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} }, pywebview: { api: new Proxy({}, { get: (_, n) => (...a) => send(n, a) }) } };
-g.window = g; g.globalThis = g;
+g.window = g; g.globalThis = g; g.getSelection = () => ({ isCollapsed: true, rangeCount: 0, removeAllRanges() {}, toString: () => '' });
 // ---- what a test can do on the page
 g.wait = (ms) => new Promise((r) => setTimeout(r, ms));
 g.until = async (f, what, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await g.wait(15)) if (f()) return; throw new Error('waited in vain: ' + (what || f) + ', messages: ' + (document.querySelector('.toasts') || {}).textContent + ', question: ' + (document.getElementById('ask') || { textContent: 'none' }).textContent.slice(0, 200)); };

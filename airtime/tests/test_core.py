@@ -16,10 +16,11 @@ sys.dont_write_bytecode = True
 import sandbox  # noqa: E402
 from app import content, settings  # noqa: E402
 from app.bridge import Bridge  # noqa: E402
+from app.suiteparts import Parts  # noqa: E402
 from app.window import Shell, build_page  # noqa: E402
 
 DRAFT = "2026-10-31_brand2_v05_fourth-video"
-KIT_SYNC = r"D:\claude\claude app\kit\sync.py"
+KIT_SYNC = os.environ.get("KIT_SYNC", r"D:\claude\claude app\kit\sync.py")  # another one: a kit that isn't live yet
 OTHER = "2026-11-30_myths_v01_fifth-video"
 REAL_GATE = {n: hashlib.sha256((sandbox.REAL / "analytics" / n).read_bytes()).hexdigest() for n in sandbox.GATE}
 
@@ -617,12 +618,12 @@ class Window(unittest.TestCase):
 
     def test_messages(self):
         s = Shell.__new__(Shell)
-        for name, args in (("app_load", []), ("win_theme", ["dark"]), ("win_motion", [True]), ("win_fullscreen", []), ("win_state", []), ("win_frame", [1360, 880, False]), ("open_post", [DRAFT, "tiktok"]), ("show_file", [DRAFT]),
+        for name, args in (("app_load", []), ("win_theme", ["dark"]), ("win_motion", [True]), ("win_fullscreen", []), ("win_state", []), ("win_frame", [1360, 880, False]), ("open_post", [DRAFT, "tiktok"]), ("show_file", [DRAFT]), ("drag_why", [DRAFT]),
                            ("decide_ask", [DRAFT, "approve", "", "0af" + "1" * 13]), ("decide_ask", [DRAFT, "changes", "x" * 2000, "a" * 16]),
                            ("decide_do", ["a" * 32]), ("decide_cancel", []), ("win_drag", ["move"]), ("app_unsaved", [True]), ("app_unsaved", [False]), ("app_note", [DRAFT, "x" * 2000]), ("app_note", [DRAFT, ""])):
             self.assertTrue(s.allowed(name, args), name)
         for name, args in (("app_load", [1]), ("app_load", None), ("open_post", ["https://x.y", "tiktok"]), ("open_post", [DRAFT, "x"]),
-                           ("show_file", ["../../x"]), ("show_file", [DRAFT + "\n"]), ("decide_ask", [DRAFT, "post", "", "a" * 16]),
+                           ("show_file", ["../../x"]), ("drag_why", ["../../x"]), ("drag_why", []), ("show_file", [DRAFT + "\n"]), ("decide_ask", [DRAFT, "post", "", "a" * 16]),
                            ("decide_ask", [DRAFT, "approve", ""]), ("decide_ask", [DRAFT, "approve", 1, "a" * 16]), ("decide_ask", [DRAFT, "approve", "", "x" * 16]),
                            ("decide_ask", [DRAFT, "changes", "x" * 2001, "a" * 16]),
                            ("decide_do", [""]), ("decide_do", [{}]), ("app_theme", ["dark"]), ("win_theme", ["blue"]), ("win_theme", []), ("win_theme", [["dark"]]), ("win_motion", [1]),
@@ -694,6 +695,89 @@ class Window(unittest.TestCase):
             self.assertFalse(s.bridge.own_click())
         finally:
             sandbox.shutil.rmtree(d, ignore_errors=True)
+
+
+class Dragging(Decisions):
+    """Which videos may be dragged out of the window. Asked the way the kit asks (Parts._files), on a temporary copy."""
+
+    def setUp(self):
+        super().setUp()
+        self.dir = Path(sandbox.tempfile.mkdtemp(prefix="airtime-w-"))
+        self.addCleanup(sandbox.shutil.rmtree, self.dir, True)
+        self.addCleanup(self.back)
+        self.s = Shell(self.dir, hidden=True, content=self.root)
+        self.s.bridge.load()
+        self.parts = Parts(self.s, None, "")
+        self.file = self.root / "exports" / f"{DRAFT}.mp4"
+
+    def drag(self, vid):
+        """The file that would be handed over, or why none is."""
+        self.assertTrue(self.parts.allowed("win_dragout", [[vid]]))
+        got = self.parts._files([vid])
+        return Path(got[0]) if got else self.s.no_drag.pop(vid, "")
+
+    def test_only_with_his_own_approval_of_this_file(self):
+        before = tree(self.root)
+        self.assertIn("The file has changed since you approved it", self.drag(DRAFT))  # it was approved before it was made again
+        self.assertEqual(tree(self.root), before, "asking writes nothing")
+        self.assertTrue(self.ask(DRAFT, "approve")["ok"])
+        self.assertEqual(self.drag(DRAFT), self.file.resolve(), "a new look, not what was read before")
+        st = self.file.stat()
+        self.addCleanup(os.utime, self.file, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.utime(self.file, (st.st_atime, st.st_mtime + 5))
+        self.assertIn("The file has changed since you approved it", self.drag(DRAFT))
+        os.utime(self.file, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.b.load()
+        for decision, why in (("reset", "You haven't approved"), ("changes", "You asked for changes"), ("reject", "You rejected")):
+            self.assertTrue(self.ask(DRAFT, decision, "x")["ok"], decision)
+            self.b.load()
+            self.assertIn(why, self.drag(DRAFT))
+
+    def test_an_approval_with_music_is_not_one_without(self):
+        log = self.root / "analytics" / "approvals.jsonl"
+        log.write_text("".join(x + "\n" for x in self.lines() if DRAFT not in x), encoding="utf-8")
+        with open(self.root / "analytics" / "music-approvals.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"video_id": DRAFT, "decision": "approve", "at": "2026-12-01T10:00:00+01:00", "artifact_stamp": self.b.video(DRAFT)["export_stamp"]}) + "\n")
+        self.assertIn("You haven't approved this video yet", self.drag(DRAFT))
+
+    def test_never_posted(self):
+        with open(self.root / "analytics" / "approvals.jsonl", "a", encoding="utf-8") as f:  # even with a line that says so
+            f.write(json.dumps({"video_id": OTHER, "decision": "approve", "at": "2026-12-01T10:00:00+01:00", "artifact_stamp": self.b.video(OTHER)["export_stamp"]}) + "\n")
+        self.assertIn("The brand myths is never posted", self.drag(OTHER))
+
+    def test_in_doubt_it_stays(self):
+        self.assertTrue(self.ask(DRAFT, "approve")["ok"])
+        self.assertEqual(self.drag(DRAFT), self.file.resolve())
+        log = self.root / "analytics" / "approvals.jsonl"
+        whole = log.read_bytes()
+        log.write_bytes(whole + b'{"video_id": "' + DRAFT.encode() + b'", "decision": "rej\n')  # it may have been the one that takes it back
+        self.assertIn("It isn't certain", self.drag(DRAFT))
+        log.unlink()
+        self.assertIn("It isn't certain", self.drag(DRAFT))
+        log.write_bytes(whole)
+        keep = self.file.with_suffix(".away")
+        self.file.rename(keep)
+        self.addCleanup(lambda: keep.exists() and keep.rename(self.file))
+        self.assertIn("The file isn't there any more", self.drag(DRAFT))
+        keep.rename(self.file)
+        with mock.patch.object(self.s.bridge, "code", self.root / "nowhere"):
+            self.assertIn("It could not be checked", self.drag(DRAFT))
+        self.assertEqual(self.drag(DRAFT), self.file.resolve())
+        self.s.bridge.halt()
+        self.assertIn("It could not be checked", self.drag(DRAFT))
+
+    def test_ids_only(self):
+        self.assertTrue(self.ask(DRAFT, "approve")["ok"])
+        extra = self.root / "exports" / "2026-10-31_brand2_v99_made-up.mp4"  # it is there, but the app doesn't show it
+        extra.write_bytes(b"x")
+        self.addCleanup(extra.unlink)
+        for odd in (str(self.file), f"{DRAFT}.mp4", f"../exports/{DRAFT}", DRAFT + "\n", "2026-10-31_brand2_v98_nobody", extra.stem, "x"):
+            with mock.patch.object(self.s.bridge, "_run", side_effect=AssertionError("asked")):
+                self.assertFalse(self.parts._files([odd]), odd)
+        self.assertIsNone(self.parts._files([DRAFT, extra.stem]), "one that may not go stops the rest")
+        self.assertIn("not dragged out", (self.dir / "app.log").read_text(encoding="utf-8"))
+        for odd in ([], [DRAFT], [[]], [[1]], [[DRAFT], 1], [None]):
+            self.assertFalse(self.parts.allowed("win_dragout", odd), odd)
 
 
 class ZLast(unittest.TestCase):

@@ -29,6 +29,7 @@ LOG_CAP = 200_000
 VIDEO_ID = re.compile(r"\d{4}-\d{2}-\d{2}_[a-z]{1,20}_v\d{1,4}_[a-z0-9-]{1,80}")
 PLATFORMS = ("tiktok", "youtube", "instagram")
 BRANDS, RANGES = ("all", "brand1", "brand2"), ("7", "30", "90", "all")
+SCREENS = ("today", "calendar", "drafts", "results", "ideas", "goingon", "system")  # TABS in app.js
 METRICS = ("views", "watch", "pct", "like_rate", "share_rate", "follow_rate")  # what "What works" compares on, WK_METRICS in works.js
 TABLE_MAX = 400_000  # characters of a table to save
 ANSWER_S = 4  # an unsaved note holds the window this long for the page to put its question up, then it closes anyway
@@ -60,7 +61,8 @@ class LASTINPUT(ctypes.Structure):
 class Shell(suitewin.Window):
     """The app's window. data: its own folder (window place, theme, log, the window's profile). hidden: for the self-test,
     not to be seen, never active, no taskbar button. content: the content project's data, or a copy of it in tests."""
-    look_lock = threading.RLock()  # around settings.json
+    # the kit's parts this app uses (suiteparts.py). keep: what left.json may hold
+    parts = {"text": True, "size": True, "words": True, "drag": True, "keep": {"screen": SCREENS, "calendar": ("month", "week", "day")}}
     NOTES = "notes.json"  # {video id: typed text}: notes that are not saved yet
 
     def __init__(self, data: Path = ROOT / "data", hidden=False, content: Path = settings.CONTENT):
@@ -82,6 +84,7 @@ class Shell(suitewin.Window):
         self.here = threading.Event()   # and it is there now: loaded, not crashed
         self.unsaved = False            # a typed note is not saved: the page says so (noteKeep in drafts.js)
         self.note_lock = threading.Lock()  # around notes.json
+        self.no_drag: dict[str, str] = {}  # {video id: why its last drag was refused}
         self.notes_shut = False
 
     def own_click(self) -> bool:
@@ -92,7 +95,7 @@ class Shell(suitewin.Window):
 
     def info(self) -> dict:
         return {"name": settings.NAME, "version": settings.version(), "host": settings.MEDIA_HOST, "test": self.hidden,
-                "view": self.view(), "notes": self.notes()}
+                "view": self.view(), "left": self.left(), "notes": self.notes()}
 
     # ---- small files -------------------------------------------------------------------------------------------------
     def log(self, text: str) -> None:
@@ -145,16 +148,31 @@ class Shell(suitewin.Window):
             self.log(traceback.format_exc())
             return False
 
-    def look_save(self, **new) -> bool:
-        with self.look_lock:  # app_view rewrites the same file
-            return super().look_save(**new)
-
     def view(self) -> dict:
         """The brand, platform, range and measure chosen last time; what isn't one of ours falls back to everything."""
         v = self.kept(self.LOOK).get("view")
         v = v if isinstance(v, dict) else {}
         return {k: v[k] if v.get(k) in ok else ("all" if "all" in ok else ok[0])
                 for k, ok in (("brand", BRANDS), ("platform", ("all", *PLATFORMS)), ("range", RANGES), ("metric", METRICS))}
+
+    def left(self) -> dict:
+        'Details left out.'
+        v = self.kept("left.json")
+        return {k: v[k] if type(v.get(k)) is str and v[k] in ok else ok[0] if k == "screen" else "week" for k, ok in self.parts["keep"].items()}
+
+    # ---- a video dragged out of the window (the kit's "drag") -----------------------------------------------------------
+    def drag_folders(self) -> list:
+        return [self.content / "exports"]
+
+    def drag_file(self, vid: str):
+        'Details left out.'
+        if not VIDEO_ID.fullmatch(vid):
+            return None
+        got = self.bridge.may_leave(vid)
+        if got["ok"]:
+            return self.content / "exports" / f"{vid}.mp4"
+        self.no_drag = {vid: got["why"]}  # the last one only: the page asks at once
+        return None
 
     # ---- notes that are not saved yet ----------------------------------------------------------------------------------
     def notes(self) -> dict:
@@ -214,7 +232,7 @@ class Shell(suitewin.Window):
         if name == "save_table":
             return (len(args) == 2 and text and re.fullmatch(r"[a-z0-9-]{1,60}", args[0]) is not None
                     and 0 < len(args[1]) <= TABLE_MAX)
-        if name == "show_file":
+        if name in ("show_file", "drag_why"):
             return len(args) == 1 and video
         if name == "open_post":
             return len(args) == 2 and video and args[1] in PLATFORMS
@@ -388,7 +406,7 @@ class Api(suitewin.WinApi):
 
     def app_view(self, brand, platform, days, metric):
         w = self._win
-        with w.look_lock:  # look_save writes the theme into the same file
+        with suitewin._saving:  # the kit writes the theme, the text size and more into the same file
             try:
                 kept = w._read(w.LOOK)
             except OSError as e:  # the file stays as it is
@@ -425,6 +443,10 @@ class Api(suitewin.WinApi):
         if not self._win.hidden:
             subprocess.Popen(f'explorer.exe /select,"{p}"')
         return {"ok": True}
+
+    def drag_why(self, vid):
+        """Why this video was not dragged out just now."""
+        return {"why": self._win.no_drag.pop(vid, "")}
 
     def open_post(self, vid, platform):
         'Details left out.'

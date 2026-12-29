@@ -13,9 +13,9 @@ One window that finds every sound and asset on this PC, plays or shows it, says 
 
 | Source | Files | Space |
 |---|---|---|
-| `sound deisgn` | 4,586 | 152.5 GB |
+| `sounds` | 4,586 | 152.5 GB |
 | `content\assets` (3D packs, 724 sounds) | 49,757 | part of 77 GB |
-| `fl-toolkit-work\library` | 713 | 1.0 GB |
+| `toolkit\library` | 713 | 1.0 GB |
 | `ui design` | 1,091 | 0.3 GB |
 | `assets` | 198 | 0.04 GB |
 
@@ -35,7 +35,8 @@ About 40,000 files worth finding, so SQLite with its own full-text search is eno
 - No web port and no network: previews go through the window's own bridge. Sounds that a browser cannot play, or that are large, are turned into a small preview by ffmpeg.
 - The page sends a fixed list of actions with ids; Python checks each. Text from files is only ever shown as text.
 - Copying is the one write outside this folder: only a list that was shown first, only into the picked project, new files only (written under a temporary name, then renamed, which fails if the name is taken). A taken name gets a number, an identical file is skipped. Files a model names come along only when they are textures, `.bin` or `.mtl` and their own folder passes the same checks. Each send adds one new `Foley credits <date>.md`.
+- Dragging a file out or copying it (since 1.4.0) hands other programs the name of the original, as a copy only; what is written is written by them. Python decides by id: a file of the list, still there, really inside one of the source folders.
 
 ## Left out of the first version
 
-Downloading, uploading to Roblox, editing, similar-sound search, turning models round in 3D, pictures for models that have none, watching folders for changes, dragging files out of the window.
+Downloading, uploading to Roblox, editing, similar-sound search, turning models round in 3D, pictures for models that have none, watching folders for changes. (Dragging files out of the window came with 1.4.0.)

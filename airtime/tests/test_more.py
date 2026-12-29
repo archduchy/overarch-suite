@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 import sandbox  # noqa: E402
 from app import savedialog, settings, window  # noqa: E402
 from app.shellwin import ShellError  # noqa: E402
+from app.suiteparts import Parts  # noqa: E402
 from app.window import Api, Shell  # noqa: E402
 from test_core import Base, tree  # noqa: E402
 
@@ -223,6 +224,40 @@ class Page(unittest.TestCase):
         self.assertEqual(json.loads(f.read_text(encoding="utf-8")), kept)
         self.assertEqual(self.api.app_view("brand1", "tiktok", "30", "pct"), {"ok": True})
         self.assertEqual(json.loads(f.read_text(encoding="utf-8")), {**kept, "view": {"brand": "brand1", "platform": "tiktok", "range": "30", "metric": "pct"}})
+
+    def test_opens_where_he_left(self):
+        start, f = {"screen": "today", "calendar": "week"}, self.dir / "data" / "left.json"
+        self.assertEqual(self.s.info()["left"], start)
+        parts = Parts(self.s, None, "")
+        for name, value in (("screen", "drafts"), ("calendar", "month")):
+            self.assertTrue(parts.allowed("win_keep", [name, value]))
+            self.assertTrue(parts.win_keep(name, value)["ok"])
+        self.assertEqual(Shell(self.dir / "data", hidden=True, content=self.dir).info()["left"], {"screen": "drafts", "calendar": "month"})
+        for odd in (["screen", "home"], ["calendar", "year"], ["brand", "all"], ["screen", ["drafts"]], ["screen"]):
+            self.assertFalse(parts.allowed("win_keep", odd), odd)
+        for text, want in (('{"screen": "home", "calendar": "day"}', {"screen": "today", "calendar": "day"}), ('{"screen": ["drafts"], "calendar": 5}', start), ('{"scr', start), ("[]", start)):
+            f.write_text(text, encoding="utf-8")
+            self.assertEqual(self.s.left(), want, text)
+        tabs = re.search(r"const TABS = (.*)", (window.PAGE / "app.js").read_text(encoding="utf-8")).group(1)
+        self.assertEqual(tuple(re.findall(r"\['(\w+)', '", tabs)), window.SCREENS, "the page's tabs and the ones that may be kept")
+
+    def test_the_kits_choices_and_ours_dont_undo_each_other(self):
+        """The text size and the brand live in one file and are saved by different threads."""
+        parts, slow = Parts(self.s, None, ""), self.s._read
+
+        def read(name):
+            d = slow(name)
+            time.sleep(0.02)
+            return d
+        with mock.patch.object(self.s, "_read", read):
+            for i in range(5):
+                both = [threading.Thread(target=lambda: self.api.app_view("brand1", "tiktok", ("7", "30")[i % 2], "pct")), threading.Thread(target=lambda: parts._save(text_size=100 + 10 * i))]
+                for t in both:
+                    t.start()
+                for t in both:
+                    t.join()
+                d = json.loads((self.dir / "data" / "settings.json").read_text(encoding="utf-8"))
+                self.assertEqual((d["text_size"], d["view"]["range"]), (100 + 10 * i, ("7", "30")[i % 2]))
 
     def test_a_damaged_file_is_kept(self):
         f = self.dir / "data" / "settings.json"

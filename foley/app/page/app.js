@@ -50,7 +50,7 @@
     const host = $('types');
     if (!host.querySelector('button')) {
       for (const [v, text] of TYPES) { const b = btn('', text, () => { if (v === (q.type || '')) return; Suite.pick(host, b); set({ type: v, ...(VISUAL.has(v) ? { length: '' } : {}) }); }); b.dataset.v = v; b.append(el('span')); host.append(b); }
-      host.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = [...host.querySelectorAll('button')], t = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; t.click(); t.focus(); };
+      host.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d || e.altKey) return; e.preventDefault(); e.stopPropagation(); const l = [...host.querySelectorAll('button')], t = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; t.click(); t.focus(); };
     }
     for (const b of host.querySelectorAll('button')) b.lastChild.textContent = n(b.dataset.v ? counts[b.dataset.v] || 0 : all);
     Suite.pick(host, host.querySelector('[data-v="' + (q.type || '') + '"]')); Suite.fit(host);
@@ -86,7 +86,7 @@
     if (at) items.push(['Back', ['go', at.split('\\').slice(0, -1).join('\\')], { icon: 'back' }]);
     if (l.length) items.push('-'); else items.push({ head: 'No folders in here.' });
     for (const f of l) items.push([f.name, ['go', f.path], { n: f.n, icon: 'folder' }]);
-    menu(b, items, async ([what, path]) => { if (what === 'here') set({ folder: path }); else { q.folder = path; if (!path) delete q.folder; pills(); await load(); const p = $('pills').querySelector('[data-p=folder]'); if (p && (q.folder || '') === path && !Suite.busy()) folderMenu(p, path); } }, l.length > 12 ? 'Find a folder' : '');
+    menu(b, items, async ([what, path]) => { if (what === 'here') set({ folder: path }); else { before(); q.folder = path; if (!path) delete q.folder; pills(); await load(); const p = $('pills').querySelector('[data-p=folder]'); if (p && (q.folder || '') === path && !Suite.busy()) folderMenu(p, path); } }, l.length > 12 ? 'Find a folder' : '');
   }
   function collMenu(b) {
     const items = [['All files', '', { on: !q.coll }], ...info.colls.map((c) => [c.name, String(c.id), { on: q.coll === String(c.id), n: c.here }]), '-', ['New collection', '+', { icon: 'plus' }]];
@@ -104,7 +104,27 @@
     const r = await save((async () => { const c = await call('coll_new', name); if (c && c.ok && ids.length) await call('coll_put', c.id, ids, true); return c; })()); if (!told(r)) return;
     await refresh(); pills(); if (item) show(item.id, true); toast(ids.length ? 'Added to ' + r.name : r.name + ' created');
   }
-  function set(p) { Object.assign(q, p); for (const k of Object.keys(q)) if (q[k] === '') delete q[k]; pills(); load(); }
+  function set(p, typed) { before(typed); Object.assign(q, p); for (const k of Object.keys(q)) if (q[k] === '') delete q[k]; pills(); left(); load(); }
+  // the type and the sort order stay until next time, what was searched for does not
+  function left() { for (const [k, v] of [['kind', q.type || ''], ['sort', q.sort === 'heard' ? '' : q.sort || '']]) if (kept[k] !== v) Suite.keep(k, kept[k] = v); }
+  const kept = { kind: '', sort: '' };
+
+  // ---- back to the last search: the last 30, while the window is open
+  const steps = []; let typedAt = -1e9;
+  const same = (a, b) => { a = { ...a }; b = { ...b }; return Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]); };
+  function before(typed) { // called ahead of every change. What is typed in one go is one step
+    const t = performance.now(), go = typed && t - typedAt < 2000; typedAt = typed ? t : -1e9; if (go) return;
+    steps.push({ q: { ...q }, cur, n: rows.length, top: $('results').scrollTop }); if (steps.length > 30) steps.shift();
+  }
+  async function back() {
+    clearTimeout(typing); typedAt = -1e9; let s;
+    do s = steps.pop(); while (s && (same(s.q, q) || s.q.coll && !info.colls.some((c) => String(c.id) === s.q.coll))); // the same once more, or a collection that is gone
+    if (!s) return;
+    q = { ...s.q }; inp.value = q.text || ''; pills(); left(); const me = searchNo + 1; await load();
+    for (let had = -1; me === searchNo && more && rows.length < s.n && rows.length > had;) { had = rows.length; await next(); }
+    if (me !== searchNo) return;
+    if (s.cur && s.cur !== cur) show(s.cur); $('results').scrollTop = s.top; if (s.cur) visible(s.cur); $('rows').focus({ preventScroll: true });
+  }
 
   // ---- results
   let searchNo = 0;
@@ -132,12 +152,14 @@
     const l = await call('lost', q.coll); if (!l || !l.length || !q.coll) return;
     const e = $('empty'); e.hidden = false; e.textContent = n(l.length) + (l.length === 1 ? ' file of this collection is' : ' files of this collection are') + ' no longer where they were: ' + l.slice(0, 5).join(', ') + (l.length > 5 ? ' and more.' : '');
   }
-  async function next() {
+  let paging = null;
+  const next = () => paging || (paging = nextPage().finally(() => { paging = null; }));
+  async function nextPage() {
     if (!more || loading) return; loading = 1; const me = searchNo;
     const r = await call('find', { ...q, offset: rows.length }); if (me !== searchNo) return;
     loading = 0; if (!r || !r.rows) return; more = r.more; const have = new Set(rows.map((x) => x.id)), add = r.rows.filter((x) => !have.has(x.id)); rows.push(...add); put(add);
   }
-  const views = Suite.seg([['list', ''], ['grid', '']], 'list', (v) => { view = v; draw(); }, 'View'); views.id = 'view';
+  const views = Suite.seg([['list', ''], ['grid', '']], 'list', (v) => { view = v; Suite.keep('view', v); draw(); }, 'View'); views.id = 'view';
   for (const b of views.children) { const t = b.dataset.v === 'list' ? 'List' : 'Tiles'; b.append(icon(b.dataset.v)); b.title = t; b.setAttribute('aria-label', t); }
   document.querySelector('.filters').append(views);
   function draw() {
@@ -172,6 +194,11 @@
     node.onclick = (e) => { $('rows').focus({ preventScroll: true }); if (e.ctrlKey || e.shiftKey) choose(r, e.shiftKey); else go(r); };
     node.ondblclick = () => { if (isSound(r)) { if (ears.follow) start(r.id); else toggle(r.id); } }; // there the first click has started it
     node.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (!Suite.busy()) rowMenu({ x: e.clientX, y: e.clientY }, chosen.has(r.id) ? [...chosen.values()] : [r]); };
+    node.addEventListener('dragstart', (e) => { // the kit's own listener, which starts it, comes next
+      out = chosen.has(r.id) ? [...chosen.keys()] : [r.id];
+      if (out.length > 50) { e.preventDefault(); e.stopImmediatePropagation(); toast('You can drag 50 files at a time.', 'warn'); }
+    });
+    Suite.dragOut(node, () => out);
     return [ck, st];
   }
   const where = (r) => r.dir ? r.dir.split('\\').slice(-2).join(' › ') : sourceName(r.source);
@@ -235,6 +262,17 @@
   const now = (r) => rows.find((x) => x.id === r.id) || r;
   const meant = () => { const r = rows.find((x) => x.id === cur); return chosen.size ? [...chosen.values()] : r ? [r] : []; };
   const starAll = (list) => { list = list.map(now); return star(list, !list.every((r) => r.star)); };
+  // ---- files that leave without "Send to project": dragged into another program, or copied to be pasted there
+  let out = [];
+  window.FOLEY_dragged = (ok) => { if (!ok) return toast('That could not be dragged.', 'error'); owed(out); }; // window.py, when the button is let go
+  async function copyFiles(ids) { const r = await call('copy_files', ids); if (told(r)) owed(ids, r.n === 1 ? 'File copied' : n(r.n) + ' files copied'); }
+  async function owed(ids, done) { // the credit line goes along with "Send to project" only, so here a word says when one is needed
+    const r = await call('credits', ids), l = r && r.ok ? r : { credit: 0, unknown: 0, lines: [] }, one = ids.length === 1;
+    const say = [l.credit && (one ? 'Give credit when you use it.' : n(l.credit) + (l.credit === 1 ? ' file needs' : ' files need') + ' credit.'), l.unknown && (one ? 'No source states its license.' : n(l.unknown) + (l.unknown === 1 ? ' file has' : ' files have') + ' no known license.')].filter(Boolean);
+    if (!say.length) { if (done) toast(done); return; }
+    Suite.toast([done && done + '.', ...say].filter(Boolean).join(' '), { kind: 'warn', ms: 9000, ...(l.lines.length ? { button: { text: 'Copy the credit', run: () => copy(l.lines.join('\n')) } } : {}) });
+  }
+
   // the right-click menu: only what the buttons can do too
   async function rowMenu(at, list) {
     list = list.map(now); const r = list[0], one = list.length === 1, ids = list.map((x) => x.id), many = n(list.length) + ' files', on = playing() && snd.id === r.id;
@@ -242,10 +280,12 @@
     const items = one && isSound(r) ? [[on ? 'Pause' : 'Play', 'play', { icon: on ? 'pause' : 'play' }]] : [];
     items.push([(list.every((x) => x.star) ? 'Remove star' : 'Star') + (one ? '' : ', ' + many), 'star', { icon: 'star' }], ['Add to collection', 'add', { icon: 'plus' }], '-', ['Send ' + (one ? '' : many + ' ') + 'to project', 'send', { icon: 'right' }]);
     if (one) items.push(['Show in Explorer', 'reveal', { icon: 'folder' }]);
+    items.push([one ? 'Copy file' : 'Copy ' + many, 'file', { icon: 'file' }]);
     items.push([one ? 'Copy path' : 'Copy ' + n(list.length) + ' paths', 'path', { icon: 'note' }]);
     menu(at, items, async (v) => {
       if (v === 'play') toggle(r.id); else if (v === 'star') starAll(list); else if (v === 'send') send(ids);
       else if (v === 'add') addMenu(at, ids, one && item && item.id === r.id ? item.colls : undefined);
+      else if (v === 'file') copyFiles(ids);
       else if (v === 'reveal') { const x = await call('reveal', r.id); if (!x || !x.ok) told(x); }
       else { const x = await call('paths', ids); if (x && x.ok && x.paths.length) copy(x.paths.join('\n')); else told(x && x.ok ? null : x); }
     });
@@ -270,7 +310,7 @@
   let soon = 0; audio.volume = ears.volume / 100; audio.loop = ears.loop;
   const start = (id) => { if (!(snd.id === id && playing())) toggle(id); };
   function go(r) { // picked by a key or a click; "Play on select" waits a moment, so running down the list doesn't stutter
-    show(r.id); if (ears.follow && isSound(r)) soon = setTimeout(() => { if (cur === r.id && !Suite.busy()) start(r.id); }, 120);
+    typedAt = -1e9; show(r.id); if (ears.follow && isSound(r)) soon = setTimeout(() => { if (cur === r.id && !Suite.busy()) start(r.id); }, 120);
   }
   function volume(v) {
     ears.volume = Math.max(0, Math.min(100, Math.round(v))); audio.volume = ears.volume / 100; volumeShown();
@@ -354,7 +394,7 @@
     for (const o of d.others) p('Another source says: ' + o, 'notice');
     if (d.credit) { const c = el('div', 'credit'); c.append(el('p', 't', d.credit), btn('btn small', 'Copy', () => copy(d.credit), 'Copy the credit line')); box.append(c); }
     if (d.author || d.url) { h('Came from'); if (d.author) p(d.author); if (d.url) p(d.url); }
-    h('Where it is'); p(d.path); const w = el('div', 'tags'); w.append(btn('btn small', 'Show in Explorer', async () => { const r = await call('reveal', d.id); if (!r || !r.ok) told(r); }), btn('btn small', 'Copy path', () => copy(d.path)), btn('btn small', 'Open this folder here', () => { $('q').value = ''; q = { source: d.source, folder: d.dir }; for (const k of Object.keys(q)) if (!q[k]) delete q[k]; pills(); load(); })); box.append(w);
+    h('Where it is'); p(d.path); const w = el('div', 'tags'); w.append(btn('btn small', 'Show in Explorer', async () => { const r = await call('reveal', d.id); if (!r || !r.ok) told(r); }), btn('btn small', 'Copy path', () => copy(d.path)), btn('btn small', 'Open this folder here', () => { before(); $('q').value = ''; q = { source: d.source, folder: d.dir }; for (const k of Object.keys(q)) if (!q[k]) delete q[k]; pills(); left(); load(); })); box.append(w);
     h('Used in'); const u = el('div', 'uses'); box.append(u);
     if (!d.uses.length) u.append(el('p', '', info.scanned ? 'No copy in your projects at the last scan.' : 'Not known yet. The scan looks for copies in your projects last.'));
     const by = new Map(); for (const x of d.uses) { if (!by.has(x.project)) by.set(x.project, []); by.get(x.project).push(x); }
@@ -369,7 +409,7 @@
     c.setAttribute('role', 'slider'); c.setAttribute('aria-label', 'Position'); c.setAttribute('aria-valuemin', '0'); c.setAttribute('aria-valuemax', '100'); c.tabIndex = 0;
     const to = (e) => { if (snd.id !== d.id) { toggle(d.id); return; } if (isFinite(audio.duration)) { audio.currentTime = Math.max(0, Math.min(1, e.offsetX / c.clientWidth)) * audio.duration; wave(); } };
     c.onpointerdown = (e) => { to(e); if (snd.id === d.id) { c.setPointerCapture(e.pointerId); c.onpointermove = to; } }; c.onpointerup = () => { c.onpointermove = null; };
-    c.onkeydown = (e) => { const s = { ArrowRight: 0.05, ArrowLeft: -0.05 }[e.key]; if (s && snd.id === d.id && isFinite(audio.duration)) { e.preventDefault(); e.stopPropagation(); audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + s * audio.duration)); wave(); } };
+    c.onkeydown = (e) => { const s = { ArrowRight: 0.05, ArrowLeft: -0.05 }[e.key]; if (s && !e.altKey && snd.id === d.id && isFinite(audio.duration)) { e.preventDefault(); e.stopPropagation(); audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + s * audio.duration)); wave(); } };
     p.append(pl, el('span', 'time'), el('small'));
     const v = el('div', 'vol'), s = el('input'), lo = btn('iconbtn again' + (ears.loop ? ' on' : ''), null, (e) => { again(!ears.loop); if (e.detail) $('rows').focus({ preventScroll: true }); }, 'Play again and again (Ctrl+Shift+L)'); // after a mouse the keys belong to the list again
     s.type = 'range'; s.min = 0; s.max = 100; s.step = 5; s.setAttribute('aria-label', 'Volume'); s.oninput = () => volume(+s.value); s.onpointerup = () => $('rows').focus({ preventScroll: true });
@@ -462,7 +502,7 @@
 
   // ---- keys
   const inp = $('q'); let typing = 0;
-  inp.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => set({ text: inp.value.replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 200) }), 90); });
+  inp.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { const t = inp.value.replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 200); if (t !== (q.text || '')) set({ text: t }, true); }, 90); });
   const visible = (id) => { const node = $('rows').querySelector('[data-id="' + id + '"]'); if (node) node.scrollIntoView({ block: 'nearest' }); };
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || e.defaultPrevented || Suite.busy()) return; const at = document.activeElement, inQ = at === inp, onBtn = at && /^(BUTTON|INPUT)$/.test(at.tagName), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -470,11 +510,13 @@
     if (ctrl && e.key.toLowerCase() === 'a' && !inQ) { e.preventDefault(); for (const r of rows) { if (chosen.size >= 500) { toast('500 files at a time is the limit.', 'warn'); break; } chosen.set(r.id, r); } many(); return; }
     const field = inQ || at && at.tagName === 'INPUT' && at.type !== 'range';
     if (ctrl && e.key.toLowerCase() === 'd' && !field) { e.preventDefault(); const l = meant(); if (l.length && !e.repeat) starAll(l); return; }
+    if (ctrl && e.key.toLowerCase() === 'c' && !field && String(getSelection())) return; // marked text wins
+    if (ctrl && e.key.toLowerCase() === 'c' && !field) { const l = meant().map((r) => r.id); if (!l.length && item) l.push(item.id); if (l.length) { e.preventDefault(); if (!e.repeat) copyFiles(l); } return; }
     if (ctrl && /^Arrow(Up|Down)$/.test(e.key) && !field) { e.preventDefault(); if ($('side').querySelector('.vol')) volume(ears.volume + (e.key === 'ArrowUp' ? 5 : -5)); return; }
     if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && !field) { e.preventDefault(); if (!e.repeat) again(!ears.loop); return; }
     if ((e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey && !e.ctrlKey && !e.altKey) && !onBtn) { e.preventDefault(); if (!e.repeat) keyMenu(); return; }
     if (e.key === 'Escape') { // what is not used here leaves full screen
-      if (inp.value && (inQ || !chosen.size)) { inp.value = ''; set({ text: '' }); } else if (inQ) inp.blur(); else if (chosen.size) { chosen.clear(); many(); } else return;
+      if (inp.value && (inQ || !chosen.size)) { clearTimeout(typing); inp.value = ''; if (q.text) { set({ text: '' }); typedAt = performance.now(); } } else if (inQ) inp.blur(); else if (chosen.size) { chosen.clear(); many(); } else return;
       e.preventDefault(); return;
     }
     if (/^Arrow(Up|Down|Left|Right)$/.test(e.key) && !e.ctrlKey && !e.altKey && !(inQ && /Left|Right/.test(e.key)) && !(onBtn && !inQ && at.closest('.side,.pills'))) {
@@ -483,7 +525,7 @@
     }
     if (e.key === ' ' && !onBtn && item) { e.preventDefault(); if (isSound(item) && !e.repeat) toggle(item.id); return; }
     if (e.key === 'Enter' && inQ && rows.length) { go(rows[0]); $('rows').focus({ preventScroll: true }); return; }
-    if (!onBtn && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ') inp.focus();
+    if (!onBtn && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ' && e.key !== '?') inp.focus(); // ? shows the keys
   });
 
   // ---- Settings, and what else follows the window
@@ -498,19 +540,25 @@
       for (const r of rows) r.heard = 0; for (const x of $('rows').querySelectorAll('.heard')) x.classList.remove('heard'); if (q.heard) load();
     }), 'Sounds you played today look a little quieter in the list, and the filter "Played" finds them.'),
   ]);
-  const keys = () => {
-    const l = el('dl', 'kbds');
-    for (const [k, what] of [['Ctrl K', 'Search. Typing anywhere does the same.'], ['door -creak', 'Leave a word out of the search'], ['Space', 'Play or pause'], ['Arrow keys', 'Next or previous file'], ['Ctrl Up, Ctrl Down', 'Louder, quieter'], ['Ctrl Shift L', 'Play again and again'], ['Ctrl D', 'Star, or take the star away'], ['Shift F10', 'Menu of the file. A right click does the same.'], ['Ctrl A', 'Choose all that are listed'], ['Esc', 'Clear the search or what is chosen'], ['F11', 'Full screen']]) { const t = el('dt'); t.append(el('kbd', '', k)); l.append(t, el('dd', '', what)); }
-    return Suite.card('Keys', l);
-  };
+  const keys = [
+    ['Search', [['Ctrl K', 'Search. Typing anywhere does the same.'], ['door\u00a0-creak', 'Leave a word out'], ['Esc', 'Clear the search, or what is chosen']]],
+    ['Listen', [['Space', 'Play or pause'], ['Ctrl \u2191', 'Louder'], ['Ctrl \u2193', 'Quieter'], ['Ctrl Shift L', 'Play again and again']]],
+    ['Files', [['\u2191 \u2193', 'Next or previous file'], ['Ctrl C', 'Copy the file, to paste it in another program'], ['Drag', 'Take it into another program'], ['Ctrl D', 'Star, or take the star away'], ['Ctrl A', 'Choose all that are listed'], ['Shift F10', 'Menu of the file. A right click does the same.']]],
+  ];
+  const help = () => Suite.card('Keys', Suite.row('All keys', btn('btn', 'Show', () => Suite.keys()), 'Or press ? in the library.'));
   addEventListener('focus', async () => { const was = info.error; await refresh(); if (was !== info.error) pills(); });
   let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(wave, 120); });
   new MutationObserver(wave).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); // the theme: the waveform is drawn in its colours
   $('rows').addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !Suite.busy()) keyMenu(); }); // the menu key, where the page got no key press for it
-  document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', (e) => e.preventDefault());
+  document.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; }); // nothing can be dropped in here, its own files neither
+  document.addEventListener('drop', (e) => e.preventDefault());
 
   document.title = info.name || '';
-  Suite.init({ cards: [folders, listening, keys], onSettings: (on) => { if (!on) wave(); } });
+  Suite.init({ cards: [folders, listening, help], onSettings: (on) => { if (!on) wave(); }, keys, back, search: '#q', settingsKey: true, slash: false }); // / is a sign people search for
   head(); pills(); side(); drawn = true;
-  Suite.ready(() => { load(); watch(); });
+  Suite.ready(async () => { // as it was left: list or tiles, the type, the order
+    const [v, k, o] = [await Suite.kept('view'), await Suite.kept('kind'), await Suite.kept('sort')]; if (v) view = v;
+    if (k) q.type = kept.kind = k; if (o) q.sort = kept.sort = o; if (k || o) pills();
+    load(); watch();
+  });
 })();

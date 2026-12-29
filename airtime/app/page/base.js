@@ -59,7 +59,7 @@ const voiceName = (v) => (v ? words(String(v).split(':').pop().replace(/-/g, ' '
 const match = (...t) => S.q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.join(' ').toLowerCase().includes(w));
 const inBrand = (b) => S.brand === 'all' || b === S.brand;
 // opens a video in Drafts; a brand chosen for another screen must not hide it there
-const toDraft = (id) => { const v = video(id); if (v && !inBrand(v.brand)) S.brand = 'all'; S.pick = id; go('drafts'); };
+const toDraft = (id) => { const v = video(id), from = hereNow(); if (v && !inBrand(v.brand)) S.brand = 'all'; S.pick = id; go('drafts', from); };
 const inPlat = (p) => S.platform === 'all' || p === S.platform;
 
 // ---- the kit's parts as this app uses them (suite.js)
