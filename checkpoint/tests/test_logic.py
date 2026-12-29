@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from common import ALPHA, HAND, Bench, game
-from marquee import figures, mine, reader
+from marquee import figures, mine, reader, shellwin, window
 from marquee.control import studio_link, web_page
 from marquee.last import Last
 from marquee.mine import Mine
@@ -517,12 +517,94 @@ class LastPlace(Base):
         self.assertEqual({k: v["place"] for k, v in json.loads(p.read_text())["games"].items()}, {"alpha": int(self.POND), "beta": 5, "gamma": 7})
 
 
+    def test_when_he_opened_a_game(self):
+        c = self.look()
+        self.assertEqual(self.card(c, "alpha")["opened"], 0)
+        c.do("studio", "alpha", self.LAB)
+        at, rev = self.card(c, "alpha")["opened"], c.state()["rev"]
+        self.assertAlmostEqual(at, time.time(), delta=5)
+        c.opened.clear()
+        time.sleep(0.02)
+        c.do("studio", "alpha", self.LAB)  # the same place again: another moment, so the page has to know
+        self.assertGreater(self.card(c, "alpha")["opened"], at)
+        self.assertGreater(c.state()["rev"], rev)
+        self.assertGreater(self.card(self.look(self.b.control()), "alpha")["opened"], at)
+
+
+class OldNext(Base):
+    'Details left out.'
+
+    def own(self, text, *day):
+        at = time.mktime((*day, 12, 0, 0, 0, 0, -1))
+        (self.b.data / "mine.json").write_text(json.dumps({"games": {"alpha": {"next": {"v": text, "at": at}}}}))
+        return at
+
+    def test_said_only_when_it_is_older_and_another(self):
+        for text, day, want in (("Mine", (2026, 11, 18), "2026-11-19"), ("Mine", (2026, 11, 19), None), ("Mine", (2026, 12, 1), None),
+                                ("Fix the Duck* pond so it holds water.", (2026, 11, 1), None)):
+            self.own(text, *day)
+            newer = self.card(self.look(), "alpha")["newer"]
+            self.assertEqual(newer and newer["date"], want, (text, day))
+        self.assertIsNone(self.card(self.look(), "beta")["newer"])  # nothing of his own
+        (self.b.data / "mine.json").write_text(json.dumps({"games": {"beta": {"next": {"v": "Mine", "at": 1.0}}}}))
+        self.assertIsNone(self.card(self.look(), "beta")["newer"])  # the notes name none
+
+    def test_use_the_notes_and_undo(self):
+        at = self.own("Mine", 2026, 11, 1)
+        c = self.look()
+        disk = lambda: json.loads((self.b.data / "mine.json").read_text())["games"].get("alpha", {}).get("next")
+        rev = c.state()["rev"]
+        self.assertTrue(c.do("use_notes", "alpha", "")["ok"])
+        self.assertGreater(c.state()["rev"], rev)
+        self.assertEqual((disk(), self.card(c, "alpha")["next"].get("own"), self.card(c, "alpha")["newer"]), (None, None, None))
+        self.assertFalse(c.do("use_notes", "alpha", "")["ok"])  # none left
+        self.assertTrue(c.do("undo_notes", "alpha", "")["ok"])
+        self.assertEqual(disk(), {"v": "Mine", "at": at})
+        self.assertFalse(c.do("undo_notes", "alpha", "")["ok"])  # once
+        c.do("use_notes", "alpha", "")
+        c.save("alpha", {"next": "Newer"})
+        self.assertFalse(c.do("undo_notes", "alpha", "")["ok"])
+        self.assertEqual(disk()["v"], "Newer")
+        self.assertFalse(c.do("use_notes", "alpha", "")["ok"])  # his is the newer one now, so it stays
+        self.assertEqual(disk()["v"], "Newer")
+
+    def test_not_saved_is_said(self):
+        self.own("Mine", 2026, 11, 1)
+        c = self.look()
+        (self.b.data / "mine.tmp").mkdir()
+        self.assertFalse(c.do("use_notes", "alpha", "")["ok"])
+        self.assertEqual(self.card(c, "alpha")["next"]["items"][0]["text"], "Mine")
+
+
+class Words(Base):
+    def test_names_are_never_wrong(self):
+        self.b.games[1].update(name="Zorvath\u2019s Rise 2", also=["Old-Quimble"], places=[{"id": 222222222222, "name": "Grumblecave [TEST]"}])
+        w = Window(self.b.write(), self.b.data, hidden=True, control_kw=self.b.seams())
+        self.assertLessEqual({"Zorvath\u2019s", "Rise", "Old", "Quimble", "Grumblecave", "Pond"}, w.own_words())
+        w.control.save("alpha", {"name": "Snarfblat"})
+        self.assertIn("Snarfblat", w.own_words())
+
+    def test_add_and_remove(self):
+        w = Window(self.b.write(), self.b.data, hidden=True, control_kw=self.b.seams())
+        self.assertTrue(w.own_word("Blorp", True) and w.own_word("aaa", True) and w.own_word("Pond", False))
+        self.assertEqual(w._read("words.json"), {"words": ["aaa", "Blorp"], "not": ["pond"]})
+        again = Window(self.b.write(), self.b.data, hidden=True, control_kw=self.b.seams())
+        self.assertTrue({"aaa", "Blorp"} <= again.own_words() and "Pond" not in again.own_words())
+        self.assertTrue(again.own_word("blorp", False) and again.own_word("Pond", True))
+        self.assertEqual(again._read("words.json"), {"words": ["aaa", "Pond"], "not": []})
+        with held(self.b.data / "words.json"):
+            self.assertFalse(again.own_word("ccc", True))
+        for text in ("{ oops", '{"words": null}', '{"words": [1, {}], "not": null}'):
+            (self.b.data / "words.json").write_text(text)
+            self.assertIn("Pond", again.own_words(), text)
+
+
 class Page(Base):
     def test_only_the_listed_calls(self):
         w = Window(self.b.write(), self.b.data, hidden=True, control_kw=self.b.seams())
         msg = lambda n, *a: w.allowed(n, json.loads(json.dumps(list(a))))  # which names there are at all: window_check
         for ok in (("mq_list",), ("mq_state",), ("mq_game", "alpha"), ("mq_file", "alpha", "alpha/CLAUDE.md", 0), ("mq_do", "alpha", "pin", ""),
-                   ("mq_do", "-", "refresh", ""), ("mq_do", "alpha", "hub", ""), ("mq_do", "alpha", "page", "111222333444555"), ("mq_save", "alpha", {"note": "\"\\\n\u00e9" * 1000, "status": "paused"}), ("mq_set", "sort", SORTS[1]),
+                   ("mq_do", "-", "refresh", ""), ("mq_do", "alpha", "hub", ""), ("mq_do", "alpha", "page", "111222333444555"), ("mq_save", "alpha", {"note": "\"\\\n\u00e9" * 1000, "status": "paused"}), ("mq_set", "sort", SORTS[1]), ("mq_set", "sort", "opened"), ("mq_do", "alpha", "use_notes", ""),
                    ("win_theme", "light"), ("win_motion", True), ("win_fullscreen",), ("win_drag", "move")):
             self.assertIs(msg(*ok), True, ok[0])
         for bad in (("mq_list", 1), ("mq_game",), ("mq_game", "../x"), ("mq_game", 1), ("mq_file", "alpha", "x", "0"), ("mq_file", "alpha", "x", True),
@@ -634,6 +716,38 @@ class SecondStartTest(unittest.TestCase):
         self.addCleanup(other.join)
         self.assertTrue(a.first(), said)
         k.CloseHandle(a.mutex)
+
+    def start(self, free_after):
+        """A second start on a made-up clock; the first one lets go after that many seconds. How long it waited, and what it said."""
+        clock, said, logs = [1000.0], [], []
+        a = Window.__new__(Window)
+        a.app_id, a.title, a.hidden, a.mutex, a.log = "Checkpoint.Test.Clock", "Checkpoint", False, None, logs.append
+
+        class Lock:
+            def CreateMutexW(self, *_a):
+                ctypes.set_last_error(183 if clock[0] < 1000 + free_after else 0)
+                return 1
+
+            def CloseHandle(self, _m):
+                return 1
+        fake = mock.Mock(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+        with mock.patch.multiple(window, _k=Lock(), time=fake, find_window=lambda _i: 0, message_box=lambda t, _h: said.append(t)):
+            ok = a.first()
+        return ok, clock[0] - 1000, said, logs
+
+    def test_waits_longer_than_the_slowest_ending(self):
+        self.assertGreater(window.ENDING, shellwin.END_LIMIT + shellwin.KILL_LIMIT)
+        self.assertGreater(window.ENDING, 40)
+        ok, took, said, logs = self.start(42)
+        self.assertEqual((ok, said, logs), (True, [], []))
+        self.assertGreaterEqual(took, 42)
+
+    def test_says_plainly_when_the_way_never_gets_free(self):
+        ok, took, said, logs = self.start(10 ** 6)
+        self.assertFalse(ok)
+        self.assertTrue(44 < took < 50, took)
+        self.assertEqual(len(said), 1)
+        self.assertIn("is still ending, or it is not responding. Try again", said[0])
 
 
 if __name__ == "__main__":
