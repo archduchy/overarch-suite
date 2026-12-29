@@ -1,6 +1,6 @@
 # Keystone. Install with:  python -m pip install -r requirements.txt
 pyyaml>=6.0        # the story files
-pywebview>=5.0     # the app window (WebView2)
+# The app window is the shared Electron copy, no package: see README.md.
 pillow>=10.0       # covers and character pictures
 qrcode>=7.4        # the QR code for the phone page
 reportlab>=4.0     # PDF export
