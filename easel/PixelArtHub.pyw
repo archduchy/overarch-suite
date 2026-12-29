@@ -19,6 +19,7 @@ HERE = Path(os.environ.get("PIXELHUB_ROOT") or (CODE.parent if BETA else CODE)).
                                                                     # when an earlier version or the beta runs
 FALLBACK = os.environ.get("PIXELHUB_FALLBACK", "") or ("beta" if BETA else "")   # set: never fall back from here
 LAUNCHER = Path(__file__).name
+WINDOW = "tools/pipeline/easelwin/shellwin.py"                     # the app's window since 1.3.0 (pixelver.WINDOW)
 sys.path.insert(0, str(CODE / "tools" / "pipeline"))
 
 NAME = "Easel"
@@ -60,7 +61,7 @@ def note(text):
 
 def earlier():
     """The folder of the newest saved version that opened fine, can run from its folder and differs from the code
-    here; None when there is none. Reads only meta.json and the files: it must work when everything else is broken."""
+    here; None when there is none. Versions from before 1.3.0 are passed over: their window needs WebView2. Reads only meta.json and the files: it must work when everything else is broken."""
     try:
         metas = sorted((HERE / ".pixelhub" / "versions").glob("*/meta.json"), reverse=True)   # ids start with the date
     except OSError:
@@ -68,7 +69,7 @@ def earlier():
     for m in metas:
         try:
             info, d = json.loads(m.read_text(encoding="utf-8")), m.parent
-            if not (info.get("good") and info.get("runnable") and (d / LAUNCHER).is_file()):
+            if not (info.get("good") and info.get("runnable") and (d / LAUNCHER).is_file() and WINDOW in info["files"]):
                 continue
             if all((HERE / n).is_file() and (d / n).read_bytes() == (HERE / n).read_bytes() for n in info["files"]):
                 continue                                             # the same code as here: it would fail the same way
@@ -78,10 +79,20 @@ def earlier():
     return None
 
 
+def say(text):
+    """Nothing opened: tell him so, with Windows' own box."""
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p(NAME), 0x10010)
+    except Exception:
+        note(text)
+
+
 def fall_back(why):
     d = None if FALLBACK else earlier()
     if not d:
         note(f"no earlier version to start ({why})")
+        say(f"{NAME} could not start.\n\nWhat went wrong is written down in:\n{HERE / '.pixelhub' / 'app.log'}")
         return False
     note(f"starting the earlier version {d.name} ({why})")
     env = dict(os.environ, PIXELHUB_ROOT=str(HERE), PIXELHUB_FALLBACK=d.name)
@@ -110,8 +121,7 @@ def rename(pixelhub, name=NAME, window=None):
     window: another name for the window and taskbar only (the beta's; its page says Beta in a pill instead)."""
     old = pixelhub.APP_NAME
     pixelhub.APP_NAME = window or name
-    pixelhub.taskbar_identity.__defaults__ = (window or name, pixelhub.APP_ID)   # defaults were bound to the old name
-    pixelhub.make_shortcut.__defaults__ = (name,)
+    pixelhub.make_shortcut.__defaults__ = (name,)    # its default was bound to the old name
     page = pixelhub.page
     pixelhub.page = lambda: page().replace(old, name)
 

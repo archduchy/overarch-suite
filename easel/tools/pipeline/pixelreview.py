@@ -375,4 +375,6 @@ addEventListener('keydown',e=>{if(MODALS.length||e.defaultPrevented||$('#pickmen
  if(k===' '){e.preventDefault();if(!e.repeat)hold(p,!pst(p.id).held)}else if(k==='arrowleft'||k==='arrowright'){e.preventDefault();stepBy(p,k==='arrowleft'?-1:1)}else if('1234'.includes(k))setSpeed(p,[.25,.5,1,2][+k-1])});
 addEventListener('keyup',e=>{if(e.key.toLowerCase()==='b'&&RW.peek){RW.peek=false;rvDirty()}});addEventListener('blur',()=>{if(RW.peek){RW.peek=false;rvDirty()}});
 RW.bg=store.get('rvbg','theme');
+/* asked when the window is closed: is anything typed or marked that was not saved? */
+window.easelTyped=()=>!!(MODALS.some(m=>m.lost())||RW.on&&(RW.draft.trim()||RW.why.size||RW.box)||DRAFTS.size);
 '''
