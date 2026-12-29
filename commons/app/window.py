@@ -30,7 +30,7 @@ import urllib.request
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import savedialog, suitewin
+from . import savedialog, shellwin, suitewin
 from .shellwin import ShellError
 from .brand import APP_ID, ICON, LAUNCHER, NAME, ROOT
 from .kept import Kept, Saving
@@ -42,6 +42,7 @@ IN_ORDER = {"page_keep", "save_part", "save_end"}  # what saves: one after anoth
 PORT = 4390         # the host's own default (host/main.mjs)
 START_LIMIT = 40    # seconds: a big board folder on a slow disk
 END_LIMIT = 24      # seconds: the host itself gives up saving after 20
+CLOSING = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + END_LIMIT + 6  # the longest a closing copy may take: its window program, then its host
 PAGE_LIMIT = 3.5    # seconds a closing window gives the page to send what was just drawn; the page itself stops after 2.5
 LONGEST = 14_000_000  # characters of one call: the browser storage holds 5 million, more in JSON; a piece of a file 4 million
 CALM = 600          # seconds of quiet after which a stopped host is started again by itself once more
@@ -412,7 +413,7 @@ class App(suitewin.Window):
     # ---- one at a time ------------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first window. A second start brings the first one's window forward and returns False."""
-        end = time.time() + END_LIMIT + 6  # one that is just closing may still be saving
+        end = time.time() + CLOSING  # one that is just closing may still be saving
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)

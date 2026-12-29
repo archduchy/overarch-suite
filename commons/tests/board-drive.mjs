@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { folder, sleep, until } from './help.mjs';
 
 const CHROME = [process.env.COMMONS_BROWSER, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((p) => p && fs.existsSync(p));
-const CODES = { Enter: 13, Escape: 27, Tab: 9, Delete: 46, Backspace: 8, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, F1: 112, F2: 113, '?': 191 };
+const CODES = { Enter: 13, Escape: 27, Tab: 9, Delete: 46, Backspace: 8, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, F1: 112, F2: 113, F10: 121, '?': 191 };
 export const CLIPBOARD = fs.readFileSync(new URL('./clipboard.js', import.meta.url), 'utf8');
 export class Browser {
   async start() {
@@ -47,10 +47,10 @@ class Page {
   wheel(x, y, dy, o = {}) { return this.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: o.dx || 0, deltaY: dy, modifiers: o.mods || 0 }); }
   touch(type, l) { return this.cdp('Input.dispatchTouchEvent', { type, touchPoints: l.map(([x, y], id) => ({ x, y, id })) }); }
   // ---- keys: 'n', 'Ctrl+Shift+g', 'Enter'
-  async key(k, times = 1) {
-    const parts = k === '+' ? ['+'] : k.split('+'), key = parts.pop() || '+', mods = parts.reduce((a, m) => a | { Alt: 1, Ctrl: 2, Shift: 8 }[m], 0), ch = key.length === 1, up = key.toUpperCase(), code = /^[a-z]$/i.test(key) ? 'Key' + up : /^\d$/.test(key) ? 'Digit' + key : key === ' ' ? 'Space' : key, vk = CODES[key] ?? up.charCodeAt(0), text = mods & 3 ? undefined : key === 'Enter' ? '\r' : ch ? (mods & 8 ? up : key) : undefined;
+  async key(k, times = 1, held = false) { // held: one long press, the key repeats itself
+    const parts = k === '+' ? ['+'] : k.split('+'), key = parts.pop() || '+', mods = parts.reduce((a, m) => a | { Alt: 1, Ctrl: 2, Shift: 8 }[m], 0), ch = key.length === 1, sign = { '.': ['Period', '>', 190], ',': ['Comma', '<', 188] }[key], up = sign?.[1] || key.toUpperCase(), code = sign ? sign[0] : /^[a-z]$/i.test(key) ? 'Key' + up : /^\d$/.test(key) ? 'Digit' + key : key === ' ' ? 'Space' : key, vk = sign?.[2] ?? CODES[key] ?? up.charCodeAt(0), text = mods & 3 ? undefined : key === 'Enter' ? '\r' : ch ? (mods & 8 ? up : key) : undefined;
     const cmd = mods === 2 && key === 'a' ? 'selectAll' : undefined; // copying and pasting is up to tests/clipboard.js
-    for (let i = 0; i < times; i++) { await this.cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods, text, unmodifiedText: text, ...(cmd ? { commands: [cmd] } : {}) }); await this.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods }); } await sleep(40);
+    for (let i = 0; i < times; i++) { await this.cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods, autoRepeat: held && i > 0, text, unmodifiedText: text, ...(cmd ? { commands: [cmd] } : {}) }); if (!held || i === times - 1) await this.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods }); } await sleep(40);
   }
   type(text) { return this.cdp('Input.insertText', { text }); }
   // ---- buttons by a selector or by their words

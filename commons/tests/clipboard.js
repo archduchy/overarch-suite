@@ -14,8 +14,8 @@
   if (navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value: board, configurable: true }); // plain http has none, here neither
 
   const field = (n) => /^(INPUT|TEXTAREA)$/.test(n?.tagName || ''), doc = document, old = doc.execCommand;
-  function act(what) { // what the browser does for a key or a command: first the event, then its own way if the page has none
-    const at = doc.activeElement || doc.body, d = new DataTransfer(); if (what === 'paste') for (const [t, v] of Object.entries(had)) if (typeof v === 'string') d.setData(t, v); else d.items.add(new File([v], 'image.png', { type: t }));
+  function act(what, bare) { // what the browser does for a key or a command: first the event, then its own way if the page has none
+    const at = doc.activeElement || doc.body, d = new DataTransfer(); if (what === 'paste') for (const [t, v] of Object.entries(had)) if (bare && t !== 'text/plain') continue; else if (typeof v === 'string') d.setData(t, v); else d.items.add(new File([v], 'image.png', { type: t }));
     const e = new ClipboardEvent(what, { clipboardData: d, bubbles: true, cancelable: true, composed: true }); at.dispatchEvent(e);
     if (what === 'paste') { const t = d.getData('text/plain'); if (!e.defaultPrevented && t && (field(at) || at.isContentEditable)) old.call(doc, 'insertText', false, t); return true; }
     if (e.defaultPrevented) { had = Object.fromEntries([...d.types].filter((t) => t !== 'Files').map((t) => [t, d.getData(t)])); return true; }
@@ -26,7 +26,7 @@
     if (!e.isTrusted || e.altKey) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     const what = c && k === 'c' ? 'copy' : c && k === 'x' ? 'cut' : c && k === 'v' ? 'paste' : c && k === 'insert' ? 'copy' : e.shiftKey && k === 'insert' ? 'paste' : e.shiftKey && k === 'delete' ? 'cut' : ''; if (!what) return;
     e.preventDefault(); let taken = false; Object.defineProperty(e, 'preventDefault', { value: () => { taken = true; } }); Object.defineProperty(e, 'defaultPrevented', { get: () => taken });
-    if (!(c && e.shiftKey && k !== 'v')) setTimeout(() => { if (!taken) act(what); }); // Ctrl+Shift+C is not a copy
+    if (!(c && e.shiftKey && k !== 'v')) setTimeout(() => { if (!taken) act(what, c && e.shiftKey); }); // Ctrl+Shift+C is not a copy; Ctrl+Shift+V hands over the plain words only
   }, true);
   for (const w of ['copy', 'cut', 'paste']) addEventListener(w, (e) => { if (!e.isTrusted) return; e.stopImmediatePropagation(); if (w === 'paste') e.preventDefault(); testClip.reached++; console.error('The real clipboard was reached by a ' + w); }, true);
   window.testClip = { reached: 0, types: () => Object.keys(had) };

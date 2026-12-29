@@ -122,8 +122,9 @@ export const border = (o, c) => run(o.id, [['=', o.id, { bc: c === 'auto' ? '' :
 const BIT = { b: 1, i: 2, u: 4 }; const has = (p, k) => !!(p.cell?.[k] || (p.cell?.rt?.length && common(p.cell.tx, p.cell.rt, 0, p.cell.tx.length).bits & BIT[k]));
 export function dress(patch) { // no part of a text keeps a look of its own for what is set now
   const P = picks(); if (!P) return false; const off = Object.keys(BIT).reduce((n, k) => (k in patch ? n | BIT[k] : n), 0), steps = [];
-  for (const p of P.l) { const q = p.cell, v = { ...patch }; if (!q) { if (Object.values(v).some(Boolean)) steps.push(G.step(P.T, p.r, p.c, { tx: '', ...v })); continue; } if (q.rt?.length && (off || 'tc' in patch)) Object.assign(v, { tx: q.tx, rt: paintRun(q.tx, q.rt, 0, q.tx.length, { off, ...('tc' in patch ? { colour: '' } : {}) }) }); steps.push(['=', p.id, v]); } return run(P.o.id, steps);
+  for (const p of P.l) { const q = p.cell, v = { ...(typeof patch === 'function' ? patch(p) : patch) }; if (!q) { if (Object.values(v).some(Boolean)) steps.push(G.step(P.T, p.r, p.c, { tx: '', ...v })); continue; } if (q.rt?.length && (off || 'tc' in patch)) Object.assign(v, { tx: q.tx, rt: paintRun(q.tx, q.rt, 0, q.tx.length, { off, ...('tc' in patch ? { colour: '' } : {}) }) }); steps.push(['=', p.id, v]); } return run(P.o.id, steps);
 }
+export const sizeIn = (p) => p.cell?.fs || FS;
 export const flagOn = (k) => { const P = picks(), l = P ? P.l.filter((p) => p.cell?.tx) : []; return BIT[k] && (l.length ? l.every((p) => has(p, k)) : !!P?.a.cell?.[k]); };
 export const flagCells = (k) => { if (!BIT[k] || !picks()) return false; dress({ [k]: flagOn(k) ? 0 : 1 }); return true; };
 export const lookOf = (k) => { const P = picks(); if (!P) return undefined; const f = (p) => p.cell?.[k] || (k === 'al' ? 'l' : k === 'fs' ? FS : ''), v = f(P.l[0]); return P.l.every((p) => f(p) === v) ? v : undefined; };

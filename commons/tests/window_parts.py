@@ -42,6 +42,9 @@ def check(name, good, more=""):
     return good
 
 
+OVER = 45  # seconds until everything of a closed window is gone: on a full PC Windows took up to 23 s to clear the window program away (measured 2026-12-29)
+
+
 def until(f, limit=15.0):
     end = time.monotonic() + limit
     while time.monotonic() < end:
@@ -143,7 +146,7 @@ class Hand:
         u.EnableWindow(self.h, False)
 
     def gone(self, limit=12):
-        return until(lambda: not self.there(), limit) and self.over.wait(30)
+        return until(lambda: not self.there(), limit) and self.over.wait(OVER)
 
     def lose_host(self):
         """The host dies and does not come back."""
@@ -206,7 +209,7 @@ def hard(tmp):
     got = until(lambda: "drawn with the host away" in json.dumps(kept(tmp)["v"]) and kept(tmp)["v"].get("style"), 10)
     check("both are in the window's own file at once", got == '{"made":"up"}' and time.monotonic() - t0 < 2, f"{time.monotonic() - t0:.2f} s")
     a.app.shell.proc.kill()
-    check("the window program is ended", a.over.wait(30) and a.said == [None])
+    check("the window program is ended", a.over.wait(OVER) and a.said == [None])
     until(lambda: shutil.rmtree(tmp / "window" / ".window", ignore_errors=True) or not (tmp / "window" / ".window").exists(), 20)  # the worst case: nothing of the browser storage reached the disk
     check("its storage is taken away", not (tmp / "window" / ".window").exists())
     b = Hand(tmp).open()
@@ -410,7 +413,9 @@ def away(tmp):
     check("Leave anyway leaves", until(lambda: any("load-failed" in x for x in log(tmp)), 10), log(tmp)[-3:])
     t0 = time.monotonic()
     a.close()
-    check("closing is not held", a.gone() and time.monotonic() - t0 < 8, f"{time.monotonic() - t0:.1f} s")
+    ok, took = until(lambda: not a.there(), 12), time.monotonic() - t0
+    check("closing is not held", ok and took < 8, f"{took:.1f} s")  # the window; Windows clears its program away later, see OVER
+    check("then all of it goes", a.gone(), f"{time.monotonic() - t0:.1f} s")
     b = Hand(tmp).open()
     b.home()
     check("it is on the board the next time", b.show(a.id) and until(lambda: b.notes() == ["unsent"] and b.js("!board.sync.unsaved"), 10), b.notes())
@@ -424,7 +429,7 @@ def early(tmp):
     a = Hand(tmp).open()
     until(a.there, 20)
     a.close()
-    check("closes", until(lambda: not a.there(), 8) and a.over.wait(40))
+    check("closes", until(lambda: not a.there(), 8) and a.over.wait(OVER))
     check("no host is left", a.app.host is None or not a.app.host.alive())
 
 
@@ -441,7 +446,7 @@ def stuck(tmp):
     a.close()
     ok, took = until(lambda: not a.there(), 15), time.monotonic() - t0
     check("closes after a short wait", ok and took < 8, f"{took:.1f} s")
-    a.over.wait(30)
+    a.over.wait(OVER)
     b = Hand(tmp).open()
     b.home()
     check("the stroke is there", b.show(a.id) and until(lambda: b.notes() == ["before it hung"], 5))
@@ -462,7 +467,7 @@ def crashed(tmp):
     t0 = time.monotonic()
     a.close()
     check("closes", until(lambda: not a.there(), 7), f"{time.monotonic() - t0:.1f} s")
-    a.over.wait(30)
+    a.over.wait(OVER)
 
 
 def end_page(app):
@@ -489,7 +494,7 @@ def lost(tmp):
     other.app_id = a.app.app_id
     time.sleep(0.4)
     a.app.shell.proc.kill()
-    check("noticed, and the host ended in order", a.over.wait(40) and a.app.host.proc.returncode == 0)
+    check("noticed, and the host ended in order", a.over.wait(OVER) and a.app.host.proc.returncode == 0)
     check("said once, when a new start gets its turn", a.said == [None] and other.first() is True, a.said)
     k.CloseHandle(other.mutex)
     b = Hand(tmp).open()
@@ -507,7 +512,7 @@ def second(tmp):
     t0 = time.monotonic()
     check("waits for its turn", two.first() is True and 2.5 < time.monotonic() - t0 < 6, f"{time.monotonic() - t0:.1f} s")
     k.CloseHandle(two.mutex)
-    check("up to 25 seconds at least", w.END_LIMIT + 6 >= 25, w.END_LIMIT + 6)
+    check("as long as the old one may take: its window program, stopped at last, and its host", w.CLOSING > w.shellwin.END_LIMIT + w.shellwin.KILL_LIMIT + w.END_LIMIT and w.CLOSING > 40, w.CLOSING)
 
 
 def stranger(tmp):
