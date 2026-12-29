@@ -1,10 +1,10 @@
-// The bones of the selected model, drawn over everything: from each joint a slim wire shape to the joints it carries, the selected bone in its own colour and twice as wide.
+// The bones of the selected model, drawn over everything: from each joint a slim wire shape to the joints it carries, the selected bones in their own colour and twice as wide.
 // Each shape has a see-through body as well, faint, and strong for the selected bone: lines alone get lost on a model of a like colour.
 // The selected one has an edge in the colour of the ground besides, so it stands out from a model of any colour.
 import { THREE } from "./app.js";
 
 const COLOURS = { bone: "--v3-bone", on: "--v3-bone-on", edge: "--v3-bg" };
-/** Every set of lines there is: { lines, body, v (the drawn model), on (the selected bone), of (the bone each shape belongs to) }. */
+/** Every set of lines there is: { lines, body, v (the drawn model), on (the selected bones), of (the bone each shape belongs to) }. */
 const shown = new Set();
 let colour = null;
 window.Look.onTheme(() => { colour = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, new THREE.Color(window.Look.css(v))])); for (const s of shown) paint(s); });
@@ -26,10 +26,10 @@ function shapesOf(v) {
 }
 function paint(s) {
 	const c = s.lines.geometry.getAttribute("color");
-	s.of.forEach(([bone], k) => { const x = bone === s.on ? colour.on : colour.bone; for (let i = 0; i < LINES * 2; i++) c.setXYZ(k * LINES * 2 + i, x.r, x.g, x.b); });
+	s.of.forEach(([bone], k) => { const x = s.on.has(bone) ? colour.on : colour.bone; for (let i = 0; i < LINES * 2; i++) c.setXYZ(k * LINES * 2 + i, x.r, x.g, x.b); });
 	c.needsUpdate = true;
 	const f = s.body.geometry.getAttribute("color");
-	s.of.forEach(([bone], k) => { const x = bone === s.on ? colour.on : colour.bone; for (let i = 0; i < 6; i++) f.setXYZW(k * 6 + i, x.r, x.g, x.b, bone === s.on ? STRONG : FAINT); for (let i = 0; i < 6; i++) f.setXYZW((s.of.length + k) * 6 + i, colour.edge.r, colour.edge.g, colour.edge.b, 1); });
+	s.of.forEach(([bone], k) => { const x = s.on.has(bone) ? colour.on : colour.bone; for (let i = 0; i < 6; i++) f.setXYZW(k * 6 + i, x.r, x.g, x.b, s.on.has(bone) ? STRONG : FAINT); for (let i = 0; i < 6; i++) f.setXYZW((s.of.length + k) * 6 + i, colour.edge.r, colour.edge.g, colour.edge.b, 1); });
 	f.needsUpdate = true;
 }
 function place(s) {
@@ -47,14 +47,14 @@ function place(s) {
 			tail.copy(s.ends.get(i)).applyMatrix4(o.matrixWorld);
 		}
 		dir.subVectors(tail, head);
-		const len = dir.length(), wide = len * (i === s.on ? WIDE_ON : WIDE);
+		const len = dir.length(), wide = len * (s.on.has(i) ? WIDE_ON : WIDE);
 		if (len > 1e-9) dir.divideScalar(len); else dir.set(0, 1, 0);
 		a.set(Math.abs(dir.y) < .9 ? 0 : 1, Math.abs(dir.y) < .9 ? 1 : 0, 0).cross(dir).normalize(); b.crossVectors(dir, a);
 		for (let k = 0; k < 4; k++) ring[k].copy(head).addScaledVector(dir, len * RING).addScaledVector(k % 2 ? b : a, (k < 2 ? 1 : -1) * wide);
 		for (let k = 0; k < 4; k++) { line(head, ring[k]); line(ring[k], ring[(k + 1) % 4]); line(ring[k], tail); }
 		corner(head); for (let k = 0; k < 4; k++) corner(ring[k]); corner(tail);
 		// the edge: the same shape a little bigger; for a bone that isn't selected all its corners are in one place, so nothing is drawn
-		if (i !== s.on) { for (let k = 0; k < 6; k++) edge(head); continue; }
+		if (!s.on.has(i)) { for (let k = 0; k < 6; k++) edge(head); continue; }
 		const more = len * EDGE;
 		edge(past.copy(head).addScaledVector(dir, -more * 1.5)); for (let k = 0; k < 4; k++) edge(past.copy(ring[k]).addScaledVector(k % 2 ? b : a, (k < 2 ? 1 : -1) * more)); edge(past.copy(tail).addScaledVector(dir, more * 1.5));
 	}
@@ -72,7 +72,7 @@ function endsOf(v) {
 	});
 	return out;
 }
-/** Draw the bones of `v` (a drawn model whose bones stand where they are now), or nothing when it is null. `on`: the selected bone, or -1. */
+/** Draw the bones of `v` (a drawn model whose bones stand where they are now), or nothing when it is null. `on`: the selected bones. */
 export function showBones(group, v, on) {
 	let s = sets.get(group);
 	if (s && s.v !== v) { for (const x of [s.lines, s.body]) { group.remove(x); x.geometry.dispose(); x.material.dispose(); } shown.delete(s); sets.delete(group); s = null; }
@@ -86,9 +86,9 @@ export function showBones(group, v, on) {
 		f.setIndex([...of.flatMap((_, k) => BODY.map((i) => (of.length + k) * 6 + i)), ...of.flatMap((_, k) => BODY.map((i) => k * 6 + i))]); // edges first: what comes later is drawn over them
 		const body = new THREE.Mesh(f, new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true }));
 		body.frustumCulled = false; body.renderOrder = 9; body.raycast = () => {}; body.name = "bone bodies";
-		s = { lines, body, v, on, of, ends: endsOf(v) };
+		s = { lines, body, v, on: new Set(), key: "", of, ends: endsOf(v) };
 		sets.set(group, s); shown.add(s); group.add(body, lines); paint(s);
 	}
-	if (s.on !== on) { s.on = on; paint(s); }
+	const key = [...new Set(on)].sort((x, y) => x - y).join(); if (s.key !== key) { s.key = key; s.on = new Set(on); paint(s); }
 	place(s);
 }

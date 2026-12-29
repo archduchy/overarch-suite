@@ -67,14 +67,23 @@ typed sign; glass only for bars, menus and dialogs, flat inside the timeline, gr
 - **Export to Roblox (0.8.0)** is one more Format of that dialog. The steps for Studio are a `.hint.export-steps` block under a line in `--line`, one paragraph a step, the first line in `--text`. A row that means nothing for the format isn't shown; in a scene only Format is.
 - **The 2D stage (0.6.0)** lies over the 3D view on the same ground. Its colours are `--v3-check-a/-b` (squares under see-through), `--v3-flat-edge`, `-sel`, `-handle`, `-lost`, `-lost-ink`, in both themes. The eye and the lock in a layer's row are Lucide's,
   as two-colour pictures like the row's other icons (no masks). "New 2D" stands beside "New Scene from This Animation" (its letters a little closer), so the File panel has no extra row. The zoom list on the stage is the suite's list at the height of the view's other controls.
+- **Shake panel (0.11.0)**: made only of what is there: the panels' switch, number fields, stopwatch, 24 high buttons and the timeline's twirl for "Single Axes". Without a shake it is one line, so the right column loses next to nothing. Pictures: `tools/look/pictures-shake.cjs`.
 - **Drawing (0.6.1)**: the four tools, size and colour stand over the stage at the height of the zoom list; their icons are Lucide's from the kit. Frames are boxes in the drawing's row, the frame buttons come first in its panel. Ghosts: orange before, blue after.
 - **Auto Key (0.7.0)** is the kit's switch with its word, in the timeline's bar for every kind of project: the knob's side tells the state, not only the green. To fit it in the old 380 (340 in a narrow window) the clock is 17 px, the speed list 46 wide,
   and "Graph Editor" is "Graph" there, with the full name in its tip. `auto-key.cjs` measures that everything fits.
 - **What was not saved (0.7.0)**: a dialog with one row for each file, name in bold, kind, time and place as hints, and a two-part choice Restore or Throw Away; the main button counts what comes back.
 - **Dots at limbs (0.9.0)**: pink (`--v3-pull`, `-on`, `-edge`), a colour nothing else in the 3D view has, with an edge in the ground's own shade so they show on a part of any colour; 11 px, 14 under the pointer, where they turn white with a pink ring in both themes. The bend's handle is a diamond on a dotted stem.
+- **Graphs (0.10.0)**: one colour for each chosen part (`--gr-part-1` to `-8`), the same in all three graphs, in the bar at the left of its row in the timeline and beside its name. The eight were
+  searched by computer so that they stay apart for red-, green- and blue-blind eyes on both grounds; the six R6 parts have the six furthest apart. From the ninth part on the colours come again with another
+  shape of key (square, diamond, dot, triangle: 32 before anything repeats). With several parts the axes differ by their line (solid, long, short dashes); with one part they keep red, green and blue. A selected key is bigger and filled (`--gr-key`: yellow in dark, amber in light) with an edge. In the Value and Speed graphs the part clicked last has the thicker lines; in the Transition graph the move being shaped has.
+  The words above the plot are page text, so they break into lines instead of being cut off. When it gets narrow the slider of the zoom goes, then the buttons under the plot go on in a second line: none may be out of sight.
+- **In-between slider**: the glass box lies over the foot of the right column, never over the 3D view, the stage or the timeline: the pose, the time and the playhead are what one looks at while it is open.
+- **Icons of round glass buttons** stand above the light that follows the pointer in the light theme (`.iconbtn>.ic` in `app.css`): there that light is white and washed the gear out. In dark it is as the kit has it.
 - **"Point Light"**, not "Light": in this app "Light" is the theme.
 - **K44**: the window's title keeps "<file> - Armature", as before, so several files can be told apart.
 - **X, Y, Z**: red, green, blue in both themes; in light they are darker so that they show on the light ground.
+
+In a low graph with many curves only the part clicked last keeps dashes and hollow marks; the others have whole lines and full marks in full colour. Buttons that don't fit go on in a second line.
 
 ## Checks
 

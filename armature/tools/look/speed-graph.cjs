@@ -1,0 +1,21 @@
+// How quick the graphs are with a model of 100 bones and 6,300 keyframes, all of them selected, beside an older version (the same script runs on both). Numbers only: time between frames in which something moved, and the page's own work per such frame.
+module.exports = async (h) => {
+	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), J = JSON.stringify; await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.send("Performance.enable");
+	await S.newScene("Hundred"); await S.bring(S.file("Hundred.glb", M.chain({ n: 100, len: .1, side: .3, sides: 40 }))); const id = (await h.doc()).layers[0].id;
+	await h.js(`(()=>{const e={speed:0,influence:33.33};__animator.store.apply(d=>({...d,tracks:Object.fromEntries(Array.from({length:100},(_,i)=>["x","y","z"].map(c=>["${id}_b"+i+".rotation."+c,Array.from({length:21},(_,k)=>({t:k*d.comp.length/20,v:(k%2?4:-4)*(c==="y"?1:.5),inInterp:"bezier",outInterp:"bezier",inEase:e,outEase:e,continuous:true}))])).flat())}),"k")})()`); await h.press(`[data-twirl="${id}"]`); await h.nap(400);
+	const work = async () => (await h.send("Performance.getMetrics")).metrics.find((m) => m.name === "TaskDuration").value * 1000, q = (a, p) => a.length ? +[...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : null; let least = 999;
+	const run = async (name, from, to, undo) => {
+		await h.mouse("mouseMoved", ...from); await h.nap(60); await h.mouse("mousePressed", ...from); await h.nap(40); const w0 = await work(); await h.js(`(()=>{const s=__animator.store,o=window.__f=[];let l=performance.now(),d=s.doc,t0=s.time;window.__run=true;const t=()=>{const n=performance.now();o.push([n-l,s.doc!==d||s.time!==t0]);d=s.doc;t0=s.time;l=n;if(window.__run)requestAnimationFrame(t)};requestAnimationFrame(()=>{l=performance.now();requestAnimationFrame(t)})})()`);
+		for (let i = 1; i <= 120; i++) { const k = Math.sin(i / 120 * Math.PI * 1.5); await h.mouse("mouseMoved", from[0] + to[0] * k, from[1] + to[1] * k, { down: true }); await h.nap(8); }
+		const f = (await h.js("(window.__run=false,window.__f)")), w1 = await work(), moved = f.filter((x) => x[1]).map((x) => x[0]); await h.mouse("mouseReleased", ...from); await h.nap(120); if (undo) { await h.store("s.undo()"); await h.nap(150); } least = Math.min(least, moved.length); h.note(`${name.padEnd(46)} ${String(moved.length).padStart(3)} moved, middle ${q(moved, .5)} p95 ${q(moved, .95)} worst ${q(moved, 1)} ms, work ${((w1 - w0) / Math.max(1, moved.length)).toFixed(1)} ms each`);
+	};
+	const every = (keys) => h.store(`s.setSelection({keys:${keys ? "Object.entries(s.doc.tracks).flatMap(([id,l])=>l.map(k=>({id,t:k.t})))" : "[]"},layer:${J(id)},props:Object.keys(s.doc.tracks)})`), plot = () => h.js(`(()=>{const c=[...document.querySelectorAll("#bottom canvas")].map(c=>c.getBoundingClientRect()).find(r=>r.width>200);return [c.left,c.top,c.width,c.height]})()`);
+	const t = await h.js(`__animator.store.doc.tracks["${id}_b50.rotation.x"][10].t`);
+	for (const keys of [true, false]) {
+		await every(keys); await h.key("Shift+F3"); await h.nap(400); const what = keys ? "all keys selected" : "all parts chosen";
+		for (const m of ["transition", "value", "speed"]) { await h.press(`[data-graph=${m}]`); await h.nap(400); const [x, y, w] = await plot(); await h.store("s.setTime(0)"); await run(`${m}: scrubbing, ${what}`, [x + 40, y + 9], [w - 120, 0]); }
+		await h.press("[data-graph=value]"); await h.nap(300); const p = await h.js(`__animator.graph.keyXY("${id}_b50.rotation.x",${t})`); if (p) await run(`value: dragging ${keys ? "all keys" : "one key"}`, p, [0, 60], true); else h.note("no key to drag"); await h.key("Shift+F3"); await h.nap(300);
+	}
+	await h.store(`s.setSelection({keys:Object.entries(s.doc.tracks).flatMap(([id,l])=>l.slice(3,-6).map(k=>({id,t:k.t}))),layer:${J(id)},props:Object.keys(s.doc.tracks)})`); await h.nap(300); const d = await h.js(`__animator.timeline.diamondXY("${id}",${t})`) ?? await h.js(`__animator.timeline.diamondXY("${id}_b5",${t})`); if (d) { await run("timeline: dragging all keys", d, [90, 0], true); }
+	h.check("everything moved in many frames", least > 15, least);
+};

@@ -9,9 +9,10 @@
  --tl-key:#c8c8d2;--tl-key-sel:#4b76ff;--tl-key-sel-line:#ffffff;--tl-key-part:#9db0e6;--tl-key-line:#0d0d10;--tl-cti:#4b76ff;--tl-bar:#3f5f9a;--tl-bar-sel:#5f86d6;--tl-bar-missing:#b3383d;--tl-bar-edge:#1f2c4a;
  --box-fill:rgba(75,118,255,.14);--box-line:#7f9dff;
  --cv-red:#e05a5a;--cv-green:#5ac05a;--cv-blue:#5a8ae0;--cv-lift:#e0c04a;--cv-forward:#4ac0c0;--cv-side:#c06ad0;--cv-air:#e08a3a;--cv-other:#cccccc;
- --gr-grid:#24242c;--gr-axis:#3a3a46;--gr-key:#ffd23f;--gr-line:rgba(255,210,63,.7);--gr-shade:rgba(0,0,0,.25);--gr-ref:#8b8b96;--gr-accent:#6a8dff;--gr-warn:#d9a441;
+ --gr-grid:#24242c;--gr-axis:#3a3a46;--gr-key:#ffd23f;--gr-line:rgba(255,210,63,.7);--gr-key-edge:#1a1a20;--gr-pick:rgba(255,255,255,.055);
+ --gr-part-1:#ad56fa;--gr-part-2:#4bd3e3;--gr-part-3:#3fbf00;--gr-part-4:#a47032;--gr-part-5:#fd809c;--gr-part-6:#3a83be;--gr-part-7:#139465;--gr-part-8:#9ca1f7;
  --pv-line:#c8c8d2;--pv-custom:#6a8dff;--pv-back:#15151a;--pv-frame:#33333d;--pv-guide:#5f5f6b;
- --v3-bg:#1d1d23;--v3-grid:#5a5a68;--v3-grid2:#33333d;--v3-null:#e6e6e6;--v3-camera:#d9d9d9;--v3-poi:#9a9a9a;--v3-x:#ff0000;--v3-y:#00ff00;--v3-z:#0000ff;--v3-active:#ffff00;--v3-ring:.25;--v3-bone:#7fd6c8;--v3-bone-on:#ffd23f;--v3-pull:#ff7ac2;--v3-pull-on:#ffffff;--v3-pull-edge:#141418;
+ --v3-bg:#1d1d23;--v3-grid:#5a5a68;--v3-grid2:#33333d;--v3-null:#e6e6e6;--v3-camera:#d9d9d9;--v3-poi:#9a9a9a;--v3-x:#ff0000;--v3-y:#00ff00;--v3-z:#0000ff;--v3-active:#ffff00;--v3-ring:.25;--v3-bone:#7fd6c8;--v3-bone-on:#ffd23f;--v3-pull:#ff7ac2;--v3-pull-on:#ffffff;--v3-pull-edge:#141418;--v3-path:#8fd0ff;--v3-path-key:#ffd23f;--v3-path-edge:#141418;
  --v3-check-a:#3a3a44;--v3-check-b:#4a4a56;--v3-flat-edge:#6b6b78;--v3-flat-sel:#4b76ff;--v3-flat-handle:#ffffff;--v3-flat-lost:#55555f;--v3-flat-lost-ink:#e6e6ec;--v3-flat-before:#ff9a4a;--v3-flat-after:#4ab0ff}
 :root.light{
  --tl-bg:#ffffff;--tl-layer:#f2f2f6;--tl-prop:#ffffff;--tl-sel-layer:#d3ddff;--tl-sel-prop:#e4eaff;--tl-line:#e4e4ea;--tl-outside:rgba(60,60,80,.08);
@@ -19,9 +20,10 @@
  --tl-key:#6b6b76;--tl-key-sel:#1a3dd4;--tl-key-sel-line:#0a1a66;--tl-key-part:#5570dc;--tl-key-line:#ffffff;--tl-cti:#2f5bff;--tl-bar:#a9bdf2;--tl-bar-sel:#7f9df0;--tl-bar-missing:#e5767a;--tl-bar-edge:#8a9fd8;
  --box-fill:rgba(47,91,255,.10);--box-line:#2f5bff;
  --cv-red:#d0312d;--cv-green:#1f8f3a;--cv-blue:#1f6fe0;--cv-lift:#9a7700;--cv-forward:#0f8a8a;--cv-side:#a03cb8;--cv-air:#b8620a;--cv-other:#55555e;
- --gr-grid:#ededf2;--gr-axis:#c6c6d0;--gr-key:#a87200;--gr-line:#a87200;--gr-shade:rgba(60,60,80,.07);--gr-ref:#8e8e98;--gr-accent:#2f5bff;--gr-warn:#a55704;
+ --gr-grid:#ededf2;--gr-axis:#c6c6d0;--gr-key:#a87200;--gr-line:#a87200;--gr-key-edge:#ffffff;--gr-pick:rgba(60,60,80,.075);
+ --gr-part-1:#96009c;--gr-part-2:#249dcc;--gr-part-3:#4fa516;--gr-part-4:#7d2c00;--gr-part-5:#f95490;--gr-part-6:#2036d4;--gr-part-7:#026d4a;--gr-part-8:#ab6aff;
  --pv-line:#55555e;--pv-custom:#2f5bff;--pv-back:#f5f5f7;--pv-frame:#d6d6de;--pv-guide:#a0a0a8;
- --v3-bg:#e9e9ee;--v3-grid:#a5a5b0;--v3-grid2:#cfcfd8;--v3-null:#55555e;--v3-camera:#5a5a64;--v3-poi:#7a7a84;--v3-x:#d61f1f;--v3-y:#148a2e;--v3-z:#1f4fe0;--v3-active:#a06a00;--v3-ring:.7;--v3-bone:#0b7f74;--v3-bone-on:#c24a00;--v3-pull:#c2187e;--v3-pull-on:#ffffff;--v3-pull-edge:#ffffff;--menu:rgba(255,255,255,.95);
+ --v3-bg:#e9e9ee;--v3-grid:#a5a5b0;--v3-grid2:#cfcfd8;--v3-null:#55555e;--v3-camera:#5a5a64;--v3-poi:#7a7a84;--v3-x:#d61f1f;--v3-y:#148a2e;--v3-z:#1f4fe0;--v3-active:#a06a00;--v3-ring:.7;--v3-bone:#0b7f74;--v3-bone-on:#c24a00;--v3-pull:#c2187e;--v3-pull-on:#ffffff;--v3-pull-edge:#ffffff;--v3-path:#1a5fd0;--v3-path-key:#c24a00;--v3-path-edge:#ffffff;--menu:rgba(255,255,255,.95);
  --v3-check-a:#ffffff;--v3-check-b:#e2e2e8;--v3-flat-edge:#9a9aa6;--v3-flat-sel:#1a4dff;--v3-flat-handle:#ffffff;--v3-flat-lost:#c4c4ce;--v3-flat-lost-ink:#33333b;--v3-flat-before:#e06a10;--v3-flat-after:#1a78d8}
 
 /* ---- the window: the free part of the bar drags it, Windows itself does the edges */
@@ -34,6 +36,8 @@ body:is(.listing,.menued) .chrome{app-region:no-drag}
    The blur also kept Windows from smoothing the page's letters with coloured edges; will-change does that now, so text looks as it did */
 .chrome,.chrome :is(.tabs,.pill,.iconbtn,.lights){-webkit-backdrop-filter:none;backdrop-filter:none;isolation:isolate}
 body{will-change:transform}
+/* the light that follows the pointer over a glass button lies on the kit's icon. In the light theme it is white and washed the gear out, so there the icon stands above it, as the kit's tabs do; in dark it brightens the icon */
+:root.light .iconbtn>.ic{position:relative;z-index:1}
 .scroller{overflow:hidden;scrollbar-gutter:auto}
 body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 #menus{display:contents}
@@ -75,22 +79,30 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .menu-check{--i:var(--i-check);display:grid;place-items:center;width:14px;height:14px;flex:none;color:var(--blue)}
 .menu-label{flex:1}
 .menu-key{margin-left:28px;font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
-.menu-help-list{min-width:min(520px,calc(100vw - 16px))}
+.menu-help-list{width:min(780px,calc(100vw - 16px))}
 .menu-head{padding:8px 10px 3px 8px;font-size:11.5px;color:var(--mute)}
-.menu-help{display:flex;gap:12px;padding:3px 10px 3px 8px;white-space:nowrap}
-.menu-help-input{width:210px;flex:none}
+.menu-help{display:flex;gap:12px;padding:3px 10px 3px 8px;white-space:normal}
+.menu-help-input{width:270px;flex:none}
 .menu-help-does{color:var(--mute)}
 .key-menu{min-width:190px;overflow:hidden}
-.key-menu button{display:flex;width:100%;justify-content:space-between;gap:16px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:left}
-.key-menu button:hover{background:var(--menuh)}
+.key-menu button{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:16px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:left}
+.key-menu button:hover:not(:disabled){background:var(--menuh)}
+.key-menu button:disabled{opacity:.45;cursor:default}
+.key-menu hr{height:1px;margin:4px 8px;border:0;background:var(--tl-line)}
 .key-menu .key{color:var(--mute);font-size:11.5px}
+.key-menu button:disabled{opacity:.45;background:none;cursor:default}
 
 /* ---- the parts of the window: cards with small gaps between them */
-#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,538fr) minmax(0,370fr);gap:6px;padding:4px 6px 6px}
+#app{position:relative;height:100%;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,538fr) minmax(0,370fr);gap:6px;padding:4px 6px 6px}
 #stage{display:flex;min-width:0;min-height:0}
 #viewport,#side,#bottom{position:relative;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);min-width:0;min-height:0}
 #viewport{flex:1;overflow:hidden;background:var(--v3-bg)}
 #viewport canvas{position:absolute;left:0;top:0;display:block}
+/* the path of the selected part (studio/path.js), under those dots; and the button that says something is hidden (studio/hide.js) */
+#viewport #path{pointer-events:none}
+#hidden-parts{position:absolute;left:10px;bottom:10px;z-index:1;gap:6px;max-width:calc(100% - 20px);padding:0 11px;font-size:12px;--i:var(--i-unseen);background-color:color-mix(in srgb,var(--card) 84%,transparent);box-shadow:var(--ctlsh),0 1px 4px rgba(0,0,0,.18)}
+#hidden-parts:hover{background-color:var(--card)}
+#hidden-parts[hidden]{display:none}
 /* the dots at the ends of limbs (studio/pull.js): dark edge or light edge, so they show on a part of any colour */
 #pulls{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
 #pulls :is(.dot,.bend){fill:var(--v3-pull);stroke:var(--v3-pull-edge);stroke-width:2;paint-order:stroke}
@@ -198,6 +210,21 @@ input[type=range]{width:120px}
 .take-name{flex:none;font-weight:500}
 .take-who{flex:1;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .take-date{flex:none;color:var(--mute);font-size:11.5px;font-variant-numeric:tabular-nums}
+/* Shake: its name, the part it is on and its switch in one line, so that a part without one takes no more room than that */
+.shake-head{display:flex;align-items:center;gap:6px;min-height:var(--dense)}
+.shake-head h2{margin:0}
+.shake-name{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#side .shake-head .btn{flex:none}
+[data-panel=shake] .fields{align-items:center}
+#side [data-shake=random]{flex:none}
+[data-panel=shake] .fields .stopwatch{margin:0 1px 0 2px}
+.shake-hint{margin:2px 0;color:var(--mute);line-height:15px}
+.shake-fold{display:flex;align-items:center;gap:3px;height:var(--dense);margin:0 0 0 -3px;padding:0 6px 0 0;border:0;border-radius:7px;background:none;color:var(--infofg);font:inherit;cursor:pointer}
+.shake-fold:hover{color:var(--ink)}
+/* each Speed belongs to the row above it */
+.shake-axes{padding-bottom:5px}
+.shake-axes .speed .lbl{box-sizing:border-box;padding-left:10px}
+.shake-axes .speed+.row{margin-top:7px}
 .mcp-dot{width:8px;height:8px;flex:none;border-radius:50%;background:var(--gray)}
 .mcp-dot.on{background:var(--green)}
 .mcp-state{color:var(--mute);min-width:0;overflow-wrap:anywhere}
@@ -241,8 +268,12 @@ input[type=range]{width:120px}
 .tl-outline{position:relative;flex:1;overflow:hidden;min-height:0}
 .tl-row{contain:strict;height:22px;display:flex;align-items:center;gap:3px;padding-right:6px;border-bottom:1px solid var(--tl-line);background:var(--tl-prop);white-space:nowrap}
 .tl-row.layer{background:var(--tl-layer)}
+/* "All": stands still while the others scroll under it */
+.tl-row.all{position:sticky;top:0;z-index:2;background:var(--tl-layer)}
+.tl-row.all .name{color:var(--ink);cursor:default}
 .tl-row.sel{background:var(--tl-sel-prop)}
 .tl-row.layer.sel{background:var(--tl-sel-layer)}
+.tl-row.dyed{box-shadow:inset 4px 0 0 var(--part)}
 .tl-row .indent{flex:none}
 .tl-row .name{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--ink2)}
 .tl-row.layer .name{color:var(--ink)}
@@ -300,12 +331,56 @@ input[type=range]{width:120px}
 .graph{position:absolute;inset:0;display:flex;flex-direction:column}
 .graph-plot{flex:1;position:relative;min-height:0;overflow:hidden}
 .graph-plot canvas{position:absolute;left:0;top:0;display:block}
-.graph-bar{height:32px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--tl-ruler);border-top:1px solid var(--line);overflow-x:auto;overflow-y:hidden}
+/* the line over the plot: which move is shaped, or whose line is which. It breaks into more lines, so nothing is cut off */
+.graph-head{flex:none;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:1px 12px;min-height:26px;padding:4px 10px;background:var(--tl-ruler);border-bottom:1px solid var(--line);font-size:12px;line-height:17px;color:var(--ink2)}
+.graph-head :is(b,span){min-width:0;overflow-wrap:anywhere}
+.graph-head b{color:var(--ink);font-weight:600}
+.graph-head .chip{display:inline-flex;align-items:center;gap:6px}
+.graph-head .chip.more{color:var(--mute)}
+.graph-dot{flex:none;width:9px;height:9px;background:var(--part)}
+.graph-dot.s1{transform:rotate(45deg)}
+.graph-dot.s2{border-radius:50%}
+.graph-dot.s3{clip-path:polygon(50% 0,100% 100%,0 100%)}
+.graph-line{flex:none;width:16px;height:2px;border-radius:1px;background:var(--part)}
+.graph-line.still{opacity:.45}
+.graph-dash{flex:none;width:34px;height:8px;stroke:var(--ink2);stroke-width:1.5}
+.graph-hint{position:absolute;z-index:1;inset:20px 0 0;display:grid;place-content:center;padding:0 16px;text-align:center;overflow-wrap:anywhere;font-size:12.5px;color:var(--mute);pointer-events:none}
+.graph-hint[hidden]{display:none}
+:is(.graph-bar-x,.graph-bar-y){position:absolute;z-index:1;border-radius:4px;background:var(--tl-tick);opacity:.55}
+:is(.graph-bar-x,.graph-bar-y):hover{opacity:.9}
+:is(.graph-bar-x,.graph-bar-y)[hidden]{display:none}
+.graph-bar-x{bottom:0;height:6px}
+.graph-bar-y{right:0;width:6px}
+.graph-foot{height:32px;flex:none;display:flex;background:var(--tl-ruler);border-top:1px solid var(--line);container-type:inline-size}
+.graph-bar{flex:1;min-width:0;display:flex;align-items:center;gap:4px;padding:0 8px;overflow-x:auto;overflow-y:hidden}
 .graph-bar::-webkit-scrollbar{height:0}
-#bottom .graph-bar :is(.btn,.seg){flex:none}
+#bottom :is(.graph-bar,.graph-zoom) :is(.btn,.seg){flex:none}
+/* always in sight, whatever the row beside it has scrolled away */
+.graph-zoom{flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-left:1px solid var(--line);font-size:12px;color:var(--mute)}
+.graph-zoom input{width:84px;margin:0 2px}
+.graph-zoom .btn+span{margin-left:6px}
+@container (max-width:900px){.graph-zoom input{display:none}}
+/* narrow: the buttons go on in a second line, with the zoom at its end; none is ever out of sight */
+.graph-foot.two{height:auto;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 8px}.graph-foot.two .graph-bar{display:contents}.graph-foot.two .sep{display:none}.graph-foot.two .graph-zoom{order:2;border-left:0;padding:0;margin-left:auto;gap:3px}#bottom .graph-foot.two .btn{padding:0 5px}
 .graph-bar .sep{width:10px;flex:none}
-#marker-tip{position:fixed;z-index:9;max-width:280px;pointer-events:none;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#marker-tip,#graph-tip){position:fixed;z-index:9;max-width:280px;pointer-events:none;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);white-space:pre-wrap;overflow-wrap:anywhere}
+#graph-tip{z-index:20;font-variant-numeric:tabular-nums}
+#graph-tip[hidden]{display:none}
 .note-box{position:fixed;z-index:20;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3)}
+
+/* ---- a typed number or time that can't be read; the time as a field; the slider between two keys */
+.num.refused,.tl-row .num.refused{box-shadow:inset 0 0 0 2px var(--red);animation:refused .32s ease-in-out}
+.tl-time.refused{color:var(--badfg);animation:refused .32s ease-in-out}
+@keyframes refused{0%,100%{transform:none}20%,60%{transform:translateX(-3px)}40%,80%{transform:translateX(3px)}}
+.tl-time .time-edit{display:block;box-sizing:border-box;width:100%;height:22px;min-height:0;margin:0;padding:0 4px;border:0;border-radius:6px;outline:0;background:var(--ctl);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) 80%,transparent);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
+/* it lies over the foot of the right column, not over the 3D view or the timeline: the pose, the time and the playhead are what one looks at meanwhile */
+.between{position:absolute;grid-area:1/2/2/3;left:8px;right:8px;bottom:8px;z-index:20;box-sizing:border-box;padding:9px 12px 10px;border-radius:13px;font-size:12.5px;background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
+.between-head{display:flex;justify-content:space-between;gap:10px}
+.between-what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.between-said{flex:none;color:var(--infofg);font-variant-numeric:tabular-nums}
+.between .between-slide{display:block;width:100%;margin:12px 0}
+.between-ends{display:flex;justify-content:space-between;gap:8px}
+.between-ends .btn{height:var(--dense);padding:0 9px;font-size:12px}
 
 /* ---- notices */
 .toasts{right:16px}
@@ -354,11 +429,11 @@ body.snap .toasts{visibility:hidden}
 .hk-gap{flex:1}
 
 /* ---- a small window */
-@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}#bottom .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}}
+@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}#bottom .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=shake] .lbl{width:60px}[data-panel=shake] .fields .num{padding:0 3px}#side [data-panel=shake] .row>.btn{padding:0 7px}}
 @media (max-height:700px){#app{grid-template-rows:minmax(0,335fr) minmax(0,240fr)}}
 @media (max-height:520px){#app{grid-template-rows:minmax(0,57fr) minmax(0,43fr)}}
-@media (prefers-reduced-transparency:reduce){:is(.menu-list,.key-menu),:is(.modal,.modal-ghost)::before{backdrop-filter:none!important}:is(.menu-list,.key-menu){background:var(--card)!important}}
-@media (forced-colors:active){:is(.menu-list,.key-menu,.dialog,.num,.tab.on,.note-box){border:1px solid ButtonText}.menu-item.active{outline:2px solid Highlight}.ico::before{background:ButtonText}}
+@media (prefers-reduced-transparency:reduce){:is(.menu-list,.key-menu,.between),:is(.modal,.modal-ghost)::before{backdrop-filter:none!important}:is(.menu-list,.key-menu,.between){background:var(--card)!important}}
+@media (forced-colors:active){:is(.menu-list,.key-menu,.dialog,.num,.tab.on,.note-box,.between){border:1px solid ButtonText}.menu-item.active{outline:2px solid Highlight}.ico::before{background:ButtonText}}
 /* File > Export…: the small picture, and what comes out in words */
 .export-pic{display:block;margin:0 auto 14px;border-radius:10px;box-shadow:0 0 0 1px var(--rim)}
 .export-pic.clear{background:repeating-conic-gradient(var(--fill) 0 25%,transparent 0 50%) 0 0/16px 16px}

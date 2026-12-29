@@ -35,16 +35,16 @@ export function celUnder(rows, g, x, y, { rowTop, timeX }) {
 }
 /** A press on a frame: a click goes there. `timeAt` gives the time under the pointer; follow and snapshotGesture are the timeline's own. */
 export function pressCel({ layer, i, edge }, e, { timeAt, follow, snapshotGesture }) {
-	const { store } = app.tabs.active(), t0 = timeAt(e), gesture = snapshotGesture(store, edge ? "hold frame" : "move frame"), l = layerIn(gesture.start, layer), { art } = l.cels[i]; let on = false;
+	const { store } = app.tabs.active(), t0 = timeAt(e), gesture = snapshotGesture(store, edge ? "hold frame" : "move frame"), l = layerIn(gesture.start, layer), { art } = l.cels[i]; let on = false, off = false;
 	store.setSelection({ keys: [], layer, props: [] });
 	follow(e, (m) => {
 		if (!gesture.alive()) return; on = true; const t = timeAt(m);
 		gesture.apply(edge ? heldCel(gesture.start, layer, i, t - t0) : movedCel(gesture.start, layer, i, t - t0, t));
 	}, () => {
-		if (!isFlat(store.doc)) return;
+		if (off || !isFlat(store.doc)) return;
 		const now = layerIn(store.doc, layer), k = on && !edge ? now?.cels.findIndex((c) => c.art === art) ?? -1 : i;
 		if (now?.cels[k] && (!on || !edge)) store.setTime(Math.min(store.doc.comp.length, now.cels[k].t));
-	});
+	}, undefined, () => { off = true; gesture.back(); });
 }
 
 const say = (text) => app.timeline.notice(text, 5000);

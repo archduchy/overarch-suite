@@ -22,12 +22,12 @@ function besideReader(folder) {
 	};
 }
 
-/** One .glb with everything in it, from the .glb, .gltf or .obj the owner picked: its bytes, and notes on what an .obj lacks. Throws Refused with a sentence. */
-function readPicked(file) {
+/** One .glb with everything in it, from the .glb, .gltf or .obj the owner picked: its bytes, and notes on what an .obj lacks. Throws Refused with a sentence. `read`: how the file itself is read. */
+function readPicked(file, read = (f) => fs.readFileSync(f)) {
 	const s = stat(file);
 	if (!s?.isFile()) throw new Refused("That file is no longer there.");
 	if (s.size > LIMITS.file) throw new Refused(`This model is ${Math.round(s.size / 1048576)} MB; the most Armature takes is ${Math.round(LIMITS.file / 1048576)} MB.`);
-	const bytes = fs.readFileSync(file), beside = besideReader(path.dirname(file));
+	const bytes = read(file, LIMITS.file), beside = besideReader(path.dirname(file));
 	return path.extname(file).toLowerCase() === ".obj" ? packObj(bytes, beside) : { bytes: withMovers(packModel(bytes, beside)), notes: [] };
 }
 
@@ -41,11 +41,13 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	const pictures = shelf({ ends: PICTURE_ENDS.map((e) => `.${e}`), endOf: (b) => `.${lookAt(b).kind}`, most: PICTURE.file, root, allowed });
 	handle("assets:import", async () => {
 		const file = await showOpen({ title: "Import 3D Model", properties: ["openFile"], filters: [{ name: "3D models", extensions: ["glb", "gltf", "obj", "fbx", "blend"] }] });
-		if (!file) return null;
+		return file ? takeModel(file) : null;
+	});
+	const takeModel = (file, read) => {
 		const name = path.basename(file, path.extname(file));
 		if (wants(file)) { picked = { n: ++count, file, name }; return { name, convert: picked.n }; }
-		return hand(file, name, () => readPicked(file));
-	});
+		return hand(file, name, () => readPicked(file, read));
+	};
 	/** Gives the page a model that was picked: its bytes, or the sentence why not. */
 	const hand = async (file, name, read) => {
 		try {
@@ -79,7 +81,9 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	// pictures of a 2D project: the files come in as they are, only their first bytes are read here
 	handle("pictures:pick", async () => {
 		const files = await showOpen({ title: "Import Pictures", properties: ["openFile", "multiSelections"], filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp"] }] });
-		if (!files?.length) return null;
+		return files?.length ? takePictures(files) : null;
+	});
+	const plainRead = (f) => fs.readFileSync(f), takePictures = (files, read = plainRead) => {
 		if (files.length > PICTURE.count) return [{ name: `${files.length} pictures`, refused: `At most ${PICTURE.count} pictures come in at a time.` }];
 		let room = 4 * PICTURE.file;
 		return files.map((file) => {
@@ -88,13 +92,13 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 				if (!s?.isFile()) throw new Refused("That file is no longer there.");
 				if (s.size > PICTURE.file) throw new Refused(`This picture is ${Math.round(s.size / 1048576)} MB; the most Armature takes is ${PICTURE.file / 1048576} MB.`);
 				if ((room -= s.size) < 0) throw new Refused("These pictures are too much at once. Import this one by itself.");
-				const bytes = fs.readFileSync(file), look = lookAt(bytes);
+				const bytes = read(file, PICTURE.file), look = lookAt(bytes);
 				return { name, ...look, ...pictures.take(bytes), bytes };
 			} catch (e) {
 				return { name, refused: e instanceof Refused ? e.message : `It could not be read: ${e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message}` };
 			}
 		});
-	});
+	};
 	/** A series: one picked file stands for all that are numbered like it in its folder. Gives { n, count, name, missing, far }; the page asks for the pictures one by one. */
 	let run = null;
 	handle("pictures:series", async () => {
@@ -103,10 +107,13 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 		const folder = path.dirname(files[0]); let names = files.filter((f) => path.dirname(f) === folder).map((f) => path.basename(f));
 		// links and folders that are named like a picture stay out
 		if (names.length === 1) try { names = [...new Set([names[0], ...family(names[0], fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name))])]; } catch { /* only the one that was picked */ }
+		return takeSeries(folder, names);
+	});
+	const takeSeries = (folder, names, read = plainRead) => {
 		if (names.length > SERIES.count) return { refused: `There are ${names.length} pictures in this series, and at most ${SERIES.count} come in at a time. Pick a part of them.` };
 		const { files: all, missing, far } = inOrder(names), one = numberOf(all[0].file), name = (one?.stem || path.basename(folder)).replace(/[\s_.-]+$/, "") || "Series";
-		run = { n: ++count, folder, all, room: SERIES.bytes }; return { n: run.n, count: all.length, name: name.slice(0, 200), missing, far };
-	});
+		run = { n: ++count, folder, all, read, room: SERIES.bytes }; return { n: run.n, count: all.length, name: name.slice(0, 200), missing, far };
+	};
 	/** Picture i of the series: { file, at, id, fresh, bytes }, or { file, at, refused, last: no more after it }. */
 	handle("pictures:next", async (n, i) => {
 		if (!run || run.n !== n || !Number.isSafeInteger(i) || !run.all[i]) throw new Error("That series is no longer waiting. Pick it again.");
@@ -115,7 +122,7 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 			if (!s?.isFile()) throw new Refused("That file is no longer there.");
 			if (s.size > PICTURE.file) throw new Refused(`This picture is ${Math.round(s.size / 1048576)} MB; the most Armature takes is ${PICTURE.file / 1048576} MB.`);
 			if (s.size > run.room) return { file, at, last: true, refused: "These pictures are too much at once." }; run.room -= s.size;
-			const bytes = fs.readFileSync(from); lookAt(bytes); return { file, at, ...pictures.take(bytes), bytes };
+			const bytes = run.read(from, PICTURE.file); lookAt(bytes); return { file, at, ...pictures.take(bytes), bytes };
 		} catch (e) { return { file, at, refused: e instanceof Refused ? e.message : `It could not be read: ${e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message}` }; }
 	});
 	handle("pictures:drop", async (id) => pictures.drop(id));
@@ -143,6 +150,6 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 		if (scene.stage) try { const lost = pictures.keep(file, [...new Set(all.flatMap(assetsIn))]); return lost.length ? [`saved, but the picture file of ${all.filter((l) => assetsIn(l).some((id) => lost.includes(id))).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the project was saved, but not its pictures: ${e.message}`]; }
 		try { const lost = keep(file, all.map((l) => l.asset)); return lost.length ? [`saved, but the model file of ${all.filter((l) => lost.includes(l.asset)).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the scene was saved, but not its model: ${e.message}`]; }
 	};
-	return { stop: () => { picked = null; blender.stop(); }, shelves: { models, pictures } };
+	return { stop: () => { picked = null; blender.stop(); }, shelves: { models, pictures }, take: { model: takeModel, pictures: takePictures, series: takeSeries } };
 }
 module.exports = { registerAssets, readPicked, forClaude };

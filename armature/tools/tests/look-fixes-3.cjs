@@ -21,18 +21,18 @@ module.exports = async (h) => {
 	});
 	await attempt("L3", async () => {
 		await size(1600, 1000); await fresh(tr);
-		await h.js(`(()=>{const P=CanvasRenderingContext2D.prototype,o=P.fillText;window.__t=[];P.fillText=function(s,x,y,...r){if(y===7&&this.textAlign==="center"){const w=this.measureText(s).width/2;window.__t.push([s,x+w,this.canvas.clientWidth])}return o.call(this,s,x,y,...r)};window.__back=()=>{P.fillText=o}})()`);
+		await h.js(`(()=>{const P=CanvasRenderingContext2D.prototype,o=P.fillText;window.__t=[];P.fillText=function(s,x,y,...r){if(y===7&&this.textAlign==="center"){const w=this.measureText(s).width/2;window.__t.push([s,x+w,this.canvas.isConnected?this.canvas.clientWidth:this.canvas.width/this.getTransform().a])}return o.call(this,s,x,y,...r)};window.__back=()=>{P.fillText=o}})()`);
 		const cut = async (what) => { const l = await h.js("window.__t.splice(0)"), bad = l.filter(([, r, w]) => r > w - 3); h.check(`L3 ${what}: no number is cut at the end of the ruler`, l.length > 5 && !bad.length, { drawn: l.length, bad: bad.slice(0, 4) }); };
 		const c = await h.js(`(()=>{const c=[...document.querySelectorAll(".tl-right canvas")].find(c=>c.offsetParent).getBoundingClientRect();return [c.left,c.top,c.width,c.height]})()`);
 		const zoom = async () => { for (let i = 0; i < 24; i++) { await h.mouse("mouseWheel", c[0] + 200, c[1] + 120, { dx: 0, dy: i < 14 ? -60 : 60, mods: "Alt" }); await h.nap(40); } };
 		await zoom(); await cut("timeline, zooming"); await h.key("\\"); await h.key("Shift+F3"); await h.nap(300); await h.press('[data-graph="value"]'); await h.nap(300); await zoom(); await cut("graph, zooming"); await h.key("Shift+F3"); await h.js("window.__back()");
 	});
 	await attempt("N2", async () => {
-		await fresh(tr); await size(800, 500); await h.mouse("mouseMoved", 400, 200); await h.nap(500);
-		const r = await h.js(`(()=>{const c=document.querySelector(".tl-right").getBoundingClientRect(),rows=__animator.timeline.rows().length;return {rows,from:c.top+40+rows*22-16,x:c.left,w:c.width,bottom:c.bottom}})()`), band = { x: r.x, y: r.from, width: r.w - 14, height: 10, scale: 1 };
+		await fresh(tr); await size(800, 500); await h.mouse("mouseMoved", 400, 200); await h.js(`document.querySelector(".tl-outline").scrollTop=9999`); await h.nap(500); // the row "All" on top makes them one more than fit: the last is scrolled into sight
+		const r = await h.js(`(()=>{const c=document.querySelector(".tl-right").getBoundingClientRect(),rows=__animator.timeline.rows().length;return {rows,from:c.top+40+rows*22-16-document.querySelector(".tl-outline").scrollTop,x:c.left,w:c.width,bottom:c.bottom}})()`), band = { x: r.x, y: r.from, width: r.w - 14, height: 10, scale: 1 };
 		const shot = async () => h.electron.nativeImage.createFromBuffer(Buffer.from((await h.send("Page.captureScreenshot", { format: "png", clip: band })).data, "base64")).toBitmap(), a = await shot(); await h.js(`document.querySelector(".tl-zoom").style.visibility="hidden"`); await h.nap(200); const b = await shot(); await h.js(`document.querySelector(".tl-zoom").style.visibility=""`);
 		let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) n++;
-		h.check("N2 800 x 500: the zoom slider covers next to nothing of the last row's keys (under 40 points of the strip they stand in)", r.rows === 6 && a.length > 0 && r.from + 10 < r.bottom && n < 40, { ...r, covered: n }); await size(1600, 1000);
+		h.check("N2 800 x 500: the zoom slider covers next to nothing of the last row's keys (under 40 points of the strip they stand in)", r.rows === 7 && a.length > 0 && r.from + 10 < r.bottom && n < 40, { ...r, covered: n }); await size(1600, 1000);
 	});
 	await attempt("N4", async () => {
 		await size(1600, 1000); await fresh({ ...tr, "RightShoulder.rotation.pitch": [K(0, 0, B), K(.5, 30, B)] }); await h.store(`s.setSelection({keys:[{id:"RightShoulder.rotation.pitch",t:0.5}],layer:"RightShoulder",props:["RightShoulder.rotation.pitch"]})`); await h.key("Ctrl+Shift+k"); await h.nap(400);

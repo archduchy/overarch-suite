@@ -107,15 +107,15 @@ async function throughBlender({ name, convert }) {
 }
 
 let busy = false;
-export async function importModel() {
-	if (busy) return;
+/** `pick`: gives what main found; without it main asks. The new layer's id, or null. */
+export async function importModel(pick = null, tab = app.tabs.active()) {
+	if (busy) return null;
 	busy = true;
-	const tab = app.tabs.active();
 	try {
-		let got = await window.assets.importModel();
+		let got = await (pick ?? window.assets.importModel)();
 		if (got?.convert) { got = await throughBlender(got); if (!got) app.timeline.notice("The import was stopped"); }
-		if (got) await addModel(got, tab);
-	} catch (e) { await app.showMessage(TITLE, e.message); } finally { busy = false; }
+		return got ? await addModel(got, tab) : null;
+	} catch (e) { await app.showMessage(TITLE, e.message); return null; } finally { busy = false; }
 }
 
 /** After a scene was written: its models go into the assets folder beside it. A sentence when that failed. */

@@ -57,6 +57,7 @@ electron.contextBridge.exposeInMainWorld("files", {
 	openPath: (p) => call("files:openPath", p),
 	save: (p, text) => call("files:save", p, text),
 	saveAs: (name, text, from = null) => call("files:saveAs", name, text, from),
+	nextTake: (from, text) => call("files:nextTake", from, text),
 	create: (name, text, kind = "animation") => call("files:create", name, text, kind),
 	readAnim: (rel) => call("files:readAnim", rel),
 	pickAnimation: () => call("files:pickAnimation"),
@@ -105,6 +106,31 @@ electron.contextBridge.exposeInMainWorld("drawings", {
 	read: (project, id) => call("pictures:read", project, id),
 	keep: (project, ids) => call("pictures:keep", project, ids)
 });
+/** Files dropped on the window: where one lies is asked of Windows here and goes straight to main; the page gets numbers and names. A file a page made up has no place. */
+var placeOf = (f) => {
+	try {
+		return electron.webUtils.getPathForFile(f);
+	} catch {
+		return "";
+	}
+};
+electron.contextBridge.exposeInMainWorld("dropped", {
+	look: (files) => call("drop:look", Array.from(files, placeOf)),
+	doc: (n, i) => call("drop:doc", n, i),
+	model: (n, i) => call("drop:model", n, i),
+	pictures: (n) => call("drop:pictures", n),
+	series: (n) => call("drop:series", n)
+});
+/** Open where the owner left off, and files the app is started with (main/session.cjs): by number, never by a path the page names. */
+electron.contextBridge.exposeInMainWorld("sessions", {
+	on: (on = null) => call("session:on", on),
+	start: (skip) => call("session:start", skip),
+	asked: () => call("session:asked"),
+	read: (i) => call("session:read", i),
+	opened: () => call("session:opened"),
+	keep: (o) => call("session:keep", o),
+	onAsked: (cb) => electron.ipcRenderer.on("session:asked", () => cb())
+});
 var hurryHandler = null;
 electron.ipcRenderer.on("recovery:now", () => hurryHandler?.());
 electron.contextBridge.exposeInMainWorld("copies", {
@@ -121,7 +147,11 @@ electron.contextBridge.exposeInMainWorld("copies", {
 	}
 });
 electron.contextBridge.exposeInMainWorld("results", {
-	begin: (kind, name) => call("export:begin", kind, name),
+	begin: (kind, name, source, set) => call("export:begin", kind, name, source, set),
+	last: (source) => call("export:last", source),
+	repeat: (name, source) => call("export:repeat", name, source),
+	settings: () => call("export:settings"),
+	keep: (o) => call("export:keep", o),
 	write: (id, bytes, at) => call("export:write", id, bytes, at),
 	picture: (id, bytes) => call("export:picture", id, bytes),
 	file: (id, which, bytes) => call("export:file", id, which, bytes),

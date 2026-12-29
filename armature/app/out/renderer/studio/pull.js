@@ -14,7 +14,9 @@ const KEY = "r6anim.pull", MOST = 300;
 let kept = {}, version = 0;
 try { const o = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (Number.isInteger(v) && v > 0) kept[k] = v; } catch { }
 const keyOf = (l, i) => `${l.asset.slice(0, 16)}:${l.bones[i].node}`;
-const countOf = (l, i) => kept[keyOf(l, i)] ?? null;
+/** Another number after every change of how many bones bend. */
+export const countsNow = () => version;
+export const countOf = (l, i) => kept[keyOf(l, i)] ?? null;
 export function setCount(l, i, n) {
 	const k = keyOf(l, i); delete kept[k];
 	if (n !== chainOf(rigOf(restFor(l)), i).guess) kept[k] = n;
@@ -27,7 +29,9 @@ export function partRows(body, store, layer) {
 	const { l, i } = own, now = () => chainOf(rigOf(rest), i, countOf(l, i)), c = now(); if (c.most < 2) return null;
 	const row = document.createElement("div"), label = document.createElement("label"), group = document.createElement("div");
 	row.className = "row"; label.className = "lbl"; label.textContent = "Bones that Bend"; group.className = "fields"; label.title = group.title = "Dragging the dot at this bone's end bends this many bones: this one and those above it";
-	const field = app.numberField({ value: c.bones.length, min: 1, max: c.most, step: .1, decimals: 0, onChange: (v) => { setCount(l, i, Math.round(v)); } });
+	// bones are whole: a drag goes in tenths, but what it leaves, and what is typed or pasted, is the whole number that is shown
+	const put = (v) => setCount(l, i, Math.round(v)), whole = () => field.set(now().bones.length);
+	const field = app.numberField({ value: c.bones.length, min: 1, max: c.most, step: .1, keyStep: 1, decimals: 0, rest: () => chainOf(rigOf(rest), i).guess, onChange: put, onScrubEnd: whole, onEditStart: () => (v) => { put(v); whole(); } });
 	field.el.dataset.scene = "pull"; group.appendChild(field.el); row.append(label, group); body.appendChild(row);
 	return () => { if (!field.el.querySelector("input")) field.set(now().bones.length); };
 }
@@ -36,6 +40,8 @@ export function partRows(body, store, layer) {
 const LIMBS = { RightShoulder: "Right Arm", LeftShoulder: "Left Arm", RightHip: "Right Leg", LeftHip: "Left Leg" };
 /** The other parts of the body, a little smaller than they are: a hand behind one can't be seen. */
 const PARTS = { Torso: [.95, .95, .45], Head: [.55, .55, .55], "Right Arm": [.45, .95, .45], "Left Arm": [.45, .95, .45], "Right Leg": [.45, .95, .45], "Left Leg": [.45, .95, .45] };
+/** The row of each part. */
+const ROWS = { Torso: "Root", Head: "Neck", ...Object.fromEntries(Object.entries(LIMBS).map(([id, part]) => [part, id])) };
 const at = (cf, p) => app.cfMul(cf, { p, r: [1, 0, 0, 0, 1, 0, 0, 0, 1] }).p;
 /** The model (and bone) a row of the timeline belongs to: { l, i }, i is -1 for the model itself. Only models have bones. */
 function ownOf(doc, row) {
@@ -88,10 +94,10 @@ export function createPulls(view) {
 		const doc = store.doc, t = store.time, layer = store.selection.layer, frame = view.frame(); items = []; chain = null;
 		if (!view.shown() || app.isPlaying() && !held) return;
 		if (!app.isScene(doc)) {
-			for (const [id, part] of Object.entries(LIMBS)) { const cf = view.partCF(part); if (cf) items.push({ id, row: id, part, end: at(cf, [0, -1, 0]), from: at(cf, [0, .5, 0]) }); }
+			for (const [id, part] of Object.entries(LIMBS)) { const cf = view.hidden(id) ? null : view.partCF(part); if (cf) items.push({ id, row: id, part, end: at(cf, [0, -1, 0]), from: at(cf, [0, .5, 0]) }); }
 			return;
 		}
-		const own = held?.own ?? ownOf(doc, layer); if (!own || !frame) return;
+		const own = held?.own ?? ownOf(doc, layer); if (!own || !frame || view.hidden(own.l.id)) return;
 		const l = doc.layers.find((x) => x.id === own.l.id), rest = l && restFor(l), world = rest && l.visible !== false && allBones(doc, l, frame); if (!world?.length) return;
 		const g = rigOf(rest), ends = endsOf(g), list = own.i >= 0 && !ends.includes(own.i) ? [...ends, own.i] : ends;
 		for (const i of list) { const c = chainOf(g, i, countOf(l, i)); items.push({ id: `end:${boneRow(l, i)}`, row: boneRow(l, i), own: { l, i }, end: endAt(g, i, (b) => world[b]), from: world[c.bones[0]].p }); }
@@ -104,7 +110,7 @@ export function createPulls(view) {
 	function behind(p, own) {
 		const e = [camera.position.x, camera.position.y, camera.position.z];
 		return Object.entries(PARTS).some(([part, half]) => {
-			if (part === own) return false; const cf = view.partCF(part); if (!cf) return false;
+			if (part === own || view.hidden(ROWS[part])) return false; const cf = view.partCF(part); if (!cf) return false;
 			const m = app.cfInvAffine(cf), a = at(m, e), d = sub(at(m, p), a); let lo = 0, hi = .999;
 			for (let k = 0; k < 3; k++) { if (Math.abs(d[k]) < 1e-9) { if (Math.abs(a[k]) > half[k]) return false; continue; } const x = (-half[k] - a[k]) / d[k], y = (half[k] - a[k]) / d[k]; lo = Math.max(lo, Math.min(x, y)); hi = Math.min(hi, Math.max(x, y)); }
 			return lo < hi;
@@ -138,7 +144,7 @@ export function createPulls(view) {
 	}
 	/** Once a frame, before it is drawn: does nothing while nothing changed. */
 	function place() {
-		const now = [store.doc, store.time, store.selection.layer, view.frame(), view.shown(), app.isPlaying(), version, held?.id ?? null], m = camera.matrixWorld.elements, seen = [...m, camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5], el.clientWidth, el.clientHeight];
+		const now = [store.doc, store.time, store.selection.layer, view.frame(), view.shown(), app.isPlaying(), version, held?.id ?? null, view.veils()], m = camera.matrixWorld.elements, seen = [...m, camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5], el.clientWidth, el.clientHeight];
 		const other = !sameKey(now, key); if (!other && !dirty && sameKey(seen, eye)) return;
 		if (other) find();
 		key = now; eye = seen; dirty = false; project(); if (hot) { hot = items.find((i) => i.id === hot.id && i.p) ?? null; if (!hot) cursor(); } draw();

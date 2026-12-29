@@ -1,3 +1,6 @@
+import { graphEditor, keyIndex } from "../studio/graph.js";
+import { runner, stretching, nearest as stickTo, fixtures } from "../studio/stretch.js";
+import { timelineMore, shownItems } from "../studio/timeline-more.js";
 // src/core/curves.ts
 var SAME_TIME = 1e-6;
 var MIN_DT = 1e-9;
@@ -476,12 +479,15 @@ var withMeta = (d, patch) => ({
 });
 var isScene = (d) => d.kind === "scene";
 /** The layers a doc shows: an animation's body layers, or one def per scene layer, in layer order. */
-var layerDefs = (d) => isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+var layerDefs = (d) => {
+	const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+	return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
+};
 var ANIM_IDS = LAYERS.flatMap(layerPropIds);
 var ANIM_SET = new Set(ANIM_IDS);
 /** Every legal PropId of a doc, in layer order. */
-var propIds = (d) => isScene(d) ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
-var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id);
+var propIds = (d) => isScene(d) || d.shakes !== void 0 ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
+var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
 /** "Right Arm Rotation Pitch", "Camera Point of Interest X": the layer's label, the property's label, the channel. */
 function propLabel(d, id) {
 	const [layer = "", prop = "", ...rest] = id.split(".");
@@ -508,6 +514,8 @@ function trioIds$1(d, trio) {
 	const p = layerDefs(d).find((l) => l.id === layer)?.props.find((x) => x.id === prop);
 	return p ? p.channels.map((c) => `${trio}.${c}`) : [];
 }
+/** How a kind beside the bundle, or a shake, wants its numbers shown and dragged. */
+var fieldLook = (doc, id) => doc.shakes !== void 0 && layerKinds.shake.isShakeId(id) ? layerKinds.shake.fieldOf(id) : ownOf(doc, id.split(".")[0])?.k.field?.(id);
 /** A channel in degrees: rotations, a camera's orientation, a precomp's facing. */
 var isAngle = (id) => /\.(rotation|orientation)(\.|$)/.test(id) || /\.facing$/.test(id);
 // src/core/parse-util.ts
@@ -708,7 +716,7 @@ function valueAt(doc, id, t) {
 	return doc.statics[id] ?? 0;
 }
 function poseAt(doc, t) {
-	const v = (id) => valueAt(doc, id, t);
+	const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
 	const trio = (base, ch) => [
 		v(`${base}.${ch[0]}`),
 		v(`${base}.${ch[1]}`),
@@ -1112,9 +1120,9 @@ function serialize(doc) {
 	const statics = {};
 	for (const id of sortedIds(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
-	const extra = doc.markers.some((k) => k.note !== "" || k.length !== 0);
+	const extra = doc.shakes !== void 0 || doc.markers.some((k) => k.note !== "" || k.length !== 0);
 	const out = {
-		schema: extra ? 2 : 1,
+		schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
 		meta: {
 			name: m.name,
 			author: m.author,
@@ -1134,6 +1142,7 @@ function serialize(doc) {
 		weapon: doc.weapon,
 		tracks,
 		statics,
+		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
 		handTrack: doc.handTrack.map((k) => ({
 			t: k.t,
 			hand: k.hand
@@ -1189,23 +1198,26 @@ function parseTake(meta) {
 	};
 }
 function parseDoc(j, trimPastEnd = false) {
-	const root = only(j, "", ROOT_FIELDS$1);
-	if (root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads schemas 1 and 2)`);
-	const schema = root.schema === 2 ? 2 : 1;
+	const shaky = isObj(j) && j.schema === 3;
+	const root = only(j, "", shaky ? [...ROOT_FIELDS$1, "shakes"] : ROOT_FIELDS$1);
+	if (!shaky && root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads schemas 1 to 3)`);
+	const schema = shaky ? 3 : root.schema === 2 ? 2 : 1;
 	const meta = only(root.meta, "meta", META_FIELDS$1);
 	const author = meta.author;
 	if (author !== "owner" && author !== "claude") fail("meta.author must be owner or claude");
 	const { comp, time, length } = parseComp(root.comp, trimPastEnd);
 	const weapon = root.weapon;
 	if (weapon !== null && !WEAPON_IDS.includes(weapon)) fail(`unknown weapon id ${JSON.stringify(weapon)}`);
+	const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail) : void 0;
+	const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
-		if (!PROP_INDEX.has(id) || id === HAND_ID$6) fail(`unknown track property ${id}`);
+		if (!known(id) || id === HAND_ID$6) fail(`unknown track property ${id}`);
 		tracks[id] = parseTrack(raw, id, time);
 	}
 	const statics = {};
 	for (const [id, raw] of Object.entries(obj(root.statics, "statics"))) {
-		if (!PROP_INDEX.has(id)) fail(`unknown static property ${id}`);
+		if (!known(id)) fail(`unknown static property ${id}`);
 		statics[id] = num(raw, `statics.${id}`);
 	}
 	const handTrack = arr(root.handTrack, "handTrack").map((hr, i) => {
@@ -1218,7 +1230,7 @@ function parseDoc(j, trimPastEnd = false) {
 		};
 	});
 	checkSorted(handTrack.map((k) => k.t), "handTrack");
-	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, schema === 2, time, length, trimPastEnd));
+	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, schema >= 2, time, length, trimPastEnd));
 	return {
 		schema,
 		meta: {
@@ -1233,7 +1245,8 @@ function parseDoc(j, trimPastEnd = false) {
 		comp,
 		weapon,
 		tracks,
-		statics,
+		statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
+		...shaky ? { shakes } : {},
 		handTrack,
 		markers
 	};
@@ -491522,6 +491535,7 @@ function removeLayer(doc, id) {
 	if (!gone) return doc;
 	const own = ownKind(gone);
 	const mine = (key) => key.startsWith(`${id}.`) || own !== void 0 && own.owns(gone, key.split(".")[0]);
+	if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
 	const tracks = {};
 	for (const [k, v] of Object.entries(doc.tracks)) if (!mine(k)) tracks[k] = v;
 	const statics = {};
@@ -491673,7 +491687,7 @@ function serializeScene(doc) {
 	for (const id of sorted(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
 	const out = {
-		schema: doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1,
+		schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
 		kind: doc.stage ? "draw" : "scene",
 		meta: {
 			name: m.name,
@@ -491693,6 +491707,7 @@ function serializeScene(doc) {
 		layers: doc.layers.map(layerOut),
 		tracks,
 		statics,
+		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
 		markers: doc.markers.map((k) => ({
 			t: k.t,
 			name: k.name,
@@ -491839,9 +491854,10 @@ function checkLayers(layers) {
 function parseSceneDoc(j, trimPastEnd) {
 	const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
 	flat?.version(j, fail);
-	const root = only(j, "", flat ? [...ROOT_FIELDS, "stage"] : ROOT_FIELDS);
+	const shaky = isObj(j) && j.schema === (flat ? 4 : 3);
+	const root = only(j, "", [...ROOT_FIELDS, ...flat ? ["stage"] : [], ...shaky ? ["shakes"] : []]);
 	const stage = flat?.stage(root.stage, fail);
-	if (!flat && root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads scene schemas 1 and 2)`);
+	if (!flat && !shaky && root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads scene schemas 1 to 3)`);
 	if (!flat && root.kind !== "scene") fail("kind must be \"scene\"");
 	const meta = only(root.meta, "meta", META_FIELDS);
 	const author = meta.author;
@@ -491850,9 +491866,14 @@ function parseSceneDoc(j, trimPastEnd) {
 	const layers = arr(flat ? flat.most(root.layers, fail) : root.layers, "layers").map(parseLayer);
 	layerKinds.flat?.fits(layers, flat !== void 0, fail);
 	checkLayers(layers);
-	const legal = new Set(layerDefs({
+	const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
 		kind: "scene",
 		layers
+	}), true, flat !== void 0, fail) : void 0;
+	const legal = new Set(layerDefs({
+		kind: "scene",
+		layers,
+		shakes
 	}).flatMap(layerPropIds));
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
@@ -491880,7 +491901,8 @@ function parseSceneDoc(j, trimPastEnd) {
 		...stage ? { stage } : {},
 		layers,
 		tracks,
-		statics: flat ? flat.filled(layers, tracks, statics) : statics,
+		statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+		...shaky ? { shakes } : {},
 		markers
 	};
 }
@@ -491942,10 +491964,13 @@ var IDENTITY$1 = {
 	]
 };
 var DEFAULT_FOV = 40;
+/** A value as it is seen, with the shake of its part (shared/shake.mjs), and the way to write one that was read like that. */
+var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
+var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
 var v3 = (doc, base, t) => [
-	valueAt(doc, `${base}.x`, t),
-	valueAt(doc, `${base}.y`, t),
-	valueAt(doc, `${base}.z`, t)
+	shownAt(doc, `${base}.x`, t),
+	shownAt(doc, `${base}.y`, t),
+	shownAt(doc, `${base}.z`, t)
 ];
 var at = (p) => ({
 	p: [
@@ -491968,7 +491993,7 @@ function camState(doc, id, t) {
 /** The precomp's local frame in its parent: T(position) · Ry(facing), Ry as CFrame.Angles(0, facing, 0). */
 var precompLocal = (doc, id, t) => cfFromQuat(quatFromAngles([
 	0,
-	valueAt(doc, `${id}.facing`, t),
+	shownAt(doc, `${id}.facing`, t),
 	0
 ]), v3(doc, `${id}.position`, t));
 /** The null's local frame in its parent: T(position) · Rx·Ry·Rz(rotation). */
@@ -492071,9 +492096,9 @@ function keptProps(l) {
 }
 var nearestTurn = (a, near) => a + 360 * Math.round((near - a) / 360);
 function writeXyz(doc, base, t, v) {
-	let d = setValue(doc, `${base}.x`, t, v[0]);
-	d = setValue(d, `${base}.y`, t, v[1]);
-	return setValue(d, `${base}.z`, t, v[2]);
+	let d = setShown(doc, `${base}.x`, t, v[0]);
+	d = setShown(d, `${base}.y`, t, v[1]);
+	return setShown(d, `${base}.z`, t, v[2]);
 }
 /**
 * Parent a layer (or clear its parent with null), keeping it where it is at time t, as AE's Parent column does: its
@@ -492096,7 +492121,7 @@ function setParent(doc, id, ref, t, anims, holds) {
 	const toNew = cfInvAffine(ref ? refWorld(frame, ref, doc) : IDENTITY$1);
 	const into = (world) => cfMul(toNew, world);
 	let d = linked;
-	if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setValue);
+	if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 	else if (nullLike(l)) {
 		const local = into(frame.nulls[id]);
 		d = writeXyz(d, `${id}.position`, t, local.p);
@@ -492109,8 +492134,8 @@ function setParent(doc, id, ref, t, anims, holds) {
 			local.r[5],
 			local.r[8]
 		];
-		const old = valueAt(doc, `${id}.facing`, t);
-		if (Math.hypot(zx, zz) > 1e-9) d = setValue(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
+		const old = shownAt(doc, `${id}.facing`, t);
+		if (Math.hypot(zx, zz) > 1e-9) d = setShown(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
 	} else {
 		const c = camState(doc, id, t);
 		if (l.twoNode) {
@@ -492190,7 +492215,7 @@ function switchTwoNode(doc, id, on, t) {
 		doc: switched,
 		keptView: false
 	};
-	const c = camState(doc, id, t);
+	const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
 	const own = camLocalCF(c, l.twoNode).r;
 	const rot = camLocalCF({
 		...c,
@@ -492262,13 +492287,13 @@ var AXES$2 = [
 ];
 var layerOf$3 = (doc, id) => doc.layers.find((l) => l.id === id);
 var read3 = (doc, base, t) => [
-	valueAt(doc, `${base}.x`, t),
-	valueAt(doc, `${base}.y`, t),
-	valueAt(doc, `${base}.z`, t)
+	shownAt(doc, `${base}.x`, t),
+	shownAt(doc, `${base}.y`, t),
+	shownAt(doc, `${base}.z`, t)
 ];
 /** setValue, except a value equal to the current one is left alone (no new key, no new static). */
 function put(doc, id, t, v) {
-	return Math.abs(valueAt(doc, id, t) - v) <= EPS$1 ? doc : setValue(doc, id, t, v);
+	return Math.abs(shownAt(doc, id, t) - v) <= EPS$1 ? doc : setShown(doc, id, t, v);
 }
 function put3(doc, base, t, v) {
 	let d = doc;
@@ -492363,7 +492388,7 @@ function sceneAngles(doc, id, t) {
 	const l = layerOf$3(doc, id);
 	if (l?.kind === "precomp") return [
 		0,
-		valueAt(doc, `${id}.facing`, t),
+		shownAt(doc, `${id}.facing`, t),
 		0
 	];
 	return l?.kind === "camera" ? cameraState(doc, t).rotation : read3(doc, `${id}.rotation`, t);
@@ -492414,7 +492439,7 @@ var rotationIds = (layer) => trioIds(`${layer}.rotation`, ROT$1);
 var z = (x) => x === 0 ? 0 : x;
 function setTrio(doc, ids, t, v) {
 	let d = doc;
-	for (let i = 0; i < 3; i++) d = setValue(d, ids[i], t, z(v[i]));
+	for (let i = 0; i < 3; i++) d = setShown(d, ids[i], t, z(v[i]));
 	return d;
 }
 /**
@@ -492557,9 +492582,19 @@ function gripLeftHand(doc, t, def) {
 	if (!r) return null;
 	return setTrio(setRotation(doc, "LeftShoulder", t, r.angles), trioIds("LeftShoulder.slide", SLIDE$1), t, r.slide);
 }
-/** A drag that starts after `threshold` px of movement; up() is told whether it moved. */
-function follow(e, move, up, threshold = 3) {
+/**
+* A drag that starts after `threshold` px of movement; up() is told whether it moved. With `cancel` Escape belongs to the
+* drag once it moved: it ends, cancel() puts back what was, and nothing else hears of that key.
+*/
+function follow(e, move, up, threshold = 3, cancel = null) {
 	let moved = false;
+	const esc = (k) => {
+		if (k.key !== "Escape" || !moved) return;
+		k.preventDefault();
+		k.stopPropagation();
+		cancel();
+		end();
+	};
 	const mv = (m) => {
 		if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < threshold) return;
 		moved = true;
@@ -492569,11 +492604,13 @@ function follow(e, move, up, threshold = 3) {
 		window.removeEventListener("pointermove", mv);
 		window.removeEventListener("pointerup", end);
 		window.removeEventListener("pointercancel", end);
+		window.removeEventListener("keydown", esc, true);
 		up(moved);
 	};
 	window.addEventListener("pointermove", mv);
 	window.addEventListener("pointerup", end);
 	window.addEventListener("pointercancel", end);
+	if (cancel) window.addEventListener("keydown", esc, true);
 }
 /**
 * A drag that rebuilds the doc from its start snapshot on every move (one undo group). Once anything else changes the
@@ -492593,6 +492630,12 @@ function snapshotGesture(store, label) {
 		apply(doc) {
 			store.apply(() => doc, label, group);
 			last = store.doc;
+		},
+		/** Escape: the doc it began with, without an undo step, and that selection if one is given. */
+		back(selection) {
+			if (!this.alive()) return;
+			this.apply(start);
+			if (selection) store.setSelection(selection);
 		}
 	};
 }
@@ -494348,7 +494391,7 @@ function createOnion(scene, weapons) {
 	return {
 		group,
 		/** `own`: the ghosts of a layer whose kind lives beside the bundle; that kind draws them itself. */
-		set(frames, own = null) {
+		set(frames, own = null, gone = []) {
 			for (const k of layerKinds.values()) k.ghosts?.(group, own?.kind === k ? own.doc : null, own?.layer, own?.list ?? [], (side, step) => ({
 				color: side === "before" ? BEFORE_COLOUR : AFTER_COLOUR,
 				opacity: OPACITY[step - 1]
@@ -494379,6 +494422,7 @@ function createOnion(scene, weapons) {
 					group.add(b.root);
 				}
 				b.place(f.world, f.weapon ?? null);
+				for (const [part, mesh] of b.parts) if (part !== "Weapon" || gone.includes(part)) mesh.visible = !gone.includes(part);
 				b.root.visible = true;
 				next[f.side].push(f.t);
 			}
@@ -494478,6 +494522,7 @@ function openOnionSettings() {
 	};
 	select("before", "Before");
 	select("after", "After");
+	hooks.beside?.pathRow?.(box);
 	const buttons = el$3("div", "row buttons");
 	const close = el$3("button", "btn", "Close");
 	close.dataset["onion"] = "close";
@@ -495230,6 +495275,7 @@ function startTrack(doc, id, keys) {
 /** Key these axes at t with the values they have there (an axis without keys gets its first one). */
 function keyIds(doc, ids, t) {
 	let d = doc;
+	if (doc.shakes !== void 0 && !ids.every(layerKinds.shake.isShakeId)) ids = ids.filter((id) => !layerKinds.shake.isShakeId(id));
 	for (const id of ids) {
 		const v = valueAt(d, id, t);
 		d = stopwatchOn(d, id) ? setValue(d, id, t, v) : startTrack(d, id, [{
@@ -495252,7 +495298,7 @@ function autoKeyed(doc, id) {
 /** The groups an edit touched: an axis' keys changed, or its value without keys did. */
 function touched(before, after, t) {
 	const hand = (d) => isScene(d) ? null : d.handTrack;
-	return keyGroups(after).filter((ids) => (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
+	return keyGroups(after).filter((ids) => (after.shakes === void 0 || !layerKinds.shake.isShakeId(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
 }
 /**
 * Auto Key: `after` is `before` with an edit at t; every group the edit touched gets a keyframe at t. An axis that had
@@ -495574,12 +495620,13 @@ var keptCurves = (before, after, back, own) => prefs.splitRows ? after : keepTra
 */
 function stillBetween(before, after, pasted = []) {
 	if (prefs.splitRows || after === before) return after;
+	const made = keyIndex(pasted);
 	let tracks = null;
 	for (const id of Object.keys(after.tracks)) {
 		const track = after.tracks[id];
 		const was = before.tracks[id];
 		if (!track || track === was) continue;
-		const isPasted = (k) => pasted.some((p) => p.id === id && sameT$1(p.t, k.t));
+		const isPasted = (k) => made(id, k.t);
 		let out = track;
 		for (let i = 0; i + 1 < track.length; i++) {
 			const a = track[i];
@@ -496405,9 +496452,34 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	let sceneFrame = null;
 	/** A 2D project is shown: nothing here is drawn. */
 	let flatNow = false;
+	/** A picture is being taken: only what an export has too. */
+	let clean = false;
 	setCamera(DEFAULT_CAM);
 	el.appendChild(guide);
+	/** What is hidden while working (studio/hide.js), once it is there. Only this view knows of it: no file and no export does. */
+	let hiding = null;
+	const hiddenNow = (layer) => !clean && layer !== null && hiding?.has(layer) === true;
+	/** Another number after every change of it. */
+	const veils = () => clean ? 0 : hiding?.version() ?? 0;
+	/** The objects not shown now because of it. */
+	const veiled = [];
+	const unveil = () => {
+		for (const o of veiled.splice(0)) o.visible = true;
+	};
+	const veil = () => {
+		if (!hiding?.any() || clean) return;
+		const walk = (o) => {
+			if (!o.visible) return;
+			const id = o.userData["layer"];
+			if (typeof id === "string" && hiddenNow(id)) {
+				o.visible = false;
+				veiled.push(o);
+			} else for (const c of o.children) walk(c);
+		};
+		walk(isScene(store.doc) ? sceneView.root : rig.body.root);
+	};
 	function redraw() {
+		unveil();
 		const doc = store.doc;
 		const sceneTab = isScene(doc);
 		if (doc.stage) {
@@ -496433,6 +496505,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			drawnWeapon = false;
 			sceneFrame = sceneAt(doc, scenes.anims, store.time, scenes.holds);
 			sceneView.setFrame(doc, sceneFrame, looking && sceneFrame.camera !== null);
+			veil();
 			applyView();
 			syncGizmo();
 			scene.updateMatrixWorld(true);
@@ -496452,6 +496525,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		world = rig.world();
 		def = rig.weaponDef();
 		drawnWeapon = rig.weaponShown();
+		veil();
 		syncGizmo();
 		scene.updateMatrixWorld(true);
 		syncHighlight();
@@ -496470,11 +496544,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			s.on,
 			s.before,
 			s.after,
-			isScene(doc) ? layer : null
+			isScene(doc) ? layer : null,
+			veils()
 		];
 		if (!isScene(doc) && key.every((k, i) => k === onionKey[i])) return;
 		onionKey = key;
-		if (!s.on || s.before === 0 && s.after === 0) {
+		if (!s.on || s.before === 0 && s.after === 0 || isScene(doc) && hiddenNow(layer)) {
 			onionGhosts.set([]);
 			return;
 		}
@@ -496524,24 +496599,28 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 				return;
 			}
 		}
-		onionGhosts.set(frames);
+		onionGhosts.set(frames, null, isScene(doc) ? [] : [...BODY$1, {
+			part: "Weapon",
+			layer: "Weapon"
+		}].filter((b) => hiddenNow(b.layer)).map((b) => b.part));
 	}
 	onOnionChange(syncOnion);
 	const overlay = new Group();
 	overlay.name = "overlay";
 	scene.add(overlay);
 	function syncOverlay() {
-		const mine = sceneFrame ? ownSelected() : null;
-		for (const k of layerKinds.values()) k.overlay?.(overlay, sceneView.root, mine?.k === k ? mine.l : null, store.selection.layer);
+		const mine = sceneFrame && !hiddenNow(store.selection.layer) ? ownSelected() : null;
+		for (const k of layerKinds.values()) k.overlay?.(overlay, sceneView.root, mine?.k === k ? mine.l : null, store.selection.layer, chosenRows(store.doc, store.selection));
 	}
 	const highlight = createHighlight(renderer, scene, camera, [onionGhosts.group, overlay]);
 	let highlightedLayer = null;
-	/** The objects that stand for a layer: a joint's part (Body is the Torso), the weapon, or a scene layer's objects. */
-	function objectsFor(layer) {
+	/** The objects that stand for a layer: a joint's part (Body is the Torso), the weapon, or a scene layer's objects. None for a hidden one, except with `all`. */
+	function objectsFor(layer, all = false) {
+		if (!all && hiddenNow(layer)) return [];
 		if (isScene(store.doc)) {
 			const out = [];
 			const walk = (o) => {
-				if (!o.visible) return;
+				if (!o.visible && !all) return;
 				if (o.userData["layer"] === layer) out.push(o);
 				else for (const c of o.children) walk(c);
 			};
@@ -496554,7 +496633,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	}
 	function syncHighlight() {
 		const layer = store.selection.layer;
-		const objs = layer === null ? [] : objectsFor(layer);
+		const rows = chosenRows(store.doc, store.selection);
+		const objs = rows.size > 1 ? [...rows].flatMap(objectsFor) : layer === null ? [] : objectsFor(layer);
 		highlight.show(objs);
 		highlightedLayer = objs.length > 0 ? layer : null;
 	}
@@ -496579,7 +496659,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			ray.near = PICK_NEAR;
 			const doc = store.doc;
 			const mine = ownSelected();
-			const near = mine?.k.pickNear?.(sceneView.root, mine.l, (v) => {
+			const near = hiddenNow(store.selection.layer) ? null : mine?.k.pickNear?.(sceneView.root, mine.l, (v) => {
 				const n = v.project(camera);
 				return n.z > 1 ? null : [r.left + (n.x + 1) / 2 * r.width, r.top + (1 - n.y) / 2 * r.height];
 			}, x, y) ?? null;
@@ -496592,7 +496672,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		ray.near = 0;
 		const targets = BODY$1.map((b) => meshes.get(b.part));
 		if (drawnWeapon) targets.push(weaponAnchor);
-		const hit = ray.intersectObjects(targets, true).find((h) => typeof h.object.userData["layer"] === "string");
+		const hit = ray.intersectObjects(targets, true).find((h) => typeof h.object.userData["layer"] === "string" && shown(h.object));
 		return hit ? hit.object.userData["layer"] : null;
 	}
 	/** In a scene tab: `<layer>` (a null's or the camera's world, a precomp's place) or `<precomp>:<Part>`. */
@@ -496629,6 +496709,10 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	}
 	renderer.domElement.addEventListener("click", (e) => {
 		const layer = pick(e.clientX, e.clientY);
+		if (e.ctrlKey || e.shiftKey) {
+			if (layer !== null) toggleRow(store, layer);
+			return;
+		}
 		store.setSelection({
 			keys: [],
 			layer,
@@ -496662,6 +496746,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	let applying = false;
 	/** The dots at the ends of limbs (studio/pull.js), once they are there. */
 	let pulling = null;
+	/** The path of the selected part (studio/path.js), once it is there. */
+	let tracing = null;
 	const rotationOf = (p, layer) => layer === "Weapon" ? p.weapon?.angles ?? [
 		0,
 		0,
@@ -496671,7 +496757,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	const precompLayer = (id) => isScene(store.doc) && store.doc.layers.some((l) => l.id === id && l.kind === "precomp");
 	function wantedGizmo() {
 		const layer = store.selection.layer;
-		if (layer === null) return null;
+		if (layer === null || hiddenNow(layer)) return null;
 		const doc = store.doc;
 		if (isScene(doc)) {
 			if (!sceneFrame || !doc.layers.some((l) => l.id === layer) && !sceneGizmoLocal(doc, sceneFrame, layer)) return null;
@@ -496761,16 +496847,38 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		controls.pointerHover(ndc(x, y, 0));
 		return controls.axis;
 	}
-	function startDrag() {
+	function startDrag(press) {
 		const { mode, layer } = showing;
 		const t = store.time;
 		const gesture = snapshotGesture(store, `${mode === "translate" ? "move" : mode} ${layerName(layer)}`);
 		const startPose = isScene(gesture.start) ? null : poseAt(gesture.start, t);
-		const move = (m) => controls.pointerMove(ndc(m.clientX, m.clientY, -1));
+		let last = null;
+		let steps = false;
+		/** Shift turns a ring in steps of 15° from where it was grabbed; pressed or let go in the middle of a drag it counts at once. */
+		const snap = (on) => {
+			if (mode !== "rotate" || on === steps) return;
+			steps = on;
+			controls.setRotationSnap(on ? Math.PI / 12 : null);
+		};
+		const go = () => controls.pointerMove(ndc(last.clientX, last.clientY, -1));
+		const move = (m) => {
+			last = m;
+			snap(m.shiftKey);
+			go();
+		};
+		const onShift = (k) => {
+			if (k.key !== "Shift") return;
+			const was = steps;
+			snap(k.type === "keydown");
+			if (was !== steps && last) go();
+		};
 		const end = () => {
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", end);
 			window.removeEventListener("pointercancel", end);
+			window.removeEventListener("keydown", onShift, true);
+			window.removeEventListener("keyup", onShift, true);
+			snap(false);
 			controls.pointerUp(ndc(0, 0, 0));
 			drag = null;
 			syncGizmo();
@@ -496788,9 +496896,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			],
 			end
 		};
+		snap(press.shiftKey);
 		window.addEventListener("pointermove", move);
 		window.addEventListener("pointerup", end);
 		window.addEventListener("pointercancel", end);
+		window.addEventListener("keydown", onShift, true);
+		window.addEventListener("keyup", onShift, true);
 	}
 	const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 	controls.addEventListener("objectChange", () => {
@@ -496866,7 +496977,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		};
 		window.addEventListener("pointerup", release);
 		window.addEventListener("pointercancel", release);
-		startDrag();
+		startDrag(e);
 	}, true);
 	el.addEventListener("click", (e) => {
 		if (!swallowClick) return;
@@ -497046,12 +497157,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	let onFirst;
 	const firstFrame = new Promise((res) => onFirst = res);
 	let first = true;
-	let clean = false;
 	let resting = false;
 	function frame() {
 		const handles = gizmoRoot.visible;
 		if (clean) gizmoRoot.visible = false;
 		pulling?.place();
+		tracing?.place();
 		if (!resting && !flatNow) highlight.render();
 		gizmoRoot.visible = handles;
 		if (first) {
@@ -497095,24 +497206,42 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			highlight.hold(on);
 			onionGhosts.hide(on);
 			overlay.visible = !on;
+			if (hiding?.any() && !flatNow) redraw();
 			pulling?.place();
+			tracing?.place();
+			hiding?.place();
 		},
+		/** What the parts of this view that live beside the bundle need of it. */
+		parts: () => ({
+			el,
+			canvas: renderer.domElement,
+			store,
+			camera,
+			stop,
+			name: layerName,
+			pick,
+			partCF,
+			holds: () => def?.hold,
+			frame: () => sceneFrame,
+			hidden: hiddenNow,
+			veils,
+			redraw,
+			objects: (layer) => objectsFor(layer, true),
+			looking: () => looking,
+			clean: () => clean,
+			shown: () => !clean && !resting && !flatNow
+		}),
 		/** Puts the dots at the ends of limbs into this view: `make` gets what they need of it. */
 		pulls(make) {
-			pulling = make({
-				el,
-				canvas: renderer.domElement,
-				store,
-				camera,
-				stop,
-				name: layerName,
-				pick,
-				partCF,
-				holds: () => def?.hold,
-				frame: () => sceneFrame,
-				shown: () => !clean && !resting && !flatNow
-			});
-			return pulling;
+			return pulling = make(this.parts());
+		},
+		/** The path of the selected part. */
+		traces(make) {
+			return tracing = make(this.parts());
+		},
+		/** What is hidden while working. */
+		hides(make) {
+			return hiding = make(this.parts());
 		},
 		onionGhost(side, step, part, local = [
 			0,
@@ -497186,7 +497315,25 @@ function watchTyping(store, fn) {
 }
 // src/renderer/panels.ts
 var SCRUB_THRESHOLD = 3;
-/** An After Effects style number: drag it left or right to scrub, click it to type (Enter or blur commits, Esc cancels). */
+/**
+* What Escape puts back after the arrow keys changed a number that is being typed: the doc as it was, as long as nothing else has changed it since.
+*/
+function arrowStart(store) {
+	const from = store.doc;
+	let last = from;
+	return {
+		seen: () => void (last = store.doc),
+		back: (group) => {
+			if (store.doc === last && last !== from) store.apply(() => from, "", group);
+		}
+	};
+}
+/** What Reset puts a property back to; undefined while the files beside the bundle are not there yet. */
+var restValue = (store, id) => hooks.beside?.restOf?.(store.doc, id);
+/**
+* An After Effects style number: drag it left or right to scrub, click it to type (Enter or blur commits, Esc cancels). Up and Down change it by one
+* step while it has the focus or is typed in (Shift: ten, Ctrl: a tenth). Typed sums and the right-click menu: studio/numbers.js.
+*/
 function numberField(o) {
 	const el = document.createElement("span");
 	el.className = "num";
@@ -497199,39 +497346,124 @@ function numberField(o) {
 		if (!editing) el.textContent = value.toFixed(decimals) + (o.suffix ?? "");
 	};
 	show();
+	const plain = () => String(Number(value.toFixed(6)));
+	/** Up and Down: one scrub from the first press to the release, or, in a field that is typed in, to its end. */
+	let held = false;
+	const arrow = (e) => {
+		const dir = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+		if (!dir || e.altKey || e.metaKey) return 0;
+		e.preventDefault();
+		e.stopPropagation();
+		return dir * (o.keyStep ?? o.step) * (e.shiftKey ? 10 : e.ctrlKey ? .1 : 1);
+	};
+	const stepTo = (v) => {
+		const next = clamp(Number(v.toFixed(9)));
+		if (next === value) return;
+		if (!held) o.onScrubStart?.();
+		held = true;
+		value = next;
+		show();
+		o.onChange(next);
+	};
+	const release = () => {
+		if (held) o.onScrubEnd?.();
+		held = false;
+	};
+	el.addEventListener("keydown", (e) => {
+		if (editing || e.target !== el) return;
+		const by = arrow(e);
+		if (by) stepTo(value + by);
+	});
+	el.addEventListener("keyup", (e) => {
+		if (!editing && (e.key === "ArrowUp" || e.key === "ArrowDown")) release();
+	});
+	el.addEventListener("blur", () => {
+		if (!editing) release();
+	});
+	el.addEventListener("contextmenu", (e) => {
+		e.stopPropagation();
+		if (editing) return;
+		e.preventDefault();
+		const put = o.onEditStart?.() ?? o.onChange;
+		hooks.beside?.numberMenu?.(el, e.clientX, e.clientY, {
+			value,
+			rest: o.rest?.(),
+			text: (v) => v.toFixed(decimals) + (o.suffix ?? ""),
+			put: (v) => {
+				const next = clamp(v);
+				if (next === value) return;
+				value = next;
+				put(next);
+				show();
+			}
+		});
+	});
+	let typedIn = null;
 	function edit() {
+		release();
 		editing = true;
-		const startValue = value;
+		let startValue = value;
 		const commitTo = o.onEditStart?.() ?? o.onChange;
 		const input = document.createElement("input");
 		input.className = "num-edit";
 		input.type = "text";
-		input.defaultValue = String(Number(value.toFixed(6)));
+		input.defaultValue = plain();
 		el.textContent = "";
 		el.appendChild(input);
 		input.focus();
 		input.select();
 		let done = false;
+		let before = null;
+		const read = () => {
+			const text = input.value.trim().replace(/[°%]|px$/g, "");
+			const n = Number(text);
+			return Number.isFinite(n) ? n : hooks.beside?.readSum?.(text, startValue) ?? NaN;
+		};
 		const finish = (commit) => {
 			if (done) return;
 			done = true;
 			editing = false;
-			const n = Number(input.value.trim().replace(/[°%]|px$/g, ""));
+			typedIn = null;
+			const n = read();
 			input.remove();
-			if (commit && input.value !== input.defaultValue && input.value.trim() !== "" && Number.isFinite(n)) {
-				const next = clamp(n);
-				if (next !== startValue) {
-					value = next;
-					commitTo(next);
-				}
+			if (!commit && before !== null) {
+				value = before;
+				if (o.onScrubCancel) o.onScrubCancel();
+				else o.onChange(before);
+			}
+			release();
+			if (commit && input.value !== input.defaultValue && input.value.trim() !== "") {
+				if (Number.isFinite(n)) {
+					const next = clamp(n);
+					if (next !== startValue) {
+						value = next;
+						commitTo(next);
+					}
+				} else hooks.beside?.refuse?.(el);
 			}
 			show();
+		};
+		/** The number changed under the field (an arrow, or an edit that was refused): the text follows, unless something is typed in it. */
+		typedIn = () => {
+			if (before === null || input.value !== input.defaultValue) return;
+			startValue = value;
+			input.value = input.defaultValue = plain();
+			input.select();
 		};
 		input.addEventListener("keydown", (e) => {
 			if (e.key === "Enter") finish(true);
 			else if (e.key === "Escape") {
 				e.preventDefault();
 				finish(false);
+			} else {
+				const by = arrow(e);
+				if (!by) return;
+				const n = input.value === input.defaultValue ? value : input.value.trim() === "" ? NaN : read();
+				if (!Number.isFinite(n)) return;
+				before ??= value;
+				input.value = input.defaultValue;
+				stepTo(clamp(n) + by);
+				typedIn?.();
 			}
 		});
 		input.addEventListener("blur", () => finish(true));
@@ -497269,6 +497501,7 @@ function numberField(o) {
 		set(v) {
 			value = v;
 			show();
+			typedIn?.();
 		}
 	};
 }
@@ -497309,11 +497542,21 @@ function createCameraPanel(host, cam) {
 	panel.appendChild(title);
 	/** A scrub's undo group (one step per scrub on the camera layer); null between scrubs. */
 	let scrub = null;
+	let undone = null;
 	const scrubbing = {
-		onScrubStart: () => void (scrub = {}),
-		onScrubEnd: () => void (scrub = null)
+		onScrubStart: () => {
+			scrub = {};
+			const was = cam.values();
+			const pin = cam.pin();
+			undone = pin ? arrowStart(pin.store) : { seen: () => void 0, back: () => cam.set(was) };
+		},
+		onScrubEnd: () => void (scrub = undone = null),
+		onScrubCancel: () => undone?.back(scrub)
 	};
-	const editCam = (c) => cam.edit(c, scrub ?? void 0);
+	const editCam = (c) => {
+		cam.edit(c, scrub ?? void 0);
+		undone?.seen();
+	};
 	const camField = (o) => numberField({
 		...o,
 		onEditStart: () => {
@@ -497386,6 +497629,7 @@ function createCameraPanel(host, cam) {
 				value: cam.values()[key][i],
 				step,
 				suffix,
+				rest: () => DEFAULT_CAM[key][i],
 				...scrubbing,
 				onChange: (v) => {
 					const c = cam.values();
@@ -497420,6 +497664,7 @@ function createCameraPanel(host, cam) {
 		suffix: "°",
 		min: 1,
 		max: 170,
+		rest: () => DEFAULT_CAM.zoom,
 		...scrubbing,
 		onChange: (v) => {
 			editCam({
@@ -497909,7 +498154,7 @@ function openKeyVelocity(store) {
 		in: sideEase(track, i, "in"),
 		out: sideEase(track, i, "out")
 	};
-	const own = ownOf(doc, first.id.split(".")[0])?.k.field?.(first.id);
+	const own = fieldLook(doc, first.id);
 	const unit = own ? `${own.unit}/sec` : isAngle(first.id) || first.id.endsWith(".zoom") ? "°/sec" : "studs/sec";
 	const back = el$2("div", "modal");
 	const box = el$2("div", "dialog");
@@ -498702,46 +498947,20 @@ function halfKey(ctx, x, y, side, interp) {
 	ctx.stroke();
 }
 function drawKey(ctx, x, y, inI, outI, selected) {
-	ctx.fillStyle = selected === "yes" ? C$1.keySel : selected === "part" ? C$1.keyPart : C$1.key;
+	// chosen in part: half of it is filled, so that it doesn't hang on a shade
+	ctx.fillStyle = selected === "no" ? C$1.key : C$1.keySel;
 	ctx.strokeStyle = selected === "yes" ? C$1.keySelLine : C$1.keyLine;
 	ctx.lineWidth = 1;
 	halfKey(ctx, x, y, -1, inI);
+	if (selected === "part") ctx.fillStyle = C$1.keyPart;
 	halfKey(ctx, x, y, 1, outI);
 }
-/** Interps of a property's keys, in time order (hand keys are hold-only). */
-function keyShapes(doc, id) {
-	const track = doc.tracks[id];
-	if (track) return track.map((k) => ({
-		t: k.t,
-		inI: k.inInterp,
-		outI: k.outInterp
-	}));
-	return keyTimes(doc, id).map((t) => ({
-		t,
-		inI: "hold",
-		outI: "hold"
-	}));
-}
-/** A row's diamonds: the keys of its axes at one time, the sides' shape when they agree, else eased. */
-function rowShapes(doc, ids) {
-	if (ids.length === 1) return keyShapes(doc, ids[0]).map((k) => ({
-		...k,
-		refs: [{
-			id: ids[0],
-			t: k.t
-		}]
-	}));
-	const one = (all) => all.every((x) => x === all[0]) ? all[0] ?? "linear" : "bezier";
-	return poseKeys(doc, ids).map(({ t, refs }) => {
-		const keys = refs.flatMap((r) => doc.tracks[r.id]?.find((k) => k.t === r.t) ?? []);
-		return {
-			t,
-			refs,
-			inI: one(keys.map((k) => k.inInterp)),
-			outI: one(keys.map((k) => k.outInterp))
-		};
-	});
-}
+/** The "All" row stands still under the ruler, the other rows scroll under it. */
+var allOnTop = (rows) => rows[0]?.kind === "all";
+/** Where the rows that scroll begin. */
+var rowsFloor = (rows) => allOnTop(rows) ? 62 : 40;
+/** Top of row i on the canvas, the "All" row's too. */
+var rowPlace = (g, rows, i) => i === 0 && allOnTop(rows) ? 40 : rowTop(g, i);
 function markerShape(ctx, x) {
 	const y = 20;
 	ctx.beginPath();
@@ -498806,14 +499025,24 @@ function drawTimeline(ctx, g, s) {
 	ctx.fillRect(0, 0, g.width, g.height);
 	ctx.font = `11px ${Look.font}`;
 	ctx.textBaseline = "middle";
+	const floor = rowsFloor(s.rows);
+	const drawKeys = (r, yc) => {
+		const keys = tlMore.keysOf(doc, r);
+		const on = tlMore.chosenOf(keys, s.isSelected);
+		keys.forEach((k, j) => {
+			const x = timeX(g, k.t);
+			if (x < -5 || x > g.width + 5) return;
+			drawKey(ctx, x, yc, k.inI, k.outI, on[j]);
+		});
+	};
 	ctx.save();
 	ctx.beginPath();
-	ctx.rect(0, 40, g.width, g.height - 40);
+	ctx.rect(0, floor, g.width, Math.max(0, g.height - floor));
 	ctx.clip();
 	s.rows.forEach((r, i) => {
 		const y = rowTop(g, i);
-		if (y + 22 < 40 || y > g.height) return;
-		const sel = r.kind === "layer" ? s.selLayer === r.layer : r.ids.every((id) => s.selProps.has(id));
+		if (r.kind === "all" || y + 22 < floor || y > g.height) return;
+		const sel = r.kind === "layer" ? s.selRows.has(r.layer) : r.ids.every((id) => s.selProps.has(id));
 		ctx.fillStyle = r.kind === "layer" ? sel ? C$1.selLayer : C$1.layer : sel ? C$1.selProp : C$1.prop;
 		ctx.fillRect(0, y, g.width, 22);
 		ctx.fillStyle = C$1.line;
@@ -498825,7 +499054,7 @@ function drawTimeline(ctx, g, s) {
 		if (y + 22 < 40 || y > g.height) return;
 		const xa = timeX(g, r.bar[0]);
 		const xb = Math.max(timeX(g, r.bar[1]), xa + 2);
-		ctx.fillStyle = r.missing ? C$1.barMissing : s.selLayer === r.layer ? C$1.barSel : C$1.bar;
+		ctx.fillStyle = r.missing ? C$1.barMissing : s.selRows.has(r.layer) ? C$1.barSel : C$1.bar;
 		ctx.fillRect(xa, y + 3, xb - xa, 15);
 		ctx.strokeStyle = C$1.barEdge;
 		ctx.lineWidth = 1;
@@ -498842,17 +499071,22 @@ function drawTimeline(ctx, g, s) {
 	if (x0 > 0) ctx.fillRect(0, 40, x0, g.height);
 	if (x1 < g.width) ctx.fillRect(x1, 40, g.width - x1, g.height);
 	s.rows.forEach((r, i) => {
-		if (!r.keys) return;
+		if (!r.keys || r.kind === "all") return;
 		const yc = rowTop(g, i) + 11;
-		if (yc < 33 || yc > g.height + 7) return;
-		for (const k of rowShapes(doc, r.ids)) {
-			const x = timeX(g, k.t);
-			if (x < -5 || x > g.width + 5) continue;
-			const n = k.refs.filter((q) => s.isSelected(q.id, q.t)).length;
-			drawKey(ctx, x, yc, k.inI, k.outI, n === 0 ? "no" : n === k.refs.length ? "yes" : "part");
-		}
+		if (yc < floor - 7 || yc > g.height + 7) return;
+		drawKeys(r, yc);
 	});
 	ctx.restore();
+	if (floor > 40) {
+		ctx.fillStyle = C$1.layer;
+		ctx.fillRect(0, 40, g.width, 22);
+		ctx.fillStyle = C$1.line;
+		ctx.fillRect(0, 61, g.width, 1);
+		ctx.fillStyle = C$1.outside;
+		if (x0 > 0) ctx.fillRect(0, 40, x0, 22);
+		if (x1 < g.width) ctx.fillRect(x1, 40, g.width - x1, 22);
+		drawKeys(s.rows[0], 51);
+	}
 	ctx.fillStyle = C$1.ruler;
 	ctx.fillRect(0, 0, g.width, 40);
 	drawRulerTicks(ctx, g, fps, length, s.timecode);
@@ -498888,306 +499122,6 @@ function drawTimeline(ctx, g, s) {
 		ctx.lineWidth = 1;
 		ctx.fillRect(bx, by, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
 		ctx.strokeRect(bx + .5, by + .5, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
-	}
-}
-// src/renderer/graph-draw.ts
-var PLOT_TOP = 30;
-var KEY_R = 3.5;
-var HANDLE_R = 3.5;
-var valueY = (g, v) => g.bottom - (v - g.v0) * g.pxPerUnit;
-var yValue = (g, y) => g.v0 + (g.bottom - y) / g.pxPerUnit;
-var COLORS = Look.colours({}, {
-	pitch: "--cv-red",
-	forward: "--cv-red",
-	x: "--cv-red",
-	yaw: "--cv-green",
-	up: "--cv-green",
-	y: "--cv-green",
-	roll: "--cv-blue",
-	out: "--cv-blue",
-	z: "--cv-blue",
-	Lift: "--cv-lift",
-	Forward: "--cv-forward",
-	Side: "--cv-side",
-	Air: "--cv-air",
-	other: "--cv-other"
-});
-/** AE-like: the first dimension red, the second green, the third blue. */
-var curveColor = (id) => COLORS[id.split(".").pop()] ?? COLORS.other;
-/** "Right Arm Rotation Pitch": the layer's label and the channel. */
-var curveLabel = propLabel;
-/** The plotted y of a curve at time t: its value, or its speed (units per second). */
-function curveY(c, t, mode) {
-	if (!c.track || c.track.length === 0) return mode === "value" ? c.still : 0;
-	return mode === "value" ? evaluate(c.track, t) : velocity(c.track, t);
-}
-/** Where key i is drawn: one point in the value graph; its in- and out-speed in the speed graph (they may differ). */
-function keyPoints(track, i, mode) {
-	const k = track[i];
-	if (!k) return [];
-	if (mode === "value") return [[k.t, k.v]];
-	const a = sideEase(track, i, "in").speed;
-	const b = sideEase(track, i, "out").speed;
-	const pts = [];
-	if (track[i - 1]) pts.push([k.t, a]);
-	if (track[i + 1] && (!track[i - 1] || Math.abs(a - b) > 1e-9)) pts.push([k.t, b]);
-	if (pts.length === 0) pts.push([k.t, 0]);
-	return pts;
-}
-/**
-* The bezier handles of key i, in graph units. Value graph: handlePoints. Speed graph: a level handle at the side's
-* speed, as long as its influence (AE); none on a side whose segment is held.
-*/
-function handlesOf(track, i, mode) {
-	const k = track[i];
-	if (!k) return {};
-	if (mode === "value") {
-		const h = handlePoints(track, i);
-		const out = {};
-		if (h.inP) out.in = h.inP;
-		if (h.outP) out.out = h.outP;
-		return out;
-	}
-	const out = {};
-	const prev = track[i - 1];
-	const next = track[i + 1];
-	if (prev && k.inInterp === "bezier" && prev.outInterp !== "hold") {
-		const e = sideEase(track, i, "in");
-		out.in = [k.t - Math.min(100, Math.max(.1, e.influence)) / 100 * (k.t - prev.t), e.speed];
-	}
-	if (next && k.outInterp === "bezier") {
-		const e = sideEase(track, i, "out");
-		out.out = [k.t + Math.min(100, Math.max(.1, e.influence)) / 100 * (next.t - k.t), e.speed];
-	}
-	return out;
-}
-/** The times to sample a curve at across the view: every other pixel, plus each key from both sides. */
-function sampleTimes(g, track) {
-	const ts = [];
-	for (let x = -2; x <= g.width + 2; x += 2) ts.push(xTime(g, x));
-	const lo = xTime(g, -2);
-	const hi = xTime(g, g.width + 2);
-	for (const k of track ?? []) {
-		if (k.t < lo || k.t > hi) continue;
-		ts.push(k.t - 1e-7, k.t);
-	}
-	return ts.sort((a, b) => a - b);
-}
-/** The y range a curve covers over [ta, tb] (keys and value-graph handles included), for fitting the view. */
-function curveRange(c, ta, tb, mode) {
-	let lo = 1e400;
-	let hi = -1e400;
-	const add = (v) => {
-		if (!Number.isFinite(v)) return;
-		lo = Math.min(lo, v);
-		hi = Math.max(hi, v);
-	};
-	const n = 240;
-	for (let j = 0; j <= n; j++) add(curveY(c, ta + (tb - ta) * j / n, mode));
-	(c.track ?? []).forEach((k, i, tr) => {
-		if (k.t < ta - 1e-9 || k.t > tb + 1e-9) return;
-		for (const p of keyPoints(tr, i, mode)) add(p[1]);
-		const h = handlesOf(tr, i, mode);
-		if (h.in) add(h.in[1]);
-		if (h.out) add(h.out[1]);
-	});
-	return [lo, hi];
-}
-/** A round grid step near `px` pixels apart. */
-function niceStep(pxPerUnit, px) {
-	const raw = px / pxPerUnit;
-	const p = Math.pow(10, Math.floor(Math.log10(raw)));
-	for (const m of [
-		1,
-		2,
-		5,
-		10
-	]) if (m * p >= raw) return m * p;
-	return 10 * p;
-}
-var C = Look.colours({}, {
-	bg: "--tl-bg",
-	outside: "--tl-outside",
-	grid: "--gr-grid",
-	zero: "--gr-axis",
-	gridLabel: "--tl-label",
-	ruler: "--tl-ruler",
-	keySel: "--gr-key",
-	handle: "--gr-key",
-	handleLine: "--gr-line",
-	hint: "--mute",
-	shade: "--gr-shade",
-	curve: "--gr-accent",
-	title: "--ink2",
-	note: "--gr-warn"
-});
-function drawGraph(ctx, g, s) {
-	const { doc, mode } = s;
-	const { fps, length } = doc.comp;
-	ctx.clearRect(0, 0, g.width, g.height);
-	ctx.fillStyle = C.bg;
-	ctx.fillRect(0, 0, g.width, g.height);
-	ctx.font = `10px ${Look.font}`;
-	ctx.textBaseline = "middle";
-	ctx.fillStyle = C.outside;
-	const x0 = timeX(g, 0);
-	const x1 = timeX(g, length);
-	if (x0 > 0) ctx.fillRect(0, 20, x0, g.height);
-	if (x1 < g.width) ctx.fillRect(x1, 20, g.width - x1, g.height);
-	ctx.save();
-	ctx.beginPath();
-	ctx.rect(0, 20, g.width, g.height - 20);
-	ctx.clip();
-	const step = niceStep(g.pxPerUnit, 36);
-	const vTop = yValue(g, 20);
-	const vBottom = yValue(g, g.height);
-	ctx.textAlign = "left";
-	const unit = s.unit ?? (mode === "speed" ? "/s" : "");
-	for (let v = Math.ceil(vBottom / step) * step; v <= vTop; v += step) {
-		const y = Math.round(valueY(g, v)) + .5;
-		ctx.fillStyle = Math.abs(v) < step / 1e3 ? C.zero : C.grid;
-		ctx.fillRect(0, y - .5, g.width, 1);
-		ctx.fillStyle = C.gridLabel;
-		const label = Number(v.toPrecision(6)).toString();
-		ctx.fillText(label + unit, 3, y - 6 < 27 ? y + 7 : y - 6);
-	}
-	s.overlay?.(ctx);
-	for (const c of s.curves) {
-		ctx.strokeStyle = c.color;
-		ctx.globalAlpha = c.track ? 1 : .45;
-		ctx.lineWidth = 1.5;
-		ctx.beginPath();
-		sampleTimes(g, c.track).forEach((t, j) => {
-			const x = timeX(g, t);
-			const y = valueY(g, curveY(c, t, mode));
-			if (j === 0) ctx.moveTo(x, y);
-			else ctx.lineTo(x, y);
-		});
-		ctx.stroke();
-		ctx.globalAlpha = 1;
-	}
-	for (const c of s.curves) {
-		const tr = c.track;
-		if (!tr) continue;
-		tr.forEach((k, i) => {
-			const sel = s.isSelected(c.id, k.t);
-			if (sel) {
-				const h = handlesOf(tr, i, mode);
-				const pts = keyPoints(tr, i, mode);
-				for (const side of ["in", "out"]) {
-					const p = h[side];
-					if (!p) continue;
-					const from = mode === "value" ? pts[0] : side === "in" ? pts[0] : pts[pts.length - 1];
-					if (!from) continue;
-					ctx.strokeStyle = C.handleLine;
-					ctx.lineWidth = 1;
-					ctx.beginPath();
-					ctx.moveTo(timeX(g, from[0]), valueY(g, from[1]));
-					ctx.lineTo(timeX(g, p[0]), valueY(g, p[1]));
-					ctx.stroke();
-					ctx.fillStyle = C.handle;
-					ctx.beginPath();
-					ctx.arc(timeX(g, p[0]), valueY(g, p[1]), HANDLE_R, 0, Math.PI * 2);
-					ctx.fill();
-				}
-			}
-			for (const p of keyPoints(tr, i, mode)) {
-				const x = Math.round(timeX(g, p[0])) + .5;
-				const y = Math.round(valueY(g, p[1])) + .5;
-				ctx.lineWidth = 1;
-				if (sel) {
-					ctx.fillStyle = C.keySel;
-					ctx.fillRect(x - KEY_R, y - KEY_R, KEY_R * 2, KEY_R * 2);
-				} else {
-					ctx.fillStyle = C.bg;
-					ctx.fillRect(x - KEY_R, y - KEY_R, KEY_R * 2, KEY_R * 2);
-					ctx.strokeStyle = c.color;
-					ctx.strokeRect(x - KEY_R, y - KEY_R, KEY_R * 2, KEY_R * 2);
-				}
-			}
-		});
-	}
-	ctx.restore();
-	ctx.textAlign = "right";
-	ctx.font = `11px ${Look.font}`;
-	s.curves.forEach((c, i) => {
-		ctx.fillStyle = c.color;
-		ctx.fillText(curveLabel(s.doc, c.id), g.width - 8, PLOT_TOP + 4 + i * 14);
-	});
-	if (s.hint) {
-		ctx.textAlign = "center";
-		ctx.fillStyle = C.hint;
-		ctx.fillText(s.hint, g.width / 2, (20 + g.height) / 2);
-	}
-	ctx.fillStyle = C.ruler;
-	ctx.fillRect(0, 0, g.width, 20);
-	drawRulerTicks(ctx, g, fps, length, s.timecode);
-	ctx.fillStyle = C.outside;
-	if (x1 < g.width) ctx.fillRect(x1, 0, g.width - x1, 20);
-	if (x0 > 0) ctx.fillRect(0, 0, x0, 20);
-	drawCti(ctx, g, s.time);
-	if (s.box) {
-		const bx = Math.min(s.box.x0, s.box.x1);
-		const by = Math.min(s.box.y0, s.box.y1);
-		ctx.fillStyle = C$1.boxFill;
-		ctx.strokeStyle = C$1.boxLine;
-		ctx.lineWidth = 1;
-		ctx.fillRect(bx, by, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
-		ctx.strokeRect(bx + .5, by + .5, Math.abs(s.box.x1 - s.box.x0), Math.abs(s.box.y1 - s.box.y0));
-	}
-}
-/** Where a handle of the transition curve is, in graph units (time, percent). */
-function transitionHandle(v, side) {
-	const [x1, y1, x2, y2] = v.curve;
-	return side === "out" ? [v.ta + x1 * (v.tb - v.ta), y1 * 100] : [v.ta + x2 * (v.tb - v.ta), y2 * 100];
-}
-function drawTransition(ctx, g, v) {
-	const xa = timeX(g, v.ta);
-	const xb = timeX(g, v.tb);
-	const y0 = valueY(g, 0);
-	const y1 = valueY(g, 100);
-	ctx.fillStyle = C.shade;
-	ctx.fillRect(0, 20, xa, g.height);
-	ctx.fillRect(xb, 20, g.width - xb, g.height);
-	ctx.fillStyle = C.zero;
-	ctx.fillRect(xa, Math.round(y0), xb - xa, 1);
-	ctx.fillRect(xa, Math.round(y1), xb - xa, 1);
-	ctx.strokeStyle = C.curve;
-	ctx.globalAlpha = v.still ? .4 : 1;
-	ctx.lineWidth = 2;
-	ctx.beginPath();
-	ctx.moveTo(xa, y0);
-	if (v.kind === "hold") {
-		ctx.lineTo(xb, y0);
-		ctx.lineTo(xb, y1);
-	} else {
-		const [a, b] = [transitionHandle(v, "out"), transitionHandle(v, "in")];
-		ctx.bezierCurveTo(timeX(g, a[0]), valueY(g, a[1]), timeX(g, b[0]), valueY(g, b[1]), xb, y1);
-	}
-	ctx.stroke();
-	ctx.globalAlpha = 1;
-	if (v.kind !== "hold" && !v.still) for (const side of ["out", "in"]) {
-		const p = transitionHandle(v, side);
-		ctx.strokeStyle = C.handleLine;
-		ctx.lineWidth = 1;
-		ctx.beginPath();
-		ctx.moveTo(side === "out" ? xa : xb, side === "out" ? y0 : y1);
-		ctx.lineTo(timeX(g, p[0]), valueY(g, p[1]));
-		ctx.stroke();
-		ctx.fillStyle = C.handle;
-		ctx.beginPath();
-		ctx.arc(timeX(g, p[0]), valueY(g, p[1]), 5, 0, Math.PI * 2);
-		ctx.fill();
-	}
-	ctx.fillStyle = C.keySel;
-	for (const [x, y] of [[xa, y0], [xb, y1]]) ctx.fillRect(x - KEY_R - .5, y - KEY_R - .5, 8, 8);
-	ctx.textAlign = "right";
-	ctx.font = `11px ${Look.font}`;
-	ctx.fillStyle = C.title;
-	ctx.fillText(v.title, g.width - 8, PLOT_TOP + 4);
-	if (v.note) {
-		ctx.fillStyle = C.note;
-		ctx.fillText(v.note, g.width - 8, PLOT_TOP + 19);
 	}
 }
 // src/renderer/timeline-rows.ts
@@ -499361,11 +499295,11 @@ function partDefs(doc) {
 	return defs.filter((l) => l.id !== "Body" && (l.id !== "Weapon" || weaponUsed)).map((l) => ({
 		layer: l.id,
 		label: l.label,
-		props: l.id === "Root" ? [...props(l), {
+		props: l.id === "Root" ? [...props(l).slice(0, 1), {
 			key: "Body.position",
 			label: "Position",
 			ids: layerIds("Body")
-		}] : props(l)
+		}, ...props(l).slice(1)] : props(l)
 	}));
 }
 /** Every channel of a part: the Torso's are the Root's and the Body's. A layer with no part of its own: its channels. */
@@ -499412,841 +499346,125 @@ function mergedRows(s, doc) {
 	}
 	return rows;
 }
-// src/renderer/graph.ts
-var SAME_T$5 = 1e-6;
-var HAND_ID$2 = "Weapon.hand";
-var SNAP_PX$1 = 8;
-var sameKey$1 = (a, b) => a.id === b.id && Math.abs(a.t - b.t) <= SAME_T$5;
-/**
-* Which channels the graph shows for this selection: the selected props (or the selected layer's channels), without
-* the hand. Separate dimensions on: a channel of a trio (props.ts trioOf: a rotation, and a scene layer's position,
-* Point of Interest and orientation) brings its three channels; off: only the first selected channel of each trio.
-*/
-function shownIds(doc, sel, separate) {
-	const ORDER = new Map(propIds(doc).map((id, i) => [id, i]));
-	const picked = (sel.props.length ? sel.props : sel.layer ? layerIds(sel.layer, layerDefs(doc)) : []).filter((id) => id !== HAND_ID$2 && ORDER.has(id));
-	const out = /* @__PURE__ */ new Set();
-	const trios = /* @__PURE__ */ new Set();
-	for (const id of picked) {
-		const trio = trioOf(id);
-		if (!trio) out.add(id);
-		else if (separate) for (const c of trioIds$1(doc, trio)) out.add(c);
-		else if (!trios.has(trio)) out.add(id);
-		if (trio) trios.add(trio);
-	}
-	return [...out].sort((a, b) => (ORDER.get(a) ?? 0) - (ORDER.get(b) ?? 0));
+// what is chosen: rows of the timeline, which are parts (the Torso: the Root and the Body) or, with a row for each axis, layers
+var rowOf = (doc, id) => editPrefs().splitRows ? id.split(".")[0] : partOf(doc, id);
+var chosenOf = /* @__PURE__ */ new WeakMap();
+/** The rows a selection touches: its layer's, its channels' and its keys'. */
+function chosenRows(doc, sel) {
+	const how = `${editPrefs().splitRows}|${isScene(doc)}`;
+	const had = chosenOf.get(sel);
+	if (had?.how === how) return had.rows;
+	const rows = /* @__PURE__ */ new Set();
+	if (sel.layer !== null) rows.add(rowOf(doc, sel.layer));
+	for (const id of sel.props) rows.add(rowOf(doc, id));
+	for (const k of sel.keys) rows.add(rowOf(doc, k.id));
+	chosenOf.set(sel, {
+		how,
+		rows
+	});
+	return rows;
 }
-function h$1(tag, cls, text) {
-	const e = document.createElement(tag);
-	if (cls) e.className = cls;
-	if (text !== void 0) e.textContent = text;
-	return e;
-}
-function createGraph(el, store, opts = {}) {
-	let mode = "value";
-	/** The transition graph is shown (mode is the value or speed graph to go back to). */
-	let trans = !classicStart();
-	let separate = true;
-	let snap = false;
-	let visible = false;
-	let view = {
-		t0: 0,
-		pxPerSec: 100,
-		v0: -1,
-		pxPerUnit: 50
-	};
-	let fittedFor = "";
-	let box = null;
-	const root = h$1("div", "graph");
-	root.dataset["graphEditor"] = "";
-	const plot = h$1("div", "graph-plot");
-	const canvas = h$1("canvas");
-	plot.appendChild(canvas);
-	const bar = h$1("div", "graph-bar");
-	const kinds = h$1("div", "seg");
-	bar.appendChild(kinds);
-	const button = (id, label, title, to = bar) => {
-		const b = h$1("button", to === bar ? "btn" : void 0, label);
-		b.dataset["graph"] = id;
-		b.title = title;
-		to.appendChild(b);
-		return b;
-	};
-	const transBtn = button("transition", "Transition", "One curve from a keyframe to the next, for every axis at once", kinds);
-	const valueBtn = button("value", "Value", "Value graph", kinds);
-	const speedBtn = button("speed", "Speed", "Speed graph", kinds);
-	bar.appendChild(h$1("span", "sep"));
-	const sepBtn = button("separate", "Separate Dimensions", "Rotation as pitch, yaw and roll curves (off: only the selected one)");
-	const snapBtn = button("snap", "Snap", "Snap dragged keys to the CTI, markers and other keys");
-	const prevBtn = button("prev-move", "", "The move before this one");
-	const nextBtn = button("next-move", "", "The move after this one");
-	for (const [b, side] of [[prevBtn, "back"], [nextBtn, "next"]]) {
-		b.append(Suite.icon(side));
-		b.setAttribute("aria-label", b.title);
-	}
-	Look.onTheme(() => schedule(), false);
-	const fitBtn = button("fit", "Fit", "Fit all graphs to view");
-	bar.appendChild(h$1("span", "sep"));
-	const holdBtn = button("hold", "Hold", "Toggle hold on the selected keys");
-	const linBtn = button("linear", "Linear", "Linear in and out");
-	const easeBtn = button("easy-ease", "Easy Ease", "Easy Ease (F9)");
-	const inBtn = button("ease-in", "Ease In", "Easy Ease In (Shift+F9)");
-	const outBtn = button("ease-out", "Ease Out", "Easy Ease Out (Ctrl+Shift+F9)");
-	const velBtn = button("velocity", "Velocity…", "Keyframe Velocity (Ctrl+Shift+K)");
-	root.append(plot, bar);
-	root.style.display = "none";
-	el.appendChild(root);
-	const ctx = canvas.getContext("2d");
-	const width = () => plot.clientWidth;
-	const height = () => plot.clientHeight;
-	const geo = () => ({
-		width: width(),
-		height: height(),
-		t0: view.t0,
-		pxPerSec: view.pxPerSec,
-		scrollY: 0,
-		v0: view.v0,
-		pxPerUnit: view.pxPerUnit,
-		bottom: height() - 10
-	});
-	const local = (e) => {
-		const r = canvas.getBoundingClientRect();
-		return {
-			x: e.clientX - r.left,
-			y: e.clientY - r.top
-		};
-	};
-	const clientOf = (x, y) => {
-		const r = canvas.getBoundingClientRect();
-		return [r.left + x, r.top + y];
-	};
-	const shown = () => {
-		const sel = store.selection;
-		const props = !editPrefs().splitRows && !sel.props.length && sel.layer ? partIds(store.doc, sel.layer) : sel.props;
-		return shownIds(store.doc, {
-			props,
-			layer: sel.layer
-		}, separate);
-	};
-	/** The channels the transition graph looks at: the selected rows', the selected keys', or the selected part's. */
-	const scope = () => {
-		const { doc, selection: sel } = store;
-		const ids = sel.props.length ? sel.props : sel.keys.length ? sel.keys.map((k) => k.id) : sel.layer ? partIds(doc, sel.layer) : [];
-		return [...new Set(ids)].filter((id) => id !== HAND_ID$2 && doc.tracks[id] !== void 0);
-	};
-	/** The key after the one at t on this axis, if any. */
-	const nextKey = (id, t) => {
-		const track = store.doc.tracks[id] ?? [];
-		const i = track.findIndex((k) => Math.abs(k.t - t) <= SAME_T$5);
-		return i < 0 ? null : track[i + 1]?.t ?? null;
-	};
-	/** The move that leaves `ta` on these axes: the ones that arrive first, when they arrive at different times. */
-	function moveAt(ids, ta, starts) {
-		const ends = ids.flatMap((id) => {
-			const tb = nextKey(id, ta);
-			return tb === null ? [] : [{
-				id,
-				tb
-			}];
-		});
-		if (!ends.length) return null;
-		const tb = Math.min(...ends.map((e) => e.tb));
-		const own = ends.filter((e) => Math.abs(e.tb - tb) <= SAME_T$5).map((e) => e.id);
-		const shape = transitionOf(store.doc, own, ta);
-		if (!shape) return null;
-		const all = starts ?? own.map((id) => ({
-			id,
-			t: ta
-		}));
-		return {
-			ta,
-			tb,
-			starts: all,
-			ids: own,
-			shape,
-			moves: new Set(all.map((k) => Math.round(k.t * 1e5))).size
-		};
-	}
-	/** Where a move starts: the times of the keys that have a later key on the same axis. */
-	const moveStarts = (ids) => distinctTimes(ids.flatMap((id) => keyTimes(store.doc, id).slice(0, -1)));
-	function currentMove() {
-		const { doc, time, selection: sel } = store;
-		const picked = sel.keys.filter((k) => k.id !== HAND_ID$2);
-		const starts = picked.filter((k) => {
-			const n = nextKey(k.id, k.t);
-			return n !== null && picked.some((x) => sameKey$1(x, {
-				id: k.id,
-				t: n
-			}));
-		});
-		if (starts.length) {
-			const ta = (starts.find((k) => k.t <= time + SAME_T$5 && time < nextKey(k.id, k.t)) ?? starts.reduce((m, k) => k.t < m.t ? k : m)).t;
-			return moveAt(starts.filter((k) => Math.abs(k.t - ta) <= SAME_T$5).map((k) => k.id), ta, starts);
-		}
-		const ids = scope();
-		const times = moveStarts(ids);
-		if (!times.length) return null;
-		const at = picked[0]?.t ?? time;
-		const before = times.filter((t) => t <= at + SAME_T$5);
-		return moveAt(ids, before[before.length - 1] ?? times[0]);
-	}
-	/** "Right Arm Rotation + Position, 12 to 30". */
-	function moveTitle(m) {
-		const defs = layerDefs(store.doc);
-		const parts = [...new Set(m.ids.map((id) => partOf(store.doc, id)))];
-		const props = [...new Set(m.ids.map((id) => id.startsWith("Body.") || /\.(slide|offset)\./.test(id) ? "Position" : defs.find((l) => l.id === id.split(".")[0])?.props.find((p) => p.id === id.split(".")[1])?.label ?? ""))];
-		const name = parts.length === 1 ? `${defs.find((l) => l.id === parts[0])?.label ?? parts[0]} ${props.join(" + ")}` : `${parts.length} parts`;
-		const { fps } = store.doc.comp;
-		return `${name}, frame ${Math.round(m.ta * fps)} to ${Math.round(m.tb * fps)}${m.moves > 1 ? ` (shaping ${m.moves} moves)` : ""}`;
-	}
-	const viewOf = (m) => ({
-		ta: m.ta,
-		tb: m.tb,
-		kind: m.shape.kind,
-		curve: m.shape.curve,
-		still: m.shape.still,
-		title: moveTitle(m),
-		note: m.shape.still ? "Nothing moves between these two keyframes" : m.shape.mixed ? "The axes are eased differently: an edit here gives them all this curve" : m.shape.kind === "hold" ? "Hold: the pose jumps at the second keyframe" : null
-	});
-	/** Shape the move(s) shown, one undo step. */
-	function shapeMove(kind, curve, label) {
-		const m = currentMove();
-		if (m) store.apply((d) => setTransition(d, m.starts, {
-			kind,
-			curve
-		}), label);
-	}
-	/** Select the move before or after the one shown (both keyframes), with the playhead on its start. */
-	function stepMove(dir) {
-		const m = currentMove();
-		const sel = store.selection;
-		const ids = scope();
-		const times = moveStarts(ids);
-		if (!m || !times.length) return;
-		const i = Math.min(times.length - 1, Math.max(0, times.findIndex((t) => Math.abs(t - m.ta) <= SAME_T$5) + dir));
-		const to = moveAt(ids, times[i]);
-		if (!to) return;
-		store.setTime(to.ta);
-		store.setSelection({
-			keys: [...keysAt(store.doc, to.ids, to.ta), ...keysAt(store.doc, to.ids, to.tb)],
-			layer: sel.layer,
-			props: ids
-		});
-	}
-	const curves = () => shown().map((id) => {
-		const track = store.doc.tracks[id];
-		return {
-			id,
-			color: curveColor(id),
-			track: track && track.length ? track : null,
-			still: valueAt(store.doc, id, store.time)
-		};
-	});
-	const isSelected = (id, t) => store.selection.keys.some((k) => sameKey$1(k, {
-		id,
-		t
+/** These rows in the doc's order: { layer, label, ids, all (its channels again), home (its place among all rows) }. */
+function rowDefs(doc, chosen) {
+	const all = editPrefs().splitRows ? layerDefs(doc).map((l) => ({
+		layer: l.id,
+		label: l.label,
+		ids: layerPropIds(l)
+	})) : partDefs(doc).map((p) => ({
+		layer: p.layer,
+		label: p.label,
+		ids: p.props.flatMap((q) => q.ids)
 	}));
-	/** What the view was fitted to: the graph and its curves, or the move shown. */
-	const fitKey = () => {
-		if (!trans) return `${mode}|${shown().join(",")}`;
-		const m = currentMove();
-		return m ? `transition|${m.ta}|${m.tb}` : "transition";
-	};
-	function fit() {
-		fittedFor = fitKey();
-		if (trans) {
-			const m = currentMove();
-			const [ta, tb] = m ? [m.ta, m.tb] : [0, Math.max(store.doc.comp.length, 1 / store.doc.comp.fps)];
-			const pad = (tb - ta) * .06;
-			view.t0 = ta - pad;
-			view.pxPerSec = Math.max(width() - 28, 10) / (tb - ta + 2 * pad);
-			const ys = m && m.shape.kind === "curve" ? [m.shape.curve[1], m.shape.curve[3]] : [];
-			const lo = Math.min(0, ...ys) * 100 - 12;
-			const hi = Math.max(1, ...ys) * 100 + 12;
-			view.v0 = lo;
-			view.pxPerUnit = Math.max(height() - 10 - PLOT_TOP, 10) / (hi - lo);
-			schedule();
-			return;
-		}
-		const cs = curves();
-		const w = Math.max(width() - 28, 10);
-		const ts = [...new Set(cs.flatMap((c) => (c.track ?? []).map((k) => k.t)))].sort((a, b) => a - b);
-		let ta = 0;
-		let tb = Math.max(store.doc.comp.length, 1 / store.doc.comp.fps);
-		if (ts.length >= 2) {
-			const first = ts[0];
-			const last = ts[ts.length - 1];
-			const m = (last - first) * .04;
-			ta = first - m;
-			tb = last + m;
-		}
-		view.t0 = ta;
-		view.pxPerSec = w / (tb - ta);
-		let lo = 1e400;
-		let hi = -1e400;
-		for (const c of cs) {
-			const [a, b] = curveRange(c, ta, tb, mode);
-			lo = Math.min(lo, a);
-			hi = Math.max(hi, b);
-		}
-		if (!Number.isFinite(lo) || !Number.isFinite(hi)) [lo, hi] = [-1, 1];
-		if (hi - lo < 1e-6) [lo, hi] = [lo - 1, hi + 1];
-		const m = (hi - lo) * .08;
-		const plotH = Math.max(height() - 10 - PLOT_TOP, 10);
-		view.v0 = lo - m;
-		view.pxPerUnit = plotH / (hi - lo + 2 * m);
-		schedule();
-	}
-	function zoomTime(kind) {
-		if (kind === "fit") {
-			view.t0 = 0;
-			view.pxPerSec = Math.max(width() - 28, 10) / Math.max(store.doc.comp.length, 1 / store.doc.comp.fps);
-		} else {
-			const at = store.time;
-			const x = 14 + (at - view.t0) * view.pxPerSec;
-			view.pxPerSec = Math.min(1e5, Math.max(1, view.pxPerSec * (kind === "in" ? 1.5 : 1 / 1.5)));
-			view.t0 = at - (x - 14) / view.pxPerSec;
-		}
-		schedule();
-	}
-	/** Refit when the curves shown (or the mode) changed since the last fit. Synchronous, so hooks see the new view. */
-	function ensureFit() {
-		if (visible && !scrubbing && fittedFor !== fitKey()) fit();
-	}
-	/** The view stays put while the ruler or the playhead is dragged: the same x must keep meaning the same time. */
-	let scrubbing = false;
-	let pending = false;
-	function paint() {
-		pending = false;
-		if (!visible || !plot.clientWidth) return;
-		ensureFit();
-		const dpr = window.devicePixelRatio || 1;
-		const w = width();
-		const hh = height();
-		if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hh * dpr)) {
-			canvas.width = Math.round(w * dpr);
-			canvas.height = Math.round(hh * dpr);
-			canvas.style.width = `${w}px`;
-			canvas.style.height = `${hh}px`;
-		}
-		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-		const move = trans ? currentMove() : null;
-		const cs = trans ? [] : curves();
-		drawGraph(ctx, geo(), {
-			doc: store.doc,
-			time: store.time,
-			mode,
-			curves: cs,
-			isSelected,
-			timecode: opts.timecode?.() ?? false,
-			box,
-			...trans ? {
-				unit: "%",
-				hint: move ? null : "Select a part that has two keyframes, or two keyframes, to shape the move between them"
-			} : { hint: cs.length ? null : "Select properties in the outline to see their curves" },
-			...move ? { overlay: (c) => drawTransition(c, geo(), viewOf(move)) } : {}
-		});
-		Look.choose(kinds, trans ? transBtn : mode === "value" ? valueBtn : speedBtn);
-		for (const b of [
-			sepBtn,
-			snapBtn,
-			velBtn
-		]) b.style.display = trans ? "none" : "";
-		for (const b of [prevBtn, nextBtn]) b.style.display = trans ? "" : "none";
-		outBtn.textContent = trans ? "Slow Start" : "Ease Out";
-		inBtn.textContent = trans ? "Slow End" : "Ease In";
-		inBtn.title = trans ? "The move settles into the second keyframe" : "Easy Ease In (Shift+F9)";
-		outBtn.title = trans ? "The move builds up from the first keyframe" : "Easy Ease Out (Ctrl+Shift+F9)";
-		inBtn.style.order = trans ? "1" : "";
-		sepBtn.classList.toggle("on", separate);
-		snapBtn.classList.toggle("on", snap);
-	}
-	function schedule() {
-		if (pending || !visible) return;
-		pending = true;
-		requestAnimationFrame(paint);
-	}
-	/** keyPoints order: the in point (when there is a previous key), then the out point when it differs. */
-	const pointSide = (tr, i, j, n) => n === 2 ? j === 0 ? "in" : "out" : tr[i + 1] ? "out" : "in";
-	function keyAt(x, y) {
-		const g = geo();
-		let best = null;
-		let bestD = 7;
-		for (const c of curves()) {
-			const tr = c.track;
-			if (!tr) continue;
-			tr.forEach((k, i) => {
-				const pts = keyPoints(tr, i, mode);
-				pts.forEach((p, j) => {
-					const d = Math.hypot(timeX(g, p[0]) - x, valueY(g, p[1]) - y);
-					if (d <= bestD) {
-						bestD = d;
-						best = {
-							ref: {
-								id: c.id,
-								t: k.t
-							},
-							i,
-							side: pointSide(tr, i, j, pts.length),
-							d
-						};
-					}
-				});
-			});
-		}
-		return best;
-	}
-	function handleAt(x, y) {
-		const g = geo();
-		let best = null;
-		let bestD = 7;
-		for (const c of curves()) {
-			const tr = c.track;
-			if (!tr) continue;
-			tr.forEach((k, i) => {
-				if (!isSelected(c.id, k.t)) return;
-				const hs = handlesOf(tr, i, mode);
-				for (const side of ["in", "out"]) {
-					const p = hs[side];
-					if (!p) continue;
-					const d = Math.hypot(timeX(g, p[0]) - x, valueY(g, p[1]) - y);
-					if (d <= bestD) {
-						bestD = d;
-						best = {
-							ref: {
-								id: c.id,
-								t: k.t
-							},
-							i,
-							side,
-							d
-						};
-					}
-				}
-			});
-		}
-		return best;
-	}
-	function keysInBox(b) {
-		const g = geo();
-		const [xa, xb] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
-		const [ya, yb] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
-		const out = [];
-		for (const c of curves()) {
-			const tr = c.track;
-			if (!tr) continue;
-			tr.forEach((k, i) => {
-				if (keyPoints(tr, i, mode).some((p) => {
-					const x = timeX(g, p[0]);
-					const y = valueY(g, p[1]);
-					return x >= xa && x <= xb && y >= ya && y <= yb;
-				})) out.push({
-					id: c.id,
-					t: k.t
-				});
-			});
-		}
-		return out;
-	}
-	/**
-	* Key selection from the graph: the same curves keep showing. Keys picked on a bare layer selection (its layer row)
-	* select the channels shown as props, so the selection no longer names the layer row: a second Delete after the
-	* keys are gone must never take the whole layer (commands.ts deleteKeys / scene-panel.ts deleteSceneLayer).
-	*/
-	const selectKeys = (keys) => {
-		const sel = store.selection;
-		const props = keys.length && !sel.props.length && sel.layer !== null ? shown() : sel.props;
-		store.setSelection({
-			keys,
-			layer: sel.layer,
-			props
-		});
-	};
-	function scrub(e) {
-		const at = (cx) => store.setTime(xTime(geo(), local({
-			clientX: cx,
-			clientY: 0
-		}).x));
-		ensureFit();
-		scrubbing = true;
-		at(e.clientX);
-		follow(e, (m) => at(m.clientX), () => {
-			scrubbing = false;
-			schedule();
-		}, 0);
-	}
-	function dragHandle(hit, e) {
-		const gst = snapshotGesture(store, "move handle");
-		const start = gst.start.tracks[hit.ref.id];
-		const k = start[hit.i];
-		const n = hit.side === "in" ? start[hit.i - 1] : start[hit.i + 1];
-		if (!k || !n) return;
-		follow(e, (m) => {
-			if (!gst.alive()) return;
-			const g = geo();
-			const p = local(m);
-			const t = xTime(g, p.x);
-			const v = yValue(g, p.y);
-			const breakIt = e.altKey || m.altKey;
-			let next;
-			if (mode === "value") next = setHandleFromPoint(start, hit.i, hit.side, [t, v], breakIt);
-			else {
-				const span = Math.abs(n.t - k.t);
-				const dt = Math.max(hit.side === "out" ? t - k.t : k.t - t, 0);
-				next = setEaseSide(start, hit.i, hit.side, {
-					speed: v,
-					influence: dt / span * 100
-				}, breakIt);
-			}
-			gst.apply({
-				...gst.start,
-				tracks: {
-					...gst.start.tracks,
-					[hit.ref.id]: next
-				}
-			});
-		}, () => void 0);
-	}
-	/**
-	* Drag the selected keys of the curves shown (hidden channels' keys stay put, and stay selected). Horizontal: time in
-	* frames. Vertical: value in the value graph; in the speed graph the grabbed key's speed (both sides when it is
-	* continuous, never a held side), as in AE.
-	*/
-	function dragKeys(hit, e, wasSelected) {
-		const ids = new Set(shown());
-		const hidden = store.selection.keys.filter((k) => !ids.has(k.id));
-		const startKeys = store.selection.keys.filter((k) => ids.has(k.id) && k.id !== HAND_ID$2);
-		const gst = snapshotGesture(store, startKeys.length === 1 ? "move key" : "move keys");
-		const startDoc = gst.start;
-		const { fps, length } = startDoc.comp;
-		const ts = startKeys.map((k) => k.t);
-		const lo = Math.min(0, -Math.min(...ts));
-		const hi = Math.max(0, length - Math.max(...ts));
-		const moving = (id, t) => startKeys.some((k) => sameKey$1(k, {
-			id,
-			t
-		}));
-		const startTrack = startDoc.tracks[hit.ref.id] ?? [];
-		const startKey = startTrack[hit.i];
-		follow(e, (m) => {
-			if (!gst.alive()) return;
-			const g = geo();
-			let dx = m.clientX - e.clientX;
-			let dy = m.clientY - e.clientY;
-			if (m.shiftKey) {
-				if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
-				else dx = 0;
-			}
-			let dt = Math.round(dx / g.pxPerSec * fps) / fps;
-			if (snap && dx !== 0) {
-				const want = timeX(g, hit.ref.t) + dx;
-				const targets = [
-					store.time,
-					...startDoc.markers.map((k) => k.t),
-					...startDoc.comp.workArea
-				];
-				for (const id of shown()) for (const t of keyTimes(startDoc, id)) if (!moving(id, t)) targets.push(t);
-				let bestD = SNAP_PX$1;
-				for (const t of targets) {
-					const d = Math.abs(timeX(g, t) - want);
-					if (d <= bestD) {
-						bestD = d;
-						dt = t - hit.ref.t;
-					}
-				}
-			}
-			dt = Math.min(hi, Math.max(lo, dt));
-			const dv = -dy / g.pxPerUnit;
-			const r = moveDocKeys(startDoc, startKeys, dt);
-			let next = r.doc;
-			if (mode === "value") next = shiftDocKeyValues(next, r.keys, dv);
-			else if (dv !== 0 && startKey) {
-				const sides = startKey.continuous ? ["in", "out"] : [hit.side];
-				const patch = {};
-				for (const side of sides) {
-					const was = sideEase(startTrack, hit.i, side);
-					patch[side] = {
-						speed: was.speed + dv,
-						influence: was.influence
-					};
-				}
-				next = setDocKeysEase(next, [{
-					id: hit.ref.id,
-					t: hit.ref.t + dt
-				}], patch);
-			}
-			gst.apply(next);
-			selectKeys([...hidden, ...r.keys]);
-		}, (moved) => {
-			if (!moved && wasSelected && !e.shiftKey) selectKeys([hit.ref]);
+	for (const layer of chosen) if (!all.some((p) => p.layer === layer)) {
+		const l = layerDefs(doc).find((x) => x.id === layer);
+		if (l) all.push({
+			layer,
+			label: l.label,
+			ids: layerPropIds(l)
 		});
 	}
-	function pressKey(hit, e) {
-		const sel = store.selection.keys;
-		const wasSelected = sel.some((k) => sameKey$1(k, hit.ref));
-		if (e.shiftKey) {
-			selectKeys(wasSelected ? sel.filter((k) => !sameKey$1(k, hit.ref)) : [...sel, hit.ref]);
-			if (wasSelected) return;
-		} else if (!wasSelected) selectKeys([hit.ref]);
-		dragKeys(hit, e, wasSelected);
-	}
-	function boxSelect(e) {
-		const p = local(e);
-		const base = e.shiftKey ? store.selection.keys : [];
-		follow(e, (m) => {
-			const q = local(m);
-			box = {
-				x0: p.x,
-				y0: p.y,
-				x1: q.x,
-				y1: q.y
-			};
-			const inside = keysInBox(box).filter((k) => !base.some((b) => sameKey$1(b, k)));
-			selectKeys([...base, ...inside]);
-			schedule();
-		}, (moved) => {
-			box = null;
-			if (!moved && !e.shiftKey) selectKeys([]);
-			schedule();
-		});
-	}
-	function pan(e) {
-		const start = { ...view };
-		follow(e, (m) => {
-			view = {
-				...start,
-				t0: start.t0 - (m.clientX - e.clientX) / start.pxPerSec,
-				v0: start.v0 + (m.clientY - e.clientY) / start.pxPerUnit
-			};
-			schedule();
-		}, () => void 0, 0);
-	}
-	/** The transition handle under (x, y), the nearer one when they meet. */
-	function transHandleAt(x, y) {
-		const m = currentMove();
-		if (!m || m.shape.kind === "hold" || m.shape.still) return null;
-		const g = geo();
-		const v = viewOf(m);
-		const d = (side) => {
-			const p = transitionHandle(v, side);
-			return Math.hypot(timeX(g, p[0]) - x, valueY(g, p[1]) - y);
-		};
-		const side = d("out") <= d("in") ? "out" : "in";
-		return d(side) <= 10 ? side : null;
-	}
-	/** Drag a transition handle: one undo step. It sticks to 0 % and 100 % (a flat start or end) unless Ctrl is held. */
-	function dragTransition(side, e) {
-		const m = currentMove();
-		if (!m) return;
-		const gst = snapshotGesture(store, "shape transition");
-		const start = m.shape.curve;
-		follow(e, (p) => {
-			if (!gst.alive()) return;
-			const g = geo();
-			const q = local(p);
-			const x = (xTime(g, q.x) - m.ta) / (m.tb - m.ta);
-			let y = yValue(g, q.y) / 100;
-			if (!p.ctrlKey) {
-				for (const flat of [0, 1]) if (Math.abs(y - flat) < .03) y = flat;
-			}
-			const at = clampCurve([
-				x,
-				y,
-				x,
-				y
-			]);
-			const curve = side === "out" ? [
-				at[0],
-				at[1],
-				start[2],
-				start[3]
-			] : [
-				start[0],
-				start[1],
-				at[2],
-				at[3]
-			];
-			gst.apply(setTransition(gst.start, m.starts, {
-				kind: "curve",
-				curve
-			}));
-		}, () => void 0);
-	}
-	canvas.addEventListener("pointerdown", (e) => {
-		if (e.button === 1) {
-			e.preventDefault();
-			pan(e);
-			return;
-		}
-		if (e.button !== 0) return;
-		const { x, y } = local(e);
-		if (y < 20) {
-			scrub(e);
-			return;
-		}
-		if (trans) {
-			const side = transHandleAt(x, y);
-			if (side) dragTransition(side, e);
-			else if (Math.abs(x - timeX(geo(), store.time)) <= 3) scrub(e);
-			return;
-		}
-		const hd = handleAt(x, y);
-		const hit = keyAt(x, y);
-		if (hd && !(hit && hit.d <= hd.d)) {
-			dragHandle(hd, e);
-			return;
-		}
-		if (hit) pressKey(hit, e);
-		else if (Math.abs(x - timeX(geo(), store.time)) <= 3) scrub(e);
-		else boxSelect(e);
-	});
-	canvas.addEventListener("wheel", (e) => {
-		e.preventDefault();
-		const dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
-		const g = geo();
-		const p = local(e);
-		if (!e.altKey && !e.ctrlKey && !e.shiftKey) view.v0 -= dy / view.pxPerUnit;
-		else if (e.altKey) {
-			const at = xTime(g, p.x);
-			view.pxPerSec = Math.min(1e5, Math.max(1, view.pxPerSec * Math.exp(-dy * .002)));
-			view.t0 = at - (p.x - 14) / view.pxPerSec;
-		} else if (e.ctrlKey) {
-			const at = yValue(g, p.y);
-			view.pxPerUnit = Math.min(1e7, Math.max(1e-6, view.pxPerUnit * Math.exp(-dy * .002)));
-			view.v0 = at - (g.bottom - p.y) / view.pxPerUnit;
-		} else view.t0 += dy / view.pxPerSec;
-		schedule();
-	}, { passive: false });
-	const keyEdit = (fn, label) => {
-		const keys = store.selection.keys;
-		if (keys.length) store.apply((d) => editDocKeys(d, keys, fn), label);
-	};
-	bar.addEventListener("click", (e) => {
-		const b = e.target.closest("[data-graph]");
-		if (!b) return;
-		b.blur();
-		if (b === transBtn) api.mode = "transition";
-		else if (b === valueBtn || b === speedBtn) api.mode = b === valueBtn ? "value" : "speed";
-		else if (b === prevBtn) stepMove(-1);
-		else if (b === nextBtn) stepMove(1);
-		else if (trans && b !== fitBtn) {
-			const [T1, T2] = [1 / 3, 2 / 3];
-			if (b === holdBtn) {
-				if (currentMove()?.shape.kind === "hold") shapeMove("linear", LINEAR_CURVE, "linear");
-				else shapeMove("hold", LINEAR_CURVE, "toggle hold");
-			} else if (b === linBtn) shapeMove("linear", LINEAR_CURVE, "linear");
-			else if (b === easeBtn) shapeMove("curve", [
-				T1,
-				0,
-				T2,
-				1
-			], "easy ease");
-			else if (b === outBtn) shapeMove("curve", [
-				T1,
-				0,
-				T2,
-				T2
-			], "slow start");
-			else if (b === inBtn) shapeMove("curve", [
-				T1,
-				T1,
-				T2,
-				1
-			], "slow end");
-		} else if (b === sepBtn) {
-			separate = !separate;
-			ensureFit();
-		} else if (b === snapBtn) snap = !snap;
-		else if (b === fitBtn) fit();
-		else if (b === holdBtn) keyEdit(toggleHold$1, "toggle hold");
-		else if (b === linBtn) keyEdit(setLinear, "linear");
-		else if (b === easeBtn) keyEdit(easyEase$1, "easy ease");
-		else if (b === inBtn) keyEdit(easyEaseIn$1, "easy ease in");
-		else if (b === outBtn) keyEdit(easyEaseOut$1, "easy ease out");
-		else if (b === velBtn) openKeyVelocity(store);
-		schedule();
-	});
-	new ResizeObserver(() => {
-		if (visible) paint();
-	}).observe(plot);
-	store.on("doc", schedule);
-	store.on("time", schedule);
-	store.on("selection", () => {
-		ensureFit();
-		schedule();
-	});
-	const api = {
-		fit,
-		zoomTime,
-		get mode() {
-			return trans ? "transition" : mode;
-		},
-		set mode(m) {
-			if (m === (trans ? "transition" : mode)) return;
-			trans = m === "transition";
-			if (m !== "transition") mode = m;
-			ensureFit();
-			schedule();
-		},
-		show(on) {
-			visible = on;
-			root.style.display = on ? "" : "none";
-			if (on) {
-				fittedFor = "";
-				paint();
-			}
-		},
-		sample(t) {
-			const out = {};
-			for (const c of curves()) out[c.id] = curveY(c, t, mode);
-			return out;
-		},
-		hooks: {
-			keyXY(id, t) {
-				if (!shown().includes(id)) return null;
-				const tr = store.doc.tracks[id] ?? [];
-				const i = tr.findIndex((k) => Math.abs(k.t - t) <= SAME_T$5);
-				if (i < 0) return null;
-				const pts = keyPoints(tr, i, mode);
-				const p = pts[pts.length - 1];
-				return clientOf(timeX(geo(), p[0]), valueY(geo(), p[1]));
-			},
-			handleXY(id, t, side) {
-				if (!shown().includes(id) || !isSelected(id, t)) return null;
-				const tr = store.doc.tracks[id] ?? [];
-				const i = tr.findIndex((k) => Math.abs(k.t - t) <= SAME_T$5);
-				const p = i < 0 ? void 0 : handlesOf(tr, i, mode)[side];
-				return p ? clientOf(timeX(geo(), p[0]), valueY(geo(), p[1])) : null;
-			},
-			toData(x, y) {
-				const r = canvas.getBoundingClientRect();
-				const g = geo();
-				return [xTime(g, x - r.left), yValue(g, y - r.top)];
-			},
-			toScreen: (t, v) => clientOf(timeX(geo(), t), valueY(geo(), v)),
-			shown: () => trans ? scope() : shown(),
-			mode: () => trans ? "transition" : mode,
-			transition() {
-				const m = trans ? currentMove() : null;
-				return m ? {
-					ta: m.ta,
-					tb: m.tb,
-					kind: m.shape.kind,
-					curve: m.shape.curve,
-					mixed: m.shape.mixed,
-					moves: m.moves
-				} : null;
-			},
-			transitionXY(side) {
-				const m = trans ? currentMove() : null;
-				if (!m || m.shape.kind === "hold" || m.shape.still) return null;
-				const p = transitionHandle(viewOf(m), side);
-				return clientOf(timeX(geo(), p[0]), valueY(geo(), p[1]));
-			}
-		}
-	};
-	return api;
+	return all.map((p, home) => ({
+		...p,
+		all: p.ids,
+		home
+	})).filter((p) => chosen.has(p.layer));
 }
+/**
+* Choose whole rows; `last` is the one with the handles. Several name all their channels in `props`: Delete then takes
+* the keys at the playhead, and never a layer (deleteSceneLayer).
+*/
+function chooseRows(store, rows, last) {
+	store.setSelection({
+		keys: [],
+		layer: last,
+		props: rows.length > 1 ? rowDefs(store.doc, new Set(rows)).flatMap((p) => p.ids) : []
+	});
+}
+/** Ctrl or Shift and a click on a part: it joins what is chosen, or leaves it. */
+function toggleRow(store, layer) {
+	const { doc, selection } = store;
+	const row = rowOf(doc, layer);
+	const rows = [...chosenRows(doc, selection)];
+	const left = rows.filter((r) => r !== row);
+	if (left.length < rows.length) chooseRows(store, left, left.at(-1) ?? null);
+	else chooseRows(store, [...rows, row], layer);
+}
+/** "Rotation", "Position": the property of a channel. */
+var propName = (doc, id) => id.startsWith("Body.") || /\.(slide|offset)\./.test(id) ? "Position" : layerDefs(doc).find((l) => l.id === id.split(".")[0])?.props.find((p) => p.id === id.split(".")[1])?.label ?? "";
+var stretch = stretching({
+	follow,
+	snapshotGesture,
+	isHandId,
+	isScene,
+	setComp,
+	sideEase,
+	keptCurves
+});
+var createGraph = graphEditor({
+	timeX,
+	xTime,
+	drawRulerTicks,
+	drawCti,
+	STEPS,
+	segmentBezier,
+	velocity,
+	evaluate,
+	sideEase,
+	handlePoints,
+	follow,
+	snapshotGesture,
+	isHandId,
+	isScene,
+	setComp,
+	keptCurves,
+	trioOf,
+	trioIds: trioIds$1,
+	valueAt,
+	transitionOf,
+	setTransition,
+	clampCurve,
+	moveDocKeys,
+	shiftDocKeyValues,
+	setDocKeysEase,
+	setHandleFromPoint,
+	setEaseSide,
+	editDocKeys,
+	propName,
+	propLabel,
+	isAngle,
+	classicStart,
+	splitRows: () => editPrefs().splitRows,
+	chosenRows,
+	rowOf,
+	rowDefs,
+	openKeyVelocity,
+	LINEAR_CURVE,
+	toggleHold: toggleHold$1,
+	setLinear,
+	easyEase: easyEase$1,
+	easyEaseIn: easyEaseIn$1,
+	easyEaseOut: easyEaseOut$1
+});
 // src/renderer/scene-rows.ts
 /** "None", a layer's name, or "<precomp name> > <part>". */
 function parentLabel(doc, ref) {
@@ -500796,9 +500014,10 @@ function parentSelect(doc, layer, onPick) {
 function propField(store, id) {
 	const angle = isAngle(id);
 	const zoom = id.endsWith(".zoom");
-	const as = ownOf(store.doc, id.split(".")[0])?.k.field?.(id);
+	const as = fieldLook(store.doc, id);
 	let group;
 	let scrubbing = null;
+	let undone = null;
 	const label = (s) => `set ${propLabel(s.doc, id)}`;
 	const field = numberField({
 		value: 0,
@@ -500810,17 +500029,21 @@ function propField(store, id) {
 		decimals: angle ? 1 : 2,
 		suffix: angle || zoom ? "°" : "",
 		...as,
+		rest: () => restValue(store, id),
 		onScrubStart: () => {
 			group = {};
 			scrubbing = pinStore(store);
+			undone = arrowStart(scrubbing);
 		},
 		onScrubEnd: () => {
 			group = void 0;
-			scrubbing = null;
+			scrubbing = undone = null;
 		},
+		onScrubCancel: () => undone?.back(group),
 		onChange: (v) => {
 			const s = scrubbing ?? store;
 			s.apply((d) => isScene(d) && hasProp(d, id) ? recorded(d, setValue(d, id, s.time, v), s.time) : d, label(s), group);
+			undone?.seen();
 		},
 		onEditStart: () => {
 			const s = pinStore(store);
@@ -500883,6 +500106,7 @@ function createScenePanel(host, store, deps) {
 		body.appendChild(el$2("div", "layer-name", layer.name)).dataset["layerName"] = layer.id;
 		const def = layerDefs(doc).find((l) => l.id === layer.id);
 		for (const p of def?.props ?? []) {
+			if (doc.shakes !== void 0 && layerKinds.shake.isShakeId(`${layer.id}.${p.id}`)) continue;
 			const row = el$2("div", "row");
 			row.appendChild(el$2("label", "lbl", p.label));
 			const group = el$2("div", "fields");
@@ -500932,20 +500156,28 @@ function createScenePanel(host, store, deps) {
 			startRow.appendChild(el$2("label", "lbl", "Start"));
 			let group;
 			let scrubbing = null;
+			let undone = null;
 			startField = numberField({
 				value: layer.start,
 				step: .01,
+				keyStep: 1 / doc.comp.fps,
 				decimals: 3,
 				suffix: " s",
+				rest: () => 0,
 				onScrubStart: () => {
 					group = {};
 					scrubbing = pinStore(store);
+					undone = arrowStart(scrubbing);
 				},
 				onScrubEnd: () => {
 					group = void 0;
-					scrubbing = null;
+					scrubbing = undone = null;
 				},
-				onChange: (v) => (scrubbing ?? store).apply((d) => isScene(d) ? setStart(d, layer.id, v) : d, "set start", group),
+				onScrubCancel: () => undone?.back(group),
+				onChange: (v) => {
+					(scrubbing ?? store).apply((d) => isScene(d) ? setStart(d, layer.id, v) : d, "set start", group);
+					undone?.seen();
+				},
 				onEditStart: () => {
 					const s = pinStore(store);
 					return (v) => s.apply((d) => isScene(d) ? setStart(d, layer.id, v) : d, "set start");
@@ -500994,7 +500226,7 @@ function createScenePanel(host, store, deps) {
 			name: part.k.defs(part.l).find((d) => d.id === picked)?.label ?? picked,
 			kind: "part"
 		} : void 0);
-		const now = JSON.stringify([store.selection.layer, doc.layers, doc.layers.map((l) => ownKind(l)?.partKnown(l))], (k, v) => k === "color" || k === "cels" ? void 0 : v);
+		const now = JSON.stringify([store.selection.layer, doc.layers, doc.layers.map((l) => ownKind(l)?.partKnown(l))], (k, v) => k === "color" || k === "cels" || k === "start" ? void 0 : v);
 		if (now !== shape) {
 			shape = now;
 			build(doc, layer);
@@ -501017,7 +500249,6 @@ function createScenePanel(host, store, deps) {
 var SAME_T$3 = 1e-6;
 var NOTICE_MS = 4e3;
 var HAND_ID$1 = "Weapon.hand";
-var SNAP_PX = 8;
 /** Room below the last row (px): the zoom slider sits there, over the bottom-right of the key area. */
 var SLACK_H = 30;
 /** Box select scrolls the rows / time when the pointer is this close to an edge of the key area, or past it. */
@@ -501047,9 +500278,30 @@ var NO_SCENE = {
 * `tab`: the key of the tab shown now (main.ts: ActiveStore.current()); each tab keeps its own outline (twirls, solo,
 * shy), put back when the tab is shown again. `scene`: the precomps' animations and the notice, for scene tabs.
 */
+var tlMore = timelineMore({
+	isScene,
+	layerDefs,
+	layerPropIds,
+	partDefs,
+	liveSolo,
+	layerVisible,
+	splitRows: () => editPrefs().splitRows,
+	valueAt,
+	stopwatchOn,
+	copyKeys,
+	pasteKeys,
+	pasted: pastedDoc,
+	keyIds,
+	rowOf
+});
 function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
-	/** The rows a doc shows: an animation's joints, or a scene's layers (scene-rows.ts) with their bars and parents. */
-	const rowsOf = (outline, doc) => isScene(doc) ? sceneRows(outline, doc, {
+	/** The rows a doc shows, "All" (studio/timeline-more.js) on top of them. */
+	const rowsOf = (outline, doc) => {
+		const all = tlMore.allRow(outline, doc);
+		return all ? [all, ...ownRowsOf(outline, doc)] : ownRowsOf(outline, doc);
+	};
+	/** An animation's joints, or a scene's layers (scene-rows.ts) with their bars and parents. */
+	const ownRowsOf = (outline, doc) => isScene(doc) ? sceneRows(outline, doc, {
 		anim: scene.anims,
 		missing: (src) => scene.state(src) === "missing"
 	}, editPrefs().splitRows) : editPrefs().splitRows ? visibleRows(outline, layerDefs(doc)) : mergedRows(outline, doc);
@@ -501082,7 +500334,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	const head = h("div", "tl-head");
 	const timeEl = h("span", "tl-time");
 	timeEl.dataset["time"] = "";
-	timeEl.title = "Current time (click: frames / timecode)";
+	timeEl.title = "Current time. Click: frames or timecode. Double-click: type a frame or a time (+12 and -5 count from here)";
 	const shyBtn = h("button", "btn tl-hide-shy", "Hide Shy");
 	shyBtn.dataset["action"] = "hide-shy";
 	shyBtn.title = "Hide the layers marked shy (the master shy switch)";
@@ -501135,7 +500387,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	root.append(left, right);
 	host.appendChild(root);
 	const ctx = canvas.getContext("2d");
-	const graph = createGraph(right, store, { timecode: () => timecode });
+	const graph = createGraph(right, store, {
+		timecode: () => timecode,
+		tab
+	});
 	let graphOn = false;
 	const toggleGraph = () => {
 		const on = !graphOn;
@@ -501144,13 +500399,32 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		graphBtn.classList.toggle("on", on);
 		graph.show(on);
 		zoomBox.style.display = on ? "none" : "";
+		refreshSelection();
 		if (!on) schedule();
 	};
 	const width = () => right.clientWidth;
 	const height = () => right.clientHeight;
 	const span = () => Math.max(store.doc.comp.length, 1 / store.doc.comp.fps);
+	let held = null;
+	/** While keys are stretched the scale stays, also when the animation gets longer; afterwards the zoom is what shows the same. */
+	const hold = (view) => {
+		if (!view && held && zoom !== 1) {
+			zoom = Math.min(400, Math.max(1, held.pxPerSec * span() / Math.max(width() - 28, 10)));
+			t0 = held.t0;
+			zoomSlider.value = String(Math.log(zoom) / Math.log(400));
+			Look.range(zoomSlider);
+		}
+		held = view;
+		schedule();
+	};
 	function geo() {
 		const w = width();
+		if (held) return {
+			width: w,
+			height: height(),
+			scrollY,
+			...held
+		};
 		const usable = Math.max(w - 28, 10);
 		const pxPerSec = usable / span() * zoom;
 		t0 = Math.min(Math.max(0, t0), Math.max(0, span() - usable / pxPerSec));
@@ -501197,10 +500471,20 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		};
 	};
 	const snapFrame = (t) => Math.round(t * store.doc.comp.fps) / store.doc.comp.fps;
+	let indexed = null;
+	/** (id, t): whether that key is selected; worked out once for each selection. */
+	const selectedNow = () => {
+		const { keys } = store.selection;
+		if (indexed?.keys !== keys) indexed = {
+			keys,
+			has: keyIndex(keys)
+		};
+		return indexed.has;
+	};
 	let pending = false;
 	function paint() {
 		pending = false;
-		if (!right.clientWidth) return;
+		if (!right.clientWidth || graphOn) return;
 		const dpr = window.devicePixelRatio || 1;
 		const w = width();
 		const hh = height();
@@ -501216,11 +500500,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			doc: store.doc,
 			time: store.time,
 			rows,
-			isSelected: (id, t) => sel.keys.some((k) => sameKey(k, {
-				id,
-				t
-			})),
+			isSelected: selectedNow(),
 			selLayer: sel.layer,
+			selRows: chosenRows(store.doc, sel),
 			selProps: new Set(sel.props),
 			timecode,
 			box
@@ -501267,7 +500549,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	/** An axis' number: drag to scrub (one undo step), click to type. */
 	function valueField(id, small) {
 		const rot = isAngle(id);
-		const as = ownOf(store.doc, id.split(".")[0])?.k.field?.(id);
+		const as = fieldLook(store.doc, id);
 		let scrub = null;
 		const field = numberField({
 			value: 0,
@@ -501276,6 +500558,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			suffix: rot ? "°" : "",
 			...as,
 			...as && small ? { decimals: Math.min(as.decimals, /\.scale\./.test(id) ? 2 : 0) } : {},
+			rest: () => restValue(store, id),
+			onScrubCancel: () => {
+				if (scrub?.gst.alive()) scrub.gst.apply(scrub.gst.start);
+			},
 			onScrubStart: () => {
 				const s = pinStore(store);
 				scrub = {
@@ -501314,7 +500600,12 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			row.dataset["row"] = r.key;
 			const indent = h("span", "indent");
 			indent.style.width = `${r.depth * 16}px`;
-			if (r.kind === "layer") {
+			if (r.kind === "all") {
+				const name = h("span", "name", r.label);
+				name.dataset["all"] = "";
+				name.title = "Whole poses: a key here is every shown part's key at that time (double-click: all keys)";
+				row.append(h("span", "switch-space"), indent, h("span", "twirl"), name);
+			} else if (r.kind === "layer") {
 				const solo = h("button", "tl-switch ico");
 				solo.dataset["solo"] = r.layer;
 				solo.title = "Solo";
@@ -501326,6 +500617,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 				const name = h("span", "name", r.label);
 				name.dataset["name"] = r.layer;
 				row.append(solo, shy, indent, twirl, name);
+				rowMade(row, r.layer);
 				let warn = null;
 				const doc = store.doc;
 				const layer = isScene(doc) ? doc.layers.find((l) => l.id === r.layer) : void 0;
@@ -501410,7 +500702,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	}
 	function refreshOutline() {
 		const { doc, time } = store;
-		timeEl.textContent = formatTime(time, doc.comp.fps, timecode);
+		if (!timeEl.firstElementChild) timeEl.textContent = formatTime(time, doc.comp.fps, timecode);
 		shyBtn.classList.toggle("on", outline.hideShy);
 		if (isScene(doc)) {
 			const warnings = sceneAt(doc, scene.anims, time, scene.holds).warnings;
@@ -501441,12 +500733,66 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	function refreshSelection() {
 		const sel = store.selection;
 		const props = new Set(sel.props);
-		for (const l of layerRows) l.row.classList.toggle("sel", sel.layer !== null && (sel.layer === l.layer || !editPrefs().splitRows && partOf(store.doc, sel.layer) === l.layer));
+		const chosen = chosenRows(store.doc, sel);
+		const dyed = graphOn ? graph.partVars() : /* @__PURE__ */ new Map();
+		for (const l of layerRows) {
+			l.row.classList.toggle("sel", chosen.has(l.layer));
+			// while the graph is open, each part's row carries the colour its curves have there
+			const dye = dyed.get(l.layer);
+			l.row.classList.toggle("dyed", dye !== void 0);
+			if (dye) l.row.style.setProperty("--part", `var(${dye})`);
+		}
 		for (const g of groupRows) g.row.classList.toggle("sel", g.ids.every((id) => props.has(id)));
 		for (const c of channels) if (c.sw || !groupRows.some((g) => g.row === c.row)) c.row.classList.toggle("sel", props.has(c.id));
 	}
 	/** The layer a channel's row belongs to (one row per part: the Torso owns the Body's Position). */
-	const ownerOf = (id) => editPrefs().splitRows ? layerOf$2(id) : partOf(store.doc, id);
+	const ownerOf = (id) => rowOf(store.doc, id);
+	/** The part that has the handles once these keys are selected: the present one if one of them is its own, else the first one's. */
+	const ownerNow = (refs) => {
+		const now = store.selection.layer;
+		const owners = new Set(refs.map((k) => ownerOf(k.id)));
+		return now !== null && owners.has(ownerOf(now)) ? now : owners.values().next().value;
+	};
+	/** Where Shift+click counts from: the last row clicked without it. */
+	let anchor = null;
+	/** A click on a part's name: that part; Ctrl: it too, or no longer; Shift: all from the last one clicked to it. */
+	function pressName(layer, e) {
+		const from = rows.findIndex((r) => r.kind === "layer" && r.layer === anchor);
+		const to = rows.findIndex((r) => r.kind === "layer" && r.layer === layer);
+		if (e.shiftKey && from >= 0 && to >= 0) {
+			const span = rows.slice(Math.min(from, to), Math.max(from, to) + 1).filter((r) => r.kind === "layer").map((r) => r.layer);
+			chooseRows(store, e.ctrlKey ? [...new Set([...chosenRows(store.doc, store.selection), ...span])] : span, layer);
+			return;
+		}
+		if (e.ctrlKey || e.shiftKey) toggleRow(store, layer);
+		else store.setSelection({
+			keys: [],
+			layer,
+			props: []
+		});
+		anchor = layer;
+	}
+	/** A click on a property's name: its keys, and the graph shows just that. With Ctrl or Shift: it too, or no longer. */
+	function pressProps(ids, e) {
+		const { doc, selection: sel } = store;
+		let props = ids;
+		if (e.ctrlKey || e.shiftKey) {
+			const row = ownerOf(ids[0]);
+			const base = sel.only ? sel.props : rowDefs(doc, chosenRows(doc, sel)).filter((p) => p.layer !== row).flatMap((p) => p.ids);
+			props = ids.every((id) => base.includes(id)) ? base.filter((id) => !ids.includes(id)) : [...new Set([...base, ...ids])];
+		}
+		if (!props.length) return store.setSelection({
+			keys: [],
+			layer: null,
+			props: []
+		});
+		store.setSelection({
+			keys: allKeys(props),
+			layer: ownerOf(props.includes(ids[0]) ? ids[0] : props.at(-1)),
+			props,
+			only: true
+		});
+	}
 	const allKeys = (ids) => ids.flatMap((id) => keyTimes(store.doc, id).map((t) => ({
 		id,
 		t
@@ -501464,10 +500810,53 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const layer = isScene(doc) ? doc.layers.find((l) => l.id === id) : void 0;
 		if (layer?.kind === "precomp") scene.open?.(layer.src);
 	}
+	const isPrecomp = (id) => isScene(store.doc) && store.doc.layers.find((l) => l.id === id)?.kind === "precomp";
+	/** The channels of these parts (a model's bones with it), without what Solo and Shy hide; null: every part's. */
+	const idsOfParts = (parts) => parts === null ? tlMore.allRow(outline, store.doc)?.ids ?? [] : [...new Set(parts.flatMap((l) => tlMore.partIdsSeen(outline, store.doc, l)))];
+	/** All keys of these parts are selected. */
+	function takeParts(parts) {
+		const keys = tlMore.allKeys(store.doc, idsOfParts(parts));
+		if (keys.length) selectKeys(keys, parts?.[0] ?? ownerNow(keys));
+		else notice(parts ? "This part has no keys yet" : "There are no keys yet");
+	}
 	rowsEl.addEventListener("dblclick", (e) => {
-		const name = e.target.closest("[data-name]");
-		if (name) openPrecomp(name.dataset["name"]);
+		const name = e.target.closest("[data-name],[data-all]");
+		if (!name) return;
+		const layer = name.dataset["name"];
+		if (layer !== void 0 && isPrecomp(layer)) openPrecomp(layer);
+		else if (!e.ctrlKey && !e.shiftKey) takeParts(layer === void 0 ? null : [layer]);
 	});
+	rowsEl.addEventListener("contextmenu", (e) => {
+		const row = e.target.closest(".tl-row.layer,.tl-row.all");
+		if (!row || e.target.closest("button,select,input,.num")) return;
+		const layer = row.querySelector("[data-name]")?.dataset["name"];
+		if (layer === void 0 && !row.classList.contains("all")) return;
+		e.preventDefault();
+		if (layer !== void 0 && !chosenRows(store.doc, store.selection).has(layer)) pressName(layer, {});
+		const parts = layer === void 0 ? null : [layer, ...[...chosenRows(store.doc, store.selection)].filter((l) => l !== layer)];
+		api.onMenu?.(e.clientX, e.clientY, tlMore.nameItems({
+			take: () => takeParts(parts),
+			hasKeys: tlMore.allKeys(store.doc, idsOfParts(parts)).length > 0,
+			copy: () => api.copyPose?.(idsOfParts(parts), parts === null ? "the whole pose" : parts.length > 1 ? `the pose of ${parts.length} parts` : `the pose of ${row.querySelector(".name").textContent}`),
+			solo: layer === void 0 ? null : () => switchRow("solo", layer),
+			soloed: outline.solo.has(layer),
+			doc: store.doc,
+			hidden: besideHide.is(layer),
+			hide: besideHide.set
+		}));
+	});
+	/** Solo or Shy of a part, on or off. */
+	function switchRow(which, layer) {
+		const set = new Set(outline[which]);
+		if (set.has(layer)) set.delete(layer);
+		else set.add(layer);
+		outline = {
+			...outline,
+			[which]: set
+		};
+		buildRows();
+		schedule();
+	}
 	rowsEl.addEventListener("click", (e) => {
 		const t = e.target;
 		const btn = t.closest("[data-solo],[data-shy],[data-twirl],[data-name],[data-props],[data-stopwatch],[data-nav],[data-hand]");
@@ -501475,32 +500864,13 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const d = btn.dataset;
 		const time = store.time;
 		if (d["solo"] !== void 0 || d["shy"] !== void 0) {
-			const which = d["solo"] !== void 0 ? "solo" : "shy";
-			const layer = d["solo"] ?? d["shy"];
-			const set = new Set(outline[which]);
-			if (set.has(layer)) set.delete(layer);
-			else set.add(layer);
-			outline = {
-				...outline,
-				[which]: set
-			};
-			buildRows();
+			switchRow(d["solo"] !== void 0 ? "solo" : "shy", d["solo"] ?? d["shy"]);
 		} else if (d["twirl"] !== void 0) {
 			outline = toggleTwirl(outline, d["twirl"]);
 			buildRows();
-		} else if (d["name"] !== void 0) store.setSelection({
-			keys: [],
-			layer: d["name"],
-			props: []
-		});
-		else if (d["props"] !== void 0) {
-			const ids = d["props"].split(" ");
-			store.setSelection({
-				keys: allKeys(ids),
-				layer: ownerOf(ids[0]),
-				props: ids
-			});
-		} else if (d["stopwatch"] !== void 0) {
+		} else if (d["name"] !== void 0) pressName(d["name"], e);
+		else if (d["props"] !== void 0) pressProps(d["props"].split(" "), e);
+		else if (d["stopwatch"] !== void 0) {
 			const id = d["stopwatch"];
 			store.apply((doc) => toggleStopwatch(doc, id, time), `stopwatch ${labelOf(store.doc, id)}`);
 		} else if (d["nav"] !== void 0) {
@@ -501530,6 +500900,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		refreshOutline();
 		schedule();
 	});
+	/** Its two clicks have switched the display there and back. */
+	const typeTime = () => typeTimeIn(timeEl, store, refreshOutline);
+	timeEl.addEventListener("dblclick", typeTime);
 	graphBtn.addEventListener("click", () => {
 		graphBtn.blur();
 		toggleGraph();
@@ -501542,43 +500915,47 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		shyBtn.blur();
 		buildRows();
 	});
+	/** In the "All" row, under which the others scroll. */
+	const onAll = (y) => y >= 40 && y < rowsFloor(rows);
 	function keyAt(x, y) {
 		const g = geo();
 		let best = null;
 		let bestD = 1e400;
 		rows.forEach((r, i) => {
-			if (!r.keys) return;
-			const yc = rowTop(g, i) + 11;
-			if (Math.abs(y - yc) > 8 || yc < 40) return;
-			for (const { t, refs } of poseKeys(store.doc, r.ids)) {
+			if (!r.keys || r.kind === "all" !== onAll(y)) return;
+			const yc = rowPlace(g, rows, i) + 11;
+			if (Math.abs(y - yc) > 8 || r.kind !== "all" && yc < rowsFloor(rows)) return;
+			for (const { t, refs } of tlMore.keysOf(store.doc, r)) {
 				const d = Math.abs(x - timeX(g, t));
 				if (d <= 6 && d < bestD) {
 					bestD = d;
 					best = {
 						t,
 						refs,
+						ids: r.ids,
 						layer: r.layer
 					};
 				}
 			}
 		});
+		if (best && best.layer === null) best.layer = ownerNow(best.refs);
 		return best;
 	}
 	/**
 	* The keys inside a box given in timeline space: times ta..tb and row heights ya..yb measured from the top of the
 	* first row (so scrolled-off rows count). A key counts when its row's middle is in ya..yb (the caller widens them
-	* by the diamond where the box's edge is drawn) and its diamond touches ta..tb.
+	* by the diamond where the box's edge is drawn) and its diamond touches ta..tb. `all`: the "All" row's keys, whatever the heights.
 	*/
-	function keysInSpan(ta, tb, ya, yb) {
+	function keysInSpan(ta, tb, ya, yb, all) {
 		const slack = 5 / geo().pxPerSec;
-		const out = [];
+		const out = /* @__PURE__ */ new Map();
 		rows.forEach((r, i) => {
-			if (!r.keys) return;
+			if (!r.keys || r.kind === "all" !== all) return;
 			const yc = i * 22 + 11;
-			if (yc < ya || yc > yb) return;
-			for (const { t, refs } of poseKeys(store.doc, r.ids)) if (t + slack >= ta && t - slack <= tb) out.push(...refs.filter((k) => !out.some((o) => sameKey(o, k))));
+			if (!all && (yc < ya || yc > yb)) return;
+			for (const { t, refs } of tlMore.keysOf(store.doc, r)) if (t + slack >= ta && t - slack <= tb) for (const k of refs) out.set(`${k.id}|${Math.round(k.t * 1e5)}`, k);
 		});
-		return out;
+		return [...out.values()];
 	}
 	/** The precomp row whose bar is under (x, y), if any. */
 	function barAt(x, y) {
@@ -501586,7 +500963,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		for (const [i, r] of rows.entries()) {
 			if (!r.bar) continue;
 			const top = rowTop(g, i);
-			if (top < 29 || y < top || y >= top + 22) continue;
+			if (y < rowsFloor(rows) || top < rowsFloor(rows) - 11 || y < top || y >= top + 22) continue;
 			if (x >= timeX(g, r.bar[0]) - 2 && x <= timeX(g, r.bar[1]) + 2) return r;
 		}
 		return null;
@@ -501605,60 +500982,134 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		return best;
 	}
 	function scrub(e) {
-		const at = (cx) => store.setTime(xTime(geo(), local({
-			clientX: cx,
-			clientY: 0
-		}).x));
+		let q = e;
+		const at = () => {
+			const g = geo();
+			const t = xTime(g, Math.min(width(), Math.max(0, local(q).x)));
+			store.setTime(q.shiftKey ? stickTo(t, g.pxPerSec, fixtures(store.doc), keyTimesSeen()) ?? t : t);
+		};
+		// held at an edge of a zoomed timeline, the view runs on; the pointer may have no more room to go
+		const run = runner(width, () => local(q).x, (d) => {
+			const was = geo().t0;
+			t0 += d / geo().pxPerSec;
+			if (geo().t0 !== was) at();
+		});
 		scrubbing = true;
-		at(e.clientX);
-		follow(e, (m) => at(m.clientX), () => scrubbing = false, 0);
+		at();
+		follow(e, (m) => {
+			q = m;
+			run.start();
+			at();
+		}, () => {
+			run.stop();
+			scrubbing = false;
+		}, 0);
 	}
+	/** The times of the keys in the rows shown, without the ones `but` picks out: what Shift sticks to. */
+	const keyTimesSeen = (but = () => false) => allOnTop(rows) ? tlMore.keysOf(store.doc, rows[0]).filter((k) => k.refs.some((r) => !but(r.id, r.t))).map((k) => k.t) : [];
 	function dragKeys(hit, e, wasSelected) {
-		const startKeys = store.selection.keys;
-		const gst = snapshotGesture(store, startKeys.length <= hit.refs.length ? "move key" : "move keys");
+		const chosen = store.selection;
+		const startKeys = chosen.keys;
+		const rest = keyTimesSeen(selectedNow());
+		if (e.altKey && stretch.can(startKeys, hit.t)) {
+			stretch.drag(e, {
+				store,
+				keys: startKeys,
+				grab: hit.t,
+				geo,
+				left: () => canvas.getBoundingClientRect().left,
+				hold,
+				select: (keys) => selectKeys(keys),
+				rest,
+				snapping: (m) => m.shiftKey,
+				click: () => {
+					if (wasSelected) selectKeys(e.shiftKey ? without(hit) : hit.refs, hit.layer);
+				}
+			});
+			return;
+		}
+		const gst = snapshotGesture(store, `${e.ctrlKey ? "copy" : "move"} ${startKeys.length <= hit.refs.length ? "key" : "keys"}`);
 		const startDoc = gst.start;
 		const { fps, length } = startDoc.comp;
-		const ts = startKeys.map((k) => k.t);
-		const lo = Math.min(0, -Math.min(...ts));
-		const hi = Math.max(0, length - Math.max(...ts));
-		follow(e, (m) => {
+		let first = Infinity;
+		let last = -Infinity;
+		for (const k of startKeys) {
+			first = Math.min(first, k.t);
+			last = Math.max(last, k.t);
+		}
+		const lo = Math.min(0, -first);
+		// copies: the keys stay where they are, so Shift sticks to them too
+		const others = keyTimesSeen().filter((t) => Math.abs(t - hit.t) > SAME_T$3);
+		let clip = null;
+		let made = null;
+		let q = null;
+		const update = () => {
 			if (!gst.alive()) return;
 			const g = geo();
-			const dx = m.clientX - e.clientX;
+			const copy = q.ctrl;
+			const dx = q.x - e.clientX;
 			let dt = Math.round(dx / g.pxPerSec * fps) / fps;
-			if (m.shiftKey) {
-				const want = timeX(g, hit.t) + dx;
-				const targets = [
-					store.time,
-					...startDoc.markers.map((k) => k.t),
-					...startDoc.comp.workArea
-				];
-				let bestD = SNAP_PX;
-				for (const t of targets) {
-					const d = Math.abs(timeX(g, t) - want);
-					if (d <= bestD) {
-						bestD = d;
-						dt = t - hit.t;
-					}
-				}
+			if (q.shift) {
+				const t = stickTo(hit.t + dx / g.pxPerSec, g.pxPerSec, [store.time], fixtures(startDoc), copy ? others : rest);
+				if (t !== null) dt = t - hit.t;
 			}
-			dt = Math.min(hi, Math.max(lo, dt));
+			// copies may reach over the end, as pasted keys may, until the first of them is there
+			dt = Math.min(Math.max(0, length - (copy ? first : last)), Math.max(lo, dt));
+			canvas.style.cursor = copy ? "copy" : "";
+			made = null;
+			if (copy && dt !== 0) {
+				made = tlMore.copied(startDoc, clip ??= copyKeys(startDoc, startKeys), dt);
+				gst.apply(made.doc);
+				selectKeys(made.keys);
+				return;
+			}
 			const r = moveDocKeys(startDoc, startKeys, dt);
-			gst.apply(keptCurves(startDoc, r.doc, (id, t) => dt !== 0 && r.keys.some((k) => sameKey(k, {
-				id,
-				t
-			})) ? t - dt : t));
+			const moved = keyIndex(r.keys);
+			gst.apply(keptCurves(startDoc, r.doc, (id, t) => dt !== 0 && moved(id, t) ? t - dt : t));
 			selectKeys(r.keys);
+		};
+		// Ctrl pressed or let go while the pointer stands still
+		const onCtrl = (k) => {
+			if (k.key !== "Control" || !q || q.ctrl === k.ctrlKey) return;
+			q = {
+				...q,
+				ctrl: k.ctrlKey
+			};
+			update();
+		};
+		window.addEventListener("keydown", onCtrl);
+		window.addEventListener("keyup", onCtrl);
+		follow(e, (m) => {
+			q = {
+				x: m.clientX,
+				shift: m.shiftKey,
+				ctrl: m.ctrlKey
+			};
+			update();
 		}, (moved) => {
+			window.removeEventListener("keydown", onCtrl);
+			window.removeEventListener("keyup", onCtrl);
+			canvas.style.cursor = "";
+			const lost = made && gst.alive() ? pasteSays(made, "copied") : null;
+			if (lost) notice(lost);
 			if (!moved && wasSelected && !e.shiftKey) selectKeys(hit.refs, hit.layer);
+		}, void 0, () => {
+			made = null;
+			gst.back(chosen);
 		});
 	}
 	/** Every key of the diamond is selected. */
-	const hitSelected = (hit) => hit.refs.every((r) => store.selection.keys.some((k) => sameKey(k, r)));
+	const hitSelected = (hit) => hit.refs.every((r) => selectedNow()(r.id, r.t));
+	/** The selected keys that are not in this diamond. */
+	const without = (hit) => {
+		const hits = keyIndex(hit.refs);
+		return store.selection.keys.filter((k) => !hits(k.id, k.t));
+	};
 	function pressKey(hit, e) {
 		const wasSelected = hitSelected(hit);
-		const others = store.selection.keys.filter((k) => !hit.refs.some((r) => sameKey(k, r)));
-		if (e.shiftKey) {
+		const others = without(hit);
+		// Alt+Shift on a selected end is a stretch that sticks; only a click without a drag takes the key out
+		if (e.shiftKey && !e.ctrlKey && !(wasSelected && e.altKey && stretch.can(store.selection.keys, hit.t))) {
 			selectKeys(wasSelected ? others : [...others, ...hit.refs], hit.layer);
 			if (wasSelected) return;
 		} else if (!wasSelected) selectKeys(hit.refs, hit.layer);
@@ -501671,7 +501122,12 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	*/
 	function boxSelect(e) {
 		const p = local(e);
-		const base = e.shiftKey ? store.selection.keys : [];
+		const chosen = store.selection;
+		const base = e.shiftKey ? chosen.keys : [];
+		const had = keyIndex(base);
+		const was = store.selection.layer;
+		const poses = onAll(p.y);
+		const top = poses ? 40 : rowsFloor(rows);
 		const a = {
 			t: xTime(geo(), p.x),
 			y: p.y - 40 + scrollY
@@ -501681,16 +501137,16 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const update = () => {
 			const g = geo();
 			const x = Math.min(Math.max(q.x, 0), g.width);
-			const y = Math.min(Math.max(q.y, 40), g.height);
+			const y = Math.min(Math.max(q.y, top), g.height);
 			const b = {
 				t: xTime(g, x),
 				y: y - 40 + scrollY
 			};
 			box = {
 				x0: timeX(g, a.t),
-				y0: a.y + 40 - scrollY,
+				y0: poses ? 42 : a.y + 40 - scrollY,
 				x1: x,
-				y1: y
+				y1: poses ? 59 : y
 			};
 			const free = {
 				y: b.y,
@@ -501701,15 +501157,18 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 				r: 7
 			};
 			const [lo, hi] = anchor.y <= free.y ? [anchor, free] : [free, anchor];
-			const inside = keysInSpan(Math.min(a.t, b.t), Math.max(a.t, b.t), lo.y - lo.r, hi.y + hi.r);
-			selectKeys([...base, ...inside.filter((k) => !base.some((s) => sameKey(s, k)))]);
+			const inside = keysInSpan(Math.min(a.t, b.t), Math.max(a.t, b.t), lo.y - lo.r, hi.y + hi.r, poses);
+			// the handles go to a part that has keys in the box, unless they are on one already
+			const all = [...base, ...inside.filter((k) => !had(k.id, k.t))];
+			const owners = new Set(all.map((k) => ownerOf(k.id)));
+			selectKeys(all, !all.length || was !== null && owners.has(rowOf(store.doc, was)) ? was : owners.values().next().value);
 			schedule();
 		};
 		const speed = (d) => d <= 0 ? 0 : Math.min(48, 2 + d * .4);
 		const tick = () => {
 			const g = geo();
-			const down = speed(q.y - (g.height - EDGE_PX));
-			const up = speed(40 + EDGE_PX - q.y);
+			const down = poses ? 0 : speed(q.y - (g.height - EDGE_PX));
+			const up = poses ? 0 : speed(top + EDGE_PX - q.y);
 			const right = speed(q.x - (g.width - EDGE_PX));
 			const left = speed(EDGE_PX - q.x);
 			if (down || up) setScroll(scrollY + down - up);
@@ -501727,7 +501186,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			box = null;
 			if (!moved && !e.shiftKey) selectKeys([]);
 			schedule();
-		});
+		}, void 0, () => store.setSelection(chosen));
 	}
 	/** Drag a precomp's bar: its start moves by whole frames, unclamped (spec), one undo step per drag. */
 	function dragBar(r, e) {
@@ -501743,7 +501202,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		follow(e, (m) => {
 			if (!gst.alive()) return;
 			gst.apply(setStart(gst.start, r.layer, start + (m.clientX - e.clientX) / geo().pxPerSec));
-		}, () => void 0);
+		}, () => void 0, void 0, () => gst.back());
 	}
 	/** While the ruler is dragged past an edge the view follows the playhead by just that much, not by a page. */
 	let scrubbing = false;
@@ -501764,7 +501223,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 				next = setWorkArea(startDoc, a + shift, b + shift);
 			}
 			gst.apply(next);
-		}, () => void 0);
+		}, () => void 0, void 0, () => gst.back());
 	}
 	function dragMarker(i, e) {
 		const gst = snapshotGesture(store, "move marker");
@@ -501773,7 +501232,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			const len = gst.start.markers[i]?.length ?? 0;
 			const t = Math.max(0, Math.min(gst.start.comp.length - len, snapFrame(xTime(geo(), local(m).x))));
 			gst.apply(setMarker(gst.start, i, { t }));
-		}, () => void 0);
+		}, () => void 0, void 0, () => gst.back());
 	}
 	let tipEl = null;
 	function hideTip() {
@@ -501810,6 +501269,29 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	});
 	canvas.addEventListener("mouseleave", hideTip);
 	canvas.addEventListener("wheel", hideTip, { passive: true });
+	/** Middle-drag: what is under the pointer goes with it, in time (over the keys) and up and down. */
+	function pan(e, el, sideways) {
+		e.preventDefault();
+		hideTip();
+		const from = geo();
+		const y0 = scrollY;
+		el.style.cursor = "grabbing";
+		follow(e, (m) => {
+			if (sideways) t0 = from.t0 - (m.clientX - e.clientX) / geo().pxPerSec;
+			setScroll(y0 - (m.clientY - e.clientY));
+		}, () => {
+			el.style.cursor = "";
+		}, 0);
+	}
+	for (const el of [canvas, outlineEl]) {
+		el.addEventListener("pointerdown", (e) => {
+			if (e.button === 1) pan(e, el, el === canvas);
+		});
+		// otherwise Chromium's own scrolling with the middle button starts
+		el.addEventListener("mousedown", (e) => {
+			if (e.button === 1) e.preventDefault();
+		});
+	}
 	canvas.addEventListener("pointerdown", (e) => {
 		if (e.button !== 0) return;
 		hideTip();
@@ -501832,7 +501314,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 					dragWorkArea(db <= da ? "end" : "start", e);
 					return;
 				}
-				if (x > timeX(g, a) && x < timeX(g, b)) {
+				// over the whole animation the bar has nowhere to go, so a press on it takes the playhead, as on the rest of the ruler
+				if (x > timeX(g, a) && x < timeX(g, b) && (a > SAME_T$3 || b < store.doc.comp.length - SAME_T$3)) {
 					dragWorkArea("move", e);
 					return;
 				}
@@ -501842,7 +501325,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		}
 		const hit = keyAt(x, y);
 		const bar = hit ? null : barAt(x, y);
-		const cel = hit || bar ? null : besideCel.under(rows, g, x, y);
+		const cel = hit || bar || onAll(y) ? null : besideCel.under(rows, g, x, y);
 		if (cel) besideCel.press(cel, e, (m) => xTime(geo(), local(m).x));
 		else if (hit) pressKey(hit, e);
 		else if (bar) dragBar(bar, e);
@@ -501851,16 +501334,32 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	});
 	canvas.addEventListener("contextmenu", (e) => {
 		e.preventDefault();
+		if (e.buttons & ~2) return;
+		hideTip();
 		const { x, y } = local(e);
+		const { doc } = store;
+		const at = Math.min(doc.comp.length, Math.max(0, snapFrame(xTime(geo(), x))));
 		const hit = y < 40 ? null : keyAt(x, y);
-		if (!hit) return;
-		if (!hitSelected(hit)) selectKeys(hit.refs, hit.layer);
-		api.onKeyMenu?.(e.clientX, e.clientY);
+		let items;
+		if (hit) {
+			if (!hitSelected(hit)) selectKeys(hit.refs, hit.layer);
+			items = tlMore.keyItems({
+				t: hit.t,
+				ids: hit.ids
+			});
+		} else if (y < 40) {
+			const i = y >= 20 && y < 31 ? markerAt(x) : -1;
+			items = tlMore.rulerItems(doc, at, i < 0 ? null : {
+				edit: () => openMarkerDialog(store, i),
+				remove: () => store.apply((d) => removeMarker(d, i), "delete marker")
+			});
+		} else items = tlMore.spaceItems(doc, at);
+		api.onMenu?.(e.clientX, e.clientY, items);
 	});
 	canvas.addEventListener("pointermove", (e) => {
 		if (e.buttons) return;
 		const { x, y } = local(e);
-		const cel = y < 40 || keyAt(x, y) ? null : besideCel.under(rows, geo(), x, y);
+		const cel = y < rowsFloor(rows) || keyAt(x, y) ? null : besideCel.under(rows, geo(), x, y);
 		canvas.style.cursor = cel ? cel.edge ? "ew-resize" : "grab" : "";
 	});
 	canvas.addEventListener("dblclick", (e) => {
@@ -501954,9 +501453,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	buildRows();
 	const targets = () => {
 		const all = layerDefs(store.doc).map((l) => l.id);
-		const own = store.selection.layer;
-		if (editPrefs().splitRows) return own ? [own] : all;
-		return own ? [partOf(store.doc, own)] : all.filter((l) => l !== "Body");
+		const own = [...chosenRows(store.doc, store.selection)];
+		if (own.length) return own;
+		return editPrefs().splitRows ? all : all.filter((l) => l !== "Body");
 	};
 	/** A layer's channels that `pick` gives for the layers its row stands for (the Torso's: the Root's and the Body's). */
 	const ofRow = (layer, pick) => editPrefs().splitRows ? pick(layer) : [...new Set(partIds(store.doc, layer).map(layerOf$2))].flatMap(pick);
@@ -501985,11 +501484,11 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		rulerY: () => clientOf(0, 10)[1],
 		workAreaY: () => clientOf(0, 35)[1],
 		keyXY(id, t) {
-			const i = rows.reduce((last, r, j) => r.keys && r.ids.includes(id) ? j : last, -1);
+			const i = rows.reduce((last, r, j) => r.keys && r.kind !== "all" && r.ids.includes(id) ? j : last, -1);
 			if (i < 0 || !keyTimes(store.doc, id).some((x) => Math.abs(x - t) <= SAME_T$3)) return null;
 			const g = geo();
 			const y = rowTop(g, i) + 11;
-			if (y < 40 || y > g.height) return null;
+			if (y < rowsFloor(rows) || y > g.height) return null;
 			return clientOf(timeX(g, t), y);
 		},
 		diamondXY(key, t) {
@@ -501997,8 +501496,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			const row = rows[i];
 			if (!row || !keysAt(store.doc, row.ids, t).length) return null;
 			const g = geo();
-			const y = rowTop(g, i) + 11;
-			return y < 40 || y > g.height ? null : clientOf(timeX(g, t), y);
+			const y = rowPlace(g, rows, i) + 11;
+			return y < (row.kind === "all" ? 40 : rowsFloor(rows)) || y > g.height ? null : clientOf(timeX(g, t), y);
 		},
 		markerXY(i) {
 			const m = store.doc.markers[i];
@@ -502014,7 +501513,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			if (!bar) return null;
 			const g = geo();
 			const y = rowTop(g, i) + 11;
-			if (y < 40 || y > g.height) return null;
+			if (y < rowsFloor(rows) || y > g.height) return null;
 			return clientOf((timeX(g, bar[0]) + timeX(g, bar[1])) / 2, y);
 		},
 		rows: () => rows.map((r) => r.key)
@@ -502053,10 +501552,12 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		input.addEventListener("mousedown", (m) => m.stopPropagation());
 	};
 	const api = {
-		onKeyMenu: null,
+		onMenu: null,
+		copyPose: null,
 		revealKeyed,
 		revealChanged,
 		renameLayer,
+		typeTime,
 		reveal: (kind) => {
 			if (editPrefs().splitRows) doReveal((l) => kindIds(l, kind, layerDefs(store.doc)));
 		},
@@ -502064,8 +501565,24 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		toggleGraph,
 		graphOn: () => graphOn,
 		zoom: zoomKind,
+		/** The bars' zoom and scroll, for opening where the owner left off: gives them, or puts them. */
+		view: (v) => {
+			if (v) {
+				zoom = Math.min(400, Math.max(1, v.zoom));
+				t0 = v.t0;
+				zoomSlider.value = String(Math.log(zoom) / Math.log(400));
+				Look.range(zoomSlider);
+				setScroll(v.y);
+			}
+			return { zoom, t0, y: scrollY };
+		},
 		notice,
-		shownIds: () => graphOn ? graph.hooks.shown() : [...new Set(rows.filter((r) => r.keys).flatMap((r) => r.ids))],
+		shownIds: () => graphOn ? graph.hooks.shown() : [...new Set(rows.filter((r) => r.keys && r.kind !== "all").flatMap((r) => r.ids))],
+		/** What "all before / after" takes from: the rows shown, with the parts of a folded model; the graph's own while it is open. */
+		takeIds: () => {
+			const own = graphOn || editPrefs().splitRows ? api.shownIds() : [];
+			return own.length ? own : allOnTop(rows) ? rows[0].ids : [];
+		},
 		graph,
 		hooks
 	};
@@ -502102,7 +501619,7 @@ var keymap_default = {
 	zoomOut: "-",
 	zoomFit: "\\",
 	togglePresets: [],
-	toggleOnionSkin: [],
+	toggleOnionSkin: "O",
 	onionSettings: [],
 	undo: "Ctrl+Z",
 	redo: "Ctrl+Shift+Z",
@@ -502141,7 +501658,7 @@ var keymap_default = {
 	newCamera: "Ctrl+Alt+Shift+C",
 	renameLayer: "Enter",
 	importModel: [],
-	exportResult: [],
+	exportResult: "Ctrl+E",
 	newBox: [],
 	newBall: [],
 	newPlane: [],
@@ -502165,7 +501682,32 @@ var keymap_default = {
 	deleteFrame: "Shift+F7",
 	holdLonger: "F5",
 	holdShorter: "Shift+F5",
-	importSeries: []
+	importSeries: [],
+	selectBefore: "Shift+[",
+	selectAfter: "Shift+]",
+	selectEqual: [],
+	insertFrame: "F5",
+	removeFrame: "Shift+F5",
+	insertFrames: [],
+	reverseKeys: [],
+	closeLoop: [],
+	mirrorLater: [],
+	pasteEase: "Ctrl+Alt+E",
+	exportAgain: ["Ctrl+Shift+E"],
+	saveNextTake: ["Ctrl+Alt+Shift+S"],
+	back10: "Shift+PageUp",
+	forward10: "Shift+PageDown",
+	typeTime: "Alt+Shift+J",
+	inBetween: "Shift+E",
+	turnBack: "Alt+R",
+	placeBack: "Alt+P",
+	sizeBack: "Alt+S",
+	duplicateLayer: [],
+	lookAtPart: "F",
+	hidePart: "H",
+	showAllParts: "Alt+H",
+	selectOtherSide: "Ctrl+Shift+M",
+	showPath: []
 };
 // src/core/clip.ts
 var HAND_ID = "Weapon.hand";
@@ -502224,7 +501766,9 @@ function copyKeys(doc, refs) {
 			key: f.key
 		})),
 		t0,
-		layer: layers.size === 1 ? [...layers][0] : null
+		layer: layers.size === 1 ? [...layers][0] : null,
+		from: doc,
+		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.carried(doc, found) } : {}
 	};
 }
 /**
@@ -502234,7 +501778,7 @@ function copyKeys(doc, refs) {
 function poseLayer(clip, selected, doc) {
 	const from = clip.layer;
 	if (!from || !selected || selected === from) return null;
-	const known = (id) => doc ? hasProp(doc, id) : ANIM_KNOWN.has(id);
+	const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || clip.shakes !== void 0 && layerKinds.shake.isShakeId(id);
 	return clip.keys.every((k) => known(`${selected}${k.id.slice(from.length)}`)) ? selected : null;
 }
 /**
@@ -502246,6 +501790,8 @@ function pasteKeys(doc, clip, at, layer = null) {
 	const to = poseLayer(clip, layer, doc);
 	const from = clip.layer;
 	const target = (id) => to && from ? `${to}${id.slice(from.length)}` : id;
+	const before = doc;
+	if (clip.shakes !== void 0) doc = layerKinds.shake.pasted(doc, clip.shakes, target);
 	const tracks = { ...doc.tracks };
 	const statics = { ...doc.statics };
 	const d = doc;
@@ -502275,7 +501821,7 @@ function pasteKeys(doc, clip, at, layer = null) {
 		});
 	}
 	if (keys.length === 0) return {
-		doc,
+		doc: before,
 		keys,
 		dropped,
 		skipped
@@ -502330,6 +501876,10 @@ function mirrorId(id) {
 	const [layer, group, channel] = id.split(".");
 	if (layer === void 0) return null;
 	const other = SWAP[layer];
+	if (layer !== "Weapon" && layerKinds.shake?.isShakeId(id)) return {
+		id: `${other ?? layer}.${group}`,
+		sign: 1
+	};
 	if (other !== void 0) return group === "rotation" && (channel === "pitch" || channel === "yaw" || channel === "roll") || group === "slide" && (channel === "forward" || channel === "up" || channel === "out") ? {
 		id: `${other}.${group}.${channel}`,
 		sign: 1
@@ -502439,7 +501989,8 @@ function mirrorClip(clip) {
 		clip: {
 			keys,
 			t0: clip.t0,
-			layer: layers.size === 1 ? [...layers][0] : null
+			layer: layers.size === 1 ? [...layers][0] : null,
+			...clip.shakes !== void 0 ? { shakes: layerKinds.shake.mirrored(clip.shakes, SWAP) } : {}
 		},
 		skipped
 	};
@@ -502539,13 +502090,39 @@ var COMMAND_IDS = [
 	"deleteFrame",
 	"holdLonger",
 	"holdShorter",
-	"importSeries"
+	"importSeries",
+	"selectBefore",
+	"selectAfter",
+	"selectEqual",
+	"insertFrame",
+	"removeFrame",
+	"insertFrames",
+	"reverseKeys",
+	"closeLoop",
+	"mirrorLater",
+	"pasteEase",
+	"exportAgain",
+	"saveNextTake",
+	"back10",
+	"forward10",
+	"typeTime",
+	"inBetween",
+	"turnBack",
+	"placeBack",
+	"sizeBack",
+	"duplicateLayer",
+	"lookAtPart",
+	"hidePart",
+	"showAllParts",
+	"selectOtherSide",
+	"showPath"
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
 /** The only commands that still run while a text field has focus. */
 var TEXT_SAFE = /* @__PURE__ */ new Set([
 	"save",
 	"saveAs",
+	"saveNextTake",
 	"open",
 	"new",
 	"newScene",
@@ -502556,7 +502133,9 @@ var REPEATS = /* @__PURE__ */ new Set([
 	"prevItem",
 	"nextItem",
 	"frameBack",
-	"frameForward"
+	"frameForward",
+	"back10",
+	"forward10"
 ]);
 var allowsRepeat = (command) => REPEATS.has(command);
 var NAMED = {
@@ -502666,6 +502245,12 @@ function chordLabel(c) {
 }
 var sameChord = (a, b) => a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
 var chordName = (c) => `${c.ctrl ? "Ctrl+" : ""}${c.shift ? "Shift+" : ""}${c.alt ? "Alt+" : ""}${c.key}${c.double ? ` ${c.key}` : ""}`;
+/** Commands that may have one key together, as each belongs to other documents: that key holds a drawing's frame in a 2D project, and puts an empty frame in or takes one out elsewhere. */
+var SHARED_KEYS = {
+	insertFrame: "holdLonger",
+	removeFrame: "holdShorter"
+};
+var sharesKey = (a, b) => SHARED_KEYS[a] === b || SHARED_KEYS[b] === a;
 /**
 * Check the owner's keymap against the defaults. Every default command gets an entry: the owner's when it parses, else
 * the default with a warning naming it. A missing entry quietly takes the default (new commands appear by themselves);
@@ -502703,7 +502288,7 @@ function loadKeymap(input, defaults) {
 		const chords = [];
 		const texts = [];
 		entry.chords.forEach((c, i) => {
-			const clash = taken.find((t) => sameChord(t.chord, c) && t.chord.double === c.double);
+			const clash = taken.find((t) => sameChord(t.chord, c) && t.chord.double === c.double && !sharesKey(t.command, id));
 			if (clash) {
 				warnings.push(`keymap: "${id}": ${chordName(c)} is already "${clash.command}"; dropped`);
 				return;
@@ -502727,7 +502312,7 @@ function loadKeymap(input, defaults) {
 var sameFull = (a, b) => sameChord(a, b) && a.double === b.double;
 /** The other command (not `id`) that has `chord`, key, modifiers and double alike; null when none has it. */
 function conflictFor(map, chord, id) {
-	for (const [command, chords] of Object.entries(map)) if (command !== id && chords.some((c) => sameFull(c, chord))) return command;
+	for (const [command, chords] of Object.entries(map)) if (command !== id && !sharesKey(command, id) && chords.some((c) => sameFull(c, chord))) return command;
 	return null;
 }
 /** One command's key texts in a keymap file ([] for none). */
@@ -503072,6 +502657,7 @@ function togglePlay(store) {
 		return;
 	}
 	let start = store.time;
+	const began = start;
 	let t0 = performance.now();
 	let moving = false;
 	const step = () => {
@@ -503087,6 +502673,10 @@ function togglePlay(store) {
 	};
 	playing = {
 		raf: requestAnimationFrame(step),
+		back: () => {
+			stop();
+			store.setTime(began);
+		},
 		off: [
 			store.on("time", () => {
 				if (!moving) stop();
@@ -503122,24 +502712,32 @@ function keyEdit(store, fn, label) {
 function afterPaste(ctx, r, verb, extra = null) {
 	if (!r) return;
 	if (r.keys.length) selectKeys(ctx.store, r.keys);
-	let text = null;
+	const all = [pasteSays(r, verb), extra].filter((x) => x !== null);
+	if (all.length) ctx.timeline.notice(all.join("; "));
+}
+/** How many keys of a paste did not find a place; null when all did. */
+function pasteSays(r, verb) {
 	if (r.skipped) {
 		const n = r.skipped;
-		text = `${n} ${n === 1 ? "key" : "keys"} not ${verb}: ${n === 1 ? "its part is" : "their parts are"} not in this tab`;
-	} else if (r.dropped) {
-		const n = r.dropped;
-		text = `${n} ${n === 1 ? "key" : "keys"} past the comp end ${n === 1 ? "was" : "were"} not ${verb}`;
+		return `${n} ${n === 1 ? "key" : "keys"} not ${verb}: ${n === 1 ? "its part is" : "their parts are"} not in this tab`;
 	}
-	const all = [text, extra].filter((x) => x !== null);
-	if (all.length) ctx.timeline.notice(all.join("; "));
+	if (r.dropped) {
+		const n = r.dropped;
+		return `${n} ${n === 1 ? "key" : "keys"} past the comp end ${n === 1 ? "was" : "were"} not ${verb}`;
+	}
+	return null;
+}
+/** A paste into `d` (`r` of pasteKeys) with the curves as they are kept after every edit; also for Ctrl+drag. */
+function pastedDoc(d, r) {
+	if (!r.keys.length) return d;
+	return stillBetween(d, keptCurves(d, r.doc, void 0, keyIndex(r.keys)), r.keys);
 }
 /** The one place a paste is applied: one undo step with `label`, then the selection and notices (afterPaste). */
 function pasteWith(ctx, run, label, extra = null) {
 	const out = {};
 	ctx.store.apply((d) => {
 		out.r = run(d);
-		const own = (id, t) => out.r.keys.some((k) => k.id === id && sameT$1(k.t, t));
-		return stillBetween(d, keptCurves(d, out.r.doc, void 0, own), out.r.keys);
+		return pastedDoc(d, out.r);
 	}, label);
 	afterPaste(ctx, out.r ?? null, "pasted", extra);
 }
@@ -503204,7 +502802,10 @@ function mirrorPose(ctx) {
 function duplicate(ctx) {
 	const { store } = ctx;
 	const refs = store.selection.keys;
-	if (!refs.length) return;
+	if (!refs.length) {
+		if (commandEnabled("duplicateLayer", ctx)) hooks.beside?.duplicateLayer?.();
+		return;
+	}
 	const out = {};
 	store.apply((d) => {
 		out.r = duplicateKeys(d, refs);
@@ -503236,8 +502837,9 @@ function deleteKeys(ctx) {
 	const sel = store.selection;
 	const keys = keysToDelete(store);
 	if (!keys.length) {
-		if (isScene(store.doc)) deleteSceneLayer(store);
-		else ctx.timeline.notice("Nothing to delete here: click a key, or select a part and go to its key (J / K)");
+		if (isScene(store.doc)) {
+			if (!deleteSceneLayer(store) && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the one to delete, or select keys" : "No key is selected: click one, or click a layer's name to delete the whole layer");
+		} else ctx.timeline.notice("Nothing to delete here: click a key, or select a part and go to its key (J / K)");
 		return;
 	}
 	store.apply((d) => keptCurves(d, removeKeys(d, keys)), new Set(keys.map((k) => k.t)).size === 1 ? "delete key" : "delete keys");
@@ -503273,6 +502875,32 @@ function selectAllKeys(ctx) {
 	const keys = allKeysOn(doc, shown.length ? shown : propIds(doc));
 	if (!keys.length) return;
 	selectKeys(store, keys);
+}
+/** Shift+[ / Shift+]: every shown key before / after the playhead, one that stands on it too. From a menu `ctx.from` says where, and of which channels. */
+function sideOf(ctx, side) {
+	return tlMore.sideKeys(ctx.store.doc, ctx.from?.ids ?? ctx.timeline.takeIds(), ctx.from?.t ?? ctx.store.time, side);
+}
+function takeSide(ctx, side) {
+	const keys = sideOf(ctx, side);
+	if (keys.length) selectKeys(ctx.store, keys);
+	else ctx.timeline.notice(side < 0 ? "There is no key before this" : "There is no key after this");
+}
+/** Every key where the row has the value it has at the selected keys (or, from a menu, at the pressed one). */
+function selectEqual(ctx) {
+	const { store, from } = ctx;
+	const groups = from?.ids ? [{
+		ids: from.ids,
+		ts: [from.t]
+	}] : tlMore.groupsOf(store.doc, store.selection.keys);
+	const keys = tlMore.equalKeys(store.doc, groups);
+	if (keys.length) selectKeys(store, keys);
+}
+/** Copy Pose in a name's menu: these channels as they stand at the playhead, for Paste. */
+function copyPoseOf(ctx, ids, what) {
+	const clip = tlMore.poseClip(ctx.store.doc, ids, ctx.store.time);
+	if (!clip) return;
+	clipboard = clip;
+	ctx.timeline.notice(`Copied ${what}`);
 }
 /** Alt+Left / Alt+Right (1 frame) and Alt+Shift+Left / Right (10): the selected keys move as one group, or not at all. */
 function nudge(ctx, frames) {
@@ -503322,10 +502950,15 @@ function revealScale(ctx) {
 }
 /**
 * Escape: nothing selected (no keys, no layer, no rows). Not while a dialog is open: its own Escape closes it
-* (installKeymap also skips an Escape a dialog or field already handled).
+* (installKeymap also skips an Escape a dialog or field already handled). While it plays: only that ends, and the
+* playhead goes back to where it was when Play was pressed.
 */
 function deselect(store) {
 	if (document.querySelector(".modal")) return;
+	if (playing) {
+		playing.back();
+		return;
+	}
 	store.setSelection({
 		keys: [],
 		layer: null,
@@ -503346,8 +502979,17 @@ function runFile(c) {
 }
 var hooks = {};
 /** Hand commands the instances main.ts makes. A command whose hook is not registered yet does nothing. */
+/** A layer's row was made: the sign of a hidden one (studio/hide.js). The first rows are made before anything beside the bundle is there. */
+function rowMade(row, layer) {
+	hooks?.beside?.rowMade?.(row, layer);
+}
 /** What a kind beside the bundle adds to its row in the timeline. */
 var besideRow = (row, layer, store) => hooks.beside?.layerRow?.(row, layer, store);
+/** For the menu of a part's name: whether that part is hidden, and hiding or showing all that is chosen. (Inside createTimeline `hooks` is the timeline's own.) */
+var besideHide = {
+	is: (layer) => hooks.beside?.partHidden?.(layer) ?? false,
+	set: (on) => hooks.beside?.hidePart(on)
+};
 /** The frames of a drawing in the timeline: which one is under the pointer, and a press on it. */
 var besideCel = {
 	under: (rows, g, x, y) => hooks.beside?.celUnder?.(rows, g, x, y, {
@@ -503361,7 +503003,10 @@ var besideCel = {
 	})
 };
 function registerCommandHooks(h) {
-	Object.assign(hooks, h);
+	Object.assign(hooks, h, h.beside && hooks.beside ? { beside: {
+		...hooks.beside,
+		...h.beside
+	} } : {});
 }
 function togglePresets() {
 	const p = hooks.presets;
@@ -503465,8 +503110,35 @@ var COMMANDS = {
 	deleteFrame: () => hooks.beside?.deleteFrame(),
 	holdLonger: () => hooks.beside?.holdFrame(1),
 	holdShorter: () => hooks.beside?.holdFrame(-1),
-	importSeries: () => hooks.beside?.importSeries()
+	importSeries: () => hooks.beside?.importSeries(),
+	selectBefore: (ctx) => takeSide(ctx, -1),
+	selectAfter: (ctx) => takeSide(ctx, 1),
+	selectEqual,
+	insertFrame: () => hooks.beside?.frames(1),
+	removeFrame: () => hooks.beside?.frames(-1),
+	insertFrames: () => void hooks.beside?.askFrames(),
+	reverseKeys: () => hooks.beside?.reverseKeys(),
+	closeLoop: () => hooks.beside?.closeLoop(),
+	mirrorLater: () => void hooks.beside?.mirrorLater(),
+	pasteEase: () => hooks.beside?.pasteEase(clipboard),
+	exportAgain: () => hooks.beside?.exportAgain(),
+	saveNextTake: () => runFile("saveNextTake"),
+	back10: ({ store }) => store.setTime((Math.round(store.time * store.doc.comp.fps) - 10) / store.doc.comp.fps),
+	forward10: ({ store }) => store.setTime((Math.round(store.time * store.doc.comp.fps) + 10) / store.doc.comp.fps),
+	typeTime: ({ timeline }) => timeline.typeTime(),
+	inBetween: () => hooks.beside?.inBetween?.(),
+	turnBack: () => hooks.beside?.backToRest?.("turn"),
+	placeBack: () => hooks.beside?.backToRest?.("place"),
+	sizeBack: () => hooks.beside?.backToRest?.("size"),
+	duplicateLayer: () => hooks.beside?.duplicateLayer?.(),
+	lookAtPart: () => hooks.beside?.lookAtPart(),
+	hidePart: () => hooks.beside?.hidePart(),
+	showAllParts: () => hooks.beside?.showAllParts(),
+	selectOtherSide: () => hooks.beside?.selectOtherSide(),
+	showPath: () => hooks.beside?.showPath()
 };
+/** The timeline's time as a field (studio/numbers.js). */
+var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
 /** Run one command, from a key or the menu bar: the notice is cleared first (it lasts until the next action). */
 function runCommand(id, ctx) {
 	const fn = COMMANDS[id];
@@ -503481,7 +503153,6 @@ function runCommand(id, ctx) {
 var NEEDS_KEYS = /* @__PURE__ */ new Set([
 	"cut",
 	"copy",
-	"duplicate",
 	"nudgeBack",
 	"nudgeForward",
 	"nudgeBack10",
@@ -503490,7 +503161,8 @@ var NEEDS_KEYS = /* @__PURE__ */ new Set([
 	"easyEaseIn",
 	"easyEaseOut",
 	"toggleHold",
-	"keyVelocity"
+	"keyVelocity",
+	"reverseKeys"
 ]);
 /**
 * Whether a command has something to act on now (the menu bar greys it out otherwise). A key still runs a greyed
@@ -503503,6 +503175,9 @@ function commandEnabled(id, ctx) {
 	const scene = isScene(store.doc);
 	if (NEEDS_KEYS.has(id)) return keys;
 	switch (id) {
+		case "selectBefore": return sideOf(ctx, -1).length > 0;
+		case "selectAfter": return sideOf(ctx, 1).length > 0;
+		case "selectEqual": return keys || ctx.from !== void 0;
 		case "deleteKeys": return scene ? keys || sel.layer !== null : keysToDelete(store).length > 0;
 		case "paste": return clipboard !== null;
 		case "pasteToSelected": return clipboard !== null && (ownPart(clipboard, store) || clipboard.layer !== null && (sel.layer === clipboard.layer || poseLayer(clipboard, sel.layer, store.doc) !== null));
@@ -503510,6 +503185,8 @@ function commandEnabled(id, ctx) {
 		case "keyPose": return !scene;
 		case "toggleAutoKey": return true;
 		case "pasteMirrored": return !scene && clipboard !== null;
+		case "mirrorLater": return !scene && keys;
+		case "pasteEase": return clipboard !== null && keys;
 		case "undo": return store.canUndo();
 		case "redo": return store.redoSteps().length > 0;
 		case "newNull":
@@ -503543,7 +503220,18 @@ function commandEnabled(id, ctx) {
 		case "viewCustom1":
 		case "viewActive": return !store.doc.stage;
 		case "renameLayer": return scene && sel.layer !== null;
-		case "deselect": return keys || sel.layer !== null;
+		case "deselect": return keys || sel.layer !== null || playing !== null;
+		case "duplicate": return keys || scene && sel.layer !== null;
+		case "duplicateLayer": return scene && sel.layer !== null;
+		case "turnBack":
+		case "placeBack":
+		case "sizeBack": return sel.layer !== null;
+		case "inBetween": return Object.keys(store.doc.tracks).length > 0;
+		case "lookAtPart":
+		case "showPath": return !store.doc.stage;
+		case "hidePart": return !store.doc.stage && sel.layer !== null;
+		case "showAllParts": return hooks.beside?.anyHidden() ?? false;
+		case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
 		default: return true;
 	}
 }
@@ -503552,6 +503240,8 @@ function commandChecked(id, ctx) {
 	if (id === "toggleGraph") return ctx.timeline.graphOn();
 	if (id === "togglePresets") return hooks.presets?.shown() ?? false;
 	if (id === "toggleOnionSkin") return onionSettings$1().on;
+	if (id === "showPath") return hooks.beside?.pathOn() ?? false;
+	if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 	if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
 	if (id === "speedFull") return playSpeed() === 1;
 	if (id === "speedHalf") return playSpeed() === .5;
@@ -503669,6 +503359,7 @@ function installKeymap(ctx, map, target = window) {
 			code: "Delete"
 		}, keys) === "deleteKeys") id = "deleteKeys";
 		if (!id) return;
+		if (ctx.store.doc.stage === void 0) for (const [own, flat] of Object.entries(SHARED_KEYS)) if (id === flat && matchEvent(ev, { [own]: keys[own] })) id = own;
 		if (Look.rests(e, TEXT_SAFE.has(id))) return;
 		e.preventDefault();
 		if (e.repeat && !allowsRepeat(id)) return;
@@ -504144,10 +503835,12 @@ var COMMAND_MENU = {
 	open: file("Open…"),
 	save: file("Save"),
 	saveAs: file("Save As…"),
+	saveNextTake: file("Save as Next Take"),
 	importModel: file("Import 3D Model…"),
 	importPicture: file("Import Pictures…"),
 	importSeries: file("Import Picture Series…"),
 	exportResult: file("Export…"),
+	exportAgain: file("Export Again"),
 	closeTab: file("Close Tab"),
 	undo: edit("Undo"),
 	redo: edit("Redo"),
@@ -504156,7 +503849,7 @@ var COMMAND_MENU = {
 	paste: edit("Paste Keys"),
 	pasteToSelected: edit("Paste to Selected Part"),
 	pasteMirrored: edit("Paste Mirrored"),
-	duplicate: edit("Duplicate Keys"),
+	duplicate: edit("Duplicate Keys (None Selected: Layer)"),
 	deleteKeys: edit("Delete"),
 	selectAllKeys: edit("Select All Keys"),
 	deselect: edit("Deselect"),
@@ -504230,7 +503923,30 @@ var COMMAND_MENU = {
 	cycleCamera: view("Next Camera Tool"),
 	viewFront: view("Front View"),
 	viewCustom1: view("Custom View 1"),
-	viewActive: view("Active Camera")
+	viewActive: view("Active Camera"),
+	selectBefore: edit("Select Keys Before Playhead"),
+	selectAfter: edit("Select Keys After Playhead"),
+	selectEqual: edit("Select Equal Keys"),
+	insertFrame: anim("Insert Empty Frame"),
+	removeFrame: anim("Remove Empty Frame"),
+	insertFrames: anim("Insert Frames…"),
+	reverseKeys: anim("Reverse Keys"),
+	closeLoop: anim("Close the Loop"),
+	mirrorLater: anim("Mirror to the Other Side, Later…"),
+	pasteEase: anim("Paste Ease Only"),
+	back10: view("Back 10 Frames"),
+	forward10: view("Forward 10 Frames"),
+	typeTime: view("Go to Time…"),
+	inBetween: anim("In-Between…"),
+	turnBack: layer("Reset Rotation"),
+	placeBack: layer("Reset Position"),
+	sizeBack: layer("Reset Scale"),
+	duplicateLayer: layer("Duplicate Layer (Keys Selected or Not)"),
+	lookAtPart: view("Look at Selected Part"),
+	hidePart: view("Hide Selected Part"),
+	showAllParts: view("Show All Parts"),
+	selectOtherSide: layer("Select Other Side"),
+	showPath: view("Path of Selected Part")
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
 var MOUSE_HELP = [
@@ -504261,6 +503977,11 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Viewport",
+		input: "Ctrl-click or Shift-click a part",
+		does: "Select it too, or no longer"
+	},
+	{
+		area: "Viewport",
 		input: "Click empty space",
 		does: "Clear the selection"
 	},
@@ -504273,6 +503994,36 @@ var MOUSE_HELP = [
 		area: "Viewport",
 		input: "Drag a handle",
 		does: "Rotate, move or scale the part (one undo step)"
+	},
+	{
+		area: "Viewport",
+		input: "Drag a ring with Shift",
+		does: "Turn in steps of 15°"
+	},
+	{
+		area: "Viewport",
+		input: "Drag the dot at a hand, a foot or a bone's end",
+		does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
+	},
+	{
+		area: "Viewport",
+		input: "Click the button that says what is hidden",
+		does: "Show it all again"
+	},
+	{
+		area: "Files",
+		input: "Drop an animation, a scene or a 2D project",
+		does: "Open it in a tab"
+	},
+	{
+		area: "Files",
+		input: "Drop a 3D model",
+		does: "Import it; when no scene is open in front, it gets a new one"
+	},
+	{
+		area: "Files",
+		input: "Drop pictures on a 2D stage",
+		does: "Import them, or as the frames of one drawing when they are numbered"
 	},
 	{
 		area: "2D stage",
@@ -504321,6 +504072,11 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Timeline",
+		input: "Click a part's name, Ctrl-click, Shift-click",
+		does: "Select it; add it or take it out; all from the last one to it"
+	},
+	{
+		area: "Timeline",
 		input: "Wheel",
 		does: "Scroll the rows up / down"
 	},
@@ -504336,6 +504092,11 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Timeline",
+		input: "Middle-drag",
+		does: "Move the view, in time and up / down"
+	},
+	{
+		area: "Timeline",
 		input: "= / - / \\",
 		does: "Zoom in / out about the playhead / zoom to fit (also the slider at the bottom right)"
 	},
@@ -504347,12 +504108,57 @@ var MOUSE_HELP = [
 	{
 		area: "Timeline",
 		input: "Right-click a key",
-		does: "Delete, cut, copy, duplicate or ease it"
+		does: "Delete, cut, copy, duplicate, ease, hold or reverse it, or paste only an ease; select those before, after or equal to it"
+	},
+	{
+		area: "Timeline",
+		input: "Right-click empty space, the ruler, a marker, a part's name",
+		does: "What can be done there"
+	},
+	{
+		area: "Timeline",
+		input: "Click a key in the row All",
+		does: "Select the whole pose; drag, copy and ease it as any key"
+	},
+	{
+		area: "Timeline",
+		input: "Double-click a part's name",
+		does: "Select all its keys"
+	},
+	{
+		area: "Timeline",
+		input: "Click the crossed eye beside a name",
+		does: "Show that hidden part again"
+	},
+	{
+		area: "Shake panel",
+		input: "Click Add Shake",
+		does: "Random movement on top of the keys of the chosen parts"
+	},
+	{
+		area: "Shake panel",
+		input: "Drag or click a number",
+		does: "How strong, how fast, and the seed; Single Axes has each axis on its own"
+	},
+	{
+		area: "Shake panel",
+		input: "Click a stopwatch",
+		does: "Give the strength or the speed keys of its own"
+	},
+	{
+		area: "Timeline",
+		input: "Ctrl+drag a key",
+		does: "Move a copy of the selected keys (Shift snaps); let go of Ctrl to move the keys themselves"
 	},
 	{
 		area: "Timeline",
 		input: "Drag a key",
-		does: "Move the selected keys (Shift snaps to the CTI, markers and work area)"
+		does: "Move the selected keys (Shift snaps to the playhead, other keys, markers and work area)"
+	},
+	{
+		area: "Timeline",
+		input: "Alt+drag the first or last selected key",
+		does: "Stretch or squeeze all selected keys evenly; the key at the other end stays (Shift snaps)"
 	},
 	{
 		area: "Timeline",
@@ -504362,7 +504168,7 @@ var MOUSE_HELP = [
 	{
 		area: "Timeline",
 		input: "Drag in the time ruler",
-		does: "Move the current time"
+		does: "Move the current time (Shift snaps to keys, markers and work area); at an edge the time scrolls on"
 	},
 	{
 		area: "Timeline",
@@ -504386,8 +504192,23 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Graph Editor",
+		input: "Click a line or a key (Transition)",
+		does: "Shape that move; Shift or Ctrl: that one too"
+	},
+	{
+		area: "Graph Editor",
+		input: "= / - / \\, or the buttons at the bottom right",
+		does: "Zoom time about the playhead / show the whole animation"
+	},
+	{
+		area: "Graph Editor",
+		input: "Fit, and Fit again",
+		does: "Show the whole animation; just the part with keyframes"
+	},
+	{
+		area: "Graph Editor",
 		input: "Wheel",
-		does: "Scroll the values up / down"
+		does: "Scroll up / down"
 	},
 	{
 		area: "Graph Editor",
@@ -504402,7 +504223,7 @@ var MOUSE_HELP = [
 	{
 		area: "Graph Editor",
 		input: "Ctrl+wheel",
-		does: "Zoom the values about the pointer"
+		does: "Zoom the height about the pointer"
 	},
 	{
 		area: "Graph Editor",
@@ -504416,8 +504237,38 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Graph Editor",
+		input: "Alt+drag the first or last selected key",
+		does: "Stretch or squeeze all selected keys evenly; the key at the other end stays (Shift snaps)"
+	},
+	{
+		area: "Graph Editor",
+		input: "Drag in the time ruler",
+		does: "Move the current time (Shift snaps to keys, markers and work area)"
+	},
+	{
+		area: "Graph Editor",
 		input: "Alt-drag a handle",
 		does: "Break the handle: its two sides move apart"
+	},
+	{
+		area: "Number fields",
+		input: "Up / Down in a number",
+		does: "One step more or less (Shift: ten steps, Ctrl: a tenth)"
+	},
+	{
+		area: "Number fields",
+		input: "Type 45+10, 90/2, +=5 or *=2",
+		does: "The field works it out"
+	},
+	{
+		area: "Number fields",
+		input: "Right-click a number",
+		does: "Copy or paste its value; Reset, if it has a rest value"
+	},
+	{
+		area: "Timeline",
+		input: "Double-click the time",
+		does: "Type a frame or a time (+12 and -5 count from here)"
 	}
 ];
 // src/renderer/menubar.ts
@@ -504447,7 +504298,8 @@ function createMenubar(host, ctx, keys) {
 		if (name === "Help") {
 			list.classList.add("menu-help-list");
 			let area = "";
-			for (const line of MOUSE_HELP) {
+			const areas = [...new Set(MOUSE_HELP.map((l) => l.area))];
+			for (const line of areas.flatMap((a) => MOUSE_HELP.filter((l) => l.area === a))) {
 				if (line.area !== area) {
 					area = line.area;
 					list.appendChild(el$1("div", "menu-head", `Mouse: ${area}`));
@@ -504457,7 +504309,8 @@ function createMenubar(host, ctx, keys) {
 				row.append(el$1("span", "menu-help-input", line.input), el$1("span", "menu-help-does", line.does));
 				list.appendChild(row);
 			}
-		} else for (const [id, entry] of Object.entries(COMMAND_MENU)) {
+		} else for (const [id, entry] of Object.entries(COMMAND_MENU).sort(([a], [b]) => (a === "keyboardShortcuts") - (b === "keyboardShortcuts"))) {
+			// Keyboard Shortcuts… stays the last line of Edit, whatever is added to the list
 			if (entry.menu !== name) continue;
 			const it = el$1("div", "menu-item");
 			it.dataset["command"] = id;
@@ -505016,34 +504869,8 @@ Off: no new keys. What has no keys changes for the whole animation; on a key, th
 	};
 }
 // src/renderer/key-menu.ts
-var ITEMS = [
-	{
-		id: "deleteKeys",
-		label: "Delete"
-	},
-	{
-		id: "cut",
-		label: "Cut"
-	},
-	{
-		id: "copy",
-		label: "Copy"
-	},
-	{
-		id: "duplicate",
-		label: "Duplicate"
-	},
-	{
-		id: "easyEase",
-		label: "Easy Ease"
-	},
-	{
-		id: "toggleHold",
-		label: "Toggle Hold"
-	}
-];
-/** `run` runs a command; `key` gives its shortcut as text ('' for none). */
-function openKeyMenu(x, y, run, key) {
+/** `items`: see studio/timeline-more.js; `ctx`: what commands get; `key` gives a command's shortcut as text ('' for none). */
+function openKeyMenu(x, y, items, ctx, key) {
 	document.querySelector(".key-menu")?.remove();
 	const menu = document.createElement("div");
 	menu.className = "key-menu";
@@ -505063,16 +504890,27 @@ function openKeyMenu(x, y, run, key) {
 		e.preventDefault();
 		e.stopPropagation();
 	};
-	for (const { id, label } of ITEMS) {
+	for (const it of shownItems(items, (id) => COMMANDS[id] !== void 0)) {
+		if (it === "-") {
+			menu.appendChild(document.createElement("hr"));
+			continue;
+		}
+		const how = {
+			...ctx,
+			from: it.from
+		};
 		const b = document.createElement("button");
-		b.dataset["keyMenu"] = id;
+		b.dataset["keyMenu"] = it.id ?? it.key;
+		b.disabled = it.off === true || it.id !== void 0 && !commandEnabled(it.id, how);
 		const k = document.createElement("span");
 		k.className = "key";
-		k.textContent = key(id);
-		b.append(label, k);
+		k.textContent = it.id && !it.bare ? key(it.id) : "";
+		b.append(it.label ?? COMMAND_MENU[it.id]?.label ?? it.id, k);
 		b.addEventListener("click", () => {
 			close();
-			run(id);
+			if (it.run) return it.run();
+			if (it.at !== void 0) ctx.store.setTime(it.at);
+			runCommand(it.id, how);
 		});
 		menu.appendChild(b);
 	}
@@ -505519,6 +505357,21 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		return writeWith(tab, (body) => api.saveAs(baseName(current), body, current));
 	};
 	/**
+	* Ctrl+Alt+Shift+S: the open animation as `<Name> take N` beside its file, and on with that one; its file on disk stays
+	* as it was. One never saved is given its name first and is then the animation itself, not a take of it.
+	*/
+	const saveNextTake = async (tab) => {
+		if (isScene(tab.store.doc)) {
+			notice(`Takes are for animations. ${tab.store.doc.stage ? "A 2D project" : "A scene"} is one file: Save As keeps another version`, KEEP_NOTE_MS);
+			return false;
+		}
+		const from = tab.path;
+		if (from === null) return firstSave(tab);
+		if (!await writeWith(tab, (body) => api.nextTake(from, body))) return false;
+		notice(`Saved as ${tabName(tab)}. You are working in it now`, KEEP_NOTE_MS);
+		return true;
+	};
+	/**
 	* Before closing a tab or the window: AE's Save / Don't Save / Cancel, also while something is typed but not
 	* committed. True when it is fine to go on.
 	*/
@@ -505559,14 +505412,15 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	* nothing. Keys and markers past the end (a Plan 1 file could hold them) are trimmed: the doc opens with unsaved
 	* changes and the notice says what went (Ruling F4).
 	*/
-	const load = async (p, text) => {
+	const load = async (p, text, refuse = null) => {
 		if (showOpen(p)) return true;
 		const r = parseAny(text, {
 			trimPastEnd: true,
 			draw: /\.r6draw$/i.test(p) && !isSceneText(text)
 		});
 		if (!r.ok) {
-			await showMessage(`Could not open ${baseName(p)}`, `${p}\n\n${r.error}`);
+			if (refuse) refuse(r.error);
+			else await showMessage(`Could not open ${baseName(p)}`, `${p}\n\n${r.error}`);
 			return false;
 		}
 		openTab(r.doc, p, r.trimmed ? { dirty: true } : {});
@@ -505616,6 +505470,22 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		const got = await api.openPath(p);
 		await load(got.path, got.text);
 	};
+	/**
+	* Files that main has found already (dropped on the window, or open when the app was closed): each into its tab, by the
+	* rules of Open. `read` gives { path, text } or { why }; `opened` hears the tab. Gives the refusals: [name, sentence];
+	* null when another file command runs.
+	*/
+	const openGot = (list) => guarded(null, async () => {
+		const bad = [];
+		for (const { name, read, opened } of list) try {
+			const got = await read();
+			if (got.why) bad.push([name, got.why]);
+			else if (await load(got.path, got.text, (why) => bad.push([name, why]))) opened?.(tabs.byPath(got.path));
+		} catch (e) {
+			bad.push([name, message(e)]);
+		}
+		return bad;
+	});
 	const open = () => guarded(void 0, async () => {
 		const got = await api.open();
 		if (got) await load(got.path, got.text);
@@ -505897,6 +505767,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	return {
 		save: () => guarded(false, () => save(tabs.active())),
 		saveAs: () => guarded(false, () => saveAs(tabs.active())),
+		saveNextTake: () => guarded(false, () => saveNextTake(tabs.active())),
 		open,
 		newFile,
 		newScene: newSceneCmd,
@@ -505910,6 +505781,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 			noticeListeners.add(fn);
 		},
 		openRecent,
+		openGot,
 		closeTab,
 		path: () => tabs.active().path,
 		onChange: (fn) => {
@@ -506534,7 +506406,8 @@ function createPrecompCache(api, tabs, root) {
 // src/renderer/main.ts
 for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => {
 	e.preventDefault();
-	if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+	const beside = hooks.beside?.dropFiles?.(type, e) ?? false;
+	if (e.dataTransfer) e.dataTransfer.dropEffect = beside ? "copy" : "none";
 });
 var tabs = new Tabs();
 var store = new ActiveStore(tabs);
@@ -506571,6 +506444,7 @@ createTabBar(document.getElementById("tabs"), tabs, (id) => void files.closeTab(
 registerFileHooks({
 	save: () => void files.save(),
 	saveAs: () => void files.saveAs(),
+	saveNextTake: () => void files.saveNextTake(),
 	open: () => void files.open(),
 	new: () => void files.newFile(),
 	newScene: () => void files.newScene(),
@@ -506612,7 +506486,8 @@ createPlayControls(timeline.headEl, store, () => runCommand("play", commandCtx))
 createAutoKey(timeline.headEl, () => currentKeymap().map, (id) => runCommand(id, commandCtx), (text, keep) => timeline.notice(text, keep));
 installKeymap(commandCtx, keys.map);
 createViewportToolbar(host, () => currentKeymap().map, (id) => runCommand(id, commandCtx), store);
-timeline.onKeyMenu = (x, y) => openKeyMenu(x, y, (id) => runCommand(id, commandCtx), (id) => {
+timeline.copyPose = (ids, what) => copyPoseOf(commandCtx, ids, what);
+timeline.onMenu = (x, y, items) => openKeyMenu(x, y, items, commandCtx, (id) => {
 	const chord = currentKeymap().map[id]?.[0];
 	return chord ? chordLabel(chord) : "";
 });
@@ -506720,4 +506595,4 @@ viewport.firstFrame.then(() => {
 });
 var isFlat = (doc) => doc.stage !== void 0;
 /** For out/renderer/studio: the registry, the app's own store, tabs and helpers, and its three.js. */
-export { parse, serialize, isSceneText, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange };
+export { parse, serialize, isSceneText, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel };

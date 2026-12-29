@@ -3,6 +3,7 @@
 // With the brush, the eraser or the fill in hand the left button draws on the drawing that is picked (or the front one, or a new one).
 import { app } from "./app.js";
 import { back, isFlat, matrixOf, poseOf, put, times, withAnchor, withDrawing } from "../../shared/flat.mjs";
+import { bare } from "../../shared/shake.mjs";
 import { celAt, FULL, INK, isInk, stroke, withArt, withItems } from "../../shared/curves2d.mjs";
 import { look, onPictures } from "./flat-pictures.js";
 import { paint, placesOf } from "./flat-paint.js";
@@ -95,7 +96,9 @@ function drawNow() {
 	paint(ctx, doc, store.time, base, { places, background: doc.stage.background, lost: { fill: C.lost, ink: C.ink, font: window.Look.font }, live, ghosts: ghostsOf(doc, store.time), held: dragged, quick: pushing !== 0 });
 	ctx.strokeStyle = C.edge; ctx.lineWidth = K; ctx.strokeRect(x - K / 2, y - K / 2, w + K, h + K);
 	if (tool().name !== "select") return;
-	const l = layerNow(), b = boxOf(l, base); if (!b) return;
+	const l = layerNow(), b = boxOf(l, base);
+	for (const id of app.chosenRows(doc, store.selection)) { const c = id !== l?.id && boxOf(doc.layers.find((x) => x.id === id) ?? null, base); if (!c) continue; ctx.strokeStyle = C.sel; ctx.lineWidth = K; ctx.beginPath(); c.corners.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...p)); ctx.closePath(); ctx.stroke(); } // the others that are selected too: only an edge
+	if (!b) return;
 	ctx.strokeStyle = C.sel; ctx.lineWidth = 1.5 * K; ctx.setLineDash(free(l) ? [] : [5 * K, 4 * K]); ctx.beginPath(); b.corners.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...p)); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
 	if (!free(l)) return;
 	ctx.beginPath(); ctx.moveTo(...b.top); ctx.lineTo(...b.knob); ctx.stroke();
@@ -151,9 +154,9 @@ function holdAt(p, alt) {
 }
 const round = (v, n = 2) => Number(v.toFixed(n)) + 0, six = (v) => Number(clamp(Math.abs(v), .001, 1000).toPrecision(6)) * (v < 0 ? -1 : 1);
 
-/** Gives `(p, shift)`, which makes the project as it is with the pointer at p, from the way it was when the drag began. */
+/** Gives `(p, shift)`, where a shake goes on top of what is dragged (`was` is what is seen, `under` what the keys say), which makes the project as it is with the pointer at p, from the way it was when the drag began. */
 function pull({ kind, l, b, s }, p0) {
-	const { store } = tab(), doc = store.doc, t = store.time, was = poseOf(doc, l.id, t), base = baseOf(), up = l.parent && places.get(l.parent.layer ?? l.parent);
+	const { store } = tab(), doc = store.doc, t = store.time, was = poseOf(doc, l.id, t), under = doc.shakes === undefined ? was : poseOf(bare(doc), l.id, t), base = baseOf(), up = l.parent && places.get(l.parent.layer ?? l.parent);
 	const inv = back(times(base, up || [1, 0, 0, 1, 0, 0])); if (!inv) return null;
 	const set = (d, id, v) => app.setValue(d, `${l.id}.${id}`, t, v), q0 = put(inv, p0);
 	const rec = (d) => app.recorded(doc, d, t);
@@ -161,7 +164,7 @@ function pull({ kind, l, b, s }, p0) {
 		const q = put(inv, p); let dx = q[0] - q0[0], dy = q[1] - q0[1];
 		if (shift) { if (Math.abs(p[0] - p0[0]) >= Math.abs(p[1] - p0[1])) dy = 0; else dx = 0; }
 		if (!up) { dx = Math.round(dx); dy = Math.round(dy); }
-		let d = doc; if (dx) d = set(d, "position.x", round(was.p[0] + dx)); if (dy) d = set(d, "position.y", round(was.p[1] + dy));
+		let d = doc; if (dx) d = set(d, "position.x", round(under.p[0] + dx)); if (dy) d = set(d, "position.y", round(under.p[1] + dy));
 		return rec(d);
 	};
 	const angle = (q) => Math.atan2(q[1] - was.p[1], q[0] - was.p[0]) * 180 / Math.PI;
@@ -169,7 +172,7 @@ function pull({ kind, l, b, s }, p0) {
 		let last = angle(q0), all = 0;
 		return (p, shift) => {
 			const now = angle(put(inv, p)); let by = now - last; by -= 360 * Math.round(by / 360); last = now; all += by;
-			return rec(set(doc, "rotation", shift ? Math.round((was.turn + all) / 15) * 15 : round(was.turn + all, 1)));
+			return rec(set(doc, "rotation", shift ? Math.round((under.turn + all) / 15) * 15 : round(under.turn + all, 1)));
 		};
 	}
 	if (kind === "anchor") {
@@ -316,17 +319,18 @@ div.addEventListener("pointerdown", (e) => {
 		const s = startInk(e, p0); if (!s) return;
 		move = s.move; end = finish = s.end;
 	} else if (e.button === 0) {
-		const hold = holdAt(p0, e.altKey), top = hold && hold.kind !== "move" ? null : topAt(p0); let use = hold, on = false, go = null, gesture = null, stopped = false;
+		const hold = holdAt(p0, e.altKey), top = hold && hold.kind !== "move" ? null : topAt(p0); const add = e.ctrlKey || e.shiftKey; let use = hold, on = false, go = null, gesture = null, stopped = false;
 		// a press on the picked picture may be the start of a drag, also where another lies over it; without a drag it picks what is on top
-		if (!hold) { pick(top?.id ?? null); if (top) use = { kind: "move", l: top }; }
+		if (!hold) { if (!add) pick(top?.id ?? null); if (top) use = { kind: "move", l: top }; }
 		move = (m) => {
 			if (!use || stopped) return;
 			const p = at(m); if (!on && near(p, p0, 3 * K)) return;
-			if (!on) { on = true; go = pull(use, p0); if (!go) { stopped = true; return; } dragged = use.l.id; gesture = app.snapshotGesture(store, `${LABEL[use.kind]} ${use.l.name}`); }
+			if (!on) { on = true; if (add && !hold) pick(use.l.id); go = pull(use, p0); if (!go) { stopped = true; return; } dragged = use.l.id; gesture = app.snapshotGesture(store, `${LABEL[use.kind]} ${use.l.name}`); }
 			if (!gesture.alive()) { stopped = true; return; }
 			gesture.apply(go(p, m.shiftKey));
 		};
-		end = () => { if (!on && hold?.kind === "move") pick(top?.id ?? hold.l.id); };
+		// Ctrl or Shift and a click: this layer too, or no longer
+		end = () => { if (on) return; if (add) { if (!hold || hold.kind === "move") { const id = top?.id ?? hold?.l.id; if (id) app.toggleRow(store, id); } } else if (hold?.kind === "move") pick(top?.id ?? hold.l.id); };
 	} else return;
 	const id = e.pointerId;
 	try { div.setPointerCapture(id); } catch { /* a press the test made */ }
@@ -340,6 +344,9 @@ div.addEventListener("pointermove", (e) => { if (!pushed) cursor(e); });
 for (const n of ["click", "dblclick", "mousedown", "contextmenu"]) div.addEventListener(n, (e) => { e.stopPropagation(); if (n === "contextmenu") e.preventDefault(); });
 div.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); if (!pushed && e.deltaY) { onTheMove(); setZoom((views.get(tab().store)?.wish ?? baseOf()[0]) * Math.exp(-clamp(e.deltaY, -400, 400) / 500), at(e)); if (!ring.hidden) ringAt(e); } }, { passive: false });
 
+/** A tab's zoom and place on the stage, for opening where the owner left off (session.js): null = the whole stage. */
+export const viewOf = (store) => views.get(store) ?? null;
+export const putView = (store, v) => { views.set(store, { ...v, wish: clamp(v.wish, LEAST, MOST), zoom: evenly(store.doc, clamp(v.wish, LEAST, MOST)) }); if (tab().store === store) { listZoom(); draw(); } };
 /** For the tests: where a point of the stage lies on the page, and what the canvas holds. */
 export const stageAt = (x, y) => { const p = put(baseOf(), [x, y]), r = canvas.getBoundingClientRect(); return [r.left + p[0] / K, r.top + p[1] / K]; };
 export const holdsAt = () => { const b = boxOf(layerNow()), r = canvas.getBoundingClientRect(), on = (p) => [r.left + p[0] / K, r.top + p[1] / K]; return b && { knob: on(b.knob), anchor: on(b.anchor), holds: b.holds.map((s) => ({ x: s.x, y: s.y, at: on(s.at) })) }; };

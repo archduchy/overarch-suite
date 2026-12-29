@@ -2,10 +2,11 @@
 // as they do in a scene; in a file its kind is "draw". `layerKinds.flat` is what the bundles ask about the file, `picture` is its layer kind.
 // `drawing` is the other one: what its frames hold is in curves2d.mjs.
 // The file's schema is only as high as what is in it needs: 1 = picture layers, 2 = drawing layers too, 3 = pixel mode (pixel.mjs) or a
-// series of pictures as frames (0.6.2). A newer one is refused with a plain sentence.
+// series of pictures as frames (0.6.2), 4 = something in it is shaken (shake.mjs). A newer one is refused with a plain sentence.
 import { PICTURE } from "./pictures.mjs";
 import { assetsIn, celsOut, countPictures, INK, isInk, onFrame, parseCels, weight } from "./curves2d.mjs";
 import { coloursUsed, isPixel, PIXEL, STARTER } from "./pixel.mjs";
+import { FLAT_SCHEMA, offsetAt } from "./shake.mjs";
 
 export const MOST = { layers: 300, name: 200, side: 8192 };
 const isId = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x), isColor = (x) => typeof x === "string" && /^#[0-9a-f]{6}$/.test(x);
@@ -20,8 +21,8 @@ const NEWER = "it was made by a newer Armature. Open it there, or update this on
 export const flat = {
 	/** Before anything else is read. */
 	version(j, fail) {
-		if (Number.isSafeInteger(j.schema) && j.schema > 3) fail(NEWER);
-		if (![1, 2, 3].includes(j.schema)) fail(`unsupported schema ${JSON.stringify(j.schema) ?? "(none)"} (this app reads 2D projects of schemas 1 to 3)`);
+		if (Number.isSafeInteger(j.schema) && j.schema > FLAT_SCHEMA) fail(NEWER);
+		if (![1, 2, 3, FLAT_SCHEMA].includes(j.schema)) fail(`unsupported schema ${JSON.stringify(j.schema) ?? "(none)"} (this app reads 2D projects of schemas 1 to ${FLAT_SCHEMA})`);
 	},
 	stage(x, fail) {
 		if (typeof x !== "object" || x === null || Array.isArray(x)) fail("stage is missing or not an object");
@@ -34,7 +35,7 @@ export const flat = {
 		return newStage(x.width, x.height, x.background, x.pixel ? [...c] : null);
 	},
 	stageOut: (s) => ({ width: s.width, height: s.height, background: s.background, pixel: s.pixel, ...s.pixel ? { colors: s.colors } : {} }),
-	schema: (doc) => isPixel(doc) || doc.layers.some((l) => isInk(l) && assetsIn(l).length) ? 3 : doc.layers.some(isInk) ? 2 : 1,
+	schema: (doc) => doc.shakes !== undefined ? FLAT_SCHEMA : isPixel(doc) || doc.layers.some((l) => isInk(l) && assetsIn(l).length) ? 3 : doc.layers.some(isInk) ? 2 : 1,
 	/** Before the layers are read: how many there are. */
 	most(list, fail) { if (Array.isArray(list) && list.length > MOST.layers) fail(`a 2D project holds ${MOST.layers} layers at most`); return list; },
 	/** Pictures and drawings belong in a 2D project, and nothing else does. */
@@ -62,7 +63,8 @@ export const put = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] *
 export function back(m) { const k = m[0] * m[3] - m[1] * m[2]; return Math.abs(k) > 1e-12 && m.every(Number.isFinite) ? [m[3] / k, -m[1] / k, -m[2] / k, m[0] / k, (m[2] * m[5] - m[3] * m[4]) / k, (m[1] * m[4] - m[0] * m[5]) / k] : null; }
 let app = null;
 const START = { "position.x": 0, "position.y": 0, rotation: 0, "scale.x": 1, "scale.y": 1, opacity: 100, "anchor.x": 0, "anchor.y": 0 };
-export const valueOf = (doc, id, prop, t) => { const p = `${id}.${prop}`; return p in doc.statics || doc.tracks[p]?.length ? app.valueAt(doc, p, t) : START[prop]; };
+/** As it is seen, with a shake. */
+export const valueOf = (doc, id, prop, t) => { const p = `${id}.${prop}`, v = p in doc.statics || doc.tracks[p]?.length ? app.valueAt(doc, p, t) : START[prop]; return doc.shakes === undefined ? v : v + offsetAt(doc, p, t); };
 /** Everything about where a picture is at t, in the one it hangs from. */
 export const poseOf = (doc, id, t) => ({ p: [valueOf(doc, id, "position.x", t), valueOf(doc, id, "position.y", t)], turn: valueOf(doc, id, "rotation", t), s: [valueOf(doc, id, "scale.x", t), valueOf(doc, id, "scale.y", t)], a: [valueOf(doc, id, "anchor.x", t), valueOf(doc, id, "anchor.y", t)] });
 /** Turned and sized round its Anchor Point, which lies at Position. The middle of the picture is 0, 0. */
@@ -131,18 +133,25 @@ const flatKind = (l) => isInk(l) ? drawing : picture;
 const layersOf = (doc, layers) => ({ ...doc, layers });
 /** The middle, moved by half a pixel at most so that the picture's edge lies between two pixels: otherwise it would be drawn soft. */
 const middle = (side, size) => tidy(Math.round((side - size) / 2) + size / 2);
+/** The values a picture or a drawing starts with on this stage; Reset puts them back. */
+export function startOf(doc, l) {
+	const { width, height } = doc.stage, set = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${l.id}.${k}`, v]));
+	if (l.kind === "drawing") { const x = Math.round(width / 2), y = Math.round(height / 2); return { ...drawing.defaults(l), ...set({ "position.x": x, "position.y": y, "anchor.x": x, "anchor.y": y }) }; }
+	const s = isPixel(doc) ? 1 : Math.min(1, width / l.w, height / l.h), size = s < 1 ? Number(s.toPrecision(4)) : 1;
+	return { ...picture.defaults(l), ...set({ "position.x": middle(width, l.w * size), "position.y": middle(height, l.h * size), "scale.x": size, "scale.y": size }) };
+}
 /** A picture on top, in the middle of the stage, made smaller when it would not fit (in pixel mode it keeps its pixels): { doc, id }. */
 export function withPicture(doc, { name, asset, w, h }, nextNumber) {
-	const id = `p${nextNumber(doc, "p")}`, { width, height } = doc.stage, s = isPixel(doc) ? 1 : Math.min(1, width / w, height / h), size = s < 1 ? Number(s.toPrecision(4)) : 1;
+	const id = `p${nextNumber(doc, "p")}`;
 	const l = { id, kind: "picture", name: (name.trim() || "Picture").slice(0, MOST.name), parent: null, asset, w, h, visible: true, locked: false };
-	return { doc: { ...doc, layers: [l, ...doc.layers], statics: { ...doc.statics, ...picture.defaults(l), [`${id}.position.x`]: middle(width, w * size), [`${id}.position.y`]: middle(height, h * size), [`${id}.scale.x`]: size, [`${id}.scale.y`]: size } }, id };
+	return { doc: { ...doc, layers: [l, ...doc.layers], statics: { ...doc.statics, ...startOf(doc, l) } }, id };
 }
 /** An empty drawing on top, with one frame from the start on. It turns about the middle of the stage: { doc, id }, or a sentence. */
 export function withDrawing(doc, nextNumber, name = "") {
 	if (doc.layers.length >= MOST.layers) return `A 2D project holds ${MOST.layers} layers at most.`;
-	const n = nextNumber(doc, "d"), id = `d${n}`, { width, height } = doc.stage, mid = { x: Math.round(width / 2), y: Math.round(height / 2) };
-	const l = { id, kind: "drawing", name: (name.trim() || `Drawing ${n}`).slice(0, MOST.name), parent: null, cels: [{ t: 0, art: [] }], visible: true, locked: false }, at = Object.fromEntries(["position", "anchor"].flatMap((p) => XY.map((c) => [`${id}.${p}.${c}`, mid[c]])));
-	return { doc: { ...doc, layers: [l, ...doc.layers], statics: { ...doc.statics, ...drawing.defaults(l), ...at } }, id };
+	const n = nextNumber(doc, "d"), id = `d${n}`;
+	const l = { id, kind: "drawing", name: (name.trim() || `Drawing ${n}`).slice(0, MOST.name), parent: null, cels: [{ t: 0, art: [] }], visible: true, locked: false };
+	return { doc: { ...doc, layers: [l, ...doc.layers], statics: { ...doc.statics, ...startOf(doc, l) } }, id };
 }
 /** The layer put before the one that is now at `to` (0 = on top, the number of layers = at the bottom). */
 export function movedTo(doc, id, to) {
@@ -197,7 +206,7 @@ export function withAnchor(doc, id, t, a, set) {
 	XY.forEach((c, i) => {
 		d = set(d, `${id}.anchor.${c}`, t, tidy(a[i]));
 		const p = `${id}.position.${c}`, keys = doc.tracks[p];
-		d = keys?.length ? { ...d, tracks: { ...d.tracks, [p]: keys.map((k) => ({ ...k, v: tidy(k.v + by[i]) })) } } : { ...d, statics: { ...d.statics, [p]: tidy(now.p[i] + by[i]) } };
+		d = keys?.length ? { ...d, tracks: { ...d.tracks, [p]: keys.map((k) => ({ ...k, v: tidy(k.v + by[i]) })) } } : { ...d, statics: { ...d.statics, [p]: tidy(app.valueAt(doc, p, t) + by[i]) } };
 	});
 	return d;
 }

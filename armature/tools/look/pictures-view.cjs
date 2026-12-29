@@ -1,0 +1,11 @@
+// Pictures of hiding a part and of the path (items 17 and 20). Not a test. R6T_THEME=light or dark. Run it through locked.sh.
+module.exports = async (h) => {
+	const L = require("../tests/lib-view.cjs")(h), M = require("../tests/lib-models.cjs"), { fs, path } = h, { attempt, fresh, select, eye, K, B, wait } = L;
+	await h.js(`Look.theme(${JSON.stringify(process.env.R6T_THEME ?? "dark")})`); await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.nap(900);
+	const shot = async (n) => { await h.nap(520); fs.writeFileSync(path.join(process.env.R6T_OUT, n + ".png"), Buffer.from((await h.send("Page.captureScreenshot", { format: "png" })).data, "base64")); }, step = (n, fn) => attempt(n, async () => { await fn(); h.check(n, true); }), trail = (v) => h.js(`(async()=>{(await import("./studio/path.js")).showPath(${v})})()`);
+	const kick = { "RightShoulder.rotation.pitch": [K(0, 0, B), K(.5, 120, B), K(1, 20, B)], "RightShoulder.rotation.roll": [K(0, 0, B), K(.7, 50, B)], "Root.rotation.yaw": [K(0, 0, B), K(1, 40, B)] };
+	await step("path", async () => { await trail(true); await fresh(kick, { fps: 30, length: 1, workArea: [0, 1] }); await select("RightShoulder"); await h.store("s.setTime(.4)"); await wait(); await shot("1-path-of-a-hand"); });
+	await step("hidden", async () => { await select("LeftShoulder"); await h.key("h"); await shot("2-one-part-hidden"); await select("Neck"); await h.key("h"); await select("RightShoulder"); await shot("3-two-hidden-with-path"); });
+	await step("look", async () => { await h.key("Alt+h"); await h.key("f"); await shot("4-looked-at-the-arm"); await h.js('(async()=>{const {app}=await import("./studio/app.js");app.runCommand("onionSettings",app.commandCtx)})()'); await h.nap(200); await shot("6-onion-skin-window"); await h.key("Escape"); });
+	await step("model", async () => { await L.newScene("Arm"); await L.bring(L.file("Arm.glb", M.chain({ n: 3, len: 1.5, side: .2 }))); await h.store(`s.apply(d=>({...d,tracks:{"m1_b1.rotation.x":${JSON.stringify([K(0, 0, B), K(1, 70, B)])},"m1_b1.rotation.z":${JSON.stringify([K(0, 0, B), K(.5, 60, B), K(1, 0, B)])}}}),"k")`); await select("m1_b2"); await h.key("f"); await h.nap(100); await wait(); await shot("5-path-of-a-bone"); await trail(false); });
+};

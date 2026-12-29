@@ -1,5 +1,5 @@
 """python tools/check.py : both bundles parse, and no fix gave a top-level name that the bundle already had (the later one would silently win).
-Also: every hook for the files beside the bundles is still there (tools/hooks.txt; `check.py --hooks` writes that list anew after a wanted change),
+Also: every hook for the files beside the bundles is still there (tools/hooks.txt; `check.py --hooks` writes that list anew after a wanted change) and reached,
 the page loads out/renderer/studio, the logo files in app/ are the approved ones, every file beside the bundles parses, the suite's kit is
 the copied one byte for byte, and app.css has every colour in both themes and every variable the scripts ask for."""
 import hashlib, re, subprocess, shutil, sys, tempfile, os
@@ -14,9 +14,12 @@ with tempfile.TemporaryDirectory() as tmp:
 		was = names(os.path.join(root, "app-original", rel)); now = names(p)
 		clash = [n for n, c in now.items() if c > max(1, was[n])]
 		if clash: bad = 1; print("NAME USED TWICE", rel, clash)
+# a function with a `hooks` of its own (createTimeline has one) can't reach the files beside the bundle by that name: it would silently do nothing
+for part in re.split(r"(?m)^(?=(?:async )?(?:function\*?|var|let|const|class) )", open(os.path.join(root, "app/out/renderer/assets/index-BarETlm1.js"), encoding="utf8").read()):
+	if "hooks.beside" in part and re.search(r"(?m)^\s+(?:const|let|var) hooks\b|^(?:async )?function[^\n]*\([^)\n]*\bhooks\b", part): bad = 1; print("HOOKS HIDDEN BY A LOCAL NAME", part.split("\n", 1)[0][:120])
 hooks = []
 for side, rel in (("page", "out/renderer/assets/index-BarETlm1.js"), ("main", "out/main/index.js")):
-	hooks += [side + " " + l.strip()[:200] for l in open(os.path.join(root, "app", rel), encoding="utf8") if re.search(r"\b(ownKind|ownOf|layerKinds|nullLike|beside)\b", l) and not l.strip().startswith(("*", "/"))]
+	hooks += [side + " " + l.strip()[:200] for l in open(os.path.join(root, "app", rel), encoding="utf8") if re.search(r"\b(ownKind|ownOf|layerKinds|nullLike|beside|shownAt|setShown|fieldLook)\b", l) and not l.strip().startswith(("*", "/"))]
 listed = os.path.join(root, "tools", "hooks.txt")
 if "--hooks" in sys.argv: open(listed, "w", encoding="utf8", newline="\n").write("\n".join(hooks) + "\n"); print(len(hooks), "hook lines listed")
 gone = Counter(open(listed, encoding="utf8").read().splitlines()) - Counter(hooks)

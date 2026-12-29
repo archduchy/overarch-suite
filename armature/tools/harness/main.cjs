@@ -165,4 +165,6 @@ app.on("browser-window-created", (_e, made) => {
 		});
 	}
 });
+// a test that wants something to be there before the app starts (files, words of the command line): module.exports.before
+require(process.env.R6T_SCRIPT).before?.({ OUT, dir: process.env.R6ANIM_DIR, fs, path });
 require(path.join(process.env.R6T_APP, "out/main/index.js"));
