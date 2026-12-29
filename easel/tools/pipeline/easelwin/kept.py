@@ -13,7 +13,7 @@ import threading
 
 FILE = "page.json"
 KEPT = re.compile(r"view|zoom|filter|char|anim|auto|note|reduce"           # pixelhub
-                  r"|sort|compact|sound|flash|cards|scene|refs|rvlast|rvbg"  # pixelextra, pixelreview
+                  r"|sort|compact|sound|flash|cards|scene|refs|rvlast|rvbg|rvlines"  # pixelextra, pixelreview
                   r"|sent:[^\x00-\x1f\x7f]{1,200}")                         # "sent" ticks: sent:<request file>:<number>-<title>
 NAMES = 5000
 LONGEST = 2_000_000  # characters of one value

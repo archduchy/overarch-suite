@@ -10,6 +10,7 @@ The page runs in Chrome without a window (never on screen, no focus), the server
 Every group works on a temp folder that is deleted at the end; nothing of the real project is read or written.
 Exit 0 when all pass. The clipboard is not touched: copying is replaced and recorded.
 """
+import base64
 import json
 import os
 import shutil
@@ -169,6 +170,7 @@ def run(group, js, port, shots=None):
     calls = []
     hub.copy_files = lambda ps: calls.append(["files", [Path(p).name for p in ps]])
     hub.copy_text = lambda t: calls.append(["text", t])
+    hub.copy_picture = lambda im: calls.append(["picture", im.width, im.height, base64.b64encode(im.convert("RGBA").tobytes()).decode()])
     hub.webbrowser = type("W", (), {"open": staticmethod(lambda u: calls.append(["open", u]))})
     import pixelextra
     pixelextra.subprocess = type("S", (), {"Popen": staticmethod(lambda c: calls.append(["run", c]))})
@@ -254,6 +256,10 @@ def main():
         import pixelmore_tests_js
         print("RESULT " + json.dumps(pixelmore_tests_js.server(make_project)))
         return 0
+    if a[:2] == ["--one", "undo"]:
+        import pixelmore_tests_js
+        print("RESULT " + json.dumps(pixelmore_tests_js.undoing(make_project, HERE.parent / "checkcut.py")))
+        return 0
     if a[:2] == ["--one", "drops"]:
         import pixelmore_tests_js
         print("RESULT " + json.dumps(pixelmore_tests_js.drops(make_project, HERE.parent / "checkcut.py")))
@@ -269,11 +275,11 @@ def main():
             make_project(root, *a[3:4])
         elif a[3:4] == ["all"]:
             hub.CHARACTERS, hub.CHARACTER = [("Second one", ["second-*"])], "First one"
-        hub.copy_files = hub.copy_text = lambda x: None
+        hub.copy_files = hub.copy_text = hub.copy_picture = lambda x: None
         srv = hub.Server(("127.0.0.1", int(a[1])), hub.Handler)
         srv.ctx = {"root": root, "ignore": [], "app": True}
         srv.serve_forever()
-    names, t0, bad, n = a or [*GROUPS, "server", "drops"], time.time(), 0, 0
+    names, t0, bad, n = a or [*GROUPS, "server", "drops", "undo"], time.time(), 0, 0
     todo, live, port = list(names), {}, 9450
     while todo or live:
         while todo and len(live) < 3:                # three at a time: the PC is busy with other work

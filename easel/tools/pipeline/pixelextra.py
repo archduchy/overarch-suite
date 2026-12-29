@@ -191,7 +191,7 @@ def drop(root, hub, b):
         ok, stamp = not bad or b.get("force") is True, time.strftime("%Y%m%d-%H%M%S")
         with pm.LOCK(root):
             to = src if ok else src / "rejected"
-            away = src / "replaced" if ok else to
+            away, moved = src / "replaced" if ok else to, []
             to.mkdir(exist_ok=True)
             for old in _same_stem(to, name):
                 away.mkdir(exist_ok=True)
@@ -200,16 +200,41 @@ def drop(root, hub, b):
                     k += 1
                     q = away / f"{old.stem}-{stamp}-{k}{old.suffix}"
                 os.replace(old, q)
+                moved.append((old, q))
             os.replace(tmp, to / name)
             os.utime(to / name)
             d = pm.load(root)
             e = {"t": pm.now(), "card": r["id"].replace(":", " "), "name": name, "ok": ok, "text": "; ".join(bad + note)[:300], "forced": bool(ok and bad),
-                 "v": hub._tag((to / name).stat())}
+                 "v": hub._tag((to / name).stat()), **({"pasted": True} if b.get("pasted") is True else {})}
+            was = d["drops"]
             d["drops"] = [x for x in d["drops"] if x["name"] != name][-39:] + [e]
             pm.save(root, d)
+            pm.remember(root, {"what": f"{name} is out of source/{'' if ok else 'rejected/'} again and kept in source/replaced/" + (", the older one is back" if moved else ""),
+                               "drop": {"file": to / name, "v": e["v"], "moved": moved, "was": was, "now": d["drops"]}})
         return {"filed": ok, "bad": bad, "note": note, "name": name, "more": pm.public(root, d)}
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def drop_undo(root, hub, d, s):
+    """Take a dropped or pasted picture back: it goes to source/replaced/, nothing is deleted, and what it pushed away returns."""
+    f = s["file"]
+    if not f.is_file() or hub._tag(f.stat()) != s["v"] or any(not q.is_file() or (old != f and old.exists()) for old, q in s["moved"]):
+        raise ValueError(f"{f.name} was changed since, so nothing was taken back.")
+    away = Path(root) / "source" / "replaced"
+    away.mkdir(exist_ok=True)
+    stamp, k = time.strftime("%Y%m%d-%H%M%S"), 1
+    q = away / f"{f.stem}-{stamp}{f.suffix}"
+    while q.exists():
+        k += 1
+        q = away / f"{f.stem}-{stamp}-{k}{f.suffix}"
+    os.replace(f, q)
+    for old, at in s["moved"]:
+        os.replace(at, old)
+    if d["drops"] == s["now"]:
+        d["drops"] = s["was"]
+    else:
+        d["drops"] = [x for x in d["drops"] if x["name"] != f.name] + [x for x in s["was"] if x["name"] == f.name]
 
 
 def cards(root, hub, anims, files):
@@ -274,6 +299,20 @@ def copy_files(root, hub, b):
     p = _file(hub, b.get("id"))
     hub.copy_files([p])
     return {"name": p.name}
+
+
+def copy_frame(root, hub, b):
+    """One frame on the clipboard as a picture, from the export itself (a canvas would round half-clear pixels)."""
+    p = _file(hub, b.get("id"))
+    if b.get("v") != hub._tag(p.stat()):
+        raise ValueError("this animation was just built again: try once more")
+    _, fr = _art(root, hub, b.get("id"))
+    im, k = fr[pm._int(b.get("f"), 0, len(fr) - 1)][0], pm._int(b.get("zoom"), 1, 64)
+    if im.width * im.height * k * k > 60_000_000:
+        raise ValueError("too large to copy: zoom out first")
+    im = _zoom(im, k)
+    hub.copy_picture(im)
+    return {"w": im.width, "h": im.height}
 
 
 def copy_text(root, hub, b):
@@ -551,7 +590,7 @@ def flash(root, hub, b):
 
 
 CHANGES = {"sent": sent, "chain.set": chain_set, "chain.del": chain_del, "chars": chars}
-ASKS = {"copy-file": copy_files, "copy-text": copy_text, "show": show, "gemini": gemini, "share": share, "clip": clip, "sheet": sheet, "final": final,
+ASKS = {"copy-file": copy_files, "copy-text": copy_text, "copy-frame": copy_frame, "show": show, "gemini": gemini, "share": share, "clip": clip, "sheet": sheet, "final": final,
         "history": history, "storage": storage, "backup-list": backup_list, "backup-files": backup_files, "backup-get": backup_get, "clips": clips, "flash": flash, "drop": drop}
 
 CSS = r'''
@@ -632,10 +671,10 @@ function cardMenu(btn,a){const k=akey(a),pin=MORE.s.pins.includes(k),away=MORE.s
   {k:'copy',label:'Copy the file'},{k:'show',label:'Show in folder'},{k:'share',label:'Save a copy to share\u2026'},{k:'sheet',label:'Save a sprite sheet'},...(v?[{k:'clip',label:`Save before / after (${v.key})`}]:[])],x=>cardDo(x,a))}
 const linkOf=a=>(a.links.find(l=>/\.webp$/i.test(l.name))||a.links.find(l=>/\.gif$/i.test(l.name))||a.links[0]||{}).id;
 const saved=r=>r&&toast('Saved',`${r.folder}/${r.file} \u00b7 ${kb(r.bytes)}`,'ok');
-async function cardDo(x,a){const k=akey(a);if(x==='pin'||x==='away'){const kind=x==='pin'?'pins':'archive',on=!MORE.s[kind].includes(k);if(await tryDo(()=>moreApi('flag',{kind,anim:k,on}),'Not saved'))morph(()=>render(last))}
+async function cardDo(x,a,v){const k=akey(a),L=v&&(v.links||[]).length?v:a;if(x==='pin'||x==='away'){const kind=x==='pin'?'pins':'archive',on=!MORE.s[kind].includes(k);if(await tryDo(()=>moreApi('flag',{kind,anim:k,on}),'Not saved'))morph(()=>render(last))}
  else if(x==='pick'){XS.picks=XS.picks.includes(k)?XS.picks.filter(y=>y!==k):XS.picks.concat(k).slice(-12);paintPicks();MORE.paint()}
- else if(x==='copy'){const r=await tryDo(()=>api('/api/more/copy-file',{id:linkOf(a)}),'Not copied');if(r)toast('File on the clipboard',[`${r.name}. Paste it into a chat or a folder.`],'ok')}
- else if(x==='show')tryDo(()=>api('/api/more/show',{id:linkOf(a)}),'Not opened');
+ else if(x==='copy'){const r=await tryDo(()=>api('/api/more/copy-file',{id:linkOf(L)}),'Not copied');if(r)toast('File on the clipboard',[`${r.name}. Paste it into a chat or a folder.`],'ok')}
+ else if(x==='show')tryDo(()=>api('/api/more/show',{id:linkOf(L)}),'Not opened');
  else if(x==='sheet')saved(await tryDo(()=>api('/api/more/sheet',{id:a.id}),'Not saved'));
  else if(x==='clip')saved(await tryDo(()=>api('/api/more/clip',{id:a.id,old:a.versions[0].id,zoom:1}),'Not saved'));
  else if(x==='share')shareAsk(a)}
@@ -712,6 +751,7 @@ MORE.req=(el,r,box)=>{el._r=r;const was=MORE.s.sent[r.id];if(was)box.checked=tru
 function paintReq(el){const r=el._r;if(!r)return;const x=xreq(r),s=MORE.s.sent[r.id],D=r.results.map(q=>(MORE.s.drops||{})[q.name]),sig=JSON.stringify([x,s,counts(r).all,D]);if(el.dataset.x===sig)return;el.dataset.x=sig;const row=el.querySelector('.xrow'),t=x.tries||[],cn=chatName(r),tg=el.querySelector('.tags');
  el.querySelectorAll('.xp').forEach(e=>e.remove());const done=r.id.startsWith('fix-requests:')?r.done:counts(r).all;
  if(!done&&handed(r))tg.prepend(h('span',{class:'tag ok xp',title:'Filed in source/ after the check. A build session looks at the drawing itself.'},'dropped in, to be looked at'));
+ if(D.some((d,i)=>d&&d.pasted&&dropOf(r,r.results[i])))tg.prepend(h('span',{class:'tag warn xp',title:'It came from the clipboard as a picture. Its pixels may differ from the saved file: drop the file for exact work.'},'pasted, not exact'));
  if(x.prio&&!done)tg.prepend(h('span',{class:'tag xp'+(prioOf(r)===0?' bad':'')},x.prio));
  if(s&&s.h&&s.h!==hashOf(r)&&!done)tg.prepend(h('span',{class:'tag warn xp',title:'Marked as sent '+ampm(s.t)+'. The text or the images are different now.'},'changed since you sent it'));
  row.replaceChildren(...[cn?h('button',{class:'mbtn',title:cn,onclick:()=>copyText(cn,'Chat title on the clipboard')},'Copy chat title'):null,x.retry&&t.length&&!done?h('button',{class:'mbtn',title:x.retry,onclick:()=>copyText(x.retry,'Retry message on the clipboard')},'Copy retry message'):null,
@@ -727,20 +767,28 @@ document.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)dropMark(null)});
 document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();const c=reqAt(e);dropMark(null);if(MODALS.length||!MORE.s||!MORE.s.check)return;
  if(!c)return toast('Drop Gemini\'s pictures on the card they were made for.');dropAsk(c._r,[...e.dataTransfer.files])});
+/* Ctrl+V: the picture on the clipboard, onto the card under the pointer (or the one with the focus), the same way as a dropped file.
+   A copied file is that file. A copied picture has been through another program and has no name of its own ("image.png"): it is marked. */
+document.addEventListener('paste',e=>{const t=e.target,fs=[...(e.clipboardData&&e.clipboardData.files||[])];if(!fs.length||t&&t.matches&&t.matches('textarea,input')||MODALS.length||$('#pickmenu,#charmenu')||!MORE.s)return;e.preventDefault();
+ const c=RW.on?null:document.querySelector('.view.on .card.req:hover')||document.activeElement&&document.activeElement.closest('.card.req');
+ if(!c)return toast('No request card under the pointer.',['Put the pointer on the card the picture was made for, then press Ctrl+V.'],'error');
+ if(!MORE.s.check)return toast('This project has no check for drawings.',['So no picture can be put on a request here.'],'error');
+ if(fs.length>1)return toast(`${fs.length} pictures were copied.`,['Copy one picture, then press Ctrl+V on its card.'],'error');
+ dropAsk(c._r,fs,fs[0].name==='image.png')});
 const b64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(Error('the file could not be read'));r.readAsDataURL(f)});
-function dropAsk(r,files){const pics=files.filter(f=>/^image\/(png|webp|jpeg)$/.test(f.type)),names=r.results.map(x=>x.name).filter(n=>/\.(png|webp|jpe?g)$/i.test(n));
+function dropAsk(r,files,pasted){const pics=files.filter(f=>/^image\/(png|webp|jpeg)$/.test(f.type)),names=r.results.map(x=>x.name).filter(n=>/\.(png|webp|jpe?g)$/i.test(n));
  if(!names.length)return toast('This request does not ask for pictures.','','error');
- if(!pics.length)return toast('Only PNG, WebP and JPG files can be dropped here.','','error');
+ if(!pics.length)return toast('Only PNG, WebP and JPG files can go on a card.','','error');
  const stem=n=>n.replace(/\.[^.]+$/,'').toLowerCase(),left=names.filter(n=>{const x=r.results.find(q=>q.name===n);return x.state!=='saved'&&!dropOf(r,x)}),pool=left.length?left:names.slice();
- const rows=pics.map(f=>({f,name:names.find(n=>stem(n)===stem(f.name))||''}));for(const w of rows)if(!w.name)w.name=pool.find(n=>!rows.some(q=>q.name===n))||'';
+ const rows=pics.map(f=>({f,name:!pasted&&names.find(n=>stem(n)===stem(f.name))||''}));for(const w of rows)if(!w.name)w.name=pool.find(n=>!rows.some(q=>q.name===n))||'';
  const url=rows.map(w=>URL.createObjectURL(w.f)),say=h('p',{class:'mute'}),btn=h('button',{class:'pbtn pri'},'Check and file');let busy=false;
  rows.forEach((w,i)=>{w.sel=h('select',{class:'oain','aria-label':'Which drawing is '+w.f.name},...names.map(n=>h('option',{value:n},n)),h('option',{value:''},'leave out'));w.sel.value=w.name;w.sel.onchange=()=>{w.name=w.sel.value;look()};w.out=h('div',{class:'xsay'});
-  w.el=h('div',{class:'xdrow'},h('img',{src:url[i],alt:w.f.name}),h('div',{},h('small',{title:w.f.name},w.f.name),w.sel,w.out))});
+  w.el=h('div',{class:'xdrow'},h('img',{src:url[i],alt:w.f.name}),h('div',{},h('small',{title:w.f.name},pasted?'Picture from the clipboard':w.f.name),w.sel,w.out))});
  const look=()=>{const go=rows.filter(w=>w.name&&!w.done),twice=go.find(w=>rows.some(q=>q!==w&&q.name===w.name));btn.disabled=busy||!go.length||!!twice;
-  say.textContent=twice?`Two pictures are set to ${twice.name}.`:go.some(w=>r.results.some(x=>x.name===w.name&&/saved|redo/.test(x.state)))?'A drawing with that name is there already: it is kept in source/replaced/.':'The check measures shape, background and copies. The pose is looked at later by a build session.'};
+  say.textContent=twice?`Two pictures are set to ${twice.name}.`:go.some(w=>r.results.some(x=>x.name===w.name&&/saved|redo/.test(x.state)))?'A drawing with that name is there already: it is kept in source/replaced/.':'The check measures shape, background and copies. The pose is looked at later by a build session.';if(pasted)say.append(' ',h('b',{},'Pasted, not exact:'),' another program may have changed its pixels. For exact pixels save it as a file and drop that.')};
  const done=()=>{if(!btn.isConnected)say.textContent=rows.some(w=>w.held)?'Not saved yet: send it back (then the card shows why), or file it all the same.':'Done.'};
  const send=async(w,how)=>{const force=how==='force';w.sel.disabled=true;w.out.className='xsay';w.out.textContent='Checking\u2026';
-  try{const j=await api('/api/more/drop',{id:r.id,name:w.name,data:await b64(w.f),force,reject:how==='reject'});if(j.more){MORE.s=j.more;last.more=j.more}w.done=true;w.held=!!j.held;w.out.className='xsay '+(j.filed?'ok':'bad');
+  try{const j=await api('/api/more/drop',{id:r.id,name:w.name,data:await b64(w.f),force,reject:how==='reject',pasted:!!pasted});if(j.more){MORE.s=j.more;last.more=j.more}w.done=true;w.held=!!j.held;w.out.className='xsay '+(j.filed?'ok':'bad');
    w.out.replaceChildren(h('b',{},j.filed?'Filed in source/':j.held?'Not saved':'Sent back, kept in source/rejected/'),[...(j.filed&&force?[]:j.bad),...j.note].length?': '+[...(j.filed&&force?[]:j.bad),...j.note].join('; '):'');
    if(j.held)w.out.append(h('div',{class:'xrow',style:'margin-top:8px'},...[['reject','Send it back'],['force','File it anyway']].map(([k,t])=>h('button',{class:'mbtn',onclick:()=>send(w,k).then(()=>{done();return refresh(true)})},t))))}
   catch(e){w.sel.disabled=false;w.out.className='xsay bad';w.out.textContent=e.message}};
@@ -753,13 +801,13 @@ function nextReq(){let L=todoReqs().filter(r=>!MORE.s.sent[r.id]||(xreq(r).tries
 MORE.on.after.push(s=>{const R=reqTabs(s).cur;if(R&&R.t){const res=[...R.t.files.values()].flat().flatMap(r=>r.results);if(res.length)$('#rcmp').textContent+=` \u00b7 ${R.t.name}: ${res.filter(x=>x.state==='saved').length} of ${res.length} drawings saved`}});
 async function histOpen(){const r=await tryDo(()=>api('/api/more/history',{}),'History not read');if(!r)return;const q=h('input',{class:'oain',type:'search',placeholder:'Search title, file name or prompt','aria-label':'Search old requests'}),box=h('div',{class:'oalist'}),paint=()=>{const L=r.items.filter(x=>hitAll([x.title,x.file,x.names.join(' '),x.prompt].join(' '),q.value));box.replaceChildren(h('p',{class:'mute'},`${plural(L.length,'old request')}`),...L.slice(0,120).map(x=>h('details',{class:'fold'},h('summary',{},`${x.title} \u00b7 ${x.names.join(', ')||x.file}`),h('div',{class:'mute'},`prompts/done/${x.file} \u00b7 request ${x.n}`+(x.saved?' \u00b7 its drawings are in source/':'')),h('button',{class:'mbtn',style:'margin:6px 0',onclick:()=>copyText(x.prompt,'Old prompt on the clipboard')},'Copy prompt'),h('pre',{},x.prompt))))};q.oninput=paint;paint();modal([q,box],{title:'Old requests',wide:true});q.focus()}
 /* ---- the command list and the shortcut list */
-function commands(){const go=v=>()=>setView(v),L=[['Waiting on you','what needs you now',()=>overview('wait')],['Activity','what happened',()=>overview('log')],['The set','every animation in one table',()=>overview('set')],['Storage','folder sizes',()=>overview('room')],['Review','any animation, large',()=>rvEnter()],['Judge the new ones','review queue',()=>reviewQueue()],['Next request','the next drawing to ask for',nextReq],['Old requests','prompts/done',histOpen],['Pause or play all','Shift+Space',holdAll],['Small cards','on or off',()=>setCompact(!XS.compact)],['Play together','the stage',()=>openStage(XS.picks.length?XS.picks:defaultSet())],['Play one after another','chains and joins',()=>openStage(XS.picks.length?XS.picks:defaultSet(),'chain')],['Get one file from a backup','a copy in exports/restored',backupAsk],['Open the exports folder','',()=>tryDo(()=>api('/api/more/show',{}))],['Keyboard shortcuts','?',keysHelp],['Animations','view',go('anims')],['Testing','view',go('tests')],['Gemini requests','view',go('reqs')],['Fixes','view',go('fixes')],['Settings','view',go('set')],['Refresh','F5',()=>refresh(false)]].map(([t,s,f])=>({t,s,f}));
+function commands(){const go=v=>()=>setView(v),L=[['Waiting on you','what needs you now',()=>overview('wait')],['Activity','what happened',()=>overview('log')],['The set','every animation in one table',()=>overview('set')],['Storage','folder sizes',()=>overview('room')],['Review','any animation, large',()=>rvEnter()],['Judge the new ones','review queue',()=>reviewQueue()],['Next request','the next drawing to ask for',nextReq],['Old requests','prompts/done',histOpen],['Pause or play all','Shift+Space',holdAll],['Small cards','on or off',()=>setCompact(!XS.compact)],['Play together','the stage',()=>openStage(XS.picks.length?XS.picks:defaultSet())],['Play one after another','chains and joins',()=>openStage(XS.picks.length?XS.picks:defaultSet(),'chain')],['Get one file from a backup','a copy in exports/restored',backupAsk],['Open the exports folder','',()=>tryDo(()=>api('/api/more/show',{}))],['Take back the last mark or note','Ctrl+Z',undoLast],['Keyboard shortcuts','?',keysHelp],['Animations','view',go('anims')],['Testing','view',go('tests')],['Gemini requests','view',go('reqs')],['Fixes','view',go('fixes')],['Settings','view',go('set')],['Refresh','F5',()=>refresh(false)]].map(([t,s,f])=>({t,s,f}));
  for(const a of MORE.all)L.push({t:a.name,s:'review \u00b7 output/'+a.where,f:()=>rvOpen(a)});for(const r of allReqs())L.push({t:`${r.n}. ${r.title}`,s:'request \u00b7 '+r.anim,f:()=>goReqs(r)});return L}
 function palette(){if(MODALS.length)return;const L=commands(),q=h('input',{class:'oain',type:'search',placeholder:'Type what you want: an animation, a request, a command','aria-label':'Command'}),box=h('div',{class:'oalist',role:'listbox'});let cur=0,hits=[];
  const paint=()=>{hits=L.filter(x=>hitAll(x.t+' '+x.s,q.value));const w=q.value.toLowerCase().trim();if(w)hits.sort((x,y)=>(y.t.toLowerCase().startsWith(w)?1:0)-(x.t.toLowerCase().startsWith(w)?1:0));hits=hits.slice(0,40);cur=Math.min(cur,Math.max(0,hits.length-1));box.replaceChildren(...(hits.length?hits.map((x,i)=>{const e=ovRow('',x.t,x.s,()=>{m.close();x.f()});e.classList.toggle('sel',i===cur);e.setAttribute('role','option');return e}):[h('p',{class:'mute'},'Nothing with that name.')]))};
  q.oninput=()=>{cur=0;paint()};q.onkeydown=e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(d&&hits.length){e.preventDefault();cur=(cur+d+hits.length)%hits.length;paint();box.children[cur].scrollIntoView({block:'nearest'})}else if(e.key==='Enter'&&hits[cur]){e.preventDefault();e.stopPropagation();const f=hits[cur].f;m.close();f()}};
  const m=modal([q,box],{title:'Go to or do'});paint();q.focus();return m}
-const KEYS=[['Everywhere'],['Ctrl+Shift+K','Go to or do anything'],['?','This list'],['Ctrl+F or /','Search the cards'],['W','Waiting on you'],['Alt+1 to 4','The four views'],['Alt+5','Review, where you were last'],['F5','Refresh'],['Shift+Space','Pause or play all'],['On a card (mouse over it, or focused)'],['Space','Pause or play'],['\u2190 \u2192','One frame back or on'],['1 2 3 4','Speed 0.25, 0.5, 1, 2'],['Enter','Open Review'],['In Review'],['Space, \u2190 \u2192, 1 to 4','The same as on a card'],['Shift+\u2190 \u2192','Five frames'],['Home, End','First and last frame'],['I, O, L','Range from here, to here, whole loop'],['P','Play once and hold the last frame'],['N, X','New note, draw a box'],['A, R','Approve, reject (twice when you are only looking)'],['[ ], Page Up, Page Down','Animation before and after'],['/','Pick an animation'],['C, hold B','Compare mode, show the other round'],['+ \u2212 0','Zoom, fit'],['K M S G F','Onion skin, mirror, silhouette, grid, frame row'],['Esc','Close']];
+const KEYS=[['Everywhere'],['Ctrl+Shift+K','Go to or do anything'],['?','This list'],['Ctrl+F or /','Search the cards'],['W','Waiting on you'],['Ctrl+Z','Take back the last mark, closed or deleted note, or picture put on a request'],['Ctrl+V','Put the copied picture on the request card under the pointer'],['Alt+1 to 4','The four views'],['Alt+5','Review, where you were last'],['F5','Refresh'],['Shift+Space','Pause or play all'],['On a card (mouse over it, or focused)'],['Space','Pause or play'],['\u2190 \u2192 or , .','One frame back or on (hold to go on)'],['1 2 3 4','Speed 0.25, 0.5, 1, 2'],['Enter','Open Review'],['Right click, Shift+F10','Menu'],['Ctrl+click, Shift+click','Choose several cards, then one mark for all'],['In Review'],['Space, \u2190 \u2192, comma, full stop, 1 to 4','The same as on a card'],['Shift+\u2190 \u2192','Five frames'],['Home, End','First and last frame'],['I, O, L','Range from here, to here, whole loop'],['P','Play once and hold the last frame'],['D','Forwards, backwards, there and back'],['N, X','New note, draw a box'],['\u2191 \u2193','Note before and after, when the notes are open'],['A, R','Approve, reject (twice when you are only looking)'],['[ ], Page Up, Page Down','Animation before and after'],['/','Pick an animation'],['C, hold B','Compare mode, show the other round'],['+ \u2212 0','Zoom, fit'],['Shift and drag','Measure in art pixels'],['Drag from the left or top edge','A line that stays; a double click takes it away'],['K M S G F','Onion skin, mirror, silhouette, grid, frame row'],['Ctrl+C','Copy the frame, every pixel exact'],['Ctrl+Shift+C','Copy it as large as on screen'],['Esc','Close']];
 function keysHelp(){if(MODALS.length)return;modal(h('div',{class:'oakeys'},...KEYS.map(k=>k.length===1?h('b',{},k[0]):h('div',{},h('span',{},k[1]),h('kbd',{},k[0])))),{title:'Keyboard shortcuts',wide:true})}
 addEventListener('keydown',e=>{if(e.defaultPrevented)return;const t=e.target,typing=t&&t.matches&&t.matches('textarea,input:not([type=checkbox]),select'),k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey;if(c&&e.shiftKey&&!e.altKey&&k==='k'){e.preventDefault();palette();return}
  if(MODALS.length||typing||e.altKey)return;if(e.key==='?'){e.preventDefault();keysHelp();return}if(SG.on){stageKey(e,k);return}if(RW.on)return;
