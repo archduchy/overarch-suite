@@ -411,7 +411,17 @@ class _Handler(BaseHTTPRequestHandler):
         return _page(title, inner, back=f"/b/{i}", data={"b": i, "n": n, "pos": r.get("pos") or 0, "hash": r.get("hash") or ""})
 
     # -- POST --
+    def _body(self) -> tuple[int, bytes]:
+        """The size the request names (-1: none) and its text. Read before anything is refused: closing a connection with
+        unread text in it makes Windows throw the answer away now and then, and the phone sees a broken line instead."""
+        try:
+            size = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            size = -1
+        return size, self.rfile.read(size) if 0 <= size <= MAX_BODY else b""
+
     def do_POST(self):
+        size, body = self._body()
         if not self._gate():
             return
         origin = self.headers.get("Origin")
@@ -424,16 +434,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._fail(403, "Refused.")
         if not self._authed():
             return self._fail(403, "Not signed in. Scan the QR code on the PC again.")
-        try:
-            size = int(self.headers.get("Content-Length") or "-1")
-        except ValueError:
-            size = -1
         if size < 0:
             return self._fail(411, "Length required.")
         if size > MAX_BODY:
             return self._fail(413, "Too much text.")
         try:
-            data = json.loads(self.rfile.read(size).decode("utf-8"))
+            data = json.loads(body.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             return self._fail(400, "Bad request.")
         if not isinstance(data, dict):
@@ -546,27 +552,15 @@ def running() -> PhoneServer | None:
     return _STATE["server"]
 
 
-def _app_closed(*_a):
+def app_closed(*_a):
+    """The app's window is gone (app.py calls it), or Python ends."""
     stop("stopped when the app closed")
 
 
 def _hook_close():
-    """Stop the server when the app window closes (pywebview `closed`), and at interpreter exit."""
     if "atexit" not in _STATE["hooked"]:
-        atexit.register(_app_closed)
+        atexit.register(app_closed)
         _STATE["hooked"].add("atexit")
-    try:
-        import webview
-    except ImportError:
-        return
-    for w in list(getattr(webview, "windows", []) or []):
-        if id(w) in _STATE["hooked"]:
-            continue
-        try:
-            w.events.closed += _app_closed
-            _STATE["hooked"].add(id(w))
-        except Exception:
-            pass
 
 
 def _status() -> dict:

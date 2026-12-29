@@ -786,9 +786,7 @@ class SelftestHidden(unittest.TestCase):
         sel = src[src.index("def selftest("):src.index("def _selftest_books") if src.index("def _selftest_books") > src.index("def selftest(") else None]
         self.assertIn('if not show:\n        _HIDDEN["on"] = True', sel)
         self.assertIn('show="--show" in argv', src)
-        self.assertIn('if _HIDDEN["on"]:\n        kw["focus"] = False', src)
-        self.assertIn("_hide_window(hwnd)  # before the first Show", src)
-        self.assertIn("CalculateNativeWinOcclusion", src)
+        self.assertIn('hidden=_HIDDEN["on"]', src[src.index("def _open_window("):])  # tests/window_check.py looks at the window itself
         main = src[src.index("def main("):]
         self.assertNotIn("_HIDDEN[", main[:main.index("_warm(api)")])
         for k in ('"hidden"', '"foreground"'):
@@ -796,26 +794,27 @@ class SelftestHidden(unittest.TestCase):
         cli = (KIT / "cli.py").read_text(encoding="utf-8")
         self.assertIn('"--show"', cli)
 
-    def test_cloak_keeps_logical_state(self):
+    def test_away_keeps_logical_state(self):
+        """The hidden window is never to be seen; the self-test's "cloaked" is what the app ordered, from the order to go
+        until the window has answered that it is back."""
+        import tempfile
+        from unittest import mock
         sys.path.insert(0, str(KIT.parent.parent))
         from tools.novelkit import app
-        calls = []
-        old = (app._HIDDEN["on"], app._HIDDEN["cloak"], app._dwm)
-
-        class D:
-            def DwmSetWindowAttribute(self, h, a, p, n):
-                calls.append(p._obj.value)
-        try:
-            app._dwm = lambda: D()
-            app._HIDDEN["on"] = True
-            app._cloak(1, False)
-            self.assertEqual(calls[-1], 1)  # the window stays cloaked
-            self.assertFalse(app._is_cloaked(1))  # but the app's own state says uncloaked
-            app._HIDDEN["on"] = False
-            app._cloak(1, False)
-            self.assertEqual(calls[-1], 0)
-        finally:
-            app._HIDDEN["on"], app._HIDDEN["cloak"], app._dwm = old
+        with tempfile.TemporaryDirectory() as d:
+            win = app._TestWindow(lambda: "", data=Path(d), app_id="Test.Away", log=print, hidden=True)
+            at = []
+            win.shell = mock.Mock()
+            win.shell.do = lambda what, timeout=10.0, **kw: at.append((what, kw.get("on"), win.away)) or True
+            with mock.patch.object(app.keywin.Window, "window_event"):
+                win.window_event({"ev": "window"})
+            self.assertFalse(win.away)
+            win.shell.do("see", on=False)
+            win.shell.do("full", on=True)
+            self.assertTrue(win.away)
+            win.shell.do("see", on=True)
+            self.assertFalse(win.away)
+            self.assertEqual(at, [("see", False, True), ("full", True, True), ("see", True, True)])
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -888,60 +887,48 @@ class FirstVisitGate(unittest.TestCase):
         self.assertEqual(app._trace_cpu(ev, 0), {"CrRendererMain": {"wall": 12.0, "cpu": 8.0, "tasks": 2}})
 
 
-class WebviewProfile(unittest.TestCase):
-    """Fifth pass: the app keeps its WebView2 folder on disk for the shader cache; self-tests never touch it."""
+class WindowFolder(unittest.TestCase):
+    """Fifth pass: the app keeps its browser folder on disk for the shader cache; self-tests never touch it."""
 
-    def test_selftest_uses_a_temp_profile_and_the_app_keeps_its_own(self):
+    def setUp(self):
         import os
         import tempfile
-        import types
         from unittest import mock
         from tools.novelkit import app
-        fake = types.SimpleNamespace(EdgeChrome=type("EdgeChrome", (), {"clear_user_data": lambda self: "deleted"}))
-        old = dict(app._HIDDEN)
-        try:
-            with mock.patch.dict(os.environ, {}, clear=False), mock.patch.dict(sys.modules, {"webview.platforms.edgechromium": fake}):
-                os.environ.pop("NOVELKIT_WEBVIEW_PROFILE", None)
-                app._HIDDEN["on"] = True
-                self.assertEqual(app._profile_kw(), {})  # a hidden self-test: pywebview's own temp folder
-                with tempfile.TemporaryDirectory() as d:
-                    os.environ["NOVELKIT_WEBVIEW_PROFILE"] = d
-                    self.assertEqual(app._profile_kw(), {"storage_path": d})
-                    self.assertIsNone(fake.EdgeChrome().clear_user_data())  # kept, not deleted, on close
-            self.assertEqual(app.PROFILE, app.ROOT / ".webview")
-            self.assertNotIn(app.PROFILE.parent, (app.ROOT / "books", app.ROOT / "appdata"))
-        finally:
-            app._HIDDEN.update(old)
+        self.app, self.os = app, os
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.real, self.other = tmp / "real" / ".window", tmp / "other"
+        for p in (mock.patch.dict(os.environ), mock.patch.dict(app._HIDDEN), mock.patch.dict(app._ST, clear=True),
+                  mock.patch.object(app, "WINDOW_DATA", self.real)):
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ.pop("NOVELKIT_WINDOW_DATA", None)
 
-    def test_shown_selftest_never_uses_the_real_profile(self):
-        """Twelfth pass (review findings 4 and 9): --selftest --show is not hidden, but it is still a self-test (its temp
-        folder is set), so it gets pywebview's temp folder; the app itself ignores NOVELKIT_WEBVIEW_PROFILE."""
-        import os
-        import tempfile
-        import types
-        from unittest import mock
-        from tools.novelkit import app
-        fake = types.SimpleNamespace(EdgeChrome=type("EdgeChrome", (), {"clear_user_data": lambda self: "deleted"}))
-        old_h, old_st = dict(app._HIDDEN), dict(app._ST)
-        try:
-            with tempfile.TemporaryDirectory() as real, tempfile.TemporaryDirectory() as other, \
-                    mock.patch.object(app, "PROFILE", Path(real) / ".webview"), \
-                    mock.patch.dict(os.environ, {}, clear=False), mock.patch.dict(sys.modules, {"webview.platforms.edgechromium": fake}):
-                os.environ.pop("NOVELKIT_WEBVIEW_PROFILE", None)
-                app._HIDDEN["on"] = False
-                app._ST.clear()
-                app._ST["tmp"] = Path(other)  # selftest(show=True) sets this before webview.start
-                self.assertEqual(app._profile_kw(), {})
-                self.assertFalse(app.PROFILE.exists())
-                os.environ["NOVELKIT_WEBVIEW_PROFILE"] = str(app.PROFILE)  # naming the app's own profile changes nothing
-                self.assertEqual(app._profile_kw(), {})
-                self.assertFalse(app.PROFILE.exists())
-                app._ST.clear()  # the real app: its own folder, whatever the variable says
-                os.environ["NOVELKIT_WEBVIEW_PROFILE"] = other
-                self.assertEqual(app._profile_kw(), {"storage_path": str(app.PROFILE)})
-        finally:
-            app._HIDDEN.clear(); app._HIDDEN.update(old_h)
-            app._ST.clear(); app._ST.update(old_st)
+    def test_the_app_keeps_its_own(self):
+        src = (KIT / "app.py").read_text(encoding="utf-8")
+        self.assertIn('WINDOW_DATA = ROOT / ".window"', src)
+        self.app._HIDDEN["on"] = False
+        self.assertEqual(self.app._window_data(), self.real)
+        self.os.environ["NOVELKIT_WINDOW_DATA"] = str(self.other)  # the app itself ignores the variable
+        self.assertEqual(self.app._window_data(), self.real)
+
+    def test_a_selftest_never_uses_the_real_one(self):
+        """Hidden or --show: its own temp folder, or the one the variable names, and never the app's."""
+        for hidden in (True, False):
+            self.app._HIDDEN["on"] = hidden
+            self.app._ST["tmp"] = self.other
+            self.os.environ.pop("NOVELKIT_WINDOW_DATA", None)
+            self.assertEqual(self.app._window_data(), self.other / "window")
+            self.os.environ["NOVELKIT_WINDOW_DATA"] = str(self.other / "kept")
+            self.assertEqual(self.app._window_data(), self.other / "kept")
+            self.os.environ["NOVELKIT_WINDOW_DATA"] = str(self.real)
+            self.assertEqual(self.app._window_data(), self.other / "window")
+        self.app._ST.clear()
+        self.app._HIDDEN["on"] = True
+        self.os.environ.pop("NOVELKIT_WINDOW_DATA", None)
+        with self.assertRaises(RuntimeError):
+            self.app._window_data()
 
 
 class OverlayGate(unittest.TestCase):

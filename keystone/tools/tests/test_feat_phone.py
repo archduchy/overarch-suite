@@ -182,6 +182,20 @@ class PathTests(Base):
 
 
 class PostTests(Base):
+    def test_a_refused_post_is_read_before_it_is_answered(self):
+        """Refusing without reading the text made Windows drop the answer now and then (WinError 10053, seen twice under load)."""
+        import socket
+        self.login()
+        with socket.create_connection((self.srv.host, self.srv.port), timeout=10) as c:
+            c.sendall((f"POST /api/pos HTTP/1.0\r\nHost: {self.srv.hostport}\r\nOrigin: http://evil.example\r\n"
+                       "Content-Type: application/json\r\nX-OA: 1\r\nContent-Length: 5\r\n\r\n").encode())
+            c.settimeout(.7)
+            with self.assertRaises(socket.timeout):
+                c.recv(1)
+            c.settimeout(10)
+            c.sendall(b"12345")
+            self.assertIn(b" 403 ", c.recv(200).split(b"\r\n")[0])
+
     def test_cross_site_and_bad_posts_refused(self):
         self.login()
         ok = {"b": 0, "n": 1, "frac": 0.5}
@@ -304,18 +318,11 @@ class IdleTests(Base):
 
 class LifecycleTests(Base):
     def test_stops_when_app_window_closes(self):
-        class Ev(list):
-            def __iadd__(self, f):
-                self.append(f)
-                return self
-        win = types.SimpleNamespace(events=types.SimpleNamespace(closed=Ev(), closing=Ev()))
-        fake = types.SimpleNamespace(windows=[win])
-        with mock.patch.dict(sys.modules, {"webview": fake}):
-            self.srv = phone.start_server(self.api, "127.0.0.1", port=0)
-        self.assertEqual(len(win.events.closed), 1)
+        self.srv = phone.start_server(self.api, "127.0.0.1", port=0)
         port = self.srv.port
-        for f in win.events.closed:
-            f()
+        with mock.patch.object(app, "_window_data", return_value=self.tmp / "window"):
+            win = app._open_window("Keystone")
+        win.closed_by()  # what the window calls when it is gone, and when Windows signs out (test_window.py)
         self.assertIsNone(phone.running())
         self.assertIn("app closed", phone._status()["last_reason"])
         with self.assertRaises(OSError):

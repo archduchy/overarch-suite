@@ -116,8 +116,8 @@ class SelftestWindowTests(unittest.TestCase):
 
     class Window:
         def __init__(self, up, breaks):
-            self.events = mock.Mock()
-            self.events.shown.wait.return_value = self.events.loaded.wait.return_value = up
+            self.shell, self.ready = mock.Mock(), mock.Mock()
+            self.shell.shown.wait.return_value = self.ready.wait.return_value = up
             self.destroy = mock.Mock(side_effect=RuntimeError("Main window failed to start") if breaks else None)
 
     def test_wait_for_the_window(self):

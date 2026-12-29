@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import _log, action, publishing as P, store
 from .settings import load as load_settings
+from .. import window
 from ..model import Story
 
 KEEP_DIR = "published"
@@ -247,8 +248,7 @@ def open_site(ctx, book: str, url: str) -> dict:
         raise ValueError("only a link saved in Links can be opened")
     if ctx.dry:
         return {"ok": True, "dry": True, "url": saved["url"]}
-    import webbrowser
-    webbrowser.open(saved["url"])
+    window.open_outside(saved["url"])
     return {"ok": True, "url": saved["url"]}
 
 

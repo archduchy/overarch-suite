@@ -1,11 +1,10 @@
-"""Desktop app (Keystone): the story bible in its own window (pywebview), with a book picker, refresh and chapter reader.
+"""Desktop app (Keystone): the story bible in its own window (window.py), with a book picker, refresh and chapter reader.
 
 Start it with `NovelBible.pyw` (the desktop shortcut does) or `python novel.py app`. All data comes from
 `viewer.bible_data()`; this file only finds books and serves them to the page.
 """
 from __future__ import annotations
 
-import collections
 import os
 import sys
 import threading
@@ -13,8 +12,10 @@ import time
 import traceback
 from pathlib import Path
 
-from . import features, fsig, research, winmotion
+from . import features, fsig, research, shellwin, suitewin, winmotion
+from . import window as keywin
 from .features import beta as feat_beta
+from .features import editing as feat_editing
 from .features import history as feat_history
 from .features import settings as feat_settings
 from .features import store as feat_store
@@ -103,9 +104,14 @@ def default_book(books: list[dict]) -> str:
     return books[0]["path"] if books else ""
 
 
-class Api:
+class Api(suitewin.WinApi):
     """Methods the page calls as `pywebview.api.<name>(...)`. Paths must come from find_books().
-    dry_scrape=True makes the Research tab's Run button start a stand-in command instead of the real scraper."""
+    dry_scrape=True makes the Research tab's Run button start a stand-in command instead of the real scraper.
+    The window's own messages (win_state, win_frame, win_drag, win_min, win_zoom, win_fullscreen, win_close) are the suite
+    kit's; window.py says which calls run one after another."""
+
+    win_theme = win_motion = None  # the kit's: Keystone's theme is a setting (_apply_theme), and it has no motion switch
+    _win: keywin.Window | None = None  # set when the window opens
 
     def __init__(self, dry_scrape: bool = False):
         self._dry = bool(dry_scrape)  # features' ctx.dry: no processes, browsers, servers or network
@@ -260,17 +266,16 @@ class Api:
     def open_url(self, url: str) -> dict:
         """Open a webnovel.com book page, or the scraper's own dashboard/README, in the default browser."""
         try:
-            import webbrowser
             url = str(url)
             local = {"dashboard": research.SCRAPER / "dashboard.html", "readme": research.SCRAPER / "README.md"}
             if url in local:
                 if not local[url].is_file():
                     return {"error": "not found"}
-                webbrowser.open(local[url].as_uri())
+                keywin.open_outside(str(local[url]))
                 return {"ok": True}
             if not url.startswith(research.SITE) or any(c in url for c in "\"\n\r\t\0 <>"):
                 return {"error": "only webnovel.com links are opened"}
-            webbrowser.open(url)
+            keywin.open_outside(url)
             return {"ok": True}
         except Exception as exc:
             _log()
@@ -312,95 +317,13 @@ class Api:
         return features.dispatch(self, name, args)
 
     def _apply_theme(self, dark: bool) -> None:
-        """Retint the window caption after the Settings page switches the theme."""
-        h = _CHROME["hwnd"]
-        if h:
-            _tint(h, bool(dark))
-            if _FS["on"]:  # full screen keeps no border and square corners
-                _border(h, False)
-                _corners(h, 1)
-
-    # ---- window chrome (the page draws its own title bar when _CHROME["on"]) ----
-    # These run on pywebview's JS-call threads, so they only PostMessage to the window (never Invoke/destroy).
-    def win_state(self) -> dict:
-        h = _CHROME["hwnd"]
-        try:
-            mx = bool(h and _u32().IsZoomed(h))
-        except Exception:
-            mx = False
-        st = _STAGE.get("s")
-        return {"chrome": bool(_CHROME["on"]), "max": mx, "fullscreen": bool(_FS["on"]), "hidden": bool(_FS["hidden"]),
-                "taskbarOver": bool(_FS["above"] and _taskbar_over(h)),
-                # the window morph's curve and duration (winmotion reads them from page/95-motion.*), Windows' own
-                # animation switches, and whether the stage is up (the self-test waits for it to go)
-                "motion": {"ease": winmotion._TOK["ease"], "ms": winmotion.DUR_MS, **winmotion.anim_settings()},
-                "stage": {"ok": bool(st and st.ok), "active": bool(st and (st.run is not None or st.hand is not None)),
-                          "error": st.error if st else "off"},
-                **_rects(h)}
-
-    def win_frame(self, w: int, hgt: int, fs: bool) -> dict:
-        """The page has drawn a frame at w x hgt device pixels with body.fs == fs. During a full-screen switch this
-        uncloaks the window once that frame matches the window's new client size and state."""
-        h, seq = _CHROME["hwnd"], _FS["seq"]
-        shown = staged = False
-        try:
-            if h and _FS["hidden"] and _FS["moved"] == seq:  # never before the switch has resized the window
-                cw, ch = _client_size(h)
-                if abs(int(w) - cw) <= 2 and abs(int(hgt) - ch) <= 2 and bool(fs) == bool(_FS["on"]):
-                    st = _STAGE.get("s")
-                    if st and st.ready(seq):  # with the stage up, it reveals at the end of its morph
-                        staged = True
-                    else:
-                        shown = _fs_reveal(seq, "frame")
-        except Exception:
-            _log()
-        # staged (review finding 7): the stage has the matching frame, so the page stops asking (each call crossed the
-        # bridge to the UI thread while the stage was pacing its morph)
-        return {"fullscreen": bool(_FS["on"]), "hidden": bool(_FS["hidden"]), "shown": shown, "staged": staged}
-
-    def win_drag(self, edge: str = "move") -> dict:
-        """Hand a title-bar drag (edge "move") or top-edge resize ("n", "nw", "ne", ...) back to Windows."""
-        h, edge = _CHROME["hwnd"], str(edge)
-        if not (_CHROME["on"] and h and edge in _HT) or _FS["on"]:
-            return {"ok": False}
-        u = _u32()
-        if not (u.GetAsyncKeyState(2 if u.GetSystemMetrics(23) else 1) & 0x8000):  # button already released
-            return {"ok": False}
-        if edge != "move" and u.IsZoomed(h):
-            return {"ok": False}
-        from ctypes import byref, wintypes
-        pt = wintypes.POINT()
-        u.GetCursorPos(byref(pt))
-        # ReleaseCapture only works on the thread that owns the capture, so the wndproc does it on the UI thread.
-        u.PostMessageW(h, 0x00A1, _HT[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF))  # WM_NCLBUTTONDOWN
-        return {"ok": True}
+        """Retint the window after the Settings page switches the theme."""
+        if self._win:
+            self._win.set_theme(bool(dark))
 
     def win_min(self) -> dict:
-        return _post(0x0112, 0xF020)  # WM_SYSCOMMAND SC_MINIMIZE
-
-    def win_zoom(self) -> dict:
-        h = _CHROME["hwnd"]
-        if _FS["on"]:  # the green light leaves full screen first
-            return self.win_fullscreen()
-        return _post(0x0112, 0xF120 if (h and _u32().IsZoomed(h)) else 0xF030)  # SC_RESTORE / SC_MAXIMIZE
-
-    def win_fullscreen(self) -> dict:
-        """Toggle true full screen (covers the window's monitor, taskbar included). With the custom chrome the
-        work runs on the UI thread through the wndproc; with the native frame it runs here."""
-        h = _CHROME["hwnd"]
-        if not h:
-            return {"ok": False}
-        if _CHROME["on"]:
-            return _post(_WM_FULLSCREEN, 0)
-        try:
-            _fs_toggle(h)
-            return {"ok": True}
-        except Exception:
-            _log()
-            return {"ok": False}
-
-    def win_close(self) -> dict:
-        return _post(0x0010, 0)  # WM_CLOSE
+        self._win.end_morph("minimize")  # no picture left up while Windows plays its minimize animation
+        return super().win_min()
 
 
 def _log(message: str | None = None):
@@ -420,15 +343,6 @@ def _log(message: str | None = None):
             pass
 
 
-# ---- custom window chrome (Windows only) ------------------------------------------------------------
-# The native frame stays (resize borders, snap, shadow, rounded corners); a WM_NCCALCSIZE subclass turns the
-# caption into client area so the page can draw an Apple-style title bar. Drag and top-edge resize go back to
-# Windows via WM_NCLBUTTONDOWN. The caption/border colours are always tinted to the page, so even with the
-# subclass off (NOVELKIT_NATIVE_FRAME=1, or a failure) there is no red bar.
-_CHROME: dict = {"on": False, "hwnd": 0, "keep": []}  # keep: wndproc callbacks, referenced forever (never GC'd)
-_HT = {"move": 2, "w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14}  # HTCAPTION, HTLEFT, HTRIGHT, HTTOP, ...
-
-
 def _is_dark() -> bool:
     """Dark is the app's look whatever the Windows theme. OVERARCH_THEME=light (or dark) wins; otherwise the
     Settings page's theme; the default is dark."""
@@ -441,791 +355,30 @@ def _is_dark() -> bool:
         return True
 
 
-def _u32():
-    """A PRIVATE user32 with full 64-bit signatures. Never set argtypes on ctypes.windll.user32: pywebview
-    shares that one untyped."""
-    u = getattr(_u32, "dll", None)
-    if u is not None:
-        return u
-    import ctypes
-    from ctypes import wintypes as W
-    u = ctypes.WinDLL("user32", use_last_error=True)
-    vp, lr, pt, rc = ctypes.c_void_p, ctypes.c_ssize_t, ctypes.POINTER(W.POINT), ctypes.POINTER(W.RECT)
-    for name, args, res in (
-            ("GetWindowLongPtrW", [W.HWND, ctypes.c_int], vp),
-            ("SetWindowLongPtrW", [W.HWND, ctypes.c_int, vp], vp),
-            ("CallWindowProcW", [vp, W.HWND, W.UINT, W.WPARAM, W.LPARAM], lr),
-            ("SetWindowPos", [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, W.UINT], W.BOOL),
-            ("PostMessageW", [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL),
-            ("IsZoomed", [W.HWND], W.BOOL),
-            ("IsIconic", [W.HWND], W.BOOL),
-            ("GetDpiForWindow", [W.HWND], W.UINT),
-            ("GetSystemMetricsForDpi", [ctypes.c_int, W.UINT], ctypes.c_int),
-            ("GetSystemMetrics", [ctypes.c_int], ctypes.c_int),
-            ("GetCursorPos", [pt], W.BOOL),
-            ("GetAsyncKeyState", [ctypes.c_int], ctypes.c_short),
-            ("ReleaseCapture", [], W.BOOL),
-            ("ClientToScreen", [W.HWND, pt], W.BOOL),
-            ("GetWindowRect", [W.HWND, rc], W.BOOL),
-            ("GetClientRect", [W.HWND, rc], W.BOOL),
-            ("ShowWindow", [W.HWND, ctypes.c_int], W.BOOL),
-            ("MonitorFromWindow", [W.HWND, W.DWORD], W.HMONITOR),
-            ("GetMonitorInfoW", [W.HMONITOR, vp], W.BOOL),
-            ("GetAncestor", [W.HWND, W.UINT], W.HWND),
-            ("GetWindow", [W.HWND, W.UINT], W.HWND),
-            ("GetClassNameW", [W.HWND, W.LPWSTR, ctypes.c_int], ctypes.c_int),
-            ("SetWinEventHook", [W.DWORD, W.DWORD, W.HMODULE, vp, W.DWORD, W.DWORD, W.DWORD], vp),
-            ("UnhookWinEvent", [vp], W.BOOL),
-            ("GetWindowPlacement", [W.HWND, vp], W.BOOL),
-            ("SetWindowPlacement", [W.HWND, vp], W.BOOL)):
-        f = getattr(u, name)
-        f.argtypes, f.restype = args, res
-    _u32.dll = u
-    return u
-
-
-def _dwm():
-    """A private dwmapi (pywebview sets its own argtypes on windll.dwmapi)."""
-    dwm = getattr(_dwm, "dll", None)
-    if dwm is None:
-        import ctypes
-        from ctypes import wintypes as W
-        dwm = ctypes.WinDLL("dwmapi")
-        for name in ("DwmSetWindowAttribute", "DwmGetWindowAttribute"):
-            f = getattr(dwm, name)
-            f.argtypes, f.restype = [W.HWND, W.DWORD, ctypes.c_void_p, W.DWORD], ctypes.c_long
-        _dwm.dll = dwm
-    return dwm
-
-
-def _tint(hwnd: int, dark: bool) -> None:
-    """Match the DWM caption, border and caption text to the page (COLORREF is 0x00BBGGRR)."""
-    import ctypes
-    dwm = _dwm()
-    for attr, val in ((20, int(dark)),                                   # DWMWA_USE_IMMERSIVE_DARK_MODE
-                      (35, 0x000C0A0A if dark else 0x00F7F5F5),          # DWMWA_CAPTION_COLOR (#0a0a0c, the top bar)
-                      (34, 0x00332A2A if dark else 0x00D6D1D1),          # DWMWA_BORDER_COLOR (#2a2a33, --line)
-                      (36, 0x00F5F1F1 if dark else 0x001F1D1D),          # DWMWA_TEXT_COLOR (#f1f1f5, --ink)
-                      (33, 2)):                                          # DWMWA_WINDOW_CORNER_PREFERENCE: round
-        dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ctypes.c_int(val)), 4)
-
-
-# hidden/seq: the window is cloaked during a switch until the page has drawn at the new size (no stretched frame).
-# log: cloak/reveal events with times (ms since the epoch), read by the self-test.
-_FS: dict = {"on": False, "style": 0, "exstyle": 0, "place": None, "hidden": False, "seq": 0, "moved": 0, "hook": None, "above": False,
-           "log": collections.deque(maxlen=64)}
-_FS_LOCK = threading.Lock()
-# seconds: show the window anyway if the page never reports a frame. The page reports one 50-180 ms after the resize
-# normally, but 220-290 ms with its main thread stalled and more on a loaded machine; at 0.4 s the timer won such a race
-# now and then and showed the stretched frame the cloak exists to hide (a `fullscreen` self-test failure, 2026-12-19).
-# The page keeps reporting frames for 1 s after a switch (fsFrame in bible_page.html), so the net matches that.
-_FS_REVEAL_TIMEOUT = 1.0
-_WM_FULLSCREEN = 0x8051  # WM_APP + 0x51: Api.win_fullscreen -> _fs_toggle on the UI thread
-_WM_FS_SHOWN = 0x8052  # WM_APP + 0x52: _fs_reveal -> _mark_fullscreen on the UI thread
-_WM_STAGE_END = 0x8053  # WM_APP + 0x53: the stage's morph has ended (wParam: seq) -> uncloak under it, taskbar, handed
-# The window morph (fifteenth pass, winmotion.py): a stage window shows the app's picture while the real window is
-# cloaked for a size switch, warps it to the new rect on the page's curve, and hands over on a frame where both match.
-_STAGE: dict = {"s": None}
-
-
-def _stage_start() -> None:
-    """Start the stage thread (its own message loop and windows); off with NOVELKIT_STAGE=0 or without the chrome."""
-    if not winmotion.enabled() or _STAGE["s"] is not None:
-        return
-    try:
-        _STAGE["s"] = winmotion.Stage(hidden=_HIDDEN["on"], on_end=_stage_end, taskbar_over=_stage_taskbar,
-                                      reveal=lambda seq, why: _fs_reveal(seq, why))
-        if not _STAGE["s"].ok:
-            _log(f"stage off: {_STAGE['s'].error}")
-    except Exception:
-        _log()
-
-
-def _stage_end(seq: int) -> None:
-    """Stage thread: its hand-over picture covers the new rect at scale 1; the UI thread uncloaks under it."""
-    h = _CHROME["hwnd"]
-    if not (h and _u32().PostMessageW(h, _WM_STAGE_END, int(seq), 0)):
-        _fs_reveal(seq, "stage")
-        st = _STAGE.get("s")
-        if st:
-            st.handed(seq)
-
-
-def _stage_taskbar() -> bool:
-    """Stage thread, before it goes: in full screen, is a taskbar still above the page? Then raise the page again."""
-    h = _CHROME["hwnd"]
-    over = bool(h and _FS["on"] and _taskbar_over(h))
-    if over:
-        _u32().PostMessageW(h, _WM_FS_SHOWN, 0, 0)
-    return over
-
-
-def _stage_path(h: int, why: str) -> str:
-    """'stage', or 'cloak: ...' when a monitor the switch starts or ends on has another DPI than the system's (the
-    process is only system-DPI-aware, so the pictures would be mis-sized there; review 2026-12-20, finding 5)."""
-    import ctypes
-    rects = []
-    try:
-        WINDOWPLACEMENT, _ = _structs()
-        wp = WINDOWPLACEMENT()
-        wp.length = ctypes.sizeof(wp)
-        if _u32().GetWindowPlacement(h, ctypes.byref(wp)):  # where a restore goes
-            rects.append((wp.rcNormal.left, wp.rcNormal.top, wp.rcNormal.right, wp.rcNormal.bottom))
-        if _FS["on"] and _FS.get("place") is not None:  # where leaving full screen goes
-            n = _FS["place"].rcNormal
-            rects.append((n.left, n.top, n.right, n.bottom))
-        d = winmotion.monitor_dpis(h, rects)
-    except Exception:
-        _log()
-        return "stage"
-    return winmotion.dpi_path(d["system"], d["monitors"])
-
-
-def _stage_begin(h: int, seq: int, why: str) -> bool:
-    st = _STAGE.get("s")
-    if not (st and st.ok and _CHROME["on"]):
-        _STAGE["path"] = "cloak: stage off"
-        return False
-    path = os.environ.get("NOVELKIT_STAGE_PATH") if _HIDDEN["on"] else None  # the self-test's mixed-DPI round
-    path = path or _stage_path(h, why)
-    _STAGE["path"] = path
-    if path != "stage":
-        _log(f"window switch {why}: {path}")
-        st.cancel("mixed-dpi")  # a stage still up from the last switch goes too
-        return False
-    try:
-        return st.begin(h, seq, why)
-    except Exception:
-        _log()
-        return False
-
-
-def _stage_cancel(why: str) -> bool:
-    """Minimize (or close) during a morph: the real window is shown and the stage goes at once, so Windows' minimize
-    animation plays on the real window and no picture stays up (review 2026-12-20, finding 8)."""
-    st = _STAGE.get("s")
-    if not (st and (st.run is not None or st.hand is not None or st.shown)):
-        return False
-    try:
-        _fs_reveal(_FS["seq"], why)
-        return st.cancel(why)
-    except Exception:
-        _log()
-        return False
-
-
-def _border(h: int, on: bool) -> None:
-    """The 1 px DWM border: none in full screen (DWMWA_COLOR_NONE), the theme's colour otherwise."""
-    import ctypes
-    try:
-        if on:
-            _tint(h, _is_dark())
-        else:
-            _dwm().DwmSetWindowAttribute(h, 34, ctypes.byref(ctypes.c_uint(0xFFFFFFFE)), 4)
-    except Exception:
-        _log()
-
-
-def _structs():
-    from ctypes import Structure, c_uint
-    from ctypes import wintypes as W
-
-    class WINDOWPLACEMENT(Structure):
-        _fields_ = [("length", c_uint), ("flags", c_uint), ("showCmd", c_uint), ("ptMin", W.POINT),
-                    ("ptMax", W.POINT), ("rcNormal", W.RECT)]
-
-    class MONITORINFO(Structure):
-        _fields_ = [("cbSize", W.DWORD), ("rcMonitor", W.RECT), ("rcWork", W.RECT), ("dwFlags", W.DWORD)]
-    return WINDOWPLACEMENT, MONITORINFO
-
-
-def _monitor_rect(h: int, work: bool = False):
-    import ctypes
-    _, MONITORINFO = _structs()
-    mi = MONITORINFO()
-    mi.cbSize = ctypes.sizeof(mi)
-    if not _u32().GetMonitorInfoW(_u32().MonitorFromWindow(h, 2), ctypes.byref(mi)):  # MONITOR_DEFAULTTONEAREST
-        return None
-    return (mi.rcMonitor, mi.rcWork) if work else mi.rcMonitor
-
-
-def _rects(h: int) -> dict:
-    """Window rect and its monitor's rect, in physical pixels [left, top, right, bottom] (for win_state)."""
-    try:
-        from ctypes import byref, wintypes
-        if not h:
-            return {}
-        rc = wintypes.RECT()
-        _u32().GetWindowRect(h, byref(rc))
-        m = _monitor_rect(h)
-        return {"rect": [rc.left, rc.top, rc.right, rc.bottom], "monitor": [m.left, m.top, m.right, m.bottom] if m else None}
-    except Exception:
-        _log()
-        return {}
-
-
-def _fs_toggle(h: int) -> None:
-    """True full screen on the monitor the window is on: drop the caption/frame styles and cover rcMonitor (the
-    taskbar steps aside for a window that covers its whole monitor). Leaving restores the styles and the exact
-    placement saved on entry (normal rect + maximised state), so a round trip never moves or grows the window.
-
-    The window is cloaked (DWMWA_CLOAK) for the switch: otherwise DWM shows the WebView's last frame stretched to
-    the new size for ~30 ms (2-8 frames) until Chromium draws at the new size, which looks like the page zooming
-    in (or out, on leaving) and then snapping to fit. The page calls Api.win_frame after it has drawn at the new
-    size, which uncloaks; a timer uncloaks anyway after _FS_REVEAL_TIMEOUT."""
-    import ctypes
-    WINDOWPLACEMENT, _ = _structs()
-    u = _u32()
-    m = None
-    if not _FS["on"]:
-        mw = _monitor_rect(h, work=True)
-        if mw is None:
-            return
-        m, work = mw
-    seq = _size_cloak(h, "fs-out" if _FS["on"] else "fs-in")
-    _FS["own"] = True  # our own moves: not held to the monitor rect
-    try:
-        if not _FS["on"]:
-            wp = WINDOWPLACEMENT()
-            wp.length = ctypes.sizeof(wp)
-            u.GetWindowPlacement(h, ctypes.byref(wp))
-            _FS.update(place=wp, style=u.GetWindowLongPtrW(h, -16) or 0, exstyle=u.GetWindowLongPtrW(h, -20) or 0, on=True)
-            # WS_CAPTION stays (fifteenth pass): Windows plays its minimize and restore animation only for a window with
-            # a caption, and without it minimizing from full screen was an instant vanish. WS_THICKFRAME goes (review
-            # 2026-12-20, finding 6): no snapping (Win+Left/Right) or sizing of a full-screen window; SC_MOVE/SC_SIZE
-            # are refused in the wndproc and any other move or size is held to the monitor rect (WM_WINDOWPOSCHANGING).
-            # With _FS on, WM_NCCALCSIZE makes the whole window client area, the border and rounded corners are off
-            # (_border, _corners) and DWM draws no non-client parts (DWMWA_NCRENDERING_POLICY = DISABLED): no shadow
-            # spilling onto a neighbouring monitor.
-            u.SetWindowLongPtrW(h, -16, _FS["style"] & ~0x00040000)       # minus WS_THICKFRAME
-            u.SetWindowLongPtrW(h, -20, _FS["exstyle"] & ~0x00020301)    # minus the edge ex-styles
-            _nc_policy(h, 1)
-            _border(h, False)
-            _corners(h, 1)  # square corners while full screen
-            if u.IsZoomed(h):
-                # SW_RESTORE first (SW_SHOWNOACTIVATE in the hidden self-test). One SetWindowPlacement straight to the
-                # monitor rect was tried (fifteenth pass): the page then never drew at the new size (WinForms kept its
-                # layout) and the switch waited for the reveal timer, so the two steps stay; both happen under the
-                # stage or the cloak.
-                u.ShowWindow(h, 4 if _HIDDEN["on"] else 9)
-            # FRAMECHANGED | SHOWWINDOW | NOCOPYBITS (never blit the old client bits into the new rect). HWND_TOPMOST
-            # puts the page above the taskbar; _fs_level takes that back while another window is in use.
-            u.SetWindowPos(h, -1 if _CHROME["on"] else 0, m.left, m.top, m.right - m.left, m.bottom - m.top,
-                           0x0020 | 0x0040 | 0x0100 | (0x0010 if _HIDDEN["on"] else 0))
-            _fs_watch(h, True)
-        else:
-            _FS["on"] = _FS["above"] = False
-            _fs_watch(h, False)
-            u.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)  # HWND_NOTOPMOST; NOMOVE | NOSIZE | NOACTIVATE
-            u.SetWindowLongPtrW(h, -16, _FS["style"])
-            u.SetWindowLongPtrW(h, -20, _FS["exstyle"])
-            _nc_policy(h, 0)
-            if _FS["place"] is not None:
-                if _HIDDEN["on"] and _FS["place"].showCmd == 1:
-                    _FS["place"].showCmd = 4  # SW_SHOWNOACTIVATE: the hidden self-test window never activates
-                u.SetWindowPlacement(h, ctypes.byref(_FS["place"]))
-            # FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER | NOACTIVATE | NOCOPYBITS
-            u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0020 | 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0100)
-            _corners(h, 2)
-            _border(h, True)
-    finally:
-        _FS["own"] = False
-        _size_moved(h, seq)
-
-
-def _size_cloak(h: int, why) -> int:
-    """Cloak the window for a size switch (full screen, or maximize/restore when why == "zoom"); returns its seq.
-    With the stage (winmotion), the app's picture is put on screen first, on the window's exact client rect."""
-    with _FS_LOCK:
-        _FS["seq"] += 1
-        seq = _FS["seq"]
-        _FS["hidden"] = True
-    staged = _stage_begin(h, seq, str(why or "")) if why else False
-    try:
-        _cloak(h, True)
-    except Exception:
-        _log()
-    e = {"ev": "cloak", "t": time.time() * 1000, "seq": seq, "to": not _FS["on"], "stage": staged, "path": _STAGE.get("path")}
-    if why:
-        e["why"] = why
-    _FS["log"].append(e)
-    return seq
-
-
-def _size_moved(h: int, seq: int) -> None:
-    """The switch has resized the window: from now a matching page frame (win_frame) uncloaks it (or, with the stage,
-    starts the end of its morph), or the timer does."""
-    st = _STAGE.get("s")
-    wait = _FS_REVEAL_TIMEOUT
-    staged = bool(st and st.engaged(seq))
-    if staged:  # before _FS["moved"]: a page frame that comes in between must find the run already moved
-        st.moved(seq, winmotion.client_rect(h))
-    _FS["moved"] = seq
-    _FS["log"].append({"ev": "moved", "t": time.time() * 1000, "seq": seq, "client": list(_client_size(h))})
-    if staged:
-        wait += (winmotion.DUR_MS + winmotion.LATE_LIMIT_MS + winmotion.HAND_LIMIT_MS) / 1000  # the stage's own nets first
-    t = threading.Timer(wait, _fs_reveal, (seq, "timeout"))
-    t.daemon = True
-    t.start()
-
-
-def _nc_policy(h: int, policy: int) -> None:
-    """DWMWA_NCRENDERING_POLICY: 1 (DISABLED, no frame or shadow: full screen), 0 (USEWINDOWSTYLE, as Windows does)."""
-    try:
-        import ctypes
-        _dwm().DwmSetWindowAttribute(h, 2, ctypes.byref(ctypes.c_int(policy)), 4)
-    except Exception:
-        _log()
-
-
-def _corners(h: int, pref: int) -> None:
-    try:
-        import ctypes
-        _dwm().DwmSetWindowAttribute(h, 33, ctypes.byref(ctypes.c_int(pref)), 4)
-    except Exception:
-        _log()
-
-
-def _cloak(h: int, on: bool) -> None:
-    """DWMWA_CLOAK: hide the window from the screen while DWM keeps composing it (the WebView keeps drawing).
-    A hidden self-test window stays cloaked for its whole life; the app's own cloak state is kept for its checks."""
-    import ctypes
-    _HIDDEN["cloak"] = bool(on)
-    _dwm().DwmSetWindowAttribute(h, 13, ctypes.byref(ctypes.c_int(int(on or _HIDDEN["on"]))), 4)
-
-
-def _is_cloaked(h: int) -> bool:
-    import ctypes
-    if _HIDDEN["on"]:
-        return _HIDDEN["cloak"]  # what the app asked for; the window itself is always cloaked
-    v = ctypes.c_int(0)
-    _dwm().DwmGetWindowAttribute(h, 14, ctypes.byref(v), 4)  # DWMWA_CLOAKED
-    return bool(v.value)
-
-
-def _client_size(h: int) -> tuple[int, int]:
-    from ctypes import byref, wintypes
-    rc = wintypes.RECT()
-    _u32().GetClientRect(h, byref(rc))
-    return rc.right - rc.left, rc.bottom - rc.top
-
-
-def _fs_reveal(seq: int, why: str, inline: bool = False) -> bool:
-    """Show the window again after a size switch (any thread), unless a newer switch has started. inline (UI thread,
-    the stage's hand-over): the taskbar is dealt with right here, while the stage still covers the screen."""
-    with _FS_LOCK:
-        if not _FS["hidden"] or seq != _FS["seq"]:
-            return False
-        _FS["hidden"] = False
-    h = _CHROME["hwnd"]
-    try:
-        _cloak(h, False)
-    except Exception:
-        _log()
-    e = {"ev": "reveal", "t": time.time() * 1000, "why": why, "seq": seq}
-    try:
-        e["client"] = list(winmotion.client_rect(h) or [])
-    except Exception:
-        pass
-    _FS["log"].append(e)
-    if inline:
-        try:
-            if _FS["on"]:
-                _fs_level(h, h)
-            _mark_fullscreen(h, _FS["on"])
-        except Exception:
-            _log()
-    elif not (_CHROME["on"] and _u32().PostMessageW(h, _WM_FS_SHOWN, 0, 0)):
-        _mark_fullscreen(h, _FS["on"])
-    st = _STAGE.get("s")
-    if st:
-        st.revealed(seq, why)
-    return True
-
-
-def _fs_watch(h: int, on: bool) -> None:
-    """While full screen, follow which window is in use (UI thread only: the callback needs its message loop)."""
-    import ctypes
-    from ctypes import wintypes as W
-    u = _u32()
-    if _FS["hook"]:
-        u.UnhookWinEvent(_FS["hook"][0])
-        _FS["hook"] = None
-    if not (on and _CHROME["on"]):
-        return
-
-    def changed(_hook, _event, fg, *_):
-        try:
-            if _FS["on"] and fg:
-                _fs_level(h, fg)
-        except Exception:
-            _log()
-
-    cb = ctypes.WINFUNCTYPE(None, ctypes.c_void_p, W.DWORD, W.HWND, W.LONG, W.LONG, W.DWORD, W.DWORD)(changed)
-    hook = u.SetWinEventHook(3, 3, None, ctypes.cast(cb, ctypes.c_void_p), 0, 0, 0)  # EVENT_SYSTEM_FOREGROUND
-    if hook:
-        _FS["hook"] = (hook, cb)  # the callback must outlive the hook
-
-
-def _fs_level(h: int, fg: int) -> None:
-    """Above the taskbar while the app (or its own dialog) is in use or the work is on another monitor; behind the
-    window in use when that one is on the same monitor, so Alt+Tab and the Start menu behave as usual."""
-    u = _u32()
-    if u.GetAncestor(fg, 3) == h or u.MonitorFromWindow(fg, 2) != u.MonitorFromWindow(h, 2):  # GA_ROOTOWNER
-        after = -1  # HWND_TOPMOST
-    elif (u.GetWindowLongPtrW(fg, -20) or 0) & 8:
-        after = -2  # HWND_NOTOPMOST: the window in use is topmost itself
-    else:
-        after = fg  # right behind it
-    _FS["above"] = after == -1
-    u.SetWindowPos(h, after, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0200)  # NOMOVE | NOSIZE | NOACTIVATE | NOOWNERZORDER
-
-
-def _taskbar_over(h: int) -> bool:
-    """Is a taskbar of this window's monitor drawn above the window? (The self-test asks.)"""
-    import ctypes
-    u, x = _u32(), h
-    name = ctypes.create_unicode_buffer(64)
-    for _ in range(2000):
-        x = u.GetWindow(x, 3)  # GW_HWNDPREV: the next window up
-        if not x:
-            return False
-        u.GetClassNameW(x, name, 64)
-        if name.value in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd") and u.MonitorFromWindow(x, 2) == u.MonitorFromWindow(h, 2):
-            return True
-    return False
-
-
-def _mark_fullscreen(h: int, on: bool) -> bool:
-    """Tell the taskbar that this window is (no longer) full screen: ITaskbarList2::MarkFullscreenWindow. Windows
-    works this out by itself only for a window it can see change size, and ours is cloaked while it does, so the
-    taskbar used to stay on top of the page. Call it once the window is uncloaked."""
-    import ctypes
-    try:
-        ole = ctypes.WinDLL("ole32")
-        guid = ctypes.c_ubyte * 16
-        clsid, iid = guid(), guid()
-        ole.CLSIDFromString(ctypes.c_wchar_p("{56FDF344-FD6D-11d0-958A-006097C9A090}"), clsid)  # TaskbarList
-        ole.CLSIDFromString(ctypes.c_wchar_p("{602D4995-B13A-429b-A66E-1935E44F4317}"), iid)  # ITaskbarList2
-        hr0 = ole.CoInitializeEx(None, 2)  # already done on the UI thread; a JS-call thread needs it
-        obj = ctypes.c_void_p()
-        try:
-            if ole.CoCreateInstance(clsid, None, 1, iid, ctypes.byref(obj)) or not obj.value:
-                return False
-            vt = ctypes.cast(ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-            call = lambda i, *types: ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(vt[i])
-            try:
-                return call(3)(obj) == 0 and call(8, ctypes.c_void_p, ctypes.c_int)(obj, h, int(bool(on))) == 0
-            finally:
-                call(2)(obj)  # Release
-        finally:
-            if hr0 in (0, 1):
-                ole.CoUninitialize()
-    except Exception:
-        _log()
-        return False
-
-
-def _install_chrome(hwnd: int) -> None:
-    """Subclass the form so its caption becomes client area. Runs on the UI thread (before_show)."""
-    import ctypes
-    from ctypes import wintypes as W
-    u = _u32()
-    old = u.GetWindowLongPtrW(hwnd, -4)  # GWLP_WNDPROC
-    if not old:
-        raise OSError("GetWindowLongPtrW(GWLP_WNDPROC) failed")
-    ours = set(_HT.values())
-    WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
-
-    class WINDOWPOS(ctypes.Structure):
-        _fields_ = [("hwnd", W.HWND), ("after", W.HWND), ("x", ctypes.c_int), ("y", ctypes.c_int),
-                    ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", W.UINT)]
-
-    nest = [0]  # depth of WM_WINDOWPOSCHANGED handling
-
-    def proc(h, msg, wp, lp):
-        if _HIDDEN["on"]:
-            if msg == 0x0046 and lp:  # WM_WINDOWPOSCHANGING
-                try:
-                    WINDOWPOS.from_address(lp).flags |= 0x0010  # SWP_NOACTIVATE
-                except Exception:
-                    _log()
-            elif msg == 0x0021:  # WM_MOUSEACTIVATE
-                return 3  # MA_NOACTIVATE
-            elif msg == 0x0006 and (wp & 0xFFFF):  # WM_ACTIVATE (active or click-active): counted, the gate is 0
-                _HIDDEN["activations"] = _HIDDEN.get("activations", 0) + 1
-                _HIDDEN.setdefault("activationLog", []).append({"t": round(time.time() * 1000), "wp": int(wp & 0xFFFF),
-                                                                "fs": bool(_FS["on"]), "zoomed": bool(u.IsZoomed(h))})
-        if msg == 0x0047:  # WM_WINDOWPOSCHANGED
-            nest[0] += 1
-            try:
-                return u.CallWindowProcW(old, h, msg, wp, lp)
-            finally:
-                nest[0] -= 1
-        if msg == 0x0046 and lp and _FS["on"] and not _FS.get("own") and not u.IsIconic(h):
-            # Full screen: the window stays on its monitor rect (no snap, keyboard move or size, other app's move).
-            # Minimizing (to -32000) and coming back to the monitor rect go through.
-            try:
-                wpos = WINDOWPOS.from_address(lp)
-                m = _monitor_rect(h)
-                if m is not None and (wpos.flags & 0x0003) != 0x0003 and wpos.x > -32000:
-                    rc = W.RECT()
-                    u.GetWindowRect(h, ctypes.byref(rc))
-                    x, y = (rc.left, rc.top) if wpos.flags & 0x0002 else (wpos.x, wpos.y)            # SWP_NOMOVE
-                    cx, cy = (rc.right - rc.left, rc.bottom - rc.top) if wpos.flags & 0x0001 else (wpos.cx, wpos.cy)  # SWP_NOSIZE
-                    if (x, y, cx, cy) != (m.left, m.top, m.right - m.left, m.bottom - m.top):
-                        wpos.flags |= 0x0003
-                        _FS["held"] = _FS.get("held", 0) + 1
-            except Exception:
-                _log()
-        if msg == 0x0046 and nest[0] and lp:  # WM_WINDOWPOSCHANGING nested in WM_WINDOWPOSCHANGED
-            # WinForms' RestoreWindowBoundsIfNecessary re-applies the size saved at maximize as a CLIENT size,
-            # converted with a standard caption, so every maximize/restore would grow the window by the caption
-            # height. Windows has already restored the right rect: keep it.
-            try:
-                if not (u.IsZoomed(h) or u.IsIconic(h)):
-                    WINDOWPOS.from_address(lp).flags |= 0x0003  # SWP_NOSIZE|SWP_NOMOVE
-            except Exception:
-                _log()
-            return u.CallWindowProcW(old, h, msg, wp, lp)
-        if msg == 0x0083 and wp and _FS["on"] and not u.IsIconic(h):  # full screen: the client area is the whole window
-            return 0  # (not when minimized: the 160x28 minimized rect then became the page's size, cause F, fifteenth pass)
-        if msg == 0x0005:  # WM_SIZE: back from minimized in full screen, the page goes back above the taskbar (only
-            # then: during a switch the window is cloaked, and marking it full screen while cloaked left the taskbar on top)
-            if wp == 1:
-                _FS["wasMin"] = True
-            elif _FS.pop("wasMin", False) and _FS["on"] and _CHROME["on"] and not _FS["hidden"]:
-                u.PostMessageW(h, _WM_FS_SHOWN, 0, 0)
-        if msg == 0x0084 and _FS["on"]:  # full screen keeps WS_THICKFRAME (for the minimize animation): no resize edges
-            return 1  # HTCLIENT
-        if msg == 0x0112 and _FS["on"] and (wp & 0xFFF0) in (0xF030, 0xF120, 0xF010, 0xF000) and not u.IsIconic(h):
-            return 0  # maximize/restore/move/size of a full-screen window (Win+Up, the system menu): ignored
-        if msg == 0x0112 and (wp & 0xFFF0) == 0xF020:  # SC_MINIMIZE during a morph: the real window, no picture left
-            _stage_cancel("minimize")
-        if msg == _WM_STAGE_END:  # the stage's hand-over picture covers the new rect: uncloak under it, then the taskbar
-            try:
-                _fs_reveal(int(wp), "stage", inline=True)
-            except Exception:
-                _log()
-            st = _STAGE.get("s")
-            if st:
-                st.handed(int(wp))
-            return 0
-        if msg == 0x0112 and (wp & 0xFFF0) in (0xF030, 0xF120) and not _FS["on"]:  # WM_SYSCOMMAND maximize/restore
-            # The zoom light, a title-bar double-click, Win+Up/Down and the system menu all come here. Like a
-            # full-screen switch, the window is cloaked until the page has drawn at the new size: otherwise DWM
-            # shows the old frame stretched to the new size (icons and text go long or tall for a few frames).
-            seq = 0
-            try:
-                if not u.IsIconic(h) and bool(u.IsZoomed(h)) == ((wp & 0xFFF0) == 0xF120):
-                    seq = _size_cloak(h, "zoom")
-            except Exception:
-                _log()
-            try:
-                return u.CallWindowProcW(old, h, msg, wp, lp)
-            finally:
-                if seq:
-                    _size_moved(h, seq)
-        if msg == _WM_FULLSCREEN:
-            try:
-                _fs_toggle(h)
-            except Exception:
-                _log()
-            return 0
-        if msg == _WM_FS_SHOWN:
-            try:
-                if _FS["on"]:
-                    _fs_level(h, h)  # again: raising it while cloaked can leave it under the taskbar
-                _mark_fullscreen(h, _FS["on"])
-            except Exception:
-                _log()
-            return 0
-        if msg == 0x0083 and wp:  # WM_NCCALCSIZE: default insets keep the side/bottom resize borders
-            r = W.RECT.from_address(lp)
-            top = r.top
-            u.CallWindowProcW(old, h, msg, wp, lp)
-            try:
-                extra = 0
-                if u.IsZoomed(h):  # maximized windows hang off-screen by the frame; keep the page on screen
-                    dpi = u.GetDpiForWindow(h)
-                    extra = u.GetSystemMetricsForDpi(33, dpi) + u.GetSystemMetricsForDpi(92, dpi)
-                r.top = top + extra  # SM_CYFRAME + SM_CXPADDEDBORDER
-            except Exception:
-                _log()
-            return 0
-        try:
-            if msg == 0x00A1 and wp in ours:  # WM_NCLBUTTONDOWN from win_drag: free the WebView's capture here
-                u.ReleaseCapture()
-            elif msg == 0x0082:  # WM_NCDESTROY: unhook before the form goes away; the stage goes with the window
-                u.SetWindowLongPtrW(h, -4, old)
-                st = _STAGE.get("s")
-                if st:
-                    _STAGE["s"] = None
-                    st.close()
-                _CHROME["on"], _CHROME["hwnd"] = False, 0
-        except Exception:
-            _log()
-        return u.CallWindowProcW(old, h, msg, wp, lp)
-
-    cb = WNDPROC(proc)
-    _CHROME["keep"].append(cb)  # a collected callback would crash the app on the next message
-    u.SetWindowLongPtrW(hwnd, -4, ctypes.cast(cb, ctypes.c_void_p))
-    u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0027)  # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
-
-
-def _post(msg: int, wp: int) -> dict:
-    h = _CHROME["hwnd"]
-    if not h:
-        return {"ok": False}
-    return {"ok": bool(_u32().PostMessageW(h, msg, wp, 0))}
-
-
-def _nc_top_ok():
-    """True when the client area starts at the window's top edge (no caption). None if unknown or maximized."""
-    h = _CHROME["hwnd"]
-    if not h:
-        return None
-    from ctypes import byref, wintypes
-    u = _u32()
-    if u.IsZoomed(h):
-        return None
-    pt, rc = wintypes.POINT(0, 0), wintypes.RECT()
-    if not (u.ClientToScreen(h, byref(pt)) and u.GetWindowRect(h, byref(rc))):
-        return None
-    return pt.y == rc.top
-
-
 ICON = Path(__file__).resolve().parents[1] / "keystone.ico"
 BETA = feat_beta.build(ROOT)  # this folder's build info when it is the beta (see features/beta.py), else None
 APP_ID = "Overarch.StoryBible.2" + (".Beta" if BETA else "")
 
 
-def _app_identity() -> dict:
-    """Taskbar identity: our own AppUserModelID (so Windows groups the window as Keystone, not python) and the
-    Keystone icon for webview.start(icon=...), which the WinForms backend puts on the form."""
-    try:
-        import ctypes
-        ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(APP_ID))
-    except Exception:
-        _log()
-    return {"icon": str(ICON)} if ICON.is_file() else {}
+# The window's own folder: where it was (window.json) and Chromium's profile, kept so the shader programs are compiled once
+# and not at every start (46-108 ms stalls). The page itself keeps nothing there. The beta's code lives in beta/, so its
+# folder is beta/.window. Every self-test (hidden or --show) uses a fresh temp folder unless NOVELKIT_WINDOW_DATA names one
+# (measuring the cache across two launches only); the app itself ignores that variable, so it can never move the real one.
+WINDOW_DATA = ROOT / ".window"
 
 
-PROFILE = ROOT / ".webview"
+def _window_data() -> Path:
+    if not (_HIDDEN["on"] or _ST.get("tmp")):
+        return WINDOW_DATA
+    want = os.environ.get("NOVELKIT_WINDOW_DATA")
+    if want and Path(want).resolve() != WINDOW_DATA.resolve():
+        return Path(want)
+    if _ST.get("tmp"):
+        return Path(_ST["tmp"]) / "window"
+    raise RuntimeError("a self-test needs its own window folder")
 
 
-def _profile_kw() -> dict:
-    """webview.start() arguments for the profile folder ({} = pywebview's own temp folder, deleted on close)."""
-    in_test = bool(_HIDDEN["on"] or _ST.get("tmp"))
-    want = os.environ.get("NOVELKIT_WEBVIEW_PROFILE") if in_test else None
-    if in_test and (not want or Path(want).resolve() == PROFILE.resolve()):
-        return {}  # a test never uses the app's own profile, even when the variable names it
-    path = Path(want) if want else PROFILE
-    try:
-        path.mkdir(exist_ok=True)
-        if not os.access(path, os.W_OK):
-            return {}
-    except OSError:
-        _log()
-        return {}
-    try:
-        from webview.platforms import edgechromium
-
-        def clear_user_data(self):  # pywebview deletes the folder in private mode; ours is kept (only shut down)
-            try:
-                from System import Convert
-                from System.Diagnostics import Process
-                pid = Convert.ToInt32(self.webview.CoreWebView2.BrowserProcessId)
-                self.webview.Dispose()
-                Process.GetProcessById(pid).WaitForExit(3000)  # the browser writes its caches on the way out
-            except Exception:
-                pass
-        edgechromium.EdgeChrome.clear_user_data = clear_user_data
-    except Exception:
-        _log()
-        return {}
-    return {"storage_path": str(path)}
-
-
-def _set_relaunch(hwnd: int) -> None:
-    """Per-window taskbar properties, so a pinned Keystone keeps its name and icon and relaunches the app
-    (otherwise Windows pins pythonw.exe with the Python logo). ctypes COM: SHGetPropertyStoreForWindow ->
-    IPropertyStore.SetValue (vtable 6) / Commit (7). Keys: PKEY_AppUserModel_{ID 5, RelaunchCommand 2,
-    RelaunchIconResource 3, RelaunchDisplayNameResource 4}. Best effort: failures only go to the log."""
-    try:
-        import ctypes
-        import uuid
-        from ctypes import wintypes as W
-
-        class GUID(ctypes.Structure):
-            _fields_ = [("b", ctypes.c_byte * 16)]
-
-        def guid(s):
-            g = GUID()
-            ctypes.memmove(g.b, uuid.UUID(s).bytes_le, 16)
-            return g
-
-        class PKEY(ctypes.Structure):
-            _fields_ = [("fmtid", GUID), ("pid", W.DWORD)]
-
-        class PROPVARIANT(ctypes.Structure):
-            _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort),
-                        ("r3", ctypes.c_ushort), ("p", ctypes.c_void_p), ("pad", ctypes.c_void_p)]
-
-        root = Path(__file__).resolve().parents[2]
-        exe = Path(sys.executable)
-        pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").is_file() else exe
-        values = {5: APP_ID, 2: f'"{pyw}" "{root / "NovelBible.pyw"}"', 4: "Keystone beta" if BETA else "Keystone"}
-        if ICON.is_file():
-            values[3] = f"{ICON},0"
-        store = ctypes.c_void_p()
-        hr = ctypes.WinDLL("shell32").SHGetPropertyStoreForWindow(
-            W.HWND(hwnd), ctypes.byref(guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")), ctypes.byref(store))
-        if hr != 0 or not store:
-            return
-        vt = ctypes.cast(store, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-        set_value = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(PKEY),
-                                       ctypes.POINTER(PROPVARIANT))(vt[6])
-        commit = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(vt[7])
-        release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])
-        fmt = guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3")
-        keep = []
-        try:
-            # the ID goes last: Windows reads the relaunch keys when the ID is set
-            for pid in sorted(values, key=lambda k: k == 5):
-                buf = ctypes.create_unicode_buffer(values[pid])
-                keep.append(buf)
-                pv = PROPVARIANT(vt=31, p=ctypes.cast(buf, ctypes.c_void_p))  # VT_LPWSTR
-                set_value(store, ctypes.byref(PKEY(fmt, pid)), ctypes.byref(pv))
-            commit(store)
-        finally:
-            release(store)
-    except Exception:
-        _log()
-
-
-_HIDDEN: dict = {"on": False, "cloak": False}
-_HIDDEN_ARGS = ("--disable-features=ElasticOverscroll,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows "
-                "--disable-renderer-backgrounding --disable-background-timer-throttling")
-
-
-def _hide_setup() -> None:
-    """Before the self-test's webview starts: WebView2 (its own browser process, private mode) gets the no-occlusion
-    switches. pywebview sets AdditionalBrowserArguments itself; the environment variable takes precedence over it."""
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _HIDDEN_ARGS + " " + os.environ.get("NOVELKIT_TRY_ARGS", "")  # measuring only
-
-
-def _hide_window(hwnd: int) -> None:
-    """Cloak, never activate, no taskbar button (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, no WS_EX_APPWINDOW)."""
-    import ctypes
-    u = ctypes.WinDLL("user32", use_last_error=True)
-    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-    u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
-    u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
-    ex = u.GetWindowLongPtrW(hwnd, -20)
-    u.SetWindowLongPtrW(hwnd, -20, (ex | 0x80 | 0x08000000) & ~0x40000)
-    _dwm().DwmSetWindowAttribute(hwnd, 13, ctypes.byref(ctypes.c_int(1)), 4)
+_HIDDEN: dict = {"on": False}
 
 
 def _fg() -> int:
@@ -1364,9 +517,9 @@ def _hidden_check(window, watch: dict) -> dict:
         if got:
             break
     out.update(got or {"error": "no result"})
-    h = _CHROME.get("hwnd") or 0
+    h = window.hwnd
     out["hz"] = _refresh_hz(h) if h else 0
-    out["cloaked"] = _HIDDEN["on"] and bool(_is_cloaked_real(h))
+    out["cloaked"] = _HIDDEN["on"] and unseen(h)
     m = out.get("morph") or {}
     want = 0.9 * out["hz"] if out["hz"] else 54
     out["fpsOk"] = (out.get("fps") or 0) >= want
@@ -1376,29 +529,26 @@ def _hidden_check(window, watch: dict) -> dict:
     return out
 
 
-def _is_cloaked_real(h: int) -> bool:
-    import ctypes
-    v = ctypes.c_int(0)
-    _dwm().DwmGetWindowAttribute(h, 14, ctypes.byref(v), 4)
-    return bool(v.value)
+def unseen(h: int) -> bool:
+    """The hidden window for real: Windows draws nothing of it."""
+    return bool(h) and keywin.alpha(h) == 0
 
 
 class _FgWatch:
     """Watches the foreground window while the self-test runs: the hidden window must never be in front, not even for
     one frame. Three nets: an EVENT_SYSTEM_FOREGROUND hook (every switch, however brief, on its own message loop),
-    polling every 2 ms, and the wndproc's count of WM_ACTIVATE (an activation even where Windows' foreground lock
-    kept it from reaching the front, so a run on an idle machine cannot pass by luck)."""
+    polling every 2 ms, and the window's own count of the times it became the active one (an activation even where
+    Windows' foreground lock kept it from reaching the front, so a run on an idle machine cannot pass by luck)."""
 
     def __init__(self):
         self.stop, self.first, self.ours, self.changes, self.n = threading.Event(), _fg(), 0, 0, 0
         self.hook_ours, self.hook_events, self.hook_on, self.tid = 0, 0, False, 0
-        _HIDDEN.setdefault("activations", 0)  # counted from the first show on (the window exists before this)
         threading.Thread(target=self._run, daemon=True).start()
         threading.Thread(target=self._hook, daemon=True).start()
 
     def _ours(self, f: int) -> bool:
-        h = _CHROME.get("hwnd")
-        return bool(h and f == h)
+        w = _ST.get("window")
+        return bool(w and w.hwnd and f == w.hwnd)
 
     def _run(self):
         import ctypes
@@ -1417,7 +567,7 @@ class _FgWatch:
                     buf, pid = ctypes.create_unicode_buffer(64), ctypes.c_ulong(0)
                     u.GetClassNameW(f, buf, 64); u.GetWindowThreadProcessId(f, ctypes.byref(pid))
                     self.log.append({"ms": round((time.time() - t0) * 1000), "ours": self._ours(f), "ownProcess": pid.value == os.getpid(),
-                                     "cls": buf.value, "hwnd": _CHROME.get("hwnd") or 0, "f": int(f or 0)})
+                                     "cls": buf.value, "hwnd": _ST["window"].hwnd if _ST.get("window") else 0, "f": int(f or 0)})
                 if not self._ours(last):
                     prev = last
                 last = f
@@ -1460,70 +610,16 @@ class _FgWatch:
         if self.tid:
             import ctypes
             ctypes.WinDLL("user32").PostThreadMessageW(self.tid, 0x0012, 0, 0)  # WM_QUIT ends the hook's loop
-        acts = int(_HIDDEN.get("activations") or 0)
+        log = list(getattr(_ST.get("window"), "active_log", []))
+        acts = len(log)
         return {"samples": self.n, "oursInFront": self.ours, "foregroundChanges": self.changes,
                 "hook": self.hook_on, "hookEvents": self.hook_events, "hookOursInFront": self.hook_ours,
-                "activations": acts, "refusedActivations": int(_HIDDEN.get("refused") or 0), "activationLog": list(_HIDDEN.get("activationLog") or [])[:10],
+                "activations": acts, "activationLog": log[:10],
                 "foregroundSame": _fg() == self.first, "changeLog": list(getattr(self, "log", [])), "handedBack": getattr(self, "handed", 0),
                 "ok": self.ours == 0 and self.hook_ours == 0 and self.hook_on and (acts == 0 or not _HIDDEN["on"])}
 
 
 _BOOT: dict = {}  # epoch ms of the startup phases, filled by _open_window (read by the self-test)
-
-
-def _no_focus_on_show() -> None:
-    """Hidden self-test only: pywebview's Shown handler calls webview.Focus(), and SetFocus activates the top-level
-    window whatever its WS_EX_NOACTIVATE; a just-started process may take the foreground, so the hidden window came to
-    the front ~100 ms after it opened (frames and pileup runs, 2026-12-19). Here the handler only signals 'shown'."""
-    try:
-        from webview.platforms import winforms as wf
-        form = wf.BrowserView.BrowserForm
-        if getattr(form, "_oa_nofocus", False):
-            return
-
-        def on_shown(self, *_):
-            if not getattr(wf, "is_cef", False):
-                self.shown.set()
-
-        form.on_shown = on_shown
-        # The form became the foreground window while pywebview built it (before before_show, so before the cloak, the
-        # NOACTIVATE checks and the wndproc; fgprobe 2026-12-19). A CBT hook on the UI thread, set just before the form
-        # is built, refuses every activation of that thread's windows while the self-test is hidden.
-        init = form.__init__
-
-        def __init__(self, *a, **k):
-            _no_activate_thread()
-            init(self, *a, **k)
-
-        form.__init__ = __init__
-        form._oa_nofocus = True
-    except Exception:
-        _log()
-
-
-def _no_activate_thread() -> None:
-    """WH_CBT on the calling (UI) thread: HCBT_ACTIVATE is refused while _HIDDEN is on (once per thread)."""
-    import ctypes
-    k32 = ctypes.WinDLL("kernel32")
-    tid = k32.GetCurrentThreadId()
-    if tid in _HIDDEN.setdefault("cbt", {}):
-        return
-    u = ctypes.WinDLL("user32")
-    HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
-    u.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t]
-    u.CallNextHookEx.restype = ctypes.c_ssize_t
-    u.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
-    u.SetWindowsHookExW.restype = ctypes.c_void_p
-
-    def proc(code, wp, lp):
-        if code == 5 and _HIDDEN["on"]:  # HCBT_ACTIVATE: refused
-            _HIDDEN["refused"] = _HIDDEN.get("refused", 0) + 1
-            return 1
-        return u.CallNextHookEx(None, code, wp, lp)
-
-    cb = HOOKPROC(proc)
-    h = u.SetWindowsHookExW(5, ctypes.cast(cb, ctypes.c_void_p), None, tid)  # WH_CBT, this thread only
-    _HIDDEN["cbt"][tid] = (h, cb)  # kept: a collected callback would crash the thread
 
 
 def _first_paint(page: str) -> str:
@@ -1535,45 +631,30 @@ def _first_paint(page: str) -> str:
     return page if size == 100 else page.replace("</head>", f"<style>:root{{--oa-zoom:{size / 100:g}}}</style></head>", 1)
 
 
-def _open_window(title: str, api, extra_modules: list[dict] | None = None, **kw):
-    """Create the window (used by main() and the self-test). Chrome is set up in before_show, which pywebview
-    runs synchronously on the UI thread after the form exists and before it is shown."""
-    import webview
-    dark = _is_dark()
+def _page_text(extra_modules: list[dict] | None = None) -> str:
+    """The page as the window shows it: the theme and the text size are already in it, so the first paint is right."""
     page = _first_paint(render_page("Keystone", None, app=True, extra_modules=extra_modules))
-    if not dark:
+    if not _is_dark():
         page = page.replace('<html lang="en">', '<html lang="en" class="light">', 1)
     if BETA:
         page = page.replace('<html lang="en"', '<html data-beta="1" lang="en"', 1)
-    if _HIDDEN["on"]:
-        kw["focus"] = False  # pywebview adds WS_EX_NOACTIVATE
-    win = webview.create_window(title, html=page, js_api=api, width=1280, height=860, shadow=False,
-                                background_color="#111115" if dark else "#f5f5f7", **kw)
-    _BOOT["created"] = time.time() * 1000  # startup phases (self-test): the page is built, the window object exists
-    if _HIDDEN["on"]:
-        _no_focus_on_show()  # after "created": loading .NET here is the form's time, not the app's preparation
+    return page
 
-    def before_show():
-        _BOOT["form"] = time.time() * 1000  # the WinForms form exists (.NET is up); WebView2 boots after this
-        try:
-            hwnd = int(win.native.Handle.ToInt64())
-            _CHROME["hwnd"] = hwnd
-            if _HIDDEN["on"]:
-                try:
-                    _hide_window(hwnd)  # before the first Show: it never flashes
-                except Exception:
-                    _log()
-            _set_relaunch(hwnd)
-            _tint(hwnd, dark)
-            if os.environ.get("NOVELKIT_NATIVE_FRAME") != "1":
-                _install_chrome(hwnd)
-                _CHROME["on"] = True
-                threading.Thread(target=_stage_start, name="overarch-stage-start", daemon=True).start()
-        except Exception:
-            _CHROME["on"] = False
-            _log()
 
-    win.events.before_show += before_show
+def _window_gone() -> None:
+    """The window is closed (or Windows signs out): phone access ends with it."""
+    phone = sys.modules.get(f"{features.__name__}.phone")  # not loaded: it was never on
+    if phone:
+        phone.app_closed()
+
+
+def _open_window(title: str, cls=keywin.Window, extra_modules: list[dict] | None = None) -> keywin.Window:
+    """The window object with its page (used by main() and the self-test); run(api) opens it."""
+    ready = [_page_text(extra_modules)]
+    win = cls(lambda: ready.pop() if ready else _page_text(extra_modules),  # made again when the page has crashed
+              data=_window_data(), title=title, app_id=APP_ID, log=_log, icon=ICON, hidden=_HIDDEN["on"],
+              dirty=feat_editing.is_dirty, closed=_window_gone, relaunch=ROOT / "NovelBible.pyw")
+    _BOOT["created"] = time.time() * 1000  # startup phases (self-test): the page is built, the window program starts next
     return win
 
 
@@ -1750,7 +831,7 @@ _SELFTEST_JS = r"""(async()=>{
  /* startup: wait until Today has painted with its data and no bridge call is in flight for 400 ms */
  {for(let i=0;i<100&&!("Today" in OA.perf().first);i++)await sleep(50);let quiet=0;for(let i=0;i<100&&quiet<8;i++){await sleep(50);quiet=OA.perf().busy?0:quiet+1}
   const p=OA.perf(),hold=p.first.Today??null;
-  out.startup={todayPaint:hold,idle:p.idle,calls:p.calls.filter(c=>hold==null||c.at<=Math.max(hold,p.idle)).map(c=>c.name+":"+c.ms),origin:p.origin,bridge:p.bridge,dom:p.dom,
+  out.startup={text:(performance.getEntriesByType("navigation")[0]||{}).responseStart||0,todayPaint:hold,idle:p.idle,calls:p.calls.filter(c=>hold==null||c.at<=Math.max(hold,p.idle)).map(c=>c.name+":"+c.ms),origin:p.origin,bridge:p.bridge,dom:p.dom,
    loaders:[...new Set(p.calls.map(c=>c.name))]}}
  {let ws=null;try{ws=await pywebview.api.win_state()}catch(e){ws={error:String(e)}}
   const tb=document.getElementById("tbar"),wt=document.getElementById("wtitle"),w0=innerWidth,h0=innerHeight;
@@ -3305,13 +2386,15 @@ def selftest(mode: str = "", show: bool = False) -> int:
     _ST["t_enter"] = time.time() * 1000  # the app's own preparation starts here (startup phases, see _selftest)
     if not show:
         _HIDDEN["on"] = True
-        _hide_setup()
     _sweep_old_selftest_dirs()
     tmp = Path(tempfile.mkdtemp(prefix=_ST_PREFIX))
     _guard_tmp(tmp)
     # app data, history and backups go to the temp folder too: the user's settings and appdata/ are never touched
     old = feat_store.configure(appdata=tmp / "appdata", backups=tmp / "backups", books=tmp)
+    shell = None
     try:
+        if _HIDDEN["on"] and mode in ("", "frames", "overlay", "perf"):  # the modes that read Chromium's own figures
+            shell = _check_runtime()
         if mode in ("pileup", "pileup-quick", "cohere", "frames", "hold", "handover", "window", "overlay", "perf"):
             books = _selftest_real_books(tmp)
             _ST.update(books=books, tmp=tmp, quick=mode == "pileup-quick", cohere=mode == "cohere", frames=mode == "frames", hold=mode == "hold", handover=mode == "handover",
@@ -3326,6 +2409,87 @@ def selftest(mode: str = "", show: bool = False) -> int:
     finally:
         feat_store.configure(**old)
         shutil.rmtree(tmp, ignore_errors=True)
+        if shell:
+            os.environ.pop("OVERARCH_SHELL", None)
+            shutil.rmtree(shell, ignore_errors=True)
+
+
+# The figures of the frames, overlay and perf modes (presented frames, main-thread time, the page as it is drawn) come from
+# Chromium's DevTools protocol. The shared window program has no message for it, so those modes run on a copy of it with one
+# more message, `cdp`, that only a hidden window answers. The copy is made for the run and removed after it.
+_CDP_VERB = """
+  cdp: async (m) => {
+    if (!cfg.hidden) throw new Error('checks only');
+    const d = win.webContents.debugger, st = globalThis.cdpTrace ??= { rows: [], over: null };
+    if (!d.isAttached()) d.attach();
+    if (!st.on) { st.on = true; d.on('message', (_e, what, p) => { if (what === 'Tracing.dataCollected') st.rows.push(...p.value); if (what === 'Tracing.tracingComplete' && st.over) st.over(); }); }
+    if (m.method === 'Tracing.start') st.rows = [];
+    if (m.method !== 'Tracing.end') return d.sendCommand(m.method, m.params || {});
+    const over = new Promise((r) => { st.over = r; setTimeout(r, 15000); });
+    await d.sendCommand('Tracing.end'); await over;
+    const rows = st.rows; st.rows = []; return rows;
+  },"""
+
+
+def _check_runtime() -> Path | None:
+    """The folder of that copy (None when OVERARCH_SHELL already names one that knows `cdp`)."""
+    import shutil
+    main = ("resources", "app", "main.cjs")
+    src = shellwin.runtime(test=True).parent
+    text = src.joinpath(*main).read_text(encoding="utf-8")
+    if "\n  cdp: " in text:
+        return None
+    mark = "\nconst DO = {"
+    if text.count(mark) != 1:
+        raise RuntimeError("the window program's messages are not where the self-test looks for them")
+    top = ROOT / ".cache"
+    for old in top.glob("shell-check-*"):  # left by a run that was killed
+        if time.time() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    dst = top / f"shell-check-{os.getpid()}"
+    shutil.copytree(src, dst)
+    os.utime(dst)
+    dst.joinpath(*main).write_text(text.replace(mark, mark + _CDP_VERB), encoding="utf-8")
+    os.environ["OVERARCH_SHELL"] = str(dst)
+    return dst
+
+
+class _TestWindow(keywin.Window):
+    """The window as the self-test drives it: the page's code by evaluate_js, the switches' out-of-sight times, and how
+    often the window became the active one."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.away = False      # ordered out of sight for a size switch (a hidden window never is in sight anyway)
+        self.active_log: list = []
+
+    def window_event(self, m: dict) -> None:
+        if m.get("ev") == "window":
+            _BOOT["form"] = time.time() * 1000  # the window exists; the page starts after this
+            do = self.shell.do
+
+            def tracked(what, timeout=10.0, **kw):
+                if what != "see":
+                    return do(what, timeout, **kw)
+                if not kw["on"]:
+                    self.away = True
+                out = do(what, timeout, **kw)
+                if kw["on"]:
+                    self.away = False
+                return out
+            self.shell.do = tracked
+        elif m.get("ev") == "focus" and self.hidden:
+            self.active_log.append({"t": round(time.time() * 1000), "fs": bool(self.full.on), "zoomed": bool(suitewin._u.IsZoomed(self.hwnd))})
+        super().window_event(m)
+
+    def evaluate_js(self, code: str):
+        """Runs code in the page and returns its value; a promise it ends in is not waited for."""
+        import json
+        return self.shell.js(f"(()=>{{const r=(0,eval)({json.dumps(code)});return r&&typeof r.then===\"function\"?null:r===undefined?null:r}})()", timeout=60)
+
+    def destroy(self) -> None:
+        self.close_now = True
+        self.shell.do("close")
 
 
 # Extra page modules for the self-test: a good one (a view with a loader, an Overview card, an entity card hook),
@@ -3385,21 +2549,13 @@ class _SelftestApi(Api):
         return {"paths": [str(b) for b in real]}
 
     def selftest_resize(self, w: int, h: int) -> dict:
-        """Resize the self-test window without activating it. pywebview's resize calls SetWindowPos with only
-        SWP_SHOWWINDOW, which makes the hidden window the foreground window (it took the user's keyboard focus in
-        frames, cohere and pileup runs, 2026-12-19); here NOMOVE | NOZORDER | NOACTIVATE | NOOWNERZORDER."""
-        import ctypes
-        win = _ST["window"]
-        form = getattr(win, "native", None)
-        h_wnd = _CHROME.get("hwnd") or (int(form.Handle.ToInt64()) if form is not None else 0)
-        if not h_wnd:
-            win.resize(int(w), int(h))
-            return {"ok": True}
-        scale = float(getattr(form, "_scale", 1) or 1)
-        u = ctypes.WinDLL("user32")  # an own instance: argtypes set here never touch other callers
-        u.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
-        u.SetWindowPos(h_wnd, None, 0, 0, int(w * scale), int(h * scale), 0x0002 | 0x0004 | 0x0010 | 0x0200)
+        """Resize the self-test window without activating it (it took the user's keyboard focus in frames, cohere and pileup
+        runs, 2026-12-19): NOMOVE | NOZORDER | NOACTIVATE | NOOWNERZORDER."""
+        keywin._u.SetWindowPos(_ST["window"].hwnd, None, 0, 0, int(w), int(h), 0x0002 | 0x0004 | 0x0010 | 0x0200)
         return {"ok": True}
+
+    def _cdp(self, method: str, params: dict | None = None, timeout: float = 25.0):
+        return _ST["window"].shell.do("cdp", timeout, method=method, params=params or {})
 
     def selftest_trace(self, on: bool, detail: bool = False, upto: float = 260.0) -> dict:
         """Presented frames, for the frames gate (third pass, 2026-12-19). on: start a DevTools trace of the window
@@ -3407,44 +2563,17 @@ class _SelftestApi(Api):
         swapped a frame to the screen, in ms after the page's last `oa-fr-click` mark. The trace stays in memory and
         is dropped here; nothing is written. {"ok": False} where the DevTools protocol can't be reached."""
         import json
-        st = self.__dict__.setdefault("_trace", {"chunks": [], "done": threading.Event(), "subs": False})
+        st = self.__dict__.setdefault("_trace", {})
         try:
-            from System import Func, Type
-            form = _ST["window"].native
-
-            def call(method: str, params: dict):
-                box: dict = {}
-
-                def run():
-                    try:
-                        core = form.browser.webview.CoreWebView2
-                        if not st["subs"]:
-                            st["subs"] = True
-                            core.GetDevToolsProtocolEventReceiver("Tracing.dataCollected").DevToolsProtocolEventReceived += (
-                                lambda s, a: st["chunks"].append(a.ParameterObjectAsJson))
-                            core.GetDevToolsProtocolEventReceiver("Tracing.tracingComplete").DevToolsProtocolEventReceived += (
-                                lambda s, a: st["done"].set())
-                        box["t"] = core.CallDevToolsProtocolMethodAsync(method, json.dumps(params))
-                    except Exception as exc:  # noqa: BLE001
-                        box["e"] = repr(exc)
-                form.Invoke(Func[Type](lambda: run()))
-                if "e" in box:
-                    raise RuntimeError(box["e"])
-                box["t"].Wait(10000)
             if on:
-                st["chunks"].clear()
-                st["done"].clear()
                 cats = (os.environ.get("NOVELKIT_TRACE_CATS") or "viz,gpu,toplevel,blink.user_timing").split(",")
                 if detail:  # where the start stall goes (fourth pass): raster per layer, main-thread phases
                     cats += ["cc", "devtools.timeline", "blink", "disabled-by-default-devtools.timeline", "benchmark", "gpu.dawn", "skia", "skia.gpu", "gpu.angle", "shaders", "gpu.graphite", "disabled-by-default-skia.gpu", "disabled-by-default-gpu.dawn", "disabled-by-default-skia"]
                 st["detail"] = bool(detail)
-                call("Tracing.start", {"traceConfig": {"recordMode": "recordUntilFull", "includedCategories": cats},
+                self._cdp("Tracing.start", {"traceConfig": {"recordMode": "recordUntilFull", "includedCategories": cats},
                                        "transferMode": "ReportEvents"})
                 return {"ok": True}
-            call("Tracing.end", {})
-            st["done"].wait(15)
-            ev = [e for c in st["chunks"] for e in json.loads(c).get("value", [])]
-            st["chunks"].clear()
+            ev = self._cdp("Tracing.end")
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "why": f"{type(exc).__name__}: {exc}"}
         marks = [e["ts"] for e in ev if e.get("name") == "oa-fr-click"]
@@ -3504,27 +2633,11 @@ class _SelftestApi(Api):
     def selftest_metrics(self) -> dict:
         """The page's DevTools Performance.getMetrics (main-thread task, script, layout and style time as thread CPU
         seconds, JS heap, DOM nodes, listeners), for the perf mode. {"ok": False} where DevTools can't be reached."""
-        import json
         try:
-            from System import Func, Type
-            form = _ST["window"].native
-            box: dict = {}
-
-            def run():
-                try:
-                    core = form.browser.webview.CoreWebView2
-                    if not self.__dict__.get("_perf_on"):
-                        self.__dict__["_perf_on"] = True
-                        core.CallDevToolsProtocolMethodAsync("Performance.enable", json.dumps({"timeDomain": "threadTicks"}))
-                    box["t"] = core.CallDevToolsProtocolMethodAsync("Performance.getMetrics", "{}")
-                except Exception as exc:  # noqa: BLE001
-                    box["e"] = repr(exc)
-            form.Invoke(Func[Type](lambda: run()))
-            if "e" in box:
-                return {"ok": False, "why": box["e"]}
-            if not box["t"].Wait(10000):
-                return {"ok": False, "why": "timed out"}
-            return {"ok": True, "m": {x["name"]: x["value"] for x in json.loads(box["t"].Result).get("metrics", [])}}
+            if not self.__dict__.get("_perf_on"):
+                self._cdp("Performance.enable", {"timeDomain": "threadTicks"})
+                self.__dict__["_perf_on"] = True
+            return {"ok": True, "m": {x["name"]: x["value"] for x in self._cdp("Performance.getMetrics").get("metrics", [])}}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "why": f"{type(exc).__name__}: {exc}"}
 
@@ -3532,55 +2645,40 @@ class _SelftestApi(Api):
         """The self-test window's page as a PNG (base64), through DevTools' Page.captureScreenshot, for the `overlay`
         mode's brightness check (seventeenth pass). Only this hidden window's own page is captured (never the screen);
         the picture is returned to the page, decoded there into numbers and dropped; nothing is written."""
-        import json
         try:
-            from System import Func, Type
-            form = _ST["window"].native
-            box: dict = {}
-            params = {"format": "png", "fromSurface": True, "captureBeyondViewport": False,
-                      "clip": {"x": 0, "y": 0, "width": float(w), "height": float(h), "scale": float(scale)}}
-
-            def run():
-                try:
-                    box["t"] = form.browser.webview.CoreWebView2.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", json.dumps(params))
-                except Exception as exc:  # noqa: BLE001
-                    box["e"] = repr(exc)
             t0 = time.perf_counter()
-            form.Invoke(Func[Type](lambda: run()))
-            if "e" in box:
-                return {"ok": False, "why": box["e"]}
-            if not box["t"].Wait(10000):
-                return {"ok": False, "why": "capture timed out"}
-            data = json.loads(box["t"].Result).get("data")
+            data = self._cdp("Page.captureScreenshot", {"format": "png", "fromSurface": True, "captureBeyondViewport": False, "clip": {
+                "x": 0, "y": 0, "width": float(w), "height": float(h), "scale": float(scale)}}).get("data")
             return {"ok": bool(data), "data": data, "ms": round((time.perf_counter() - t0) * 1000, 1)}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "why": f"{type(exc).__name__}: {exc}"}
 
     def selftest_probe(self, on: bool) -> dict:
-        """on: start sampling the window's DWM cloak state and client size every ~1 ms. off: stop and return the
+        """on: start sampling whether the window is out of sight and its client size every ~1 ms. off: stop and return the
         samples [t ms since the epoch, cloaked, width, height] plus the full-screen cloak/reveal log."""
         import ctypes
         winmm = ctypes.WinDLL("winmm")
+        win = _ST["window"]
+        fs = win.full
         if on:
             stop, rows = threading.Event(), []
 
             def run():
-                h = _CHROME["hwnd"]
-                st = _STAGE.get("s")
+                h, st = win.hwnd, fs.stage
                 winmm.timeBeginPeriod(1)
                 try:
                     # Paced by the clock, not by sleep(0.001): Windows 11 may ignore timeBeginPeriod (power throttling),
                     # and then every sleep lasts a 15.6 ms tick and the probe sees too few samples. sleep(0) still
                     # hands the GIL to the bridge thread between samples.
-                    # Columns: t, cloaked (the app's logical cloak), client w, h, the stage shows the app's picture,
+                    # Columns: t, cloaked (ordered out of sight, the app's own view), client w, h, the stage shows the app's picture,
                     # a taskbar is above the window in full screen (every 4th sample; the walk up the z-order costs).
                     nxt = time.perf_counter()
                     k, tb = 0, 0
                     while not stop.is_set():
                         if k % 4 == 0:
-                            tb = int(bool(_FS["on"]) and _taskbar_over(h))
+                            tb = int(bool(fs.on) and keywin.taskbar_over(h))
                         k += 1
-                        rows.append([time.time() * 1000, int(_is_cloaked(h)), *_client_size(h), int(bool(st and st.showing())), tb])
+                        rows.append([time.time() * 1000, int(win.away), *keywin.client_size(h), int(bool(st and st.showing())), tb])
                         nxt += 0.001
                         while time.perf_counter() < nxt and not stop.is_set():
                             time.sleep(0)
@@ -3591,54 +2689,50 @@ class _SelftestApi(Api):
             t.start()
             # the switch's events are told apart by seq, not by time: the page's clock (timeOrigin + now) and Python's
             # time.time() can be a few ms apart, which once dropped a switch's "cloak" event (a false `fullscreen` fail)
-            return {"ok": True, "seq": _FS["seq"]}
+            return {"ok": True, "seq": fs.seq}
         p, self._probe = self._probe, {}
         if p:
             p["stop"].set()
             p["thread"].join(2)
-        st = _STAGE.get("s")
-        h = _CHROME["hwnd"]
-        return {"samples": p.get("rows", []), "log": list(_FS["log"]), "stage": st.report() if st else None,
+        st, h = fs.stage, win.hwnd
+        return {"samples": p.get("rows", []), "log": list(fs.log), "stage": st.report() if st else None,
                 "hz": _refresh_hz(h) if h else 0}
 
     def selftest_minimize(self, step: str) -> dict:
-        """The minimize round trip without the bridge's SC_MINIMIZE: SW_SHOWMINNOACTIVE / SW_SHOWNOACTIVATE, so the
+        """The minimize round trip without the title bar's own message: SW_SHOWMINNOACTIVE / SW_SHOWNOACTIVATE, so the
         hidden window never activates. Returns the window's state after the step (styles: the minimize animation needs
         WS_CAPTION, also in full screen)."""
-        u, h = _u32(), _CHROME["hwnd"]
+        win, u = _ST["window"], suitewin._u
+        h, fs = win.hwnd, win.full
         if not h:
             return {"ok": False}
         mid = None
-        if step == "min-mid":  # minimize during a morph: the same path as SC_MINIMIZE (without activating anything)
-            st = _STAGE.get("s")
-            mid = {"activeBefore": bool(st and (st.run is not None or st.hand is not None)), "cancelled": _stage_cancel("minimize")}
+        if step == "min-mid":  # minimize during a morph: the title bar's own path (without activating anything)
+            st = fs.stage
+            mid = {"activeBefore": bool(st and (st.run is not None or st.hand is not None)), "cancelled": win.end_morph("minimize")}
             u.ShowWindow(h, 7)
-            mid.update(activeAfter=bool(st and (st.run is not None or st.hand is not None or st.shown)), hidden=bool(_FS["hidden"]))
+            mid.update(activeAfter=bool(st and (st.run is not None or st.hand is not None or st.shown)), hidden=bool(fs.hidden))
         elif step == "min":
             u.ShowWindow(h, 7)
         elif step == "restore":
             u.ShowWindow(h, 4)
-        style = int(u.GetWindowLongPtrW(h, -16) or 0)
+        style = keywin._u.GetWindowLongPtrW(h, -16)
         return {"ok": True, "iconic": bool(u.IsIconic(h)), "caption": (style & 0x00C00000) == 0x00C00000,
-                "thickframe": bool(style & 0x00040000), "fullscreen": bool(_FS["on"]), "client": list(_client_size(h)),
-                "anim": winmotion.anim_settings(), "mid": mid, **_rects(h)}
+                "thickframe": bool(style & 0x00040000), "fullscreen": bool(fs.on), "client": list(keywin.client_size(h)),
+                "anim": winmotion.anim_settings(), "mid": mid, **keywin.rects(h)}
 
     def selftest_fs_hold(self) -> dict:
         """Full screen only: try to move and size the window off its monitor rect (as a snap or another app would) and
         read back where it is, its styles and whether DWM draws its non-client parts (shadow, frame)."""
-        import ctypes
-        u, h = _u32(), _CHROME["hwnd"]
-        if not (h and _FS["on"]):
+        win, u = _ST["window"], keywin._u
+        h = win.hwnd
+        if not (h and win.full.on):
             return {"ok": False, "why": "not full screen"}
-        m = _monitor_rect(h)
-        held0 = _FS.get("held", 0)
-        u.SetWindowPos(h, None, m.left + 40, m.top + 40, m.right - m.left - 80, m.bottom - m.top - 80, 0x0004 | 0x0010)
-        nc = ctypes.c_int(1)
-        _dwm().DwmGetWindowAttribute(h, 1, ctypes.byref(nc), 4)  # DWMWA_NCRENDERING_ENABLED
-        style = int(u.GetWindowLongPtrW(h, -16) or 0)
-        r = _rects(h)
-        return {"ok": True, "rect": r.get("rect"), "monitor": r.get("monitor"), "held": _FS.get("held", 0) - held0,
-                "thickframe": bool(style & 0x00040000), "caption": (style & 0x00C00000) == 0x00C00000, "ncRendering": bool(nc.value)}
+        m = keywin.rects(h)["monitor"]
+        u.SetWindowPos(h, None, m[0] + 40, m[1] + 40, m[2] - m[0] - 80, m[3] - m[1] - 80, 0x0004 | 0x0010)
+        style, r = u.GetWindowLongPtrW(h, -16), keywin.rects(h)
+        return {"ok": True, "rect": r.get("rect"), "monitor": r.get("monitor"), "thickframe": bool(style & 0x00040000),
+                "caption": (style & 0x00C00000) == 0x00C00000, "ncRendering": bool(keywin.attr(h, 1))}  # DWMWA_NCRENDERING_ENABLED
 
     def selftest_stage_anim(self, on: bool) -> dict:
         """Pretend Windows' client-area animations are off (on=False) for the next switches, or back to the system's."""
@@ -3704,21 +2798,31 @@ _SMOKE_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),errs
  }catch(e){window.__result={ok:false,why:"the check script threw: "+String(e&&e.stack||e),errors:errs}}})()"""
 
 
-WINDOW_WAIT = 120  # seconds a self-test gives the window to come up (pywebview's own calls give up after 20)
+WINDOW_WAIT = 120  # seconds a self-test gives the window to come up
+
+
+def _nc_top_ok(h: int):
+    """True when the client area starts at the window's top edge (no caption). None if unknown or maximized."""
+    from ctypes import byref, wintypes
+    u = keywin._u
+    pt, rc = wintypes.POINT(0, 0), wintypes.RECT()
+    if not h or u.IsZoomed(h) or not (u.ClientToScreen(h, byref(pt)) and u.GetWindowRect(h, byref(rc))):
+        return None
+    return pt.y == rc.top
 
 
 def _await_window(window, secs: float = WINDOW_WAIT) -> None:
-    """Wait until the self-test's window is up. On a loaded PC that can take longer than the 20 s after which every
-    pywebview call raises. Only patience: the startup gates measure the real times."""
+    """Wait until the self-test's window is up. Only patience: the startup gates measure the real times."""
     end = time.time() + secs
-    for event in (window.events.shown, window.events.loaded):
+    while window.shell is None and time.time() < end:
+        time.sleep(0.02)
+    for event in (window.shell.shown, window.ready):
         if not event.wait(max(0.1, end - time.time())):
             raise RuntimeError(f"the window did not open within {secs:g} s")
 
 
 def _close_selftest(window, result) -> None:
-    """Close the self-test's window. When it never came up, destroy() raises too and webview.start() would wait forever:
-    then print the report and end the process with an error (2026-12-22: `frames` hung until its caller's time limit)."""
+    """Close the self-test's window. When it does not answer, run() would wait for it: then print the report and end the process with an error (2026-12-22: `frames` hung until its caller's time limit)."""
     import json
     try:
         window.destroy()
@@ -3735,8 +2839,8 @@ def _close_selftest(window, result) -> None:
 def _selftest_smoke() -> int:
     """The setup check: the real window, out of sight, on copies of the demo book. Prints JSON; 0 when every view opened."""
     import json
-    import webview
-    window = _open_window("Keystone (setup check)", _SelftestApi(dry_scrape=True))
+    st_api = _SelftestApi(dry_scrape=True)
+    window = _open_window("Keystone (setup check)", _TestWindow)
     _ST["window"] = window
     result: dict = {"ok": False, "why": "timed out"}
 
@@ -3762,7 +2866,7 @@ def _selftest_smoke() -> int:
                 result["seconds"] = round(time.time() - t0, 1)
             _close_selftest(window, result)
 
-    webview.start(drive, **_app_identity(), **_profile_kw())
+    window.run(st_api, then=lambda _w: drive())
     print(json.dumps(result, indent=1))
     return 0 if isinstance(result, dict) and result.get("ok") is True else 1
 
@@ -3770,8 +2874,8 @@ def _selftest_smoke() -> int:
 def _selftest_pileup(book: Path) -> int:
     """Only the screen-change stress run, on real-size books. Prints JSON, closes the window. 0 when every run is ok."""
     import json
-    import webview
-    window = _open_window("Keystone (self-test, screen changes)", _SelftestApi(dry_scrape=True))
+    st_api = _SelftestApi(dry_scrape=True)
+    window = _open_window("Keystone (self-test, screen changes)", _TestWindow)
     _ST["window"] = window
     result: dict = {"ok": False, "why": "timed out"}
 
@@ -3829,7 +2933,7 @@ def _selftest_pileup(book: Path) -> int:
                 result["hidden"], result["foreground"] = hid or {"ok": False, "error": "not measured"}, fg.report()
             _close_selftest(window, result)
 
-    webview.start(drive, **_app_identity(), **_profile_kw())
+    window.run(st_api, then=lambda _w: drive())
     print(json.dumps(result, indent=1))
     seen = isinstance(result, dict) and (result.get("hidden") or {}).get("ok") and (result.get("foreground") or {}).get("ok")
     if not isinstance(result, dict) or result.get("ok") is False:  # a timeout or a failed run: never exit 0
@@ -3865,7 +2969,7 @@ _PERF_JS = r"""(async()=>{const ST=window.setTimeout.bind(window),sleep=ms=>new 
  try{
   for(let i=0;i<300&&!("Today" in OA.perf().first);i++)await sleep(50);
   {let q=0;for(let i=0;i<200&&q<8;i++){await sleep(50);q=OA.perf().busy?0:q+1}}
-  const p=OA.perf();out.startup={origin:p.origin,dom:p.dom,bridge:p.bridge,todayPaint:p.first.Today??null,idle:p.idle,book:cur,tab:OA.tab(),calls:p.calls.map(c=>c.name+":"+c.ms)};
+  const p=OA.perf();out.startup={text:(performance.getEntriesByType("navigation")[0]||{}).responseStart||0,origin:p.origin,dom:p.dom,bridge:p.bridge,todayPaint:p.first.Today??null,idle:p.idle,book:cur,tab:OA.tab(),calls:p.calls.map(c=>c.name+":"+c.ms)};
   const nav=performance.getEntriesByType("navigation")[0]||{},T=typeof OA_T!=="undefined"?OA_T:null;
   out.load={responseEnd:Math.round(nav.responseEnd||0),domInteractive:Math.round(nav.domInteractive||0),dcl:Math.round(nav.domContentLoadedEventEnd||0),
    scriptStart:T?Math.round(T.s):null,mainScriptMs:T?+(T.mods-T.s).toFixed(1):null,modulesMs:T?+T.m.reduce((n,x)=>n+x[1],0).toFixed(1):null,
@@ -3938,11 +3042,10 @@ def _perf_calls(log: list) -> dict:
 def _selftest_perf(book: Path) -> int:
     """The perf mode (see _PERF_JS). Prints JSON, closes the window; 0 when the run finished."""
     import json
-    import webview
     _ST["perflog"] = []
     t_open = time.time() * 1000
     st_api = _SelftestApi(dry_scrape=True)
-    window = _open_window("Keystone (self-test, perf)", st_api)
+    window = _open_window("Keystone (self-test, perf)", _TestWindow)
     _warm(st_api)  # as main() does, so the startup numbers are the real app's
     _ST["window"] = window
     result: dict = {"ok": False, "why": "timed out"}
@@ -3983,19 +3086,20 @@ def _selftest_perf(book: Path) -> int:
                 result["hidden"], result["foreground"] = hid or {"ok": False, "error": "not measured"}, fg.report()
             _close_selftest(window, result)
 
-    webview.start(drive, **_app_identity(), **_profile_kw())
+    window.run(st_api, then=lambda _w: drive())
     print(json.dumps(result, indent=1))
     return 0 if isinstance(result, dict) and result.get("ok") else 1
 
 
 # Startup, split into phases (self-test `startup` block). Only the app's own parts are gated, with limits taken from
-# hidden runs on this machine under load (2026-12-19) plus modest headroom; the WebView2 boot between them is not the
-# app's work and varied 2-12 s with machine load, so a total over 5 s that comes from it alone is a warning, not a fail.
-#   prepMs     Python builds the page and creates the window object (render_page, create_window): the app's.
-#   formMs     the WinForms form is created (.NET / pythonnet): not the app's.
-#   webviewMs  WebView2 boots and starts the page (form -> the page's timeOrigin): not the app's.
-#   domMs      the page parses and runs its scripts (timeOrigin -> DOMContentLoaded): the app's.
-#   bridgeWaitMs  pywebview injects its bridge after that (DOMContentLoaded -> pywebviewready): not the app's.
+# hidden runs on this machine under load (2026-12-19) plus modest headroom; the window program's start between them is not the
+# app's work and varies with machine load, so a total over 5 s that comes from it alone is a warning, not a fail.
+#   prepMs     Python builds the page and creates the window object (_page_text, _open_window): the app's.
+#   formMs     the window program starts and makes its window: not the app's.
+#   webviewMs  Chromium starts the page's process (window -> the page's text begins to arrive): not the app's. The page's
+#              own clock (timeOrigin) already runs then: this window asks for the page before that process exists.
+#   domMs      the page parses and runs its scripts (its text begins to arrive -> DOMContentLoaded): the app's.
+#   bridgeWaitMs  the page is told that it can call Python (DOMContentLoaded -> pywebviewready): not the app's.
 #   dataPaintMs   bridge ready -> Today painted with its data (the Python loaders and the first render): the app's.
 #   pageMs     domMs + dataPaintMs; openToTodayMs the whole wait (reported, warned over 5 s).
 STARTUP_LIMITS = {"prepMs": 250, "pageMs": 1500}
@@ -4004,29 +3108,31 @@ STARTUP_TOTAL_WARN = 5000
 
 def _startup_phases(su: dict, t_open: float) -> dict:
     """Fill the startup phases into the page's startup record (su holds origin, dom, bridge, todayPaint, idle)."""
-    base = su["origin"] - t_open
+    base, text = su["origin"] - t_open, su.get("text") or 0
     paint = su.get("todayPaint")
     su["openToTodayMs"] = round(base + paint) if paint is not None else None
     su["openToIdleMs"] = round(base + max(su.get("idle") or 0, paint or 0))
     created, form = _BOOT.get("created"), _BOOT.get("form")
     ph = {"prepMs": round(created - t_open) if created else None,
           "formMs": round(form - created) if form and created else None,
-          "webviewMs": round(su["origin"] - form) if form else None,
-          "domMs": su.get("dom"), "bridgeWaitMs": None, "dataPaintMs": None, "pageMs": None}
+          "webviewMs": round(su["origin"] + text - form) if form else None,
+          "domMs": None, "bridgeWaitMs": None, "dataPaintMs": None, "pageMs": None}
     if t_enter := _ST.get("t_enter"):
         ph["testSetupMs"] = round(t_open - t_enter)  # copying the demo books etc.: the self-test's own, reported only
     dom, bridge = su.get("dom"), su.get("bridge")
+    if dom is not None:
+        ph["domMs"] = round(dom - text)
     if dom is not None and bridge is not None and paint is not None:
         ready = max(dom, bridge)
         ph["bridgeWaitMs"] = max(0, round(bridge - dom))
         ph["dataPaintMs"] = round(paint - ready)
-        ph["pageMs"] = round(dom + paint - ready)
+        ph["pageMs"] = round(dom - text + paint - ready)
     su["phases"] = ph
     su["limits"] = dict(STARTUP_LIMITS)
     gated = {k: ph.get(k) is not None and ph[k] <= lim for k, lim in STARTUP_LIMITS.items()}
     su["gated"] = gated
     total = su["openToTodayMs"]
-    su["warning"] = (f"open to Today {total} ms (over {STARTUP_TOTAL_WARN} ms) from the WebView2 boot "
+    su["warning"] = (f"open to Today {total} ms (over {STARTUP_TOTAL_WARN} ms) from the window program's start "
                      f"({ph.get('formMs')} + {ph.get('webviewMs')} ms), not the app's parts"
                      if total is not None and total >= STARTUP_TOTAL_WARN and all(gated.values()) else None)
     su["ok"] = total is not None and all(gated.values())
@@ -4035,7 +3141,6 @@ def _startup_phases(su: dict, t_open: float) -> dict:
 
 def _selftest(book: Path) -> int:
     import json
-    import webview
 
     # one saved version of a chapter, for the Settings page's history browser (diff, restore, undo)
     chap = sorted((book / "chapters").glob("*.md"))[0]
@@ -4045,7 +3150,7 @@ def _selftest(book: Path) -> int:
     _BOOT.clear()
     t_open = time.time() * 1000  # window open, for the startup numbers (the page's timeOrigin is epoch ms too)
     st_api = _SelftestApi(dry_scrape=True)
-    window = _open_window("Keystone (self-test)", st_api, extra_modules=_SELFTEST_MODULES)
+    window = _open_window("Keystone (self-test)", _TestWindow, extra_modules=_SELFTEST_MODULES)
     _ST["window"] = window  # the frames block resizes it (selftest_resize)
     result: dict = {"ok": False, "why": "timed out"}
 
@@ -4077,7 +3182,7 @@ def _selftest(book: Path) -> int:
                 result = {"ok": False, "why": "timed out", "reached": list((window.evaluate_js("window.__partial||{}") or {}).keys())}
             if isinstance(result, dict) and isinstance(result.get("gaps"), dict):
                 g = result["gaps"]
-                st_api.selftest_resize(760, 720)  # never pywebview's resize: it activates the window
+                st_api.selftest_resize(760, 720)
                 time.sleep(0.8)
                 window.evaluate_js('OA.go("Characters")')
                 time.sleep(0.4)
@@ -4102,12 +3207,12 @@ def _selftest(book: Path) -> int:
                     result["hidden"] = {"ok": False, "why": f"{type(exc).__name__}: {exc}"}
                 result["foreground"] = fg.report()
                 try:
-                    result["nc_top_ok"] = _nc_top_ok()  # client area starts at the window top (no caption)
+                    result["nc_top_ok"] = _nc_top_ok(window.hwnd)  # client area starts at the window top (no caption)
                 except Exception as exc:
                     result["nc_top_ok"] = f"{type(exc).__name__}: {exc}"
             _close_selftest(window, result)
 
-    webview.start(drive, **_app_identity(), **_profile_kw())
+    window.run(st_api, then=lambda _w: drive())
     if isinstance(result, dict):
         now = chap.read_text(encoding="utf-8")
         result["restoreOnDisk"] = {"restored": now == seed, "wasChanged": original != seed}
@@ -4116,8 +3221,7 @@ def _selftest(book: Path) -> int:
         if isinstance(su, dict) and su.get("origin"):
             _startup_phases(su, t_open)
     print(json.dumps(result, indent=1))
-    chrome_real = os.environ.get("NOVELKIT_NATIVE_FRAME") == "1" or (
-        result.get("chrome", {}).get("state", {}).get("chrome") is True and result.get("nc_top_ok") is True)
+    chrome_real = result.get("chrome", {}).get("state", {}).get("chrome") is True and result.get("nc_top_ok") is True
     return 0 if (chrome_real and result.get("errors") == [] and result.get("reader", {}).get("open")
                  and result.get("reader", {}).get("closeHit") and result.get("reader", {}).get("closeHitScrolled")
                  and result.get("readerLayout", {}).get("ok") and result.get("dropdown", {}).get("ok")
@@ -4143,7 +3247,7 @@ def _selftest(book: Path) -> int:
 
 
 def _warm(api: Api) -> threading.Thread:
-    """Start the background warm-up that runs while WebView2 boots (one to several seconds): the feature modules, the
+    """Start the background warm-up that runs while the window program starts (up to several seconds): the feature modules, the
     default book's story bible, then every novel's stats for All novels. It fills the same memo, under the same per-book
     locks, as the page's own calls, so a call that arrives meanwhile waits for this work instead of doing it twice, and
     an edit made later still rebuilds (the memo checks every file). Errors only go to app.log."""
@@ -4165,38 +3269,50 @@ def _warm(api: Api) -> threading.Thread:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Open the window. Falls back to a static bible.html in the default browser if pywebview is missing."""
-    try:
-        import webview
-    except ImportError:
-        books = find_books()
-        if not books:
-            print("pywebview is not installed (pip install pywebview).", file=sys.stderr)
-            return 1
-        page = build_view(Book(default_book(books)))
-        import webbrowser
-        webbrowser.open((Path(default_book(books)) / "bible.html").as_uri())
-        print(f"pywebview missing; opened {page} in the default browser instead (no picker or refresh).")
-        return 0
+    """Open the window. When the window program is missing, a static bible.html opens in the default browser instead."""
     if argv and "--selftest" in argv:
         code = selftest("smoke" if "smoke" in argv else "pileup-quick" if "quick" in argv else "pileup" if "pileup" in argv else "cohere" if "cohere" in argv else "frames" if "frames" in argv else "hold" if "hold" in argv else "handover" if "handover" in argv else "window" if "window" in argv else "overlay" if "overlay" in argv else "perf" if "perf" in argv else "",
                         show="--show" in argv)
         # The exit code is the result's, and nothing after this may change it: a run that timed out exited 0 and a run
         # that passed exited 1 (2026-12-20), so the process ends here, after its temp folders are gone (selftest's
-        # finally), without the interpreter's teardown of pythonnet and WebView2.
+        # finally), without the interpreter's teardown.
         code = 0 if code == 0 else 1
         print(f"selftest exit code {code}", file=sys.stderr)
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(code)
+    title = "Keystone beta" if BETA else "Keystone"
+    try:
+        shellwin.runtime()
+    except shellwin.ShellError as exc:
+        return _static_page(title, str(exc))
+    window = _open_window(title)
+    if not window.first():  # Keystone is open already: its window has come forward
+        return 0
     if BETA:
         feat_beta.hold(ROOT)
     else:
         feat_history.backup_async()  # daily zip of books/ (at most once a day; daemon thread)
     api = Api(dry_scrape=bool(BETA))
-    _open_window("Keystone beta" if BETA else "Keystone", api, min_size=(800, 500))
-    _warm(api)  # imports the features (dispatch waits for it) and builds the first screen's data while WebView2 boots
-    webview.start(**_app_identity(), **_profile_kw())
+    _warm(api)  # imports the features (dispatch waits for it) and builds the first screen's data while the window opens
+    try:
+        return window.run(api)
+    except shellwin.ShellError as exc:
+        _log()
+        keywin.message_box(f"{title} could not open its window. Your novels are untouched.\n\n{exc}", title)
+        return 1
+
+
+def _static_page(title: str, why: str) -> int:
+    """No window program: the book as one plain page, without picker or refresh."""
+    _log(why)
+    books = find_books()
+    if not books:
+        keywin.message_box(why, title)
+        return 1
+    build_view(Book(default_book(books)))
+    keywin.message_box(f"{why}\n\nThe story bible opens as a plain page in your browser instead.", title)
+    keywin.open_outside(str(Path(default_book(books)) / "bible.html"))
     return 0
 
 

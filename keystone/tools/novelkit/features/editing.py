@@ -29,7 +29,7 @@ BOM = "﻿"
 EM = "—"
 MAX_TEXT = 2_000_000          # characters; a chapter is ~10k, a card ~2k
 _NL = re.compile(r"\r\n|\n|\r")
-_DIRTY = {"on": False, "what": "", "hooked": set()}
+_DIRTY = {"on": False, "what": ""}
 _DIRTY_LOCK = threading.Lock()
 
 
@@ -385,37 +385,10 @@ def flags_action(ctx, book: str) -> dict:
     return {"changed": flags(ctx.book(book))}
 
 
-def _on_closing(window=None):
-    """pywebview `closing` handler: hold the close while the page has unsaved edits and let the page ask."""
+def is_dirty() -> bool:
+    """Something typed is not saved: closing the window waits for the page (Window.on_close in window.py)."""
     with _DIRTY_LOCK:
-        dirty = _DIRTY["on"]
-    if not dirty:
-        return True
-    if window is not None:  # evaluate_js waits for the UI thread, which is busy running this handler
-        threading.Thread(target=lambda: _ask(window), daemon=True).start()
-    return False
-
-
-def _ask(window):
-    try:
-        window.evaluate_js("window.__oaEditClose&&window.__oaEditClose()")
-    except Exception:
-        pass
-
-
-def _hook_windows():
-    try:
-        import webview
-    except ImportError:
-        return
-    for w in list(getattr(webview, "windows", []) or []):
-        if id(w) in _DIRTY["hooked"]:
-            continue
-        try:
-            w.events.closing += _on_closing
-            _DIRTY["hooked"].add(id(w))
-        except Exception:
-            pass
+        return _DIRTY["on"]
 
 
 @action("edit.dirty")
@@ -424,6 +397,4 @@ def dirty(ctx, on: bool, what: str = "") -> dict:
     with _DIRTY_LOCK:
         _DIRTY["on"] = bool(on)
         _DIRTY["what"] = str(what)[:200]
-    if on and not ctx.dry:
-        _hook_windows()
     return {"ok": True, "dirty": bool(on)}

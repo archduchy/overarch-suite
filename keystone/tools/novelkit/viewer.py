@@ -224,7 +224,7 @@ def page_modules(extra: list[dict] | None = None) -> tuple[list[dict], str]:
 
 def render_page(title: str, data: dict | None, app: bool = False, extra_modules: list[dict] | None = None) -> str:
     """The viewer page. `data` is embedded (static bible.html); with app=True it is None and the page asks the
-    desktop app (pywebview `api`) for books and data instead, and the feature modules in page/ are inlined
+    desktop app (`pywebview.api`) for books and data instead, and the feature modules in page/ are inlined
     (JS as strings the page runs one by one, so a broken module is skipped; CSS in a second style block).
     The static page gets no modules."""
     # every "<" as \u003c: no "</script>" or "<!--" in the book's text can end or change the page's script

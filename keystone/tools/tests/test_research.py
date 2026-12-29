@@ -241,7 +241,7 @@ class ScheduledTaskTests(unittest.TestCase):
 class ApiTests(unittest.TestCase):
     def test_open_url_only_opens_webnovel_links(self):
         api = app.Api(dry_scrape=True)
-        with mock.patch("webbrowser.open") as op:
+        with mock.patch.object(app.keywin.os, "startfile") as op:
             self.assertTrue(api.open_url("https://www.webnovel.com/book/x_1")["ok"])
             for bad in ("https://evil.example/", "file:///C:/Windows", "javascript:alert(1)",
                         "https://www.webnovel.com.evil.example/", 'https://www.webnovel.com/"x'):

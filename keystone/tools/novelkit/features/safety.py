@@ -33,6 +33,7 @@ from pathlib import Path
 import yaml
 
 from . import _log, action, editing, history, store
+from .. import filedialog
 from ..book import FRONTMATTER, Book, parse_yaml
 from ..model import Story
 
@@ -616,12 +617,10 @@ def pick_folder(ctx, start: str = "") -> dict:
     """The system folder dialog (never in tests). {folder} is empty when cancelled."""
     if ctx.dry:
         return {"error": "The folder dialog is off in self-tests. Type the folder path instead."}
-    import webview
-    if not webview.windows:
+    win = getattr(ctx.api, "_win", None)
+    if not (win and win.hwnd):
         return {"error": "No window to attach the dialog to. Type the folder path instead."}
-    kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
-    r = webview.windows[0].create_file_dialog(kind, directory=start if Path(start or ".").is_dir() else "")
-    return {"folder": str(r[0]) if r else ""}
+    return {"folder": filedialog.pick(win.hwnd, start)}
 
 
 @action("safety.overview")
@@ -1573,11 +1572,7 @@ def pick_file(ctx, start: str = "") -> dict:
     """The system dialog for one zip (never in tests). {file} is empty when cancelled."""
     if ctx.dry:
         return {"error": "The file dialog is off in self-tests. Type the file's path instead."}
-    import webview
-    if not webview.windows:
+    win = getattr(ctx.api, "_win", None)
+    if not (win and win.hwnd):
         return {"error": "No window to attach the dialog to. Type the file's path instead."}
-    kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
-    folder = str(Path(start).parent) if start else ""
-    r = webview.windows[0].create_file_dialog(kind, directory=folder if folder and Path(folder).is_dir() else "",
-                                              file_types=("Moving file (*.zip)",))
-    return {"file": str(r[0]) if r else ""}
+    return {"file": filedialog.pick(win.hwnd, str(Path(start).parent) if start else "", kind="Moving file", spec="*.zip")}
