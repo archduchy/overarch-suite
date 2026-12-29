@@ -19,7 +19,7 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 from . import savedialog, settings, suitewin
-from .shellwin import ShellError
+from .shellwin import CALL_LIMIT, END_LIMIT, KILL_LIMIT, ShellError
 from .bridge import DECISIONS, NOTE_MAX, Bridge
 
 ROOT = settings.ROOT
@@ -33,7 +33,7 @@ METRICS = ("views", "watch", "pct", "like_rate", "share_rate", "follow_rate")  #
 TABLE_MAX = 400_000  # characters of a table to save
 ANSWER_S = 4  # an unsaved note holds the window this long for the page to put its question up, then it closes anyway
 FREE_S = 2    # the same when no note is known to be unsaved
-SAVES = {"app_view", "app_unsaved", "decide_ask", "decide_cancel", "decide_do"}  # one after another, as the page sent them
+SAVES = {"app_view", "app_unsaved", "app_note", "decide_ask", "decide_cancel", "decide_do"}  # one after another, as the page sent them
 CLICK_S = 3  # a decision needs a key or mouse press at most this long ago, in this window
 
 _u = ctypes.WinDLL("user32", use_last_error=True)
@@ -61,6 +61,7 @@ class Shell(suitewin.Window):
     """The app's window. data: its own folder (window place, theme, log, the window's profile). hidden: for the self-test,
     not to be seen, never active, no taskbar button. content: the content project's data, or a copy of it in tests."""
     look_lock = threading.RLock()  # around settings.json
+    NOTES = "notes.json"  # {video id: typed text}: notes that are not saved yet
 
     def __init__(self, data: Path = ROOT / "data", hidden=False, content: Path = settings.CONTENT):
         self.data, self.hidden, self.content = Path(data), hidden, Path(content)
@@ -80,6 +81,8 @@ class Shell(suitewin.Window):
         self.ready = threading.Event()  # the page has been there once
         self.here = threading.Event()   # and it is there now: loaded, not crashed
         self.unsaved = False            # a typed note is not saved: the page says so (noteKeep in drafts.js)
+        self.note_lock = threading.Lock()  # around notes.json
+        self.notes_shut = False
 
     def own_click(self) -> bool:
         'Details left out.'
@@ -89,7 +92,7 @@ class Shell(suitewin.Window):
 
     def info(self) -> dict:
         return {"name": settings.NAME, "version": settings.version(), "host": settings.MEDIA_HOST, "test": self.hidden,
-                "view": self.view()}
+                "view": self.view(), "notes": self.notes()}
 
     # ---- small files -------------------------------------------------------------------------------------------------
     def log(self, text: str) -> None:
@@ -153,6 +156,36 @@ class Shell(suitewin.Window):
         return {k: v[k] if v.get(k) in ok else ("all" if "all" in ok else ok[0])
                 for k, ok in (("brand", BRANDS), ("platform", ("all", *PLATFORMS)), ("range", RANGES), ("metric", METRICS))}
 
+    # ---- notes that are not saved yet ----------------------------------------------------------------------------------
+    def notes(self) -> dict:
+        """What a sign-out, a crash or a window that had to close left behind; the page offers it (keptBar in drafts.js)."""
+        try:
+            with self.note_lock:
+                d = self._read(self.NOTES)
+        except OSError as e:  # the file stays as it is, for the next start
+            self.log(f"{self.NOTES} can't be read just now: {e!r}")
+            return {}
+        return {k: v for k, v in d.items() if VIDEO_ID.fullmatch(k) and type(v) is str and v.strip() and len(v) <= NOTE_MAX}
+
+    def notes_set(self, new: dict, last=False) -> bool:
+        """new: {video id: text}, an empty text takes the note out. The others in the file stay. last: nothing after this."""
+        with self.note_lock:
+            if self.notes_shut:
+                return False
+            self.notes_shut = last
+            try:
+                had = self._read(self.NOTES)
+                d = {k: v for k, v in {**had, **new}.items() if type(v) is str and v.strip()}
+                if d == had:
+                    return True
+                if d:
+                    return self._write(self.NOTES, d)
+                (self.data / self.NOTES).unlink(missing_ok=True)
+                return True
+            except OSError as e:
+                self.log(f"a note was not kept: {e!r}")
+                return False
+
     def ask_where(self, name: str):
         "Windows' own save window."
         if self.hidden or not self.hwnd:
@@ -171,6 +204,8 @@ class Shell(suitewin.Window):
         video = text and bool(args) and VIDEO_ID.fullmatch(args[0]) is not None
         if name in ("app_info", "app_load", "app_thumbs", "decide_cancel"):
             return not args
+        if name == "app_note":
+            return len(args) == 2 and video and len(args[1]) <= NOTE_MAX
         if name == "app_unsaved":
             return len(args) == 1 and type(args[0]) is bool
         if name == "app_view":
@@ -211,7 +246,10 @@ class Shell(suitewin.Window):
         'True:'
         for limit in (FREE_S, ANSWER_S - FREE_S):
             try:
-                return self.shell.js("closeAsk()", timeout=limit) == "asked"
+                got = self.shell.js("closeAsk()", timeout=limit)
+                if isinstance(got, dict):
+                    self.notes_set({k: "" for k in got["drop"]}, last=True)
+                return got == "asked"
             except ShellError as e:
                 if not self.here.is_set() or self.shell.gone.is_set():
                     return False  # it crashed over the question, and the note went with it
@@ -246,7 +284,7 @@ class Shell(suitewin.Window):
     # ---- one at a time  -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 25  # on a full PC the window's program needs up to 20 s to end after closing, and only then is the way free
+        end = time.time() + CALL_LIMIT + END_LIMIT + KILL_LIMIT + 2  # so long the one before may take to end on a full PC; only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -265,7 +303,7 @@ class Shell(suitewin.Window):
             if time.time() > end:
                 self.log("another one holds the lock but has no window")
                 if not self.hidden:
-                    message_box(f"{settings.NAME} is already starting, or it is not responding. Try again in a moment.")
+                    message_box(f"{settings.NAME} is still closing or starting, or it is not responding. Try again in a moment.")
                 return False
             time.sleep(0.2)
 
@@ -344,6 +382,10 @@ class Api(suitewin.WinApi):
         self._win.unsaved = on
         return {"ok": True}
 
+    def app_note(self, vid, text):
+        """What the note says by now, kept until it is saved with a decision or thrown away."""
+        return {"ok": self._win.notes_set({vid: text})}
+
     def app_view(self, brand, platform, days, metric):
         w = self._win
         with w.look_lock:  # look_save writes the theme into the same file
@@ -397,7 +439,10 @@ class Api(suitewin.WinApi):
         return self._win.bridge.cancel()
 
     def decide_do(self, token):
-        return self._safe(self._win.bridge.commit, token)
+        r = self._safe(self._win.bridge.commit, token)
+        if r.get("ok") and r.get("decision") in ("changes", "reject"):  # the note went with it; the window may be closing
+            self._win.notes_set({r["video_id"]: ""})
+        return r
 
 
 def find_window(app_id: str) -> int:

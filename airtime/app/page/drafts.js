@@ -23,8 +23,10 @@ function draftShow(focus) { // a new video starts at its top
 }
 // true: the key was for this screen
 function draftKey(e) {
+  if (e.shiftKey && !/^[<>]$/.test(e.key)) return false;
   const n = { ArrowDown: 1, j: 1, J: 1, ArrowUp: -1, k: -1, K: -1 }[e.key], v = document.querySelector('.drafts video');
   if (n && dr.list.length) { draftStep(n); return true; }
+  if (watchKey(v, e)) return true;
   if (e.key !== ' ' || !v || e.repeat || /^(BUTTON|SUMMARY|A)$/.test((e.target || {}).tagName)) return false;
   if (v.paused) v.play().catch(() => {}); else v.pause();
   return true;
@@ -71,7 +73,7 @@ function draftsView() {
   const oks = flat.filter(canOk).length, all = waiting().filter(canOk).length;
   const every = dr.run ? h('div.every', null, h('button.btn.small', { id: 'approveall', onclick: () => { dr.run.stop = true; } }, `Stop approving (${dr.run.n} of ${dr.run.of})`))
     : oks > 1 ? h('div.every', null, h('button.btn.small', { id: 'approveall', onclick: approveAll }, `Approve all ${num(oks)}`), h('p.note', null, 'Asks about each video on its own.' + (all > oks ? ` ${num(all - oks)} more ${all - oks === 1 ? 'waits' : 'wait'} but ${all - oks === 1 ? 'is' : 'are'} not shown here.` : ''))) : null;
-  const queue = h('aside.card.queue', { 'aria-label': 'Drafts' }, every, groups.map(([t, l]) => [h('h4', null, `${t} · ${l.length}`), h('div.rows', null, l.map((x) => h('button.row' + (x === v ? '.on' : ''), { 'aria-pressed': String(x === v), onclick: () => { if (dr.run) return; S.pick = x.id; draw(); } }, pic(x.id), h('span.g', null, h('span.t', null, x.title), h('small', null, `${x.brand} · ` + (isOn(x).length ? 'already on ' + isOn(x).join(' and ') : dayName(x.date + 'T12:00')))))))]),
+  const queue = h('aside.card.queue', { 'aria-label': 'Drafts' }, every, groups.map(([t, l]) => [h('h4', null, `${t} · ${l.length}`), h('div.rows', null, l.map((x) => h('button.row' + (x === v ? '.on' : ''), { 'data-vid': x.id, 'aria-pressed': String(x === v), onclick: () => { if (dr.run) return; S.pick = x.id; draw(); } }, pic(x.id), h('span.g', null, h('span.t', null, x.title), h('small', null, `${x.brand} · ` + (isOn(x).length ? 'already on ' + isOn(x).join(' and ') : dayName(x.date + 'T12:00')))))))]),
     music.length ? [h('h4', null, 'With music · ' + music.length), h('p.note', { style: 'margin:0 8px' }, music.map((x) => x.title).join(', ') + ': the version with music waits for your OK in the content dashboard.')] : null);
   return [head, h('div.drafts', null, queue, draftCard(v))];
 }
@@ -92,11 +94,36 @@ function draftCard(v) {
     h('div.look', null, player(v), h('div', null, v.promise ? h('p.copyable.first', null, v.promise) : null, facts(v, [f.engine ? ['Engine', words(f.engine)] : null, v.test_variable ? ['Testing', words(v.test_variable)] : null]), box, decideBox(v), h('h4', null, 'Captions'), captions(v), h('h4', null, 'Checks'), checks(v), musicNote(v), history(v), (v.engagement || []).length ? [h('h4', null, 'Quality scores'), vnGate(v)] : null)));
 }
 const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', reset: 'Take back my decision' };
-// a typed note lives in S.notes until it is saved; Python hears whether there is one, so that closing asks (closeAsk in app.js)
+// A typed note lives in S.notes until it is saved. Python hears whether there is one, so that closing asks (closeAsk in app.js), and keeps
+// each one in a file, so that it outlives a sign-out or a crash. S.kept: those a start found there and nobody has touched yet. They stay in
+// the file whatever happens, so closing doesn't ask about them; the line at the top offers them (keptBar).
 let noteTold = false, leave = false;
-const unsaved = () => Object.values(S.notes).some((t) => t && t.trim());
+const unsaved = () => Object.entries(S.notes).some(([i, t]) => t && t.trim() && !S.kept.has(i));
 function noteTell(on) { if (on !== noteTold) { noteTold = on; call('app_unsaved', on); } }
-function noteKeep(id, text) { leave = false; if (text) S.notes[id] = text; else delete S.notes[id]; noteTell(unsaved()); }
+function noteKeep(id, text) { leave = false; S.kept.delete(id); if (text) S.notes[id] = text; else delete S.notes[id]; noteTell(unsaved()); noteWrite(id); keptBar(); }
+const toWrite = new Set(); let writing = false;
+async function noteWrite(id) { // one at a time, and always what the note says by then: fast typing writes less often, never something old
+  toWrite.add(id); if (writing) return;
+  writing = true;
+  for (const i of toWrite) { toWrite.delete(i); await call('app_note', i, S.notes[i] || ''); }
+  writing = false;
+}
+function keptBar() {
+  const l = [...S.kept].filter((i) => S.notes[i]), n = $('kept'); n.hidden = !l.length || !S.d; if (n.hidden) return;
+  fill(n, l.length === 1 ? ['Your note about ', h('b', null, titleOf(l[0])), ' was never saved. '] : `${num(l.length)} of your notes were never saved. `, h('button.link', { onclick: keptShow }, l.length === 1 ? 'Show it' : 'Show them'));
+}
+function keptShow() {
+  if (Suite.busy()) return;
+  const d = panel('keptnotes', { title: 'Never saved', quick: true });
+  const off = (id, box) => { box.remove(); if (!d.body.querySelector('.cap')) d.close(); };
+  d.body.append(h('p.count', null, 'You typed this, and the app ended before you saved it. Nothing was decided with it.'), ...[...S.kept].filter((i) => S.notes[i]).map((id) => {
+    const v = video(id), can = v && (v.may || []).length, t = h('span', null, S.notes[id]);
+    const box = h('div.cap.copyable', null, h('b', null, titleOf(id)), t, can ? null : h('p.note', null, 'Nothing can be decided about this video any more. You can still copy the text.'),
+      h('div.acts', null, can ? h('button.btn.small.primary', { onclick: () => { S.kept.delete(id); noteTell(unsaved()); keptBar(); d.close(); if (v.status === 'posted' && !undecided(v)) S.done[id] = true; toDraft(id); const n = document.querySelector('.decide textarea'); if (n) n.focus(); } }, 'Go on with it') : null,
+        copyButton(t, 'Copy'), h('button.btn.small', { onclick: () => { noteKeep(id, ''); off(id, box); if (S.tab === 'drafts') draw(); } }, 'Throw it away')));
+    return box;
+  }));
+}
 function decideBox(v) {
   const o = v.may;
   if (!o.length && v.status === 'posted') return null;

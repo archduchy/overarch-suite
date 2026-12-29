@@ -40,14 +40,14 @@ class Drafts(Decisions):
             self.assertEqual((v["status"], "approve" in v["may"]), ("ready", True), v["blockers"])
         self.start, self.calls, self.before, self.after = len(self.lines()), [], lambda name, args: None, lambda name, answer: answer
 
-    def page(self, steps):
+    def page(self, steps, notes=None):
         """Runs the steps on the page. Every message goes through the window's own list of allowed ones."""
         shell = Shell.__new__(Shell)
-        info = {"name": "Test", "version": "0", "host": "x.localhost", "test": True, "view": {"brand": "all", "platform": "all", "range": "all"}}
+        info = {"name": "Test", "version": "0", "host": "x.localhost", "test": True, "view": {"brand": "all", "platform": "all", "range": "all"}, "notes": notes or {}}
         script = self.root / "page-test.js"
         script.write_text("\n;\n".join(re.findall(r"<script>(.*?)</script>", build_page("dark", info), re.S)), encoding="utf-8")
         answers = {"app_load": self.b.load, "decide_ask": self.b.prepare, "decide_do": self.b.commit, "decide_cancel": self.b.cancel, "app_thumbs": lambda: {"ok": True, "thumbs": {}},
-                   "app_view": lambda *a: {"ok": True}, "app_unsaved": lambda on: {"ok": True}, "close_seen": lambda: {"ok": True}, "win_close": lambda: {"ok": True}, "win_state": lambda: {"max": False, "fullscreen": False, "hidden": False}, "win_frame": lambda *a: {"ok": True}}
+                   "app_view": lambda *a: {"ok": True}, "app_unsaved": lambda on: {"ok": True}, "app_note": lambda *a: {"ok": True}, "show_file": lambda v: {"ok": True}, "close_seen": lambda: {"ok": True}, "win_close": lambda: {"ok": True}, "win_state": lambda: {"max": False, "fullscreen": False, "hidden": False}, "win_frame": lambda *a: {"ok": True}}
         p = subprocess.Popen(["node", str(HERE / "page.js"), str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=0x08000000)
         late = threading.Timer(150, p.kill)
         late.start()
@@ -215,11 +215,38 @@ class Drafts(Decisions):
             const answer = (s) => press(ask()[0].querySelectorAll('button').find((b) => b.textContent === s)), out = [];
             type('a'); type('ab'); type('  '); type('abc'); out.push(closeAsk(), closeAsk()); await wait(50); out.push(ask().length); answer('Keep editing'); await until(() => !ask().length, 'it goes'); out.push(Object.values(S.notes));
             act('changes'); await yes(); await until(() => /Changes asked/.test(toasts()), 'saved'); await until(() => !reading, 'read again'); out.push(Object.values(S.notes));
-            out.push(closeAsk()); await wait(50); out.push(ask().length); type('d'); out.push(closeAsk()); await wait(50); answer('Close without saving'); await wait(50); out.push(closeAsk()); type('de'); out.push(closeAsk()); await wait(50); out.push(ask().length); return out;""")
-        self.assertEqual(r, ["asked", "asked", 1, ["abc"], [], "free", 0, "asked", "free", "asked", 1])
+            out.push(closeAsk()); await wait(50); out.push(ask().length); type('d'); out.push(closeAsk()); await wait(50); answer('Close without saving'); await wait(50); out.push(closeAsk()); type('de'); out.push(closeAsk()); await wait(50); out.push(ask().length, S.pick); return out;""")
+        self.assertEqual(r, ["asked", "asked", 1, ["abc"], [], "free", 0, "asked", {"drop": [r[-1]]}, "asked", 1, r[-1]])
+        notes = [c for c in self.calls if c[0] == "app_note"]  # Python keeps what it says by then; saved: it is out again
+        self.assertEqual([c[2] for c in notes if c[2] in ("abc", "", "d", "de")], ["abc", "", "d", "de"])
+        self.assertEqual(notes[-1], ("app_note", r[-1], "de"))
         self.assertEqual([c for c in self.calls if c[0] in ("app_unsaved", "win_close")],
                          [("app_unsaved", True), ("app_unsaved", False), ("app_unsaved", True), ("app_unsaved", False),
                           ("app_unsaved", True), ("app_unsaved", False), ("win_close",), ("app_unsaved", True)])
+
+    def test_4j_a_note_from_last_time(self):
+        """Offered on every screen, asked about only once it is touched, and gone only when he says so."""
+        gone = "2026-01-01_brand1_v01_long-gone"
+        r = self.page("""
+            const bar = () => ($('kept').hidden ? '' : $('kept').textContent), out = {}, panelOf = () => $('keptnotes') || none, b = (t, i = 0) => panelOf().querySelectorAll('button').filter((x) => x.textContent === t)[i];
+            out.bar = bar(); go('today'); out.today = bar(); out.free = closeAsk(); out.told = unsaved();
+            press($('kept').querySelector('button')); await until(() => $('keptnotes'), 'the list'); out.list = panelOf().querySelectorAll('.cap').map((n) => [n.textContent, n.querySelectorAll('button').map((x) => x.textContent)]);
+            let took = ''; document.execCommand = () => { took = document.activeElement.value; return true; }; press(b('Copy')); out.took = took;
+            press(b('Throw it away', 1)); out.after = [bar(), Object.keys(S.notes), panelOf().querySelectorAll('.cap').length];
+            press(b('Go on with it')); await until(() => !$('keptnotes'), 'it closes'); out.on = [S.tab, S.pick, document.querySelector('.decide textarea').value || document.querySelector('.decide textarea').textContent, document.activeElement.tagName, bar()];
+            out.asks = closeAsk(); return out;""", {A: "too fast", gone: "old words"})
+        self.assertRegex(r["bar"], r"^2 of your notes were never saved\. Show them$")
+        self.assertEqual((r["today"], r["free"], r["told"]), (r["bar"], "free", False), "they stay in the file, so closing has nothing to ask")
+        self.assertEqual([x[1] for x in r["list"]], [["Go on with it", "Copy", "Throw it away"], ["Copy", "Throw it away"]])
+        self.assertIn("too fast", r["list"][0][0])
+        self.assertIn("Nothing can be decided", r["list"][1][0])
+        self.assertEqual(r["took"], "too fast")
+        self.assertRegex(r["after"][0], r"^Your note about .+ was never saved\. Show it$")
+        self.assertEqual(r["after"][1:], [[A], 1])
+        self.assertEqual(r["on"], ["drafts", A, "too fast", "TEXTAREA", ""])
+        self.assertEqual(r["asks"], "asked", "now it is a note like any other")
+        self.assertEqual([c for c in self.calls if c[0] in ("app_note", "app_unsaved")], [("app_note", gone, ""), ("app_unsaved", True)])
+        self.assertEqual(self.page("return [$('kept').hidden, closeAsk()]"), [True, "free"], "nothing kept: no line")
 
     def test_5_the_stop_button_and_leaving_the_screen(self):
         for how in ("press(all())", "go('today')"):
@@ -258,6 +285,85 @@ class Drafts(Decisions):
         n = len(r["ids"])
         self.assertEqual(r["went"], [0, 0, 1, 2, 1, 0, n - 1, n - 1, 2])
         self.assertEqual((r["focus"], r["space"], r["button"], r["behind"], r["away"]), (True, [True, True, False], False, True, True))
+        self.assertEqual(self.saved(), [])
+
+    def test_7b_watching_keys(self):
+        r = self.page("""
+            const el = () => document.querySelector('.drafts video'), out = {}, set = (o) => Object.assign(el(), { duration: 10, currentTime: 4, playbackRate: 1, paused: false, muted: true }, o), k = (x, more, at = document.body) => key(x, at, more).defaultPrevented;
+            document.body.focus(); const t = (x, from, more) => { set({ currentTime: from }); k(x, more); return Math.round(el().currentTime * 1000) / 1000; };
+            out.move = [t('ArrowRight', 4), t('ArrowLeft', 4), t('ArrowLeft', 2), t('ArrowRight', 8), t('0', 7)];
+            out.step = [t('.', 4), el().paused, t(',', 4), t(',', 0), t('.', 10), t(',', 10)];
+            set(); k('.'); k('.'); k(','); out.back = Math.floor(el().currentTime * 30);
+            set(); out.speed = []; for (const [x, n] of [['>', 1], ['>', 9], ['<', 1], ['<', 20]]) { for (let i = 0; i < n; i++) k(x, { shiftKey: true }); out.speed.push(el().playbackRate); }
+            const rate = document.querySelector('.pbar .rate'); el().onratechange(); out.label = [rate.textContent, rate.hidden]; el().playbackRate = 1; el().onratechange(); out.label.push(rate.hidden);
+            set(); out.mute = [k('m'), el().muted, k('m'), el().muted];
+            out.not = [t('ArrowRight', 4, { repeat: true }), t('ArrowRight', 4, { ctrlKey: true }), t('ArrowRight', 4, { shiftKey: true }), t('ArrowRight', 4, { altKey: true })];
+            const n = document.querySelector('.decide textarea'); n.focus(); set(); out.typing = ['ArrowRight', 'm', '0', '.', ','].map((x) => k(x, {}, n)).concat(el().currentTime, el().muted); document.body.focus();
+            const slider = document.querySelector('.pbar input'); if (slider) { slider.type = 'range'; slider.focus(); set(); out.slider = [k('m', {}, slider), el().muted]; document.body.focus(); }
+            set(); const was = S.pick; S.pick = dr.list.find((v) => canOk(v)).id; draw(); set(); act('approve'); await until(open, 'a question'); k('ArrowRight'); k('0'); out.behind = el().currentTime; await no();
+            el().duration = NaN; el().currentTime = 0; out.unready = [k('ArrowRight'), el().currentTime];
+            const first = dr.list[0].id; sheet(first); await until(() => $('sheet'), 'the sheet'); const v2 = () => $('sheet').querySelector('video'); Object.assign(v2(), { duration: 10, currentTime: 4, muted: true, playbackRate: 1 });
+            key('0', $('sheet')); key('m', $('sheet')); key('>', $('sheet'), { shiftKey: true }); out.sheet = [v2().currentTime, v2().muted, v2().playbackRate]; const id = $('sheet').dataset.id; key('ArrowRight', $('sheet')); out.next = $('sheet').dataset.id !== id; return out;""")
+        self.assertEqual(r["move"], [9, 0, 0, 10, 0])
+        self.assertEqual(r["step"], [4.05, True, 3.983, 0, 9.983, 9.95])
+        self.assertEqual(r["back"], 121)
+        self.assertEqual((r["speed"], r["label"]), ([1.25, 2, 1.75, 0.25], ["0.25\u00d7", False, True]))
+        self.assertEqual(r["mute"], [True, False, True, True])
+        self.assertEqual(r["not"], [4, 4, 4, 4])
+        self.assertEqual(r["typing"], [False] * 5 + [4, True])
+        self.assertEqual(r["slider"], [True, False])
+        self.assertEqual((r["behind"], r["unready"], r["sheet"], r["next"]), (4, [True, 0], [0, False, 1.25], True))
+        self.assertEqual(self.saved(), [])
+
+    def test_7c_calendar_keys_and_the_month(self):
+        r = self.page("""
+            go('calendar'); document.body.focus(); const out = {}, h1 = () => document.querySelector('.titlerow .count').textContent, n = (s) => document.querySelectorAll(s).length, mode = () => cal.mode, iso = () => [cal.at.getFullYear(), cal.at.getMonth() + 1, cal.at.getDate()].join('-');
+            for (const v of S.d.videos.slice(0, 7)) S.d.schedule.push({ video_id: v.id, brand: v.brand, platform: 'tiktok', at: new Date(2026, 9, 29, 12).toISOString(), state: 'posted' });
+            cal.at = new Date(2026, 9, 29); draw(); key('m'); out.month = [mode(), h1(), n('.mday'), n('.mday.off'), n('.mhead'), n('.day')];
+            const box = document.querySelectorAll('.mday')[31]; out.box = [box.getAttribute('aria-label'), box.querySelectorAll('.mev').length, (box.querySelector('small') || none).textContent]; out.want = entries().filter((e) => sameDay(e.at, cal.at)).length; out.all = entries().filter((e) => e.at.getMonth() === 9 && e.at.getFullYear() === 2026).length;
+            key('ArrowLeft'); out.sept = iso(); cal.at = new Date(2026, 0, 31); draw(); key('ArrowRight'); out.feb = [iso(), h1()]; key('ArrowLeft'); key('ArrowLeft'); out.year = iso();
+            out.labels = document.querySelectorAll('.titlerow .iconbtn').map((b) => b.getAttribute('aria-label')).slice(-2);
+            key('t'); out.today = [iso() === [new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate()].join('-'), n('.mday.today'), mode()];
+            cal.at = new Date(2026, 9, 29); draw(); press(document.querySelectorAll('.mday')[31].querySelector('.mev')); out.click = [mode(), iso(), !!$('sheet')];
+            key('w'); out.week = [mode(), n('.day')]; key('ArrowRight'); out.on = iso(); key('d'); key('ArrowLeft'); out.day = [mode(), iso()];
+            const still = (f) => { const was = mode() + iso(); f(); return was === mode() + iso(); }; $('q').focus(); out.typing = still(() => { key('m'); key('t'); key('ArrowLeft'); });
+            document.body.focus(); out.ctrl = still(() => { key('t', null, { ctrlKey: true }); key('w', null, { repeat: true }); key('m', null, { altKey: true }); }); keysShow(); out.open = still(() => { key('m'); key('w'); }); out.keys = $('keys').textContent; return out;""")
+        self.assertEqual(r["month"][0], "month")
+        self.assertTrue(r["month"][1].startswith(f"October 2026 · {r['all']} video"), r["month"])
+        self.assertEqual(r["month"][2:], [35, 4, 7, 0])
+        self.assertGreaterEqual(r["want"], 7)
+        self.assertEqual(r["box"][1:], [4, f"{r['want'] - 4} more"])
+        self.assertIn("29", r["box"][0])
+        self.assertEqual((r["sept"], r["feb"][0], r["year"]), ("2026-9-29", "2026-2-28", "2025-12-28"))
+        self.assertEqual(r["labels"], ["Previous month", "Next month"])
+        self.assertEqual(r["today"], [True, 1, "month"])
+        self.assertEqual(r["click"], ["day", "2026-10-29", False])
+        self.assertEqual((r["week"], r["on"], r["day"]), (["week", 7], "2026-11-5", ["day", "2026-11-4"]))
+        self.assertEqual((r["typing"], r["ctrl"], r["open"]), (True, True, True))
+        for x in ("Month, week or day", "One picture back or on", "Slower or faster", "Right-click"):
+            self.assertIn(x, r["keys"])
+
+    def test_7d_copy_and_right_click(self):
+        r = self.page("""
+            let took = null; document.execCommand = () => { took = document.activeElement.value; return true; };
+            const out = {}, v = S.d.videos.find((x) => x.captions && x.captions.tiktok && x.captions.tiktok.caption && x.captions.youtube && x.captions.instagram && x.file), bare = S.d.videos.find((x) => x !== v), menu = () => document.querySelectorAll('.menu').find((m) => !m.classList.contains('leaving'));
+            sheet(v.id); await until(() => $('sheet'), 'the sheet'); out.copied = $('sheet').querySelectorAll('.caphd button').map((b) => { took = null; press(b); return [b.getAttribute('aria-label'), took]; });
+            out.want = [v.captions.tiktok.caption, v.captions.youtube.title, v.captions.youtube.description, v.captions.instagram.caption]; out.said = toasts(); sheetClose(); await until(() => !$('sheet'), 'it closes');
+            out.places = {}; for (const [t] of TABS) { go(t); out.places[t] = document.querySelectorAll('#view [data-vid]').length; }
+            go('drafts'); const row = () => document.querySelector('.queue .row'), rc = (n, more) => n.fire('contextmenu', { button: 2, clientX: 40, clientY: 50, ...more }).defaultPrevented, items = () => menu().querySelectorAll('.item').map((n) => [n.textContent, n.getAttribute('aria-disabled')]);
+            const id = row().dataset.vid, x = video(id); x.captions = v.captions; x.file = x.file || 'a.mp4'; out.menu = [rc(row()), items(), menu().getAttribute('aria-label') === x.title];
+            took = null; press(menu().querySelectorAll('.item')[2]); await wait(400); out.caption = took; rc(row()); press(menu().querySelectorAll('.item')[1]); await wait(400); rc(row()); press(menu().querySelectorAll('.item')[0]); await until(() => $('sheet'), 'it opens'); out.opened = $('sheet').dataset.id === id; sheetClose(); await until(() => !$('sheet'), 'it closes');
+            x.captions = null; x.file = null; rc(row(), { button: 0 }); out.bare = items().map((i) => i[1]); key('Escape', menu()); await until(() => !menu(), 'Esc closes it');
+            out.elsewhere = [rc(document.querySelector('.titlerow')), !!menu()]; S.pick = dr.list.find((y) => canOk(y)).id; draw(); act('approve'); await until(open, 'a question'); out.behind = [rc(row()), !!menu()]; await no(); return out;""")
+        self.assertEqual([x[1] for x in r["copied"]], r["want"])
+        self.assertEqual([x[0] for x in r["copied"]], ["Copy the TikTok caption", "Copy the YouTube title", "Copy the YouTube description", "Copy the Instagram caption"])
+        self.assertIn("Copied", r["said"])
+        self.assertEqual(r["menu"], [True, [["Open", None], ["Show the file", None], ["Copy the TikTok caption", None]], True])
+        self.assertEqual((r["caption"], r["opened"], r["bare"]), (r["want"][0], True, [None, "true", "true"]))
+        self.assertEqual((r["elsewhere"], r["behind"]), ([False, False], [False, False]))
+        self.assertEqual([c[0] for c in self.calls if c[0] in ("show_file", "open_post", "decide_do")], ["show_file"])
+        for t in ("today", "calendar", "drafts", "results", "system"):
+            self.assertGreater(r["places"][t], 0, r["places"])
         self.assertEqual(self.saved(), [])
 
     def test_8_a_search_narrows_approve_all(self):

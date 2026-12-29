@@ -20,7 +20,7 @@ function repCard(q) {
     h('div.chead', null, h('span.badge', { k }, label2), h('span.count', null, `${PNAME[q.platform] || q.platform}, ${q.brand}`), q.status === 'held' ? h('span.badge', { k: 'warn' }, 'Held for a look') : null),
     h('p.copyable.reptext', null, '\u201c' + (q.text || 'The comment\u2019s words are no longer stored.') + '\u201d'),
     h('p.note', null, `${q.likes == null ? 'Likes not read' : plural(q.likes, 'like')}${q.likes_needed == null ? '' : ` (needs ${num(q.likes_needed)} to count)`}, read ${when(q.read_at)}. On `,
-      gonVideo(q.video_id) ? h('button.link', { onclick: () => sheet(q.video_id) }, gonTitle(q.video_id)) : gonTitle(q.video_id || ''), '.'),
+      gonVideo(q.video_id) ? h('button.link', { 'data-vid': q.video_id, onclick: () => sheet(q.video_id) }, gonTitle(q.video_id)) : gonTitle(q.video_id || ''), '.'),
     reasons.length && q.status === 'held' ? h('p.note', null, 'Why it is held: ' + reasons.join('; ')) : null,
     q.idea ? h('p.copyable', null, h('b', null, 'Idea: '), q.idea) : null,
     q.plan ? h('p.note', null, `Video ${q.plan.status}: ${q.plan.episode}`) : null,

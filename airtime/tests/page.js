@@ -52,6 +52,7 @@ function matches(n, sel) {
   });
 }
 const hear = (on, k, f, o) => { (on[k] = on[k] || []).push({ f, down: !!(o === true || (o && o.capture)) }); };
+const drop = (on, k, f, o) => { const d = !!(o === true || (o && o.capture)); on[k] = (on[k] || []).filter((x) => x.f !== f || x.down !== d); };
 class El extends Node {
   constructor(tag) {
     super(); this.nodeType = 1; this.tagName = tag.toUpperCase(); this.a = {}; this.on = {}; this.hidden = false; this.open = false; this.value = ''; this.scrollTop = 0; this.paused = true;
@@ -65,7 +66,7 @@ class El extends Node {
   get className() { return this.a.class || ''; } set className(v) { this.a.class = v; }
   get disabled() { return 'disabled' in this.a; } set disabled(v) { if (v) this.a.disabled = ''; else delete this.a.disabled; }
   setAttribute(k, v) { this.a[k] = String(v); if (k === 'hidden') this.hidden = true; } getAttribute(k) { return this.a[k] ?? null; } removeAttribute(k) { delete this.a[k]; } hasAttribute(k) { return k in this.a; }
-  addEventListener(k, f, o) { hear(this.on, k, f, o); } removeEventListener() {} animate() { return { finished: Promise.resolve(), cancel() {}, finish() {} }; }
+  addEventListener(k, f, o) { hear(this.on, k, f, o); } removeEventListener(k, f, o) { drop(this.on, k, f, o); } animate() { return { finished: Promise.resolve(), cancel() {}, finish() {} }; }
   fire(type, more = {}) {
     const e = { type, target: this, detail: 0, isTrusted: true, button: 0, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() { e.stop = true; }, stopImmediatePropagation() { e.stop = e.now = true; }, ...more };
     const way = []; for (let n = this; n; n = n.parentNode) way.push(n); way.push(document, g);
@@ -83,26 +84,26 @@ class El extends Node {
 }
 const html = new El('html'), body = new El('body');
 const document = { hidden: false, head: new El('head'), documentElement: html, body, activeElement: body, on: {}, hasFocus: () => true, createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), createTextNode: (t) => new Text(t),
-  addEventListener(k, f, o) { hear(this.on, k, f, o); }, removeEventListener() {}, querySelector: (s) => html.querySelector(s), querySelectorAll: (s) => html.querySelectorAll(s),
+  addEventListener(k, f, o) { hear(this.on, k, f, o); }, removeEventListener(k, f, o) { drop(this.on, k, f, o); }, querySelector: (s) => html.querySelector(s), querySelectorAll: (s) => html.querySelectorAll(s),
   getElementById: (i) => html.querySelector('#' + i) };
 html.append(body);
 // the page's own frame, as in index.html
 const part = (tag, cls, id, ...kids) => { const n = new El(tag); if (cls) n.a.class = cls; if (id) n.a.id = id; n.append(...kids); return n; };
 body.append(part('header', 'chrome', '', part('div', 'tbar', '', part('span', 'wtitle')), part('div', 'top', '', part('nav', 'tabs', 'tabs'), part('div', 'tright', '', part('input', '', 'q'), part('button', 'btn', 'sources')))),
-  part('p', 'paused', 'paused'), part('main', 'scroller', 'scroller', part('div', 'shell', 'view')), part('div', 'tip', 'tip'));
+  part('p', 'paused', 'paused'), part('p', 'paused keptbar', 'kept'), part('main', 'scroller', 'scroller', part('div', 'shell', 'view')), part('div', 'tip', 'tip'));
 
 // ---- the way to the app: what the page calls goes to test_page.py, which asks the real Bridge
 const open = new Map(); let count = 0;
 const send = (name, args) => new Promise((r) => { open.set(++count, r); say({ id: count, name, args }); });
-const g = { document, Node, Text, innerWidth: 1200, innerHeight: 800, console: { log: (...a) => say({ log: a.map(String).join(' ') }) }, setTimeout, clearTimeout, setInterval() {}, requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame() {}, queueMicrotask, performance,
-  on: {}, addEventListener(k, f, o) { hear(g.on, k, f, o); }, removeEventListener() {}, matchMedia: () => ({ matches: true, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), structuredClone, encodeURIComponent, MouseEvent: class {},
+const g = { document, Node, Element: El, Text, innerWidth: 1200, innerHeight: 800, console: { log: (...a) => say({ log: a.map(String).join(' ') }) }, setTimeout, clearTimeout, setInterval() {}, requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame() {}, queueMicrotask, performance,
+  on: {}, addEventListener(k, f, o) { hear(g.on, k, f, o); }, removeEventListener(k, f, o) { drop(g.on, k, f, o); }, matchMedia: () => ({ matches: true, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), structuredClone, encodeURIComponent, MouseEvent: class {},
   ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} }, pywebview: { api: new Proxy({}, { get: (_, n) => (...a) => send(n, a) }) } };
 g.window = g; g.globalThis = g;
 // ---- what a test can do on the page
 g.wait = (ms) => new Promise((r) => setTimeout(r, ms));
 g.until = async (f, what, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await g.wait(15)) if (f()) return; throw new Error('waited in vain: ' + (what || f) + ', messages: ' + (document.querySelector('.toasts') || {}).textContent + ', question: ' + (document.getElementById('ask') || { textContent: 'none' }).textContent.slice(0, 200)); };
 g.press = (n, more) => { if (!n || n.disabled) return false; n.fire('click', { detail: 1, ...more }); return true; };
-g.key = (key, target = document.activeElement || body) => target.fire('keydown', { key, repeat: false, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
+g.key = (key, target = document.activeElement || body, more) => (target || document.activeElement || body).fire('keydown', { key, repeat: false, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...more });
 process.on('unhandledRejection', (e) => { say({ failed: 'unhandled: ' + (e && e.stack) }); process.exit(1); });
 vm.createContext(g);
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {

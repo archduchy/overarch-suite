@@ -46,6 +46,14 @@ def end_session(h, msg, really):
     return got.value if h and u.SendMessageTimeoutW(h, msg, really, 0, 2, 8000, ctypes.byref(got)) else "none"
 
 
+def kept(data):
+    """The notes the app keeps by itself until they are saved."""
+    try:
+        return json.loads((data / "notes.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
 class Hand:
     """What a test does to the window and reads from it."""
 
@@ -102,6 +110,7 @@ def asked(t):
     if not ok:
         return
     words = t.js(QUESTION + "[0].textContent")
+    check("the note is in its file by then", kept(t.sh.data) == {DRAFT: NOTE}, kept(t.sh.data))
     check("the question", "Your note is not saved yet. Close Airtime and lose it?" in words and "Keep editing" in words and "Close without saving" in words, words)
     time.sleep(5)
     check("it stays as long as nobody answers", t.there() and t.js(QUESTION + ".length") == 1)
@@ -148,6 +157,7 @@ def asked(t):
     check("asks once more", t.asks())
     t.answer("Close without saving")
     check("Close without saving closes", wait(lambda: not t.there(), 3))
+    check("and the note is not kept", wait(lambda: kept(t.sh.data) is None, 3), kept(t.sh.data))
 
 
 def nothing(t):
@@ -179,10 +189,11 @@ def stuck(t):
     t.post(CLOSE)
     ok, took = wait(lambda: not t.there(), 15), time.monotonic() - t0
     check("a page that does not answer: closes after a short wait", ok and 3 < took < 8, f"{took:.1f} s")
+    check("its note is kept for the next start", kept(t.sh.data) == {DRAFT: NOTE}, kept(t.sh.data))
 
 
 def crashed(t):
-    """The page has crashed: its note is gone, so there is nothing to ask."""
+    """The page has crashed: nothing can ask any more, and the note is kept for the next start."""
     t.drafts()
     t.type(NOTE)
     t.sh.redraw = lambda: None  # stays crashed
@@ -190,6 +201,35 @@ def crashed(t):
     check("the page crashed", end_page(t.sh) == 1 and wait(lambda: log.exists() and "page-gone" in log.read_text(encoding="utf-8"), 15))
     t.post(CLOSE)
     check("a crashed page: closes", wait(lambda: not t.there(), 7))
+    check("its note is kept", kept(t.sh.data) == {DRAFT: NOTE}, kept(t.sh.data))
+
+
+def again(t):
+    """The start after a sign-out: the note is offered, taken up, and gone after "Close without saving"."""
+    bar = "document.getElementById('kept')"
+    check("it opens", t.sh.ready.wait(60) and wait(lambda: t.js("!!S.d&&!reading") is True, 90))
+    check("a line says so", wait(lambda: t.js(f"!{bar}.hidden&&{bar}.offsetHeight>20&&{bar}.textContent.endsWith('was never saved. Show it')") is True, 5), t.js(bar + ".textContent"))
+    t.js(bar + ".querySelector('button').click();1")
+    go = "[...document.querySelectorAll('#keptnotes button')].find(b=>b.textContent==='Go on with it')"
+    check("it shows the note", wait(lambda: t.js("!!" + go) is True, 5) and t.js("document.querySelector('#keptnotes .cap > span').textContent") == NOTE)
+    time.sleep(0.5)
+    t.js(go + ".click();1")
+    check("Go on with it: the note is back in its place, the cursor in it", wait(lambda: t.note() == NOTE and t.js("document.activeElement.tagName") == "TEXTAREA" and t.js("S.pick") == DRAFT, 5), t.note())
+    check("the line is gone", t.js(bar + ".hidden") is True)
+    t.post(CLOSE)
+    check("now closing asks about it", t.asks())
+    t.answer("Close without saving")
+    check("closes", wait(lambda: not t.there(), 3))
+    check("and it is not offered again", wait(lambda: kept(t.sh.data) is None, 3), kept(t.sh.data))
+
+
+def untouched(t):
+    """The same, and he doesn't look at it: closing has nothing to ask, the note waits on."""
+    check("it opens", t.sh.ready.wait(60) and wait(lambda: t.js("!!S.d&&!reading") is True, 90))
+    t0 = time.monotonic()
+    t.post(CLOSE)
+    check("closes at once", wait(lambda: not t.there(), 10) and time.monotonic() - t0 < 2, f"{time.monotonic() - t0:.1f} s")
+    check("the note waits for the next start", kept(t.sh.data) == {DRAFT: NOTE}, kept(t.sh.data))
 
 
 def broken(t):
@@ -239,6 +279,7 @@ def signout(t):
     took = time.monotonic() - t0
     check("signing out is not held up by the question", asks == [1, 1] and took < 4, f"{asks}, {took:.1f} s")
     check("the window's place is saved by then", place.is_file() and not t.sh.unsaved)
+    check("the note is kept for the next start", kept(t.sh.data) == {DRAFT: NOTE}, kept(t.sh.data))
     global gone
     gone = t  # Windows ends this program now; one() does it in its place and the caller looks for what is left
 
@@ -278,7 +319,7 @@ def lost(t):
 # as 1.2.4 wrote them
 OLD = {"window.json": {"rect": [120, 90, 1280, 860], "max": True},
        "settings.json": {"theme": "light", "reduce_motion": True, "view": {"brand": "brand2", "platform": "tiktok", "range": "30", "metric": "pct"}}}
-PARTS = {f.__name__: f for f in (asked, nothing, early, stuck, crashed, broken, reading, deciding, moved, lost, signout)}
+PARTS = {f.__name__: f for f in (asked, nothing, early, stuck, crashed, broken, reading, deciding, moved, lost, again, untouched, signout)}
 gone = None
 
 
@@ -287,6 +328,8 @@ def one(name, root):
     if name == "moved":
         for n, d in OLD.items():
             (data / n).write_text(json.dumps(d), encoding="utf-8")
+    if name in ("again", "untouched"):  # what a sign-out left
+        (data / "notes.json").write_text(json.dumps({DRAFT: NOTE}), encoding="utf-8")
     sh, over = Shell(data, hidden=True, content=root), threading.Event()
     log = root / "analytics" / "approvals.jsonl"
     before = log.read_bytes()

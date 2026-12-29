@@ -59,6 +59,7 @@ PART = "document.querySelector('.seg [data-v=%s]').click();"
 OPENALL = "setTimeout(()=>document.querySelectorAll('#view details').forEach(d=>{d.open=true}),1500);"
 KEY = "document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'%s',ctrlKey:%s,bubbles:true,cancelable:true}));"
 R = TAB % "results"
+LEFT = "{const l=S.d.videos.filter(v=>v.may.length).concat(S.d.videos.filter(v=>!v.may.length)).slice(0,1).concat(S.d.videos.filter(v=>!v.may.length).slice(0,1));for(const v of l){S.notes[v.id]='The ending is too fast.';S.kept.add(v.id)}keptBar();}"
 jobs = [("01-dark-calendar", "dark", 1360, 900, TAB % "calendar"), ("02-light-calendar", "light", 1360, 900, TAB % "calendar"), ("03-light-day", "light", 1360, 900, TAB % "calendar" + PILL % "Day"),
         ("04-dark-drafts", "dark", 1360, 1500, TAB % "drafts"), ("05-light-drafts", "light", 1360, 5200, TAB % "drafts" + OPENALL),
         ("06-dark-ask", "dark", 1360, 880, TAB % "drafts" + OPEN), ("07-light-ask", "light", 1360, 880, TAB % "drafts" + OPEN),
@@ -86,6 +87,10 @@ jobs = [("01-dark-calendar", "dark", 1360, 900, TAB % "calendar"), ("02-light-ca
         ("55-light-numbers-open", "light", 1360, 2600, R + PART % "growth" + "document.querySelectorAll('.fig .chead .btn[aria-expanded]').forEach(b=>b.click());"),
         ("56-dark-planned", "dark", 1360, 1500, "", planned), ("57-light-narrow-planned", "light", 800, 1700, "", planned), ("58-light-planned-calendar", "light", 1360, 1000, TAB % "calendar", planned),
         ("59-dark-music", "dark", 1360, 2600, "{const v=S.d.videos.find(v=>v.music&&Object.keys(v.music.sounds).length);sheet(v.id);document.querySelector('#sheet').style.maxHeight='none';document.querySelectorAll('#sheet details').forEach(d=>{d.open=true})}"),
+        ("61-light-month", "light", 1360, 1100, TAB % "calendar" + PILL % "Month"), ("62-dark-narrow-month", "dark", 800, 1100, TAB % "calendar" + PILL % "Month"),
+        ("63-dark-kept", "dark", 1360, 700, LEFT), ("64-light-kept-list", "light", 1360, 700, LEFT + "keptShow();"),
+        ("65-dark-right-click", "dark", 1360, 900, TAB % "drafts" + "{const n=document.querySelector('.queue .row');n.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:120,clientY:330}))}"),
+        ("66-light-captions", "light", 1360, 1300, TAB % "calendar" + "document.querySelector('.ev').click();document.querySelectorAll('#sheet details').forEach(d=>{d.open=true});setTimeout(()=>document.querySelector('#sheet .caphd').scrollIntoView({block:'start'}),600);"),
         ("60-dark-production", "dark", 1360, 900, "{const v=S.d.videos.find(v=>v.status==='production');if(v)sheet(v.id)}")]
 jobs = [j for j in jobs if len(sys.argv) < 3 or j[0][:2] in [x.zfill(2) for x in sys.argv[2:]]]
 with ThreadPoolExecutor(3) as ex:

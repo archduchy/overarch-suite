@@ -28,37 +28,7 @@ KEY = """(()=>{const k=%s,ctrlKey=%s,e=document.activeElement||document.body,o={
   now.dispatchEvent(new KeyboardEvent('keyup',{...o,cancelable:false}))})();1"""
 
 
-class Clipboard:
-    'Details left out.'
-    HANDLES = {2, 3, 9, 14, *range(0x80, 0x90), *range(0x300, 0x400)}  # no memory blocks; Windows makes them anew from the others
-
-    def __enter__(self):
-        k = self.k = ctypes.WinDLL("kernel32")
-        for f, a, r in ((u.GetClipboardData, [W.UINT], W.HANDLE), (u.SetClipboardData, [W.UINT, W.HANDLE], W.HANDLE), (k.GlobalSize, [W.HANDLE], ctypes.c_size_t),
-                        (k.GlobalLock, [W.HANDLE], ctypes.c_void_p), (k.GlobalUnlock, [W.HANDLE], W.BOOL), (k.GlobalAlloc, [W.UINT, ctypes.c_size_t], W.HANDLE)):
-            f.argtypes, f.restype = a, r
-        self.had, n = [], 0
-        if self.open():
-            while n := u.EnumClipboardFormats(n):
-                h = None if n in self.HANDLES else u.GetClipboardData(n)
-                if h and (at := k.GlobalLock(h)):
-                    self.had.append((n, ctypes.string_at(at, k.GlobalSize(h))))
-                    k.GlobalUnlock(h)
-            u.CloseClipboard()
-        return self
-
-    def open(self):
-        return wait(lambda: u.OpenClipboard(None), 5)
-
-    def __exit__(self, *_):
-        if self.had and self.open():
-            u.EmptyClipboard()
-            for n, data in self.had:
-                h = self.k.GlobalAlloc(2, len(data) or 1)
-                ctypes.memmove(self.k.GlobalLock(h), data, len(data))
-                self.k.GlobalUnlock(h)
-                u.SetClipboardData(n, h)
-            u.CloseClipboard()
+COPY = "window.took=[];document.execCommand=(c,...x)=>{const a=document.activeElement;if(c!=='copy')return Document.prototype.execCommand.call(document,c,...x);took.push(getSelection().toString()||a.value||'');return true};1"
 
 
 def main():
@@ -160,10 +130,13 @@ def main():
             check("the next post counts down", ":" in a and wait(lambda: text("[data-cd]") not in ("", a), 4), a)
             check("one reply waits, the held one doesn't count", "1 comment reply waiting" in text("#view"))
             js("go('goingon');gon.part='replies';draw();1")
-            with Clipboard():
-                check("a reply can be copied", js("(()=>{const b=[...document.querySelectorAll('#view button')].find(b=>b.textContent==='Copy reply');if(!b)return 'no button';window.took='';document.addEventListener('copy',()=>{window.took=getSelection().toString()||document.activeElement.value},{once:true});b.click();return window.took})()", gesture=True) == "We might!", text(".toasts"))  # gesture: as after a real click
+            js(COPY)
+            js("[...document.querySelectorAll('#view button')].find(b=>b.textContent==='Copy reply').click();1")
+            check("a reply can be copied", js("JSON.stringify(took)") == '["We might!"]' and wait(lambda: "Copied" in text(".toasts"), 3), js("JSON.stringify(took)"))
             js("gon.part='feed';sheet(window.mid);1")
             s = text("#sheet")
+            caps = json.loads(js("(()=>{const c=video(window.mid).captions||{};took=[];document.querySelectorAll('#sheet details').forEach(d=>{d.open=true});document.querySelectorAll('#sheet .caphd button').forEach(b=>b.click());return JSON.stringify([took,[c.tiktok&&c.tiktok.caption,c.youtube&&c.youtube.title,c.youtube&&c.youtube.description,c.instagram&&c.instagram.caption].filter(Boolean)])})()"))
+            check("every caption has its own Copy button, inside an open video too", caps[0] == caps[1] and len(caps[0]) > 1, caps)
             check("the version with music says where it stands", all(x in s for x in ("only place to pick a sound", "Planned", "New sound for it: New one by Her", "a reason", "no list")) or "its song isn" in s.lower(), s[-1500:])
             js("sheetClose();1")
             wait(lambda: not there("sheet"), 5)
@@ -218,6 +191,65 @@ def main():
             check("Space plays the video", wait(lambda: js(f"!{v}.paused&&{v}.muted&&{v}.currentTime>0") is True, 10))
             key(" ")
             check("and stops it", wait(lambda: js(f"{v}.paused") is True, 5))
+            js(f"{v}.pause();{v}.currentTime=0;1")
+            wait(lambda: js(f"{v}.currentTime") == 0 and js(f"{v}.seeking") is False, 5)
+            long = js(f"{v}.duration")
+            at = lambda want, s=5: wait(lambda: js(f"!{v}.seeking&&Math.abs({v}.currentTime-({want}))<0.002") is True, s)
+            key(".")
+            one = at(1.5 / 30)
+            key(".")
+            check("a full stop shows the next picture", one and at(2.5 / 30), js(f"{v}.currentTime"))
+            key(",")
+            check("a comma the one before", at(1.5 / 30), js(f"{v}.currentTime"))
+            key("ArrowRight")
+            check("Right goes 5 seconds on", at(min(long, 5 + 1.5 / 30)), (js(f"{v}.currentTime"), long))
+            key("ArrowLeft")
+            check("Left goes 5 seconds back", at(max(0, min(long, 5 + 1.5 / 30) - 5)), js(f"{v}.currentTime"))
+            key("ArrowRight")
+            key("0")
+            check("0 goes to the start", at(0), js(f"{v}.currentTime"))
+            key(">")
+            check("> is faster, and it says so", js(f"{v}.playbackRate") == 1.25 and wait(lambda: text(".pbar .rate") == "1.25\u00d7" and js("document.querySelector('.pbar .rate').offsetWidth>0") is True, 3), text(".pbar"))
+            key("<")
+            check("< goes back to normal", js(f"{v}.playbackRate") == 1 and wait(lambda: js("document.querySelector('.pbar .rate').offsetWidth") == 0, 3))
+            key("m")
+            on = js(f"{v}.muted")
+            key("m")
+            check("M is the sound, on and off", (on, js(f"{v}.muted")) == (False, True), on)
+            js("document.querySelector('.decide textarea').focus();1")
+            for c in "m0,.":
+                key(c)
+            check("in the note they are letters", text(".decide textarea") == "" and js("document.querySelector('.decide textarea').value") == "m0,." and js(f"{v}.muted") is True and at(0, 1), js("document.querySelector('.decide textarea').value"))
+            js("noteKeep(S.pick,'');draw();document.activeElement.blur();1")
+            check("the note is kept in a file only as long as it is one", wait(lambda: not (data / "notes.json").exists() and not sh.unsaved, 5))
+            # right-click: near the corner of the window it stays inside, Shift F10 has no place of its own, Esc closes it
+            menu = "document.querySelector('.menu:not(.leaving)')"
+            def right(sel, button, x=0, y=0):
+                js(f"document.querySelector({json.dumps(sel)}).dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,button:{button},clientX:{x},clientY:{y}}}));1")
+                return wait(lambda: js(f"!!{menu}") is True, 3)
+            inside = f"(()=>{{const r={menu}.getBoundingClientRect();return r.width>40&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}})()"
+            iw, ih = js("innerWidth"), js("innerHeight")
+            ok = right(".queue .row.on", 2, iw - 3, ih - 3)
+            time.sleep(0.4)
+            check("right-click on a video: a list that stays inside the window", ok and js(inside) is True, js(f"JSON.stringify({menu}&&{menu}.getBoundingClientRect())"))
+            check("only what leads somewhere or copies", json.loads(js(f"JSON.stringify([...{menu}.querySelectorAll('.item')].map(n=>n.textContent))")) == ["Open", "Show the file", "Copy the TikTok caption"])
+            key("Escape")
+            check("Esc closes it", wait(lambda: js(f"!{menu}") is True, 3) and text("h1") == "Drafts")
+            ok = right(".queue .row.on", 0)
+            time.sleep(0.4)
+            gap = js(f"(()=>{{const r={menu}.getBoundingClientRect(),q=document.querySelector('.queue .row.on').getBoundingClientRect();return Math.max(q.left-r.left,r.top-q.bottom,q.top-r.bottom)}})()")
+            check("from the keyboard it opens at the video", ok and js(inside) is True and gap <= 12, gap)
+            js(f"took=[];[...{menu}.querySelectorAll('.item')].pop().click();1")
+            check("the caption is copied", json.loads(js("JSON.stringify(took)")) == [js("video(S.pick).captions.tiktok.caption")], js("JSON.stringify(took)"))
+            # the month
+            js("go('calendar');1")
+            time.sleep(0.3)
+            key("m")
+            check("M shows the month", wait(lambda: js("document.querySelectorAll('.mday').length%7===0&&document.querySelectorAll('.mday').length>=28&&document.querySelectorAll('.mev').length>0") is True, 5))
+            got = json.loads(js("(()=>{const b=[...document.querySelectorAll('.mday')].map(n=>n.getBoundingClientRect()),t=[...document.querySelectorAll('.mev')];return JSON.stringify([new Set(b.map(r=>Math.round(r.left))).size,Math.max(...b.map(r=>r.width))-Math.min(...b.map(r=>r.width)),t.every(n=>n.offsetHeight<24&&n.offsetHeight>10)])})()"))
+            check("seven columns of one width, one line per video", got[0] == 7 and got[1] < 1 and got[2], got)
+            key("w")
+            check("W shows the week again", wait(lambda: js("document.querySelectorAll('.day').length") == 7, 5))
             # the video's own page, by keys
             js("go('results');1")
             js("sheet('%s');1" % DRAFT)

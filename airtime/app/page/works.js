@@ -148,7 +148,7 @@ function wkFinding(kind, x) {
   if (e) return wkRow(wkPair(e[1], e[2]), +e[3] ? `${plural(+e[3], 'video')} measured` : 'No video measured');
   if (!b) return wkRow(wkText(x));
   const rep = /(\d+)\/(\d+) replications/.exec(x), tags = /Tags: ([^.]*)\./.exec(x);
-  return wkRow(video(b[1]) ? h('button.link', { onclick: () => sheet(b[1]) }, titleOf(b[1])) : titleOf(b[1]), [/ONE platform/.test(x) ? 'It jumped on one platform only, so it is most likely luck. ' : '', rep ? (+rep[2] ? `${rep[1]} of ${plural(+rep[2], 'follow-up video')} did as well.` : 'No follow-up video has been measured.') : ''].join(''),
+  return wkRow(video(b[1]) ? h('button.link', { 'data-vid': b[1], onclick: () => sheet(b[1]) }, titleOf(b[1])) : titleOf(b[1]), [/ONE platform/.test(x) ? 'It jumped on one platform only, so it is most likely luck. ' : '', rep ? (+rep[2] ? `${rep[1]} of ${plural(+rep[2], 'follow-up video')} did as well.` : 'No follow-up video has been measured.') : ''].join(''),
     [tags ? h('small', null, 'Its choices: ' + tags[1].split(',').map((t) => t.trim().split('=')).filter((t) => t[0] !== 'brand').map(([k, v]) => (v ? wkPair(k, v) : wkText(k))).join(', ')) : null, wkOwn(x)]);
 }
 const wkProblems = (list) => list.map(([k, v]) => h('div.row', null, h('span.g', null, h('span.t', null, WK_PROBLEMS[k] || N.label(k)), h('small', null, plural(v.length, k === 'untagged_videos' || k === 'bad_episode_files' ? 'video' : 'post')), more('Which ones', h('p.note', null, v.map(wkWhere).join(', '))))));

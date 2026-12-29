@@ -28,8 +28,9 @@ function jumpShow() {
   jmp.d = panel('jump', { quick: true, body: [h('label.search', null, icon('search'), jmp.input), jmp.box] });
   jmp.d.el.setAttribute('aria-label', 'Jump to a screen or a video'); jmp.input.focus({ preventScroll: true });
 }
-const KEYS = [['Anywhere', [['Ctrl K', 'Jump to a screen or a video'], ['/', 'Search this screen'], ['1 to 7', 'Switch screens, also with Ctrl'], ['F5', 'Read the files again'], ['F11', 'Full screen'], ['?', 'Show this list'], ['Esc', 'Close what is open']]],
-  ['Calendar', [['Left, Right', 'Earlier or later']]], ['Drafts', [['J or Down', 'The next video in the list'], ['K or Up', 'The one before'], ['Space', 'Play or pause'], ['Esc', 'Leave the note box; what you wrote stays']]], ['A video that is open', [['Left, Right', 'The video before or after it'], ['Space', 'Play or pause']]]];
+const WATCH = [[', and .', 'One picture back or on'], ['0', 'From the start'], ['M', 'Sound on or off (in the calendar: month)'], ['< and >', 'Slower or faster']];
+const KEYS = [['Anywhere', [['Ctrl K', 'Jump to a screen or a video'], ['/', 'Search this screen'], ['1 to 7', 'Switch screens, also with Ctrl'], ['F5', 'Read the files again'], ['F11', 'Full screen'], ['?', 'Show this list'], ['Esc', 'Close what is open'], ['Right-click', 'On a video: open it, show its file or copy its caption. Also with Shift F10']]],
+  ['Calendar', [['Left, Right', 'Earlier or later'], ['T', 'Today'], ['M, W, D', 'Month, week or day']]], ['Drafts', [['J or Down', 'The next video in the list'], ['K or Up', 'The one before'], ['Space', 'Play or pause'], ['Left, Right', '5 seconds back or on'], ...WATCH, ['Esc', 'Leave the note box; what you wrote stays']]], ['A video that is open', [['Left, Right', 'The video before or after it'], ['Space', 'Play or pause'], ...WATCH]]];
 function keysShow() {
   if ($('keys')) return;
   const d = panel('keys', { title: 'Keys', body: kidsOf([KEYS.map(([t, l]) => [h('h4', null, t), h('dl.facts', null, l.map(([k, x]) => [h('dt', null, h('kbd', null, k)), h('dd', null, x)]))])]) });
@@ -38,9 +39,9 @@ function keysShow() {
 // the video before or after the open one, by the date in its name; the open one is kept by sheet() (video.js)
 function sheetStep(id, n) { const l = S.d.videos.map((v) => v.id).sort(), i = l.indexOf(id); return i < 0 ? null : l[i + n] || null; }
 function sheetKey(e) {
-  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat || /^(INPUT|TEXTAREA|SUMMARY)$/.test(e.target.tagName)) return;
+  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat || (/^(INPUT|TEXTAREA|SUMMARY)$/.test(e.target.tagName) && e.target.type !== 'range')) return;
   const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key], p = e.currentTarget, v = p.querySelector('video');
-  if (d) { const to = sheetStep(p.dataset.id, d); e.preventDefault(); if (to) sheet(to); } else if (e.key === ' ' && v && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
+  if (d) { const to = sheetStep(p.dataset.id, d); e.preventDefault(); if (to) sheet(to); } else if (watchKey(v, e)) e.preventDefault(); else if (e.key === ' ' && v && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
 }
 // resting on a cover plays the finished video beside it, always without sound
 const pre = { t: 0, box: null };
