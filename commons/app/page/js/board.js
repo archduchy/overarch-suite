@@ -28,6 +28,7 @@ import './together-hints.js';
 import './together-past.js';
 import { firstView, home } from './together-board.js';
 import './templates.js';
+import './thing-lost.js';
 import './kind-kanban.js';
 import './kind-table.js';
 import './kind-mind.js';

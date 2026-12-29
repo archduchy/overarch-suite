@@ -45,7 +45,8 @@ function size(o, l) { const [px, py] = PAD[step(l)], fs = o.fs || FS[step(l)], m
 const grown = (o, l = level(o.id), side = sideOf(o.id)) => { const s = size(o, l); return { x: round(side > 0 ? o.x : side < 0 ? o.x + o.w - s.w : o.x + (o.w - s.w) / 2), y: round(o.y + (o.h - s.h) / 2), ...s }; }; // the middle one grows to both sides, the others away from it
 export function fit(o, p) { const g = grown({ ...o, ...p }), r = raw(o.id); return { ...p, w: g.w, h: g.h, ...(r && loose(o.id) ? { x: round(r.x + g.x - o.x), y: round(r.y + g.y - o.y) } : {}) }; } // p: new words or looks
 const up = (o, find) => { const L = now(), p = L.all.has(o.id) ? L.par.get(o.id) : o.p, q = p && find(p); return isNode(q) ? q : null; };
-function hueOf(o, find = get) { let q = o; for (let n = 0; q && n < 200; n++) { if (q.c && q.c !== 'auto') return q.c; q = up(q, find); } return 'blue'; }
+export const thoughtSize = (o) => FS[step(level(o.id))]; // of one that has no size of its own
+export function hueOf(o, find = get) { let q = o; for (let n = 0; q && n < 200; n++) { if (q.c && q.c !== 'auto') return q.c; q = up(q, find); } return 'blue'; }
 const deepOf = (o, find) => { if (now().all.has(o.id)) return level(o.id); let n = 0, q = o; while (n < 3 && (q = up(q, find))) n++; return n; };
 const nextHue = (id, taken = []) => { const l = [...kidsOf(id).map((k) => k.c), ...taken]; return [...HUES].sort((a, b) => l.filter((c) => c === a).length - l.filter((c) => c === b).length || HUES.indexOf(a) - HUES.indexOf(b))[0]; };
 const back = (o, l, hue) => (l ? (l > 1 ? look.card : hue === 'white' ? look.card : blend(color(hue), look.light ? '#ffffff' : '#1a1a20', look.light ? 0.2 : 0.32)) : color(hue));

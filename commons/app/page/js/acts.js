@@ -89,7 +89,8 @@ export function tidy() { // in rows and columns, in the order in which they are 
   const row = (p) => Math.round((p.b.y - u.y) / (H * 0.6)); l.sort((p, q) => row(p) - row(q) || p.b.x - q.b.x); place(l.map((p, i) => [p, u.x + (i % cols) * (W + 20), u.y + Math.floor(i / cols) * (H + 20)]));
 }
 
-// New values for the look of what is selected. Things that don't know a value are left out; text boxes get their new size.
+export const TEXT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96, 144, 200]; // the steps in the menu and for the keys
+// New values for the look of what is selected (patch: values, or a function that gives them for each thing). Things that don't know a value are left out; text boxes get their new size.
 export function fitText(o) { if (o.t !== 'text') { const h = tallFor(o); return kind(o).fit?.(o) || (h ? { h } : {}); } const s = textSize({ ...o, id: 'measure' }); return o.aw ? s : { h: s.h }; }
 const BITS = { b: 1, i: 2, u: 4, xs: 8 }, SIZED = ['fs', 'b', 'i', 'ff', 'lh'];
 function whole(x, p) { // what the whole text has now, no part of it keeps differently: {tx, rt} or nothing
@@ -98,7 +99,7 @@ function whole(x, p) { // what the whole text has now, no part of it keeps diffe
 const allowed = (x, k, v) => { if (typeof v !== 'string' || v[0] === '#') return true; if (k === 'c') return (kind(x).paper ? NOTE_COLORS : INKS).includes(v); if (k === 'tc') return INKS.includes(v); return !['fl', 'st', 'bg', 'bc'].includes(k) || FILLS.includes(v); };
 export function style(patch, o = { gesture: gesture() }) {
   change([...B.sel], (x) => {
-    const p = {}; for (const k in patch) if (kind(x).style.includes(k) && !(k === 'fs' && !patch.fs && x.t === 'text') && allowed(x, k, patch[k])) p[fieldOf(k)] = patch[k]; if (!Object.keys(p).length) return null;
+    const want = typeof patch === 'function' ? patch(x) : patch, p = {}; if (!want) return null; for (const k in want) if (kind(x).style.includes(k) && !(k === 'fs' && !want.fs && x.t === 'text') && allowed(x, k, want[k])) p[fieldOf(k)] = want[k]; if (!Object.keys(p).length) return null;
     Object.assign(p, whole(x, p)); return x.t !== 'line' && SIZED.some((k) => k in p) ? settle(x, { ...p, ...fitText({ ...x, ...p }) }) : p;
   }, o);
 }

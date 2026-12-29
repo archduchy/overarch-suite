@@ -139,6 +139,7 @@ function frame(t) {
 
 // ---- the others: what they have selected, and their cursors
 const seen = new Map(); // peer -> where its cursor is drawn now, on its way to where it is
+export const colorAt = (sx, sy) => { const [r, g, b] = c.getImageData(Math.round(sx * dpr), Math.round(sy * dpr), 1, 1).data; return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''); }; // what is painted there
 export const label = (k, text, x, y, back, ink = '#fff', size = 12) => { k.font = `600 ${size}px ${FONT}`; const w = k.measureText(text).width + 12; k.fillStyle = back; k.beginPath(); k.roundRect(x, y, w, size + 8, 6); k.fill(); k.fillStyle = ink; k.textAlign = 'left'; k.textBaseline = 'middle'; k.fillText(text, x + 6, y + size / 2 + 4.5); return w; };
 export const ring = (k, o, off = 0) => { // the outline of a thing on the screen, turned as it is
   if (!o.rot) { const b = boxOf(o), [x, y] = toScreen(b.x, b.y); k.strokeRect(x - off, y - off, b.w * B.cam.z + 2 * off, b.h * B.cam.z + 2 * off); return; } const g = off / B.cam.z, p = outline({ ...o, x: o.x - g, y: o.y - g, w: o.w + 2 * g, h: o.h + 2 * g }); k.beginPath(); p.forEach(([x, y], i) => k[i ? 'lineTo' : 'moveTo'](...toScreen(x, y))); k.closePath(); k.stroke();

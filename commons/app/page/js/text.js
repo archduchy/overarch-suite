@@ -8,7 +8,7 @@ import { fromHtml, part as partOf, toHtml } from './thing-paste.js';
 import { settle } from './geo.js';
 import { captions } from './thing-line.js';
 import { LIMITS, cleanText, link as okLink, newId } from '../shared/schema.js';
-import { B, S, add, canEdit, edit, el, gesture, get, nameOf, on, say, select, topZ } from './core.js';
+import { B, S, add, canEdit, edit, el, gesture, get, nameOf, on, say, select, sizeKey, topZ } from './core.js';
 import { camFor, goTo, paint, stage } from './view.js';
 import { kind } from './kinds.js';
 // A kind with a file of its own says there where its words stand while they are written (words), and how they are kept (save)
@@ -154,7 +154,7 @@ field.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || (e.key === 'Enter' && (ctrl || single))) { e.preventDefault(); finish(); return; }
   if (e.key === 'Tab') { e.preventDefault(); const r = !bare() && onTab(now.tx, now.f, e.shiftKey); if (r) { if (r.to > r.from || r.put) put(r.from, r.to, r.put, { caret: now.f + r.put.length - (r.to - r.from) }); } else if (o && kind(o).next) beside(now.id, e.shiftKey ? -1 : 1, 0); else finish(); return; }
   if (e.key === 'ArrowLeft' && a === b && !ctrl && !e.shiftKey && !e.altKey && !bare()) { const it = itemAt(a); if (it && a <= it.at) { e.preventDefault(); now.a = now.f = Math.max(it.a ? it.a - 1 : it.at, 0); now.mood = null; caret(); say('caret'); } return; }
-  if (!ctrl || e.altKey) return; const bit = { b: BOLD, i: ITALIC, u: UNDER }[k] || ((k === 'x' || k === 's') && e.shiftKey ? STRIKE : 0);
+  if (!ctrl || e.altKey) return; const d = sizeKey(e); if (d) { e.preventDefault(); if (!e.repeat) say('textsize', d); return; } const bit = { b: BOLD, i: ITALIC, u: UNDER }[k] || ((k === 'x' || k === 's') && e.shiftKey ? STRIKE : 0);
   if (bit) { e.preventDefault(); if (!single) flip(bit); } else if (k === 'k') { e.preventDefault(); if (!single) say('linkbox'); } else if (k === 'z') { e.preventDefault(); if (e.shiftKey) back(now.next, now.past); else back(now.past, now.next); } else if (k === 'y') { e.preventDefault(); back(now.next, now.past); }
   else if (e.shiftKey && !single && /^(Digit[789])$/.test(e.code)) { e.preventDefault(); makeList({ Digit7: '1.', Digit8: '•', Digit9: '[ ]' }[e.code]); } else if (k === 'a') { e.preventDefault(); now.a = 0; now.f = now.tx.length; caret(); say('caret'); }
 });

@@ -1,8 +1,8 @@
 /* One table of everything that can be done: name, icon, keys, when it makes sense, what it does. The keyboard, the right-click menus,
    the bar's "More" and the list of keys are all made from it. A new action is one row (and its name in a menu, if it belongs in one). */
-import { $, B, S, change, layers, gesture, inView, canEdit, canTalk, get, isHost, say, saveSet, select, selected, toClipboard, boxOf } from './core.js';
+import { $, B, S, change, layers, gesture, inView, canEdit, canTalk, get, isHost, keep, say, saveSet, select, selected, sizeKey, toClipboard, toScreen, viewBox, boxOf } from './core.js';
 import { kind } from './kinds.js';
-import { copyStyle, duplicate, group, hasStyle, inside, lock, nudge, onward, order, pasteStyle, pile, piled, remove, selectAll, style, toFrame, toward, turnInto, turnRound, ungroup, unlockAll, unpile } from './acts.js';
+import { align, copyStyle, duplicate, group, hasStyle, inside, lock, nudge, onward, order, pasteStyle, pile, piled, remove, selectAll, spread, style, toFrame, toward, turnInto, turnRound, ungroup, unlockAll, unpile } from './acts.js';
 import { TOOLS, busy, lastDrawn, mayUse, selBox, setSpace, setTool, stop, toolList } from './tools.js';
 import { fitAll, loose, paint, pan, showBox, stage, zoomAt } from './view.js';
 import { canWrite, finish, flip, part, write } from './text.js';
@@ -10,6 +10,7 @@ import { common } from './rich.js';
 import { union } from './geo.js';
 import { empty } from '../shared/schema.js';
 import { openLink } from './thing-link.js';
+import { giveColours, hasSize, keepTool, like, sizeText, takeTool } from './thing-quick.js';
 import { reactMenu } from './thing-react.js';
 import { SIZED, next, setSize, sizeOf } from './thing-size.js';
 import { closePop } from './ui.js';
@@ -36,7 +37,11 @@ const flag = (id, text, keys) => ({ group: 'Change', text, icon: id, keys, when:
 const all = (t) => some() && selected().every((o) => o.t === t), oneOf = (t) => B.sel.size === 1 && all(t), goes = () => B.sel.size === 1 && empty(selected()[0].t, 'url') !== undefined;
 export const zoomTo = (z) => zoomAt(B.size.w / 2, B.size.h / 2, z / B.cam.z), zoomBy = (f) => zoomAt(B.size.w / 2, B.size.h / 2, f);
 export function turn(which) { if (B.dragging || !canEdit()) return; const pickOut = touched(), ids = B.sync[which](); if (!ids) return; const l = pickOut(ids.filter((id) => get(id))).slice(0, 500); if (l.length) select(l); else say('sel'); } // what came back is selected
-// native: the browser does the key itself (copy events); hide: not in the list of keys
+const several = (n) => free() && !B.editing && B.sel.size >= n, more1 = (l) => l.some((id) => !B.sel.has(id)), plain = (o) => (o ? kind(o).name.toLowerCase() + 's' : 'of this kind');
+// The right-click menu by the keyboard, at the middle of what is selected (or of the screen)
+let menuAt = -1e9; addEventListener('contextmenu', (e) => { if (performance.now() - menuAt < 1000 && !e.button) e.preventDefault(); }, true); // the key's own event would open the browser's menu on top
+function menuHere() { menuAt = performance.now(); const b = some() && selBox()?.box, v = viewBox(), at = b ? [b.x + b.w / 2, b.y + b.h / 2] : [v.x + v.w / 2, v.y + v.h / 2], [sx, sy] = toScreen(...at), into = (n, max) => Math.max(20, Math.min(max - 20, n)); say('menu', { x: B.size.left + into(sx, B.size.w), y: B.size.top + into(sy, B.size.h), at, id: b ? [...B.sel][0] : '' }); }
+// native: the browser does the key itself (copy events); hide: not in the list of keys; once: a held key counts once; writes: also while a text is written; text may be a function
 export const ACTIONS = {
   undo: { group: 'Change', text: 'Undo', icon: 'undo', keys: ['Ctrl+Z'], when: canEdit, run: () => turn('undo') },
   redo: { group: 'Change', text: 'Redo', icon: 'redo', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], when: canEdit, run: () => turn('redo') },
@@ -44,12 +49,18 @@ export const ACTIONS = {
   copy: { group: 'Change', text: 'Copy', keys: ['Ctrl+C'], native: true, when: () => some() && may('save'), run: () => document.execCommand('copy') },
   copyText: { group: 'Change', text: 'Copy as text', icon: 'type', hide: true, when: () => some() && may('save') && selected().some((o) => o.tx || o.t === 'tab'), run: () => say('copytext') },
   paste: { group: 'Change', text: 'Paste', keys: ['Ctrl+V'], native: true, when: canEdit, run: (at) => say('paste', at) },
+  pasteSame: { group: 'Change', text: 'Paste in the same place', keys: ['Ctrl+Shift+V'], native: true, when: () => canEdit() && (keep.raw('clip') || 'null') !== 'null', run: () => say('pastesame') },
   duplicate: { group: 'Change', text: 'Duplicate', icon: 'copy', keys: ['Ctrl+D'], when: () => canEdit() && some(), run: () => duplicate() },
   remove: { group: 'Change', text: 'Delete', icon: 'trash', keys: ['Delete', 'Backspace'], danger: true, when: () => canEdit() && some(), run: () => remove() },
   removeAll: { group: 'Change', text: 'Delete with everything in it', danger: true, hide: true, when: () => free() && selected().some((o) => kind(o).carry), run: () => remove(undefined, { all: true }) },
   all: { group: 'Change', text: 'Select everything', keys: ['Ctrl+A'], when: canEdit, run: selectAll },
+  allKind: { group: 'Change', text: () => `All ${plain(selected()[0])}`, hide: true, when: () => canEdit() && !B.editing && more1(like()), run: () => select(like()) },
+  allColour: { group: 'Change', text: () => `All ${plain(selected()[0])} in this colour`, hide: true, when: () => canEdit() && !B.editing && more1(like(true)), run: () => select(like(true)) },
   write: { group: 'Change', text: 'Write in it', icon: 'edit', keys: ['Enter', 'F2'], when: () => B.sel.size === 1 && canWrite(selected()[0]), run: () => write([...B.sel][0]) },
   bold: flag('bold', 'Bold', ['Ctrl+B']), italic: flag('italic', 'Italic', ['Ctrl+I']), underline: flag('underline', 'Underlined', ['Ctrl+U']), strike: flag('strike', 'Crossed out', ['Ctrl+Shift+X', 'Ctrl+Shift+S']),
+  textUp: { group: 'Change', text: 'Larger text', keys: ['Ctrl+Shift+.'], once: true, writes: true, when: () => free() && hasSize(), run: () => sizeText(1) },
+  textDown: { group: 'Change', text: 'Smaller text', keys: ['Ctrl+Shift+,'], once: true, writes: true, when: () => free() && hasSize(), run: () => sizeText(-1) },
+  takeColour: { group: 'Change', text: 'Take a colour from the board', icon: 'pipette', keys: ['I', 'Alt+I'], once: true, when: () => free() && !B.editing && giveColours(), run: () => takeTool('dropper') },
   linkTo: { group: 'Change', text: 'Link', icon: 'link', keys: ['Ctrl+K'], when: () => free() && goes(), run: () => say('linkto', $('#bar')) },
   openLink: { group: 'Change', text: 'Open the link', icon: 'openlink', keys: ['Alt+Enter'], when: () => goes() && !!selected()[0].url, run: () => openLink(selected()[0].url) },
   react: { group: 'Change', text: 'React', icon: 'smileadd', hide: true, when: () => canTalk() && may('react') && some() && B.sel.size <= 50, run: () => reactMenu($('#bar'), [...B.sel]) },
@@ -73,6 +84,9 @@ export const ACTIONS = {
   up: { group: 'Arrange', text: 'One step up', keys: ['Shift+PageUp', 'Ctrl+]'], when: free, run: () => order('up') },
   down: { group: 'Arrange', text: 'One step down', keys: ['Shift+PageDown', 'Ctrl+['], when: free, run: () => order('down') },
   back: { group: 'Arrange', text: 'Send to back', icon: 'sendback', keys: ['PageDown'], when: free, run: () => order('back') },
+  ...Object.fromEntries([['alignLeft', 'Line up: left edges', 'alignleft', 'Alt+A', 'left'], ['alignCenter', 'Line up: middles across', 'aligncenter', 'Alt+H', 'center'], ['alignRight', 'Line up: right edges', 'alignright', 'Alt+D', 'right'], ['alignTop', 'Line up: top edges', 'aligntop', 'Alt+W', 'top'], ['alignMiddle', 'Line up: middles down', 'alignmiddle', 'Alt+V', 'middle'], ['alignBottom', 'Line up: bottom edges', 'alignbottom', 'Alt+S', 'bottom']].map(([id, text, icon, key, how]) => [id, { group: 'Arrange', text, icon, keys: [key], once: true, when: () => several(2), run: () => align(how) }])),
+  gapsAcross: { group: 'Arrange', text: 'Equal gaps across', icon: 'distribute', keys: ['Alt+Shift+H'], once: true, when: () => several(3), run: () => spread('x') },
+  gapsDown: { group: 'Arrange', text: 'Equal gaps down', keys: ['Alt+Shift+V'], once: true, when: () => several(3), run: () => spread('y') },
   group: { group: 'Arrange', text: 'Group', icon: 'group', keys: ['Ctrl+G'], when: () => free() && B.sel.size > 1 && !(selected()[0].g && selected().every((o) => o.g === selected()[0].g)), run: group },
   ungroup: { group: 'Arrange', text: 'Ungroup', icon: 'ungroup', keys: ['Ctrl+Shift+G'], when: () => free() && selected().some((o) => o.g), run: ungroup },
   lock: { group: 'Arrange', text: 'Lock', icon: 'lock', keys: ['Ctrl+Shift+L'], when: () => free() && may('lock'), run: () => lock(1) },
@@ -104,6 +118,7 @@ export const ACTIONS = {
   picture: { group: 'More', text: 'Save as picture or PDF', icon: 'picture', hide: true, when: () => may('save') && B.sync.view.size > 0, run: () => say('export', [...B.sel]) },
   template: { group: 'More', text: 'Make a template', icon: 'template', hide: true, when: () => B.sync?.me?.role === 'host' && !!B.key && B.sync.view.size > 0, run: () => say('template', [...B.sel]) },
   pdf: { group: 'More', text: 'Save as PDF', icon: 'download', hide: true, when: () => may('save'), run: () => say('pdf', [...B.sel]) },
+  menu: { group: 'More', text: 'Menu of what is selected', keys: ['Shift+F10', 'ContextMenu'], once: true, when: () => [stage, document.body].includes(document.activeElement), run: menuHere },
   search: { group: 'More', text: 'Search', icon: 'search', keys: ['Ctrl+F'], run: () => say('search') },
   find: { group: 'More', text: 'Find an action', icon: 'dash', keys: ['Ctrl+K'], run: () => say('palette') },
   talk: { group: 'View', text: 'Comments on or off', icon: 'comment', keys: ['Shift+C'], run: () => { B.set.talk = !B.set.talk; saveSet(); S.toast(B.set.talk ? 'Comments are shown' : 'Comments are hidden'); } },
@@ -113,6 +128,8 @@ export const ACTIONS = {
   full: { group: 'View', text: 'Zoom to 100%', keys: ['Ctrl+0'], run: () => zoomTo(1) },
   fit: { group: 'View', text: 'Show everything', icon: 'fit', keys: ['Alt+1', 'Shift+1'], run: fitAll },
   show: { group: 'View', text: 'Show the selection', keys: ['Alt+2', 'Shift+2'], when: some, run: () => { loose(); showBox(selBox()?.box); } },
+  zoomArea: { group: 'View', text: 'Zoom to an area: drag over it', icon: 'zoomin', keys: ['Z'], once: true, run: () => takeTool('zoom') },
+  keepTool: { group: 'Tools', text: 'Keep the tool in the hand: on or off', icon: 'lock', keys: ['Q'], once: true, when: canTalk, run: keepTool },
   thinner: { group: 'Change', text: 'Thinner stroke', icon: 'mini', keys: ['['], when: strokes, run: () => resize(-1) },
   thicker: { group: 'Change', text: 'Thicker stroke', icon: 'plus', keys: [']'], when: strokes, run: () => resize(1) },
   grid: { group: 'View', text: 'Grid on or off', icon: 'grid', keys: ['G'], run: () => { B.set.grid = B.set.grid ? false : B.set.lines ? 'lines' : 'dots'; saveSet(); } },
@@ -124,15 +141,15 @@ export const fullScreen = () => (document.fullscreenElement ? document.exitFulls
 const nice = (k) => k.replace('ArrowDown', '↓').replace('ArrowUp', '↑').replace('PageUp', 'PgUp').replace('PageDown', 'PgDn').replace('Delete', 'Del');
 export const keyOf = (id) => (ACTIONS[id].keys ? nice(ACTIONS[id].keys[0]) : ''), can = (id) => !ACTIONS[id].when || !!ACTIONS[id].when();
 export function menuOf(list, arg) { // rows for Suite.menu; what makes no sense now is left out
-  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: a.text, icon: a.icon, danger: a.danger, count: keyOf(id), run: () => a.run(arg) }); }
+  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: typeof a.text === 'function' ? a.text() : a.text, icon: a.icon, danger: a.danger, count: keyOf(id), run: () => a.run(arg) }); }
   while (out[out.length - 1] === '-') out.pop(); return out;
 }
-export const ON_THING = ['write', 'nodeChild', 'nodeNext', 'nodeFold', 'nodeOwn', 'nodeAgain', 'tabName', 'tabHead', 'tabCsv', 'openCard', 'cardDone', 'large', 'crop', 'replace', 'openLink', 'cut', 'copy', 'copyText', 'paste', 'duplicate', '-', 'copyStyle', 'pasteStyle', 'linkTo', 'tags', 'author', 'stack', 'toNote', 'toText', 'toShape', 'toCard', 'turn', '-', 'front', 'up', 'down', 'back', '-', 'group', 'ungroup', 'pile', 'unpile', 'unturn', 'cover', 'uncover', 'shrinkFrame', 'inFrame', 'outFrame', 'lock', 'lockHost', 'unlock', '-', 'react', 'comment', 'link', 'show', 'copyPicture', 'picture', 'pdf', 'saveImg', 'csv', 'template', '-', 'nodeOnly', 'remove', 'removeAll'];
-export const ON_BOARD = ['paste', 'all', 'drawn', 'unlockAll', '-', 'fit', 'full', 'map', 'screen', 'toolset', 'talk', 'words', 'picture', 'template', '-', 'search', 'find', 'keys'];
+export const ON_THING = ['write', 'nodeChild', 'nodeNext', 'nodeFold', 'nodeOwn', 'nodeAgain', 'tabName', 'tabHead', 'tabCsv', 'openCard', 'cardDone', 'large', 'crop', 'replace', 'openLink', 'cut', 'copy', 'copyText', 'paste', 'pasteSame', 'duplicate', '-', 'allKind', 'allColour', '-', 'copyStyle', 'pasteStyle', 'takeColour', 'linkTo', 'tags', 'author', 'stack', 'toNote', 'toText', 'toShape', 'toCard', 'turn', '-', 'front', 'up', 'down', 'back', '-', 'group', 'ungroup', 'pile', 'unpile', 'unturn', 'cover', 'uncover', 'shrinkFrame', 'inFrame', 'outFrame', 'lock', 'lockHost', 'unlock', '-', 'react', 'comment', 'link', 'show', 'copyPicture', 'picture', 'pdf', 'saveImg', 'csv', 'template', '-', 'nodeOnly', 'remove', 'removeAll'];
+export const ON_BOARD = ['paste', 'pasteSame', 'all', 'drawn', 'unlockAll', '-', 'fit', 'full', 'map', 'screen', 'toolset', 'talk', 'words', 'picture', 'template', '-', 'search', 'find', 'keys'];
 
 // ---- keys
 export function combo(e) { // 'Ctrl+Shift+G'; letters and digits by what they are, also with Shift or on another keyboard
-  if (e.getModifierState?.('AltGraph')) return e.key; let k = e.key; if (/^Digit\d$/.test(e.code)) { if (e.shiftKey || e.altKey || e.ctrlKey) k = e.code.slice(5); } else if (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(k)) k = e.code.slice(3);
+  if (e.getModifierState?.('AltGraph')) return e.key; const size = sizeKey(e); if (size) return size > 0 ? 'Ctrl+Shift+.' : 'Ctrl+Shift+,'; let k = e.key; if (/^Digit\d$/.test(e.code)) { if (e.shiftKey || e.altKey || e.ctrlKey) k = e.code.slice(5); } else if (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(k)) k = e.code.slice(3);
   const sign = k.length === 1 && !/[a-z0-9]/i.test(k); if (k.length === 1) k = k.toUpperCase(); return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !sign ? 'Shift+' : '') + k;
 }
 const byKey = new Map(); for (const [id, a] of Object.entries(ACTIONS)) for (const k of a.keys || []) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(id); }
@@ -152,8 +169,8 @@ addEventListener('keydown', (e) => {
   }
   const k = combo(e); if (k.endsWith('Tab') && !ctrl && some() && !onButton) { e.preventDefault(); come(onward(e.shiftKey)); return; } // without a selection Tab leaves the board as usual
   if (!B.set.letters && k.length === 1) return; // single letters can be switched off
-  for (const id of byKey.get(k) || []) if (can(id)) { if (ACTIONS[id].native) return; e.preventDefault(); if (B.editing && !BIT[id]) finish(); ACTIONS[id].run(); return; }
-  if (byKey.has(k) && ctrl && !ACTIONS[byKey.get(k)[0]].native) { e.preventDefault(); return; } // Ctrl+D without a selection is not the browser's bookmark
+  for (const id of byKey.get(k) || []) if (can(id)) { if (ACTIONS[id].native) return; e.preventDefault(); if (e.repeat && ACTIONS[id].once) return; if (B.editing && !BIT[id] && !ACTIONS[id].writes) finish(); ACTIONS[id].run(); return; }
+  if (byKey.has(k) && (ctrl || e.altKey) && !ACTIONS[byKey.get(k)[0]].native) { e.preventDefault(); return; } // Ctrl+D without a selection is not the browser's bookmark
   if (ctrl || e.altKey || !B.set.letters) return; for (const id in TOOLS) if ((TOOLS[id].key === k || TOOLS[id].also === k) && mayUse(id)) { e.preventDefault(); setTool(id); return; }
   if (/^[1-9]$/.test(k)) { const l = toolList().filter(mayUse); if (l[k - 1]) { e.preventDefault(); setTool(l[k - 1]); } return; }
   if (canEdit() && (k === 'R' || k === 'O')) { e.preventDefault(); B.style.kind = k === 'R' ? 'rect' : 'ellipse'; setTool('shape'); }

@@ -101,3 +101,8 @@ div.write[hidden]{display:none}
 .grid7>p{grid-column:1/-1;margin:6px 2px 0}.grid7>p:first-child{margin-top:0}
 @media (min-width:641px){.pop .grid7:has(>p){grid-template-columns:repeat(7,1fr);justify-items:center}.pop .grid7>p{justify-self:start}}
 .nozoom #zoom{display:none}.noundo #tools :is(#undo,#redo){display:none}.noundo #tools .tgroup.two:has(#undo){display:none}
+/* the small lock on a tool that stays in the hand (Q) */
+#tools .tool{position:relative}#tools .kept{position:absolute;right:1px;top:1px;z-index:1;display:grid;place-items:center;width:13px;height:13px;border-radius:50%;background:var(--blue);color:#fff;pointer-events:none}#tools .tool .kept .ic{width:9px;height:9px;stroke-width:3}
+/* back to the board, while nothing of it is in view */
+.lostbtn{position:absolute;z-index:9;left:50%;bottom:calc(58px + env(safe-area-inset-bottom));transform:translateX(-50%);box-shadow:var(--menush)}.lostbtn[hidden],:is(.gone,.showing,.shownto,.outside) .lostbtn{display:none}
+@media (max-width:640px){.lostbtn{bottom:calc(76px + env(safe-area-inset-bottom));min-height:40px}}

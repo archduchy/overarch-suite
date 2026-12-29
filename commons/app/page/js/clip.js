@@ -41,9 +41,17 @@ document.addEventListener('copy', copy); document.addEventListener('cut', (e) =>
 
 // ---- paste
 document.addEventListener('paste', (e) => {
-  if (typing(e.target) || S.busy() || !B.sync?.me) return; const d = e.clipboardData; if (!d) return; e.preventDefault(); if (!canEdit()) { S.toast('You can only look at this board', NOTHING); return; } take(d, here());
+  if (typing(e.target) || S.busy() || !B.sync?.me) return; const d = e.clipboardData; if (!d) return; e.preventDefault(); const same = sameAt > 0; sameAt = 0; if (!canEdit()) { S.toast('You can only look at this board', NOTHING); return; } take(d, here(), same);
 });
-function take(d, at) {
+// Ctrl+Shift+V: where it was copied from, also on another board. The browser hands over only the plain words for it; what they stand for is remembered here.
+let sameAt = 0; addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || (e.code !== 'KeyV' && e.key.toLowerCase() !== 'v') || typing(e.target) || S.busy() || !B.sync?.me) return; if (e.repeat) { e.preventDefault(); return; }
+  const now = sameAt = performance.now(); setTimeout(() => { if (sameAt === now) { sameAt = 0; if (canEdit()) say('pastesame'); } }, 300); // a browser that sends no paste for this key
+}, true);
+const inPlace = (text) => { const mem = keep.get('clip', null); if (!mem || (text !== null && mem.text !== text)) return false; insert(mem.p, null); return true; };
+on('pastesame', async () => { let t = null; try { t = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n'); } catch { /* the browser does not let the page read: what was copied here last */ } if (inPlace(t)) return; if (t) putText(t, here()); else S.toast('There is nothing from a board to paste'); });
+function take(d, at, same) {
+  if (same && inPlace(d.getData('text/plain').replace(/\r\n/g, '\n'))) return;
   if (picks() && !d.getData(KIND) && pasteCells(d)) return;
   const own = d.getData(KIND), text = d.getData('text/plain'); if (own) { let p; try { p = JSON.parse(own); } catch { p = null; } if (p) { insert(p, at); return; } }
   const mem = keep.get('clip', null); if (mem && text && mem.text === text.replace(/\r\n/g, '\n')) { insert(mem.p, at); return; }
@@ -61,14 +69,14 @@ const bytes = (b64) => { const s = atob(b64), a = new Uint8Array(s.length); for 
 function sameTags(objs, same, g) { // tags that came along: the ones with the same word here, or new ones -> old id: id here
   const have = [...B.sync.view.values()].filter((o) => o.t === 'tag'), out = new Map(), steps = []; for (const raw of objs) { let t = null; try { t = raw?.t === 'tag' && cleanObject(raw); } catch { /* not a tag */ } if (!t || out.size >= 200) continue; const h = have.find((x) => (same && x.id === t.id) || x.tx.toLowerCase() === t.tx.toLowerCase()); if (h) out.set(t.id, h.id); else { const id = newId(); steps.push(['+', { id, t: 'tag', tx: t.tx, c: t.c }]); have.push({ id, tx: t.tx }); out.set(t.id, id); } } if (steps.length) edit(steps, { gesture: g }); return out;
 }
-export async function insert(p, at) {
+export async function insert(p, at) { // at: the middle of it; null: where it lay
   if (!p || !Array.isArray(p.objs)) { S.toast('There is nothing in it that fits on a board', NOTHING); return []; } const g = gesture(); const every = p.objs.slice(0, LIMITS.objects).map((o) => { try { return cleanObject(o); } catch { return null; } }).filter(Boolean), inner = every.filter((o) => o.t === 'cell'); let l = every.filter((o) => KINDS[o.t]).sort(byLayer), lost = 0; if (!l.length) return [];
   const same = p.from === B.id && !p.other, tag = sameTags(p.objs, same, g); l = l.map((o) => (o.tg ? { ...o, tg: o.tg.map((t) => tag.get(t)).filter(Boolean) } : o)); const seen = new Set(); l = l.filter((o) => !seen.has(o.id) && seen.add(o.id)); const srcs = [...new Set(l.filter((o) => o.t === 'img').map((o) => o.src))], now = new Map();
   for (const s of srcs) { if (same) { now.set(s, s); continue; } const b = p.pics?.[s]; if (typeof b !== 'string') continue; try { now.set(s, (await bringPicture(bytes(b.slice(b.indexOf(',') + 1)))).src); } catch { /* counted below */ } }
   l = l.filter((o) => o.t !== 'img' || now.has(o.src) || (lost++, false)).map((o) => (o.t === 'img' ? { ...o, src: now.get(o.src) } : o)); if (lost) S.toast(plural(lost, 'picture') + ' could not come along', NOTHING); if (!l.length) return [];
   const by = new Map(l.map((o) => [o.id, o])), box = union(l.filter((o) => o.t !== 'line').map((o) => bounds(o)).concat(l.filter((o) => o.t === 'line').flatMap((o) => [o.a, o.e].filter((q) => !by.has(q.o)).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 })))));
-  const seats = l.every((o) => o.t === 'card') && seatsNow(l.length); if (seats) { l.sort((p, q) => p.y - q.y || p.x - q.x); return add(copies(l).map((o, i) => ({ ...o, ...seats[i], g: '' })), { gesture: g }); } // cards go into the column that is in use
-  const out = add(copies([...l, ...inner], Math.round(at[0] - box.x - box.w / 2), Math.round(at[1] - box.y - box.h / 2), (id) => by.get(id)), { gesture: g }); if (out.length) seeNew(out); return out;
+  const seats = at && l.every((o) => o.t === 'card') && seatsNow(l.length); if (seats) { l.sort((p, q) => p.y - q.y || p.x - q.x); return add(copies(l).map((o, i) => ({ ...o, ...seats[i], g: '' })), { gesture: g }); } // cards go into the column that is in use
+  const out = add(copies([...l, ...inner], at ? Math.round(at[0] - box.x - box.w / 2) : 0, at ? Math.round(at[1] - box.y - box.h / 2) : 0, (id) => by.get(id)), { gesture: g }); if (out.length) seeNew(out); return out;
 }
 
 // ---- lists and tables become notes, one line becomes a text

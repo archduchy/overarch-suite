@@ -114,6 +114,8 @@ export const toScreen = (x, y) => [(x - B.cam.x) * B.cam.z, (y - B.cam.y) * B.ca
 export const viewBox = () => ({ x: B.cam.x, y: B.cam.y, w: B.size.w / B.cam.z, h: B.size.h / B.cam.z });
 export const middle = () => { const v = viewBox(); return [v.x + v.w / 2, v.y + v.h / 2]; };
 export const inView = (b, m = 0) => over({ x: b.x - m, y: b.y - m, w: Math.max(b.w, 0.01) + 2 * m, h: Math.max(b.h, 0.01) + 2 * m }, viewBox());
+// Ctrl+Shift+. and Ctrl+Shift+, : 1 or -1, on any keyboard; the plain Ctrl+. (also where the dot itself needs Shift) is another key
+export const sizeKey = (e) => { if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key === '.' || e.key === ',') return 0; return e.key === '>' || (e.key !== '<' && e.code === 'Period') ? 1 : e.key === '<' || e.code === 'Comma' ? -1 : 0; };
 export const round = (v) => Math.round(v * 100) / 100;
 export async function toClipboard(text) { // plain http has no clipboard object
   try { await navigator.clipboard.writeText(text); return true; } catch { const t = el('textarea', 'offscreen', text); document.body.append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ } t.remove(); return ok; }

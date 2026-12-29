@@ -21,7 +21,8 @@ import { beside, canWrite, finish, newText, nextTo, write } from './text.js';
 // after use; cursor: over the board; start(e, x, y, sx, sy): a press, gives {move, up, tap, cancel, ...}
 export const TOOLS = {};
 export const mayUse = (t) => ({ edit: canEdit, comment: canTalk })[TOOLS[t].need]?.() ?? true;
-export function setTool(t) { if (!mayUse(t)) t = 'select'; if (B.editing) finish(); stop(true); if (t === 'pen' && B.tool !== 'pen') drawn = []; B.tool = t; if (t !== 'select') select([]); say('tool'); cursor(); paint(false); }
+export function setTool(t, keep) { // keep: what is selected stays selected. B.stay: the tool stays in the hand until Escape or Select (thing-quick.js)
+  if (!mayUse(t)) t = 'select'; if (t === 'select') B.stay = false; if (B.editing) finish(); stop(true); if (t === 'pen' && B.tool !== 'pen' && !keep) drawn = []; B.tool = t; if (t !== 'select' && !keep) select([]); say('tool'); cursor(); paint(false); }
 
 export const toolList = () => { const off = B.style.off || [], own = (B.style.order || []).filter((t) => TOOLS[t]); return [...own, ...Object.keys(TOOLS).filter((t) => !own.includes(t))].filter((t) => !TOOLS[t].hidden && (t === 'select' || !off.includes(t))); }; // the tools in the bar, in the order this person gave them
 let drawn = []; export const lastDrawn = () => drawn.filter((id) => get(id)); // what the pen drew since it was taken up
@@ -119,7 +120,7 @@ function grip(x, y, not, loose = false) {
 function newLine(start, not, click, dir) {
   const o = { id: 'ghost', t: 'line', ...B.style.line, z: 0, tx: '', fs: 14, a: start, e: start }; let moved = false; const G = gesture();
   return { edge: true, move(e, x, y) { let g = grip(x, y, not, e.ctrlKey || e.metaKey); if (g.o && g.o.id === start.o) g = { p: { o: '', x: round(x), y: round(y), u: -1, v: -1 }, o: null }; if (e.shiftKey && !g.o) { const [ax, ay] = [start.x, start.y], a = Math.round(Math.atan2(y - ay, x - ax) / (Math.PI / 4)) * (Math.PI / 4), d = Math.hypot(x - ax, y - ay); g.p.x = round(ax + d * Math.cos(a)); g.p.y = round(ay + d * Math.sin(a)); } target = g.o; o.e = g.p; ghost = { ...o }; moved = true; paint(false); },
-    up() { if (!moved) { click?.(); return; } const { id, ...v } = o, p = linePath(o, get); if (Math.hypot(p.a.x - p.e.x, p.a.y - p.e.y) * B.cam.z < 6) return; if (add([{ ...v, a: { ...o.a, x: round(p.a.x), y: round(p.a.y) }, e: { ...o.e, x: round(p.e.x), y: round(p.e.y) } }], { gesture: G }).length) { again(); if (o.a.o && !o.e.o) say('offer', { line: [...B.sel][0], from: o.a.o, x: p.e.x, y: p.e.y, d: dir || p.e, g: G }); } } };
+    up() { if (!moved) { click?.(); return; } const { id, ...v } = o, p = linePath(o, get); if (Math.hypot(p.a.x - p.e.x, p.a.y - p.e.y) * B.cam.z < 6) return; if (add([{ ...v, a: { ...o.a, x: round(p.a.x), y: round(p.a.y) }, e: { ...o.e, x: round(p.e.x), y: round(p.e.y) } }], { gesture: G }).length) { again(); if (o.a.o && !o.e.o && !B.stay) say('offer', { line: [...B.sel][0], from: o.a.o, x: p.e.x, y: p.e.y, d: dir || p.e, g: G }); } } };
 }
 function moveEnd(k, o) {
   const flow = new Flow([o.id]), other = k === 'a' ? 'e' : 'a'; let p = o[k]; return { edge: true, move(e, x, y) { const g = grip(x, y, '', e.ctrlKey || e.metaKey); if (g.o && g.o.id === o[other].o) { g.o = null; g.p = { o: '', x: round(x), y: round(y), u: -1, v: -1 }; } p = g.p; target = g.o; shift(o.id, { [k]: p }); flow.push([['=', o.id, { [k]: p }]]); paint(); }, up() { unshift(); flow.end([['=', o.id, { [k]: p }]]); }, cancel() { unshift(); flow.back([['=', o.id, { [k]: o[k] }]]); } };
@@ -128,7 +129,7 @@ function moveBend(h, o, tap) { const flow = new Flow([o.id]); let pt = o.pt || [
 function moveCaption(c, o, tap) { // along its line
   const flow = new Flow([o.id]); let p = null; const as = (v) => (c.i < 0 ? { tp: v } : { cs: o.cs.map((q, i) => (i === c.i ? { ...q, p: v } : q)) }); return { tap, move(e, x, y) { let v = Math.max(-0.5, Math.min(0.5, Math.round((nearest(linePath(o, get).pts, x, y) - 0.5) * 1000) / 1000)); if (Math.abs(v) < 0.02 && !e.ctrlKey) v = 0; p = as(v); shift(o.id, p); flow.push([['=', o.id, p]]); paint(); }, up() { unshift(); if (p) flow.end([['=', o.id, p]]); }, cancel() { unshift(); flow.back([['=', o.id, as(c.p)]]); } };
 }
-const again = () => { const l = [...B.sel]; B.tool = 'select'; say('tool'); select(l); cursor(); }; // back to the arrow, the new thing stays selected
+const again = () => { if (B.stay) { select([]); return; } const l = [...B.sel]; B.tool = 'select'; say('tool'); select(l); cursor(); }; // back to the arrow, the new thing stays selected
 
 // ---- things that are pulled open: shapes and frames. A press without a pull gives the usual size.
 function pull(make, w0, h0, done) {
@@ -235,7 +236,7 @@ Object.assign(TOOLS, {
   eraser: { key: 'E', icon: 'eraser', name: 'Eraser for drawings', need: 'edit', stays: true, cursor: 'cell', start: () => (B.style.rub === 'part' ? rubber() : erase()) },
   lasso: { key: 'Shift+L', icon: 'lasso', name: 'Select with a drawn line', need: 'edit', hidden: true, stays: true, cursor: 'crosshair', start: (e, x, y) => loop(x, y, e.shiftKey) },
   frame: { key: 'F', icon: 'frame', name: 'Frame', need: 'edit', cursor: 'crosshair', start: () => pull({ t: 'frame', ...(B.style.frame ? { ra: Math.round((B.style.frame[0] / B.style.frame[1]) * 1000) / 1000 } : {}), tx: 'Frame ' + (frames().length + 1), fl: 'none' }, ...(B.style.frame || [800, 600]), (o) => { const g = gesture(), [n] = add([o], { gesture: g }); if (n) { edit(adopt(n.id), { gesture: g }); again(); } }) },
-  comment: { key: 'C', icon: 'comment', name: 'Comment', need: 'comment', cursor: 'crosshair', start: (e, x, y) => once(() => { const o = thingAt(x, y); B.tool = 'select'; say('tool'); cursor(); say('comment', { x, y, o: o?.id || '' }); }) },
+  comment: { key: 'C', icon: 'comment', name: 'Comment', need: 'comment', cursor: 'crosshair', start: (e, x, y) => once(() => { const o = thingAt(x, y); if (!B.stay) { B.tool = 'select'; say('tool'); cursor(); } say('comment', { x, y, o: o?.id || '' }); }) },
 });
 import { newCard } from './kind-card.js';
 import { newTable, strips } from './kind-table.js';
@@ -286,7 +287,7 @@ const TURN = ['ew', 'nwse', 'ns', 'nesw'], arrows = (h, rot) => TURN[Math.round(
 const nearBy = (o, sx, sy) => { const q = get(o.id); if (!q || !dotsOf(q).length) return false; const b = boxOf(q), [x, y] = toScreen(b.x, b.y); const m = far1(q) + 12; return sx > x - m && sy > y - m && sx < x + b.w * B.cam.z + m && sy < y + b.h * B.cam.z + m; }; // on the way to one of its dots
 export function cursor(e) {
   let k = 'default'; const t = B.tool, was = hover;
-  if ((act?.pan || act?.turns) && far) k = 'grabbing'; else if (space) k = 'grab'; else if (act) k = stage.style.cursor || 'default'; else if (t !== 'select') { k = TOOLS[t].cursor; hover = null; if (t === 'line' && e) { const [x, y] = toBoard(...at(e)); hover = grip(x, y).o; } }
+  if ((act?.pan || act?.turns) && far) k = 'grabbing'; else if (space) k = 'grab'; else if (act) k = stage.style.cursor || 'default'; else if (t !== 'select') { k = TOOLS[t].cursor; hover = null; if (TOOLS[t].marks && e && e.target === $('#above')) hover = thingAt(...toBoard(...at(e))) || null; if (t === 'line' && e) { const [x, y] = toBoard(...at(e)); hover = grip(x, y).o; } }
   else if (e && e.target === $('#above')) {
     const [sx, sy] = at(e), h = handle(e, sx, sy); if (h) { k = h.dot ? 'crosshair' : h.flow ? 'ew-resize' : h.turn ? 'grab' : h.b.line ? 'move' : arrows(h.h, h.b.l.length === 1 ? h.b.l[0].rot || 0 : 0) + '-resize'; if (!h.dot) hover = null; }
     else if (pins.some((f) => f(sx, sy))) { k = 'pointer'; hover = null; } else { const p = toBoard(sx, sy), o = thingAt(...p); if (o) { const w = words(o, ...p); k = kind(o).hand?.(o, ...p) || (w && (w.run ? canEdit() && !o.lk : w.link ? !movable(o) || B.sel.has(o.id) || e.ctrlKey : movable(o)) ? 'pointer' : movable(o) ? 'move' : 'default'); } if (o || !hover || !nearBy(hover, sx, sy)) hover = o && !B.sel.has(o.id) ? o : null; }
