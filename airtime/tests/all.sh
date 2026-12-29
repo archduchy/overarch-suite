@@ -8,5 +8,5 @@ one() { n=$1; shift; "$PY" -B -W ignore "$@" >"$L/$n" 2>&1; r=$?
   echo "$n: $([ $r = 0 ] && echo ok || echo FAILED)  $(grep -c '^ok' "$L/$n") lines ok"
   [ $r = 0 ] || { bad=1; grep -vE '^ok' "$L/$n" | tail -60; }; }
 [ "$1" = windows ] || one run run.py
-if [ "$1" != pages ]; then for t in window_close window_check window_screens; do one $t $t.py; done; fi
+if [ "$1" != pages ]; then for t in window_close window_check window_screens window_kit; do one $t $t.py; done; fi
 rm -r "$L"; exit $bad

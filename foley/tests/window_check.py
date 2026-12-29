@@ -1,5 +1,5 @@
 """The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
-Run: python tests/window_check.py [place|closing|listening] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|closing|listening|leaving] (about two minutes). Prints one line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
@@ -206,7 +206,7 @@ def main():
                 ['plan',[[1],'D:\\\\x']],['send',['x']],['star',[[],true]],['star',[[1],1]],['coll_put',[]],['thumbs',[Array(25).fill(1)]]]""")
             check("odd messages refused", wait(lambda: app.refused == n + 12 and js("window.no") == 12, 6), f"{app.refused - n} of 12")
             names_there = js("Object.keys(window.pywebview.api).sort().join()")
-            check("only the named messages are there", names_there == ",".join(sorted(KNOWN | fw.WINDOW)), names_there)
+            check("only the named messages are there", names_there == ",".join(sorted(KNOWN | fw.WINDOW | {"win_edit", "win_size", "win_keep", "win_kept", "win_dragout", "win_parts"})), names_there)
             check("no way to the program from the page", js("[typeof require,typeof process,typeof module,typeof window.chrome?.webview].join()") == "undefined,undefined,undefined,undefined")
             check("no text runs as a program in the page", js("(()=>{try{return new Function('return 1')()}catch(e){return e.name}})()") == "EvalError")
             r = api("find", {"text": "x" * 9100})
@@ -559,37 +559,38 @@ def closing():
     return end()
 
 
+def tools(app):
+    js, S = app.shell.js, json.dumps
+    t = type("Tools", (), {})()
+    t.js = js
+    t.count = lambda sel: js(f"document.querySelectorAll({S(sel)}).length")
+    t.text = lambda sel: js(f"(document.querySelector({S(sel)})||{{}}).textContent") or ""
+    t.key = lambda k, more="": js(f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{{key:{S(k)},bubbles:true,cancelable:true{more}}}))")
+    t.typed = lambda x: js(f"(()=>{{const q=document.getElementById('q');q.value={S(x)};q.dispatchEvent(new Event('input'))}})()")
+    t.names = lambda: js("[...document.querySelectorAll('#rows .nm b,#rows .tile>b')].map(x=>x.textContent)")
+    t.row = lambda x, more="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)}));if(r)r.dispatchEvent(new MouseEvent('click',{{bubbles:true{more}}}));return !!r}})()")
+    t.right = lambda x, at="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)})),b=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,button:2,{at or 'clientX:b.left+90,clientY:b.top+20'}}}));return 1}})()")
+    t.menu = lambda: js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(b=>b.textContent).join('|')")
+    t.click = lambda sel, label="": js(f"(()=>{{const b=[...document.querySelectorAll({S(sel)})].find(b=>b.textContent.startsWith({S(label)}));if(b)b.click();return !!b}})()")
+    t.pick = lambda label: t.click(".menu:not(.leaving) .item", label)
+    t.plays = lambda: js("window.plays")
+    t.playing = lambda: js("[...document.querySelectorAll('#rows .playing b')].map(x=>x.textContent).join()")
+    t.sel = lambda: t.text("#rows .sel b")
+    t.stars = lambda: [r["name"] for r in app.lib.find({"coll": "stars"})["rows"]]
+    t.switch = lambda: js("document.querySelector('.setgrid .switch[aria-label=\"Play on select\"]').click()")
+    t.settings = lambda: (js("document.getElementById('gear').click()"), wait(lambda: t.count(".setgrid") == 1, 3))
+    t.back = lambda: (t.key("Escape"), wait(lambda: js("(n=>!!n&&n.offsetParent!==null)(document.querySelector('#rows'))") is True, 3), time.sleep(0.4))
+    t.shut = lambda: (t.key("Escape"), wait(lambda: t.count(".menu") == 0, 3))
+    return t
+
+
 def listening():
     """Play on select, volume, again and again, the right-click menu, Ctrl+D and what was played; then a second start with what was kept."""
     b = Bench()
     b.scan()
-    now, S = [], json.dumps
+    now = []
     done = watch(b, lambda: now[-1].hwnd if now else 0)
     kept = lambda app: app._read("window-settings.json").get("listen")
-
-    def tools(app):
-        js = app.shell.js
-        t = type("Tools", (), {})()
-        t.js = js
-        t.count = lambda sel: js(f"document.querySelectorAll({S(sel)}).length")
-        t.text = lambda sel: js(f"(document.querySelector({S(sel)})||{{}}).textContent") or ""
-        t.key = lambda k, more="": js(f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{{key:{S(k)},bubbles:true,cancelable:true{more}}}))")
-        t.typed = lambda x: js(f"(()=>{{const q=document.getElementById('q');q.value={S(x)};q.dispatchEvent(new Event('input'))}})()")
-        t.names = lambda: js("[...document.querySelectorAll('#rows .nm b,#rows .tile>b')].map(x=>x.textContent)")
-        t.row = lambda x, more="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)}));if(r)r.dispatchEvent(new MouseEvent('click',{{bubbles:true{more}}}));return !!r}})()")
-        t.right = lambda x, at="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)})),b=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,button:2,{at or 'clientX:b.left+90,clientY:b.top+20'}}}));return 1}})()")
-        t.menu = lambda: js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(b=>b.textContent).join('|')")
-        t.click = lambda sel, label="": js(f"(()=>{{const b=[...document.querySelectorAll({S(sel)})].find(b=>b.textContent.startsWith({S(label)}));if(b)b.click();return !!b}})()")
-        t.pick = lambda label: t.click(".menu:not(.leaving) .item", label)
-        t.plays = lambda: js("window.plays")
-        t.playing = lambda: js("[...document.querySelectorAll('#rows .playing b')].map(x=>x.textContent).join()")
-        t.sel = lambda: t.text("#rows .sel b")
-        t.stars = lambda: [r["name"] for r in app.lib.find({"coll": "stars"})["rows"]]
-        t.switch = lambda: js("document.querySelector('.setgrid .switch[aria-label=\"Play on select\"]').click()")
-        t.settings = lambda: (js("document.getElementById('gear').click()"), wait(lambda: t.count(".setgrid") == 1, 3))
-        t.back = lambda: (t.key("Escape"), wait(lambda: js("(n=>!!n&&n.offsetParent!==null)(document.querySelector('#rows'))") is True, 3), time.sleep(0.4))
-        t.shut = lambda: (t.key("Escape"), wait(lambda: t.count(".menu") == 0, 3))
-        return t
 
     def drive(app):
         t = tools(app)
@@ -697,7 +698,7 @@ def listening():
 
             # ---- the right-click menu
             t.right("loose")
-            check("the menu of a sound", wait(lambda: t.menu() == "Play|Star|Add to collection|Send to project|Show in Explorer|Copy path", 3) and t.sel() == "loose", t.menu())
+            check("the menu of a sound", wait(lambda: t.menu() == "Play|Star|Add to collection|Send to project|Show in Explorer|Copy file|Copy path", 3) and t.sel() == "loose", t.menu())
             t.shut()
             check("Escape closes it", t.count(".menu") == 0 and t.count("#rows>*") == 3)
             t.right("Old door", "clientX:innerWidth-3,clientY:innerHeight-3")
@@ -727,12 +728,12 @@ def listening():
             t.row("Heavy", ctrl)
             t.row("loose", ctrl)
             t.right("Heavy")
-            check("for two chosen files, only what counts for both", wait(lambda: t.menu() == "Star, 2 files|Add to collection|Send 2 files to project|Copy 2 paths", 3), t.menu())
+            check("for two chosen files, only what counts for both", wait(lambda: t.menu() == "Star, 2 files|Add to collection|Send 2 files to project|Copy 2 files|Copy 2 paths", 3), t.menu())
             t.pick("Star, 2")
             check("stars both", wait(lambda: sorted(t.stars()) == ["SlamHeavy02.wav", "loose.wav"], 5) and wait(lambda: t.count("#rows .st.on") == 2, 5), t.stars())
             key("F10", ",shiftKey:true")
             check("by key it counts for both too", wait(lambda: t.menu().startswith("Remove star, 2 files|"), 3), t.menu())
-            t.pick("Copy 2")
+            t.pick("Copy 2 paths")
             check("copies both paths", wait(lambda: sorted((js("window.copied") or "").split("\n")) == sorted([str(b.sounds / "loose.wav"), str(b.sounds / "doors" / "SlamHeavy02.wav")]), 5), js("window.copied"))
             t.right("Heavy")
             t.pick("Add to collection")
@@ -823,5 +824,318 @@ def listening():
     return end()
 
 
+def leaving():
+    """What goes out of the window (dragged, copied), the way back, the keys and the text size; then starts with what was left, with nonsense and at 150 %."""
+    b = Bench()
+    for i in range(140):
+        tone(b.sounds / "steps" / f"step_{i:03}.wav", 0.02)
+    b.scan()
+    S, now, before = json.dumps, [], b.everything()
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+    alt = ",altKey:true"
+    loose, slam, creak = (str(b.sounds / x) for x in ("loose.wav", "doors/SlamHeavy02.wav", "doors/creak_01.wav"))
+    loose, slam, creak = (str(Path(x)) for x in (loose, slam, creak))
+
+    def more(app):
+        """The tools of listening(), and what only this needs."""
+        t, js = tools(app), app.shell.js
+        t.news = []
+        old = app.window_event
+        app.window_event = lambda m: (t.news.append(m), old(m))
+        t.q = lambda: js("document.getElementById('q').value")
+        t.toast = lambda: js("[...document.querySelectorAll('.toast:not(.leaving)>span')].map(x=>x.textContent).join('|')")
+        t.quiet = lambda: (js("document.querySelectorAll('.toast').forEach(x=>x.remove());1"), time.sleep(0.75))  # the kit leaves out the same words said twice at once
+        t.list = lambda: js("document.getElementById('rows').focus()")
+        t.mouse = lambda kind, x, y: app.shell.do("stand", what="input", event={"type": kind, "button": "left", "x": round(x), "y": round(y), "clickCount": 0 if kind == "mouseMove" else 1,
+                                                                                **({"modifiers": ["leftButtonDown"]} if kind == "mouseMove" else {})})
+        t.at = lambda x: js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)}));r.scrollIntoView({{block:'center'}});const b=r.getBoundingClientRect();return [b.left+110,b.top+b.height/2]}})()")
+
+        def drag(name, lands=True):
+            """A real press and move over a row; the last step, Windows' own drag, is a stand-in."""
+            n, (x, y) = len(t.news), t.at(name)
+            time.sleep(0.2)
+            t.mouse("mouseDown", x, y)
+            for d in (3, 8, 16, 30):
+                time.sleep(0.03)
+                t.mouse("mouseMove", x + d, y + d / 3)
+            if lands:
+                wait(lambda: any(m["ev"] == "drag-end" for m in t.news[n:]), 6)
+            else:
+                time.sleep(0.8)
+            t.mouse("mouseUp", 3, 3)
+            return [f for m in t.news[n:] if m["ev"] == "dragged" for f in m["files"]]
+        t.drag = drag
+        return t
+
+    def drive(app):
+        t = more(app)
+        js, key, ctrl = t.js, t.key, ",ctrlKey:true"
+        try:
+            check("opens", app.ready.wait(40))
+            js(SILENT)
+            js("document.execCommand=(c)=>{window.copied=c==='copy'?document.activeElement.value:null;return true};1")  # never the real clipboard
+            check("with nothing left from before: all types, by name, no file yet", wait(lambda: t.count("#rows>*") == 100, 15) and js("document.querySelector('#types .on').dataset.v") == "" and "name" in t.text("#pills [data-p=sort]") and not (b.data / "left.json").exists())
+
+            # ---- dragged out
+            t.typed("s")
+            wait(lambda: t.count("#rows>*") > 0, 8)
+            t.typed("")
+            t.click("#types button", "Sounds")
+            # the type is marked before its list is there, and the list before had 100 rows too: only the count is written after the new rows
+            check("the sounds are listed", wait(lambda: js("document.getElementById('count').textContent") == "143 found", 8), js("document.getElementById('count').textContent"))
+            check("a row goes out as its file", t.drag("loose") == [loose], [m for m in t.news if str(m["ev"]).startswith("drag")])
+            check("and a word says that its license is unknown", wait(lambda: t.toast() == "No source states its license.", 4) and t.count(".toast button") == 0, t.toast())
+            check("nothing was played or chosen by it", t.plays() == 0 and t.count("#rows .on") == 0)
+            t.quiet()
+            check("one that needs credit goes too", t.drag("Heavy slam") == [slam])
+            check("with a word and the credit line at hand", wait(lambda: t.toast() == "Give credit when you use it." and js("document.querySelector('.toast button').textContent") == "Copy the credit", 4), t.toast())
+            t.click(".toast button", "Copy the credit")
+            check("which copies it", wait(lambda: str(js("window.copied")).startswith('"Heavy slam" by Bob'), 4), js("window.copied"))
+            t.quiet()
+            check("CC0: no word at all", t.drag("Old door") == [creak] and (time.sleep(0.6) or t.toast() == ""), t.toast())
+            x, y = t.at("loose")
+            time.sleep(0.2)
+            js("window.lost=0;addEventListener('click',()=>window.lost++,true);1")
+            for kind, d in (("mouseDown", 0), ("mouseMove", 7), ("mouseUp", 7)):
+                t.mouse(kind, x + d, y)
+            check("a click that slips a little still picks the row", wait(lambda: t.sel() == "loose", 4), (t.sel(), js("window.lost")))
+            wait(lambda: not app.more._dragging.locked(), 4)
+            time.sleep(0.5)
+            t.quiet()
+            t.row("loose", ctrl)
+            t.row("Heavy", ctrl)
+            check("of several chosen, all go", sorted(t.drag("Heavy slam")) == sorted([loose, slam]))
+            check("one word for both", wait(lambda: t.toast() == "1 file needs credit. 1 file has no known license.", 4), t.toast())
+            t.quiet()
+            check("a row that is not chosen goes alone", t.drag("Old door") == [creak])
+            t.click("#many button", "Clear")
+            t.list()
+            key("a", ctrl)
+            wait(lambda: t.count("#rows .on") == 100, 5)
+            check("more than 50 do not start, and it says so", t.drag("loose", lands=False) == [] and "50 files at a time" in t.toast(), t.toast())
+            key("Escape")
+            t.quiet()
+            gone = b.sounds / "loose.wav"
+            gone.rename(gone.with_suffix(".away"))
+            check("a file that is gone does not start, and it says so", t.drag("loose", lands=False) == [] and "no longer there" in t.toast(), t.toast())
+            t.quiet()
+
+            # ---- copied
+            t.row("loose")
+            wait(lambda: t.text("#side h2") == "loose", 5)
+            t.list()
+            key("c", ctrl)
+            check("Ctrl+C says so too, and leaves the clipboard alone", wait(lambda: "loose.wav is no longer there" in t.toast(), 5) and app.copied == [], (t.toast(), app.copied))
+            gone.with_suffix(".away").rename(gone)
+            t.quiet()
+            key("c", ctrl)
+            key("c", ctrl + ",repeat:true")
+            check("Ctrl+C copies the file, a held key once", wait(lambda: t.toast() == "File copied. No source states its license.", 5) and (time.sleep(0.4) or app.copied == [[loose]]), (t.toast(), app.copied))
+            t.row("loose", ctrl)
+            t.row("Heavy", ctrl)
+            t.quiet()
+            t.list()
+            key("c", ctrl)
+            check("or all that are chosen", wait(lambda: len(app.copied) == 2 and sorted(app.copied[-1]) == sorted([loose, slam]), 5) and wait(lambda: t.toast().startswith("2 files copied. 1 file needs credit."), 4), (app.copied, t.toast()))
+            t.click("#many button", "Clear")
+            t.quiet()
+            js("(()=>{const r=document.createRange();r.selectNodeContents(document.querySelector('#side h2'));const s=getSelection();s.removeAllRanges();s.addRange(r)})()")
+            left_alone = key("c", ctrl)
+            check("marked text wins", left_alone is True and (time.sleep(0.4) or len(app.copied) == 2), app.copied)
+            js("getSelection().removeAllRanges();document.getElementById('q').focus()")
+            key("c", ctrl)
+            t.settings()
+            key("c", ctrl)
+            t.back()
+            t.right("loose")
+            wait(lambda: t.count(".menu") == 1, 3)
+            key("c", ctrl)
+            time.sleep(0.4)
+            check("not in the search field, under Settings or under a menu", len(app.copied) == 2, app.copied)
+            t.pick("Copy file")
+            check("the menu has it too", wait(lambda: app.copied[2:] == [[loose]], 5), app.copied)
+            check("no original was touched by any of it", b.everything() == before)
+
+            # ---- the menu of the search field
+            t.typed("lo")
+            js("(q=>{q.focus();q.select();const b=q.getBoundingClientRect();q.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:b.left+20,clientY:b.top+8}))})(document.getElementById('q'))")
+            check("right click in the search field: the usual four", wait(lambda: t.menu() == "Cut|Copy|Paste|Select all", 4) and t.count(".menu:not(.leaving)") == 1, t.menu())
+            t.shut()
+            t.typed("")
+            wait(lambda: t.count("#rows>*") == 100, 8)
+
+            # ---- keys
+            js("document.getElementById('rows').focus()")
+            key("?", ",shiftKey:true")
+            sheet = t.text(".dialog .keys")
+            check("? shows all keys", all(x in sheet for x in ("CtrlC", "CtrlK", "CtrlF", "Alt\u2190", "Ctrl,", "Ctrl0", "Leave a word out", "F11")) and js("document.activeElement.id") != "q", sheet)
+            check("no key is there twice", (lambda l: len(l) == len(set(l)))(js("Suite.keyList().flatMap(([g,l])=>l.map(x=>x[0])).filter(k=>k!=='Esc')")), js("Suite.keyList()"))
+            time.sleep(0.5)
+            key("Escape")
+            wait(lambda: t.count(".veil") == 0, 4)
+            js("document.getElementById('q').focus()")
+            key("?", ",shiftKey:true")
+            check("not while typing", t.count(".dialog") == 0)
+            t.list()
+            key("/")
+            check("/ is typed into the search", js("document.activeElement.id") == "q" and t.count(".dialog") == 0)
+            t.list()
+            key("f", ctrl)
+            check("Ctrl+F goes to the search", js("document.activeElement.id") == "q")
+            t.list()
+            key(",", ctrl)
+            check("Ctrl+, opens Settings", wait(lambda: t.count(".setgrid") == 1, 3))
+            t.click(".setgrid .btn", "Show")
+            check("where a button shows the keys too", wait(lambda: t.count(".dialog .keys") == 1, 3))
+            time.sleep(0.5)
+            key("Escape")
+            wait(lambda: t.count(".veil") == 0, 4)
+            t.back()
+
+            # ---- back
+            where = lambda: (t.q(), js("document.querySelector('#types .on').dataset.v"), t.sel())
+            js("document.getElementById('results').scrollTop=1e6")
+            check("more of the list comes", wait(lambda: t.count("#rows>*") == 143, 8), t.count("#rows>*"))
+            t.row("step_130")
+            time.sleep(2.1)
+            for x in ("d", "do", "doo", "door"):
+                t.typed(x)
+                time.sleep(0.15)
+            check("a search", wait(lambda: t.count("#rows>*") == 2, 8), t.names())
+            t.row("Old door")
+            t.typed("heavy")
+            check("another", wait(lambda: t.names() == ["Heavy slam"], 8), t.names())
+            js("document.getElementById('q').focus()")
+            key("ArrowLeft", alt)
+            time.sleep(0.4)
+            check("in the search field Alt+Left does nothing", t.q() == "heavy")
+            t.settings()
+            key("ArrowLeft", alt)
+            check("under Settings it only closes them", wait(lambda: t.count(".setgrid") == 0, 3) and t.q() == "heavy", t.q())
+            time.sleep(0.4)
+            t.list()
+            key("ArrowLeft", alt)
+            check("Alt+Left: the search before, with its row", wait(lambda: where() == ("door", "sound", "Old door creak <img src=x onerror=window.pwned=1>") and t.count("#rows>*") == 2, 8), where())
+            js("document.getElementById('rows').dispatchEvent(new MouseEvent('mouseup',{button:3,bubbles:true,cancelable:true}))")
+            check("the side button: what was typed letter by letter is one step, and the list is as long as it was", wait(lambda: where() == ("", "sound", "step_130") and t.count("#rows>*") == 143, 10), (where(), t.count("#rows>*")))
+            check("the row is in sight", wait(lambda: js("(()=>{const a=document.querySelector('#rows .sel').getBoundingClientRect(),v=document.getElementById('results').getBoundingClientRect();return a.top>=v.top-1&&a.bottom<=v.bottom+1})()") is True, 4))
+            check("nothing played on the way", t.plays() == 0)
+            js("document.querySelector('#types .on').focus()")
+            key("ArrowLeft", alt)
+            check("on a type Alt+Left goes back too, not one type further", wait(lambda: where()[1] == "", 8), where())
+            c = app.lib.coll_new("Mine")["id"]
+            js("window.dispatchEvent(new Event('focus'));1")
+            time.sleep(0.5)
+            t.click("#pills .pill", "Collection")
+            t.pick("Mine")
+            wait(lambda: "Mine" in t.text("#pills [data-p=coll]"), 5)
+            t.typed("zz")
+            wait(lambda: t.count("#rows>*") == 0, 5)
+            app.lib.coll_delete(c)
+            js("window.dispatchEvent(new Event('focus'));1")
+            time.sleep(0.5)
+            t.list()
+            key("ArrowLeft", alt)
+            check("a collection that is gone is left out", wait(lambda: t.q() == "" and t.count("#pills .pill.on") == 0 and t.count("#rows>*") == 100, 8), (t.q(), t.text("#pills")))
+            for _ in range(20):
+                for x in ("Models", "Sounds"):
+                    t.click("#types button", x)
+            for _ in range(40):
+                key("ArrowLeft", alt)
+                time.sleep(0.03)
+            check("at the end it stays where it is", wait(lambda: t.count("#rows>*") > 0, 8) and js("window.errs") == [], js("window.errs"))
+
+            # ---- left for the next start
+            t.click("#types button", "Sounds")
+            wait(lambda: js("document.querySelector('#types .on').dataset.v") == "sound", 5)
+            t.click("#pills [data-p=sort]")
+            t.pick("Longest")
+            js("document.querySelector('#view [data-v=grid]').click()")
+            t.typed("heavy")
+            check("kept: tiles, the type and the order; never what was typed", wait(lambda: app._read("left.json") == {"view": "grid", "kind": "sound", "sort": "long"}, 5), app._read("left.json"))
+            js("Suite.keep('text','door');1")
+            time.sleep(0.6)
+            check("the search text can't be kept at all", app._read("left.json") == {"view": "grid", "kind": "sound", "sort": "long"} and "heavy" not in (b.data / "left.json").read_text("utf-8"))
+            t.typed("")
+            wait(lambda: t.count("#rows>*") == 100, 8)
+
+            # ---- text size
+            key("+", ctrl)
+            check("Ctrl and + makes it larger", wait(lambda: app._read("window-settings.json").get("text_size") == 110, 5), app._read("window-settings.json"))
+            for _ in range(4):
+                key("+", ctrl)
+            check("up to 150 %", wait(lambda: app._read("window-settings.json").get("text_size") == 150, 5), app._read("window-settings.json"))
+            wait(lambda: t.count(".toast") == 0, 6)  # it lies over the buttons for a moment
+            check("tiles fit at 150 %", fits(t) == [], fits(t))
+            js("document.querySelector('#view [data-v=list]').click()")
+            wait(lambda: t.count("#rows>.r") == 100, 5)
+            check("the list fits at 150 %", fits(t) == [], fits(t))
+            js("document.querySelector('#view [data-v=grid]').click()")
+            check("no script errors", js("window.errs") == [], js("window.errs"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+
+    def fits(t):
+        """What is cut off, too wide or covered, by measuring: bar, filters, results, details."""
+        return t.js("""(()=>{const o=[],w=innerWidth,box=s=>document.querySelector(s).getBoundingClientRect();
+          if(document.documentElement.scrollWidth>w)o.push('page '+document.documentElement.scrollWidth+' of '+w);
+          for(const s of ['#wmin','#wzoom','#wclose','#wfull','#gear','#scan','#q','#view','#types .on','#pills .pill']){const r=box(s),n=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(!r.width||r.left<0||r.right>w+0.5||r.bottom>innerHeight)o.push(s+' outside '+Math.round(r.left)+'-'+Math.round(r.right)+' of '+w);else if(!n||!n.closest(s))o.push(s+' covered')}
+          const v=box('#results'),d=box('#side');if(v.right>d.left+1)o.push('the list lies on the details');if(d.right>w)o.push('details outside');if(v.height<120)o.push('results only '+Math.round(v.height)+' high');
+          for(const s of ['#results','#side']){const n=document.querySelector(s);if(n.scrollWidth>n.clientWidth+1){const e=n.getBoundingClientRect().right,c=[...n.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>e);o.push(s+' too wide '+n.scrollWidth+' of '+n.clientWidth+' '+c.slice(0,5).map(x=>x.className||x.tagName).join())}}
+          for(const n of [...document.querySelectorAll('#rows>*')].slice(0,12)){const b=n.querySelector('b').getBoundingClientRect(),r=n.getBoundingClientRect();if(b.width<70){o.push('a name has only '+Math.round(b.width));break}if([...n.children].some(c=>{const x=c.getBoundingClientRect();return x.width&&(x.right>r.right+1||x.left<r.left-1)})){o.push('a row is too full');break}}
+          for(const n of document.querySelectorAll('#many:not([hidden])>*')){const r=n.getBoundingClientRect(),l=box('.left');if(r.width&&(r.left<l.left-1||r.right>l.right+1||r.top<l.top))o.push('the bar of chosen files: '+n.textContent)}
+          return o})()""")
+
+    def again(app):
+        t = more(app)
+        try:
+            check("opens again", app.ready.wait(40))
+            t.js(SILENT)
+            state = lambda: (t.count("#rows>.tile"), t.js("document.querySelector('#types .on')?.dataset.v"), t.text("#pills [data-p=sort]"), t.q())
+            check("as it was left: tiles, sounds, the longest first, no search", wait(lambda: state() == (100, "sound", "Sort: longest", "") and t.names()[0] == "Heavy slam", 15), (state(), t.names()[:2]))
+            check("and at 150 %", app.shell.do("stand", what="state")["zoom"] == 1.5)
+            for size in ("small", "smallest"):
+                w = {"small": 1000, "smallest": 800}[size]
+                u.SetWindowPos(W.HWND(app.hwnd), None, 0, 0, w, {"small": 700, "smallest": 500}[size], 0x0016)
+                time.sleep(0.8)
+                if size == "small":  # with a sound at the right and the bar of what is chosen
+                    t.row("Heavy")
+                    wait(lambda: t.text("#side h2") == "Heavy slam", 5)
+                    t.row("Heavy", ",ctrlKey:true")
+                for v in ("list", "grid"):
+                    t.js(f"document.querySelector('#view [data-v={v}]').click()")
+                    time.sleep(0.4)
+                    check(f"150 % in a {size} window: the {v} fits", fits(t) == [], fits(t))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            t.js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+
+    def usual(app):
+        t = more(app)
+        try:
+            check("opens with nonsense in the file", app.ready.wait(40))
+            check("which counts as nothing", wait(lambda: t.count("#rows>.r") == 100, 15) and t.js("document.querySelector('#types .on').dataset.v") == "" and "name" in t.text("#pills [data-p=sort]"), t.text("#pills"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            t.js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+    try:
+        for do in (drive, again, usual):
+            if do is usual:
+                (b.data / "left.json").write_text(json.dumps({"view": "wall", "kind": 5, "sort": "heard", "text": "x"}))
+            now.append(fw.App(b.settings, b.data, hidden=True))
+            now[-1].run(do)
+        log = b.data / "app.log"
+        lines = [x for x in log.read_text("utf-8").splitlines() if x and not x.startswith("---")] if log.exists() else []
+        check("in the log only the file that was gone", len(lines) == 1 and lines[0].startswith("not dragged out: "), lines)
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
 if __name__ == "__main__":
-    sys.exit({"place": place, "closing": closing, "listening": listening}[sys.argv[1]]() if len(sys.argv) > 1 else main())
+    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving}[sys.argv[1]]() if len(sys.argv) > 1 else main())

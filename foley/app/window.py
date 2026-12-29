@@ -2,8 +2,9 @@
 
 The page is one local text (index.html with app.css and app.js put into it): no web port, no network, no other page.
 It can call the methods check.allowed names and nothing else; each call's arguments are checked before anything runs.
-The frame, full screen, size switches, theme and remembered place are the suite kit's (suitewin.py, shellwin.py,
-winmotion.py and page/suite.css, suite.js, icons.js): copies that are never changed here."""
+The frame, full screen, size switches, theme, remembered place, text menu, text size and dragging files out are the suite
+kit's (suitewin.py, suiteparts.py, shellwin.py, winmotion.py and page/suite.css, suite.js, icons.js): copies that are never
+changed here."""
 from __future__ import annotations
 
 import ctypes
@@ -19,11 +20,11 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import APP_ID, ICON, NAME, config, folderdialog, scan as worker, shellwin, suitewin
+from . import APP_ID, ICON, NAME, clipboard, config, folderdialog, scan as worker, shellwin, suitewin
 from .check import LISTEN, allowed
 from .media import Media
 from .send import Refused, Sender, target
-from .store import Library, MineDamaged, broken
+from .store import SORTS, TYPES, Library, MineDamaged, broken, credit_line
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
@@ -55,7 +56,10 @@ SAVES = {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "
 class App(suitewin.Window):
     """One Foley window. data: its own folder (index, stars, previews, window place, theme, log, browser profile).
     hidden: for the self-test, not to be seen, never active, no taskbar button."""
-    LOOK = "window-settings.json"  # theme and "Reduce motion", beside the last project and the picked folders
+    LOOK = "window-settings.json"  # theme, "Reduce motion" and text size, beside the last project and the picked folders
+    # What the page remembers until next time (data/left.json): choices only, never what was searched for
+    parts = {"text": True, "size": True, "drag": True,
+             "keep": {"view": ("list", "grid"), "sort": ("", *(x for x in SORTS if x != "heard")), "kind": ("", *TYPES)}}
 
     def __init__(self, settings: Path = ROOT / "settings.json", data: Path = ROOT / "data", hidden=False):
         self.settings, self.data, self.hidden = Path(settings), Path(data), hidden
@@ -74,6 +78,8 @@ class App(suitewin.Window):
         self.scanner = Scanner(self)
         self.opened: list[str] = []       # what Explorer or Notepad was asked to show (the self-test only notes it)
         self.dialog = None                # the self-test's answer for the folder dialog
+        self.copied: list[list[str]] = [] # what went to the clipboard (the self-test only notes it, the real one is never touched)
+        self.drag_failed = False
         self.sent_to = ""
         self.mutex = None
         self.blocked: list[str] = []
@@ -152,6 +158,43 @@ class App(suitewin.Window):
         else:
             subprocess.Popen(command)
 
+    # ---- files that leave the window: dragged out or copied. The page names ids; the list and the folders decide.
+    def drag_folders(self) -> list[str]:
+        return [s["folder"] for s in self.cfg["sources"]]
+
+    def drag_file(self, fid: str) -> str | None:
+        """The kit asks for each id, then checks that the file is there and lies in one of drag_folders()."""
+        r = self.lib.get(int(fid)) if re.fullmatch(r"[1-9][0-9]{0,14}", fid) else None
+        return r["path"] if r else None
+
+    def own_file(self, fid: int) -> str:
+        """The same rules for copying."""
+        r = self.lib.get(fid)
+        real = Path(os.path.realpath(r["path"])) if r else None
+        if not real or not real.is_file():
+            raise Refused(f"{r['name'] if r else 'A file'} is no longer there. Scan again to update the list.")
+        if not any(Path(os.path.realpath(f)) in real.parents for f in self.drag_folders()):
+            raise Refused(f"{r['name']} is not in one of your folders any more. Scan again to update the list.")
+        return str(real)
+
+    def copy_files(self, ids: list[int]) -> dict:
+        """All of them or none."""
+        files = list(dict.fromkeys(self.own_file(i) for i in ids))
+        if self.hidden:
+            self.copied.append(files)
+        else:
+            try:
+                clipboard.put(files)
+            except clipboard.Busy:
+                raise Refused("Another program is using the clipboard. Try again in a moment.") from None
+        return {"ok": True, "n": len(files)}
+
+    def credits(self, ids: list[int]) -> dict:
+        'Details left out.'
+        rows = [r for r in map(self.lib.get, ids) if r]
+        need, dark = ([r for r in rows if r["grp"] == g] for g in ("credit", "unknown"))
+        return {"ok": True, "credit": len(need), "unknown": len(dark), "lines": list(dict.fromkeys(filter(None, map(credit_line, need))))}
+
     def finish(self) -> None:
         self.scanner.end()
         if self.lib and self.sender:
@@ -213,7 +256,8 @@ class App(suitewin.Window):
 
     # ---- what the page may call --------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
-        """The kit's nine window messages, then this app's own fixed list (check.py)."""
+        """The kit's nine window messages, then this app's own fixed list (check.py). The messages of its parts (text menu, size,
+        keep, drag) are checked in suiteparts.py before anything comes here."""
         if type(name) is not str or type(args) is not list:
             return False
         known = self.win_allowed(name, args)
@@ -316,6 +360,11 @@ class App(suitewin.Window):
             self.blocked.append(m["url"][:80])
         elif ev == "link":  # the page has no links of its own
             self.blocked.append("new window")
+        elif ev == "drag-failed":
+            self.drag_failed = True
+        elif ev == "drag-end":  # let go somewhere, or taken back with Esc: Windows doesn't say which
+            ok, self.drag_failed = not self.drag_failed, False
+            self.shell.post("js", code=f"window.FOLEY_dragged&&window.FOLEY_dragged({json.dumps(ok)})")
         elif ev == "page-gone":
             threading.Thread(target=self.redraw, name="redraw", daemon=True).start()
 
@@ -404,6 +453,12 @@ class Api(suitewin.WinApi):
 
     def paths(self, ids):
         return self._do(self._win.lib.paths, ids)
+
+    def copy_files(self, ids):
+        return self._do(self._win.copy_files, ids)
+
+    def credits(self, ids):
+        return self._do(self._win.credits, ids)
 
     def listen(self, new):
         return self._do(self._win.keep_listening, new)

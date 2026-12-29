@@ -1,5 +1,6 @@
 """What the page may ask for: a fixed list of names, each with a check of its arguments. Everything else is ignored.
-The window's own nine messages (size, drag, theme, motion) are the suite kit's and are checked in suitewin.py."""
+The window's own messages (size, drag, theme, motion, text menu, text size, what is kept, files dragged out) are the suite
+kit's and are checked in suitewin.py and suiteparts.py."""
 from __future__ import annotations
 
 import re
@@ -48,7 +49,7 @@ def listen(d) -> bool:
 
 
 RULES = {
-    "listen": (listen,), "heard": (num,), "paths": (ids,),
+    "listen": (listen,), "heard": (num,), "paths": (ids,), "copy_files": (ids,), "credits": (ids,),
     "find": (query,), "item": (num,), "folders": (lambda v: text(v, 40), lambda v: text(v, 400)), "thumbs": (lambda v: ids(v, 24),),
     "big": (num,), "sheet": (num,), "sound": (num,), "star": (ids, lambda v: type(v) is bool), "coll_new": (lambda v: text(v, 100),),
     "coll_rename": (num, lambda v: text(v, 100)), "coll_delete": (num,), "coll_put": (num, ids, lambda v: type(v) is bool), "lost": (coll,),

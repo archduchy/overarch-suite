@@ -150,6 +150,23 @@ class Bridge:
         return next((r["url"] for r in self.data.get("schedule") or [] if r.get("video_id") == vid and r.get("platform") == platform
                      and isinstance(r.get("url"), str) and re.fullmatch(POST[platform], r["url"], re.A)), None)
 
+    def may_leave(self, vid: str) -> dict:
+        """May this video be dragged out? Only one that the last reading showed, and only when a new look at the decision
+        log says so: {"ok": True} or {"ok": False, "why"}."""
+        if not (self.video(vid) or {}).get("file"):
+            return {"ok": False, "why": "This video has no finished file here."}
+        try:
+            r = self._run("reader.py", ("leave", vid), timeout=20)
+            if r.get("ok") is True:
+                s = (self.root / "exports" / f"{vid}.mp4").stat()
+                return {"ok": True} if r["stamp"] == f"{s.st_size}:{int(s.st_mtime)}" else {
+                    "ok": False, "why": "The file is being changed just now. Read the files again and look at it first."}
+            return {"ok": False, "why": str(r["why"])}
+        except Exception as e:  # noqa: BLE001
+            if not self.halted:
+                self.log(f"leave: {type(e).__name__}: {e}")
+            return {"ok": False, "why": "It could not be checked whether you approved this video, so it stays here."}
+
     # ---- decisions --------------------------------------------------------------------------------------------------
     @staticmethod
     def cannot(v: dict, bad: dict, failed: set) -> str | None:

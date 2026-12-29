@@ -325,13 +325,14 @@ class FolderWindowTest(unittest.TestCase):
 class CheckTest(unittest.TestCase):
     def test_only_the_list(self):
         for name, args in [("find", [{}]), ("find", [{"text": "a", "offset": 100}]), ("item", [5]), ("thumbs", [[1, 2]]), ("star", [[1], True]), ("plan", [[1], "D:\\x", "a/b"]), ("scan_start", []),
-                           ("find", [{"heard": "yes", "sort": "heard"}]), ("listen", [{"volume": 0}]), ("listen", [{"volume": 100, "loop": True, "follow": False}]), ("heard", [5]), ("heard_clear", []), ("paths", [[1, 2]])]:
+                           ("find", [{"heard": "yes", "sort": "heard"}]), ("listen", [{"volume": 0}]), ("listen", [{"volume": 100, "loop": True, "follow": False}]), ("heard", [5]), ("heard_clear", []), ("paths", [[1, 2]]), ("copy_files", [[1, 2]]), ("credits", [[1]])]:
             self.assertTrue(check.allowed(name, args), (name, args))
         for name, args in [("find", [{"text": "a", "x": 1}]), ("find", [{"sort": "name; DROP"}]), ("find", [{"offset": -1}]), ("find", [{"type": ["a"]}]), ("find", [[]]), ("find", []), ("find", [{"coll": "1 OR 1"}]),
                            ("find", [{"offset": ""}]), ("find", [{"text": "a\0b"}]), ("item", ["5"]), ("item", [True]), ("item", [0]), ("thumbs", [list(range(1, 40))]), ("star", [[1], 1]), ("_hub", []), ("__class__", []),
                            ("send", ["../x"]), ("plan", [[], "a", "b"]), ("plan", [list(range(1, 600)), "a", "b"]), ("theme", ["dark"]), ("win_theme", ["dark"]), ("win_close", []), ("scan_start", [1]), ("info.__class__", []), (["find"], []),
                            ("find", [{"heard": "no"}]), ("listen", [{}]), ("listen", [{"volume": 101}]), ("listen", [{"volume": -1}]), ("listen", [{"volume": 5.5}]), ("listen", [{"volume": True}]), ("listen", [{"loop": 1}]),
-                           ("listen", [{"x": 1}]), ("listen", [[]]), ("heard", ["5"]), ("heard", []), ("heard_clear", [1]), ("paths", [[]]), ("paths", [["C:\\"]])]:
+                           ("listen", [{"x": 1}]), ("listen", [[]]), ("heard", ["5"]), ("heard", []), ("heard_clear", [1]), ("paths", [[]]), ("paths", [["C:\\"]]),
+                           ("copy_files", [["C:\\Windows\\win.ini"]]), ("copy_files", [[]]), ("copy_files", [5]), ("copy_files", [list(range(1, 502))]), ("credits", [["1"]])]:
             self.assertFalse(check.allowed(name, args), (name, args))
 
     def test_every_action_exists(self):
@@ -353,6 +354,19 @@ class CheckTest(unittest.TestCase):
                            ("win_frame", [-1, 820, False]), ("win_theme", ["red"]), ("win_theme", [["dark"]]), ("win_motion", [1]), ("win_motion", ["true"]), ("theme", ["dark"]), ("win_post", [16]), ("_win", []), ("_do", []), (["win_min"], []), ("win_min", {}), ("find", [{"x": 1}])]:
             self.assertFalse(may(name, args), (name, args))
 
+    def test_the_messages_of_the_parts(self):
+        """What the kit's parts add to the page's reach, and nothing more: no words, no icon beside the clock, no start entry, no hotkey."""
+        from app.suiteparts import Parts
+        from app.window import App
+        app = App.__new__(App)
+        app.kept = lambda name: {}
+        parts = Parts(app, "", "x")
+        self.assertEqual(set(parts.names), {"win_edit", "win_size", "win_keep", "win_kept", "win_dragout", "win_parts"})
+        for name, args in [("win_keep", ["view", "grid"]), ("win_keep", ["sort", ""]), ("win_keep", ["sort", "new"]), ("win_keep", ["kind", "model"]), ("win_dragout", [["1", "2"]])]:
+            self.assertTrue(parts.allowed(name, args), (name, args))
+        for name, args in [("win_keep", ["view", ""]), ("win_keep", ["sort", "heard"]), ("win_keep", ["kind", "x"]), ("win_keep", ["text", "door"]), ("win_dragout", [[1]]), ("win_dragout", [["1"] * 51])]:
+            self.assertFalse(parts.allowed(name, args), (name, args))
+
     def test_what_saves_runs_in_order(self):
         'Details left out.'
         from app.window import SAVES, App
@@ -370,7 +384,7 @@ class CheckTest(unittest.TestCase):
 
     def test_the_kit_is_unchanged(self):
         """The copies of the suite kit are the kit's own files (kit/sync.py takes a new version over)."""
-        kit = Path(r"D:\claude\claude app\kit\sync.py")
+        kit = Path(os.environ.get("OVERARCH_KIT") or r"D:\claude\claude app\kit") / "sync.py"  # another folder: a kit that is not in use yet
         if not kit.is_file():
             self.skipTest("the kit is not on this PC")
         r = subprocess.run([sys.executable, "-B", str(kit), "--check", str(HERE.parent)], capture_output=True, text=True)
@@ -382,6 +396,147 @@ class CheckTest(unittest.TestCase):
         self.assertNotIn("createElementNS", js)
         self.assertEqual(html.count("<svg"), 3)  # the logo's two and the kit's search icon
         self.assertNotRegex(js + html, r"innerHTML|insertAdjacentHTML|https?://(?!www\.w3\.org)")
+
+
+class LeavingTest(unittest.TestCase):
+    """Files dragged out or copied: only by their number in the list, only from the folders in the settings. The clipboard is a stand-in."""
+
+    def setUp(self):
+        from app.suiteparts import Parts
+        from app.window import Api, App
+        self.b = Bench()
+        self.b.scan()
+        self.app = App(self.b.settings, self.b.data, hidden=True)
+        self.app.open_library()
+        self.api, self.parts = Api(self.app), Parts(self.app, "", "x")
+        self.id = {r["name"]: r["id"] for r in self.app.lib.find({})["rows"]}
+
+    def tearDown(self):
+        self.app.finish()
+        self.b.clean()
+
+    def drag(self, *names):
+        return self.parts._files([str(self.id.get(n, n)) for n in names])
+
+    def test_what_may_leave(self):
+        slam, loose = str(self.b.sounds / "doors" / "SlamHeavy02.wav"), str(self.b.sounds / "loose.wav")
+        self.assertEqual(self.drag("SlamHeavy02.wav", "loose.wav"), [slam, loose])
+        self.assertEqual(self.api.copy_files([self.id["SlamHeavy02.wav"], self.id["loose.wav"], self.id["loose.wav"]]), {"ok": True, "n": 2})
+        self.assertEqual(self.app.copied, [[slam, loose]])
+        for odd in ("999999", "0", "-1", "1.0", " 1", "\u0661", "9" * 200, loose, "x"):
+            self.assertIsNone(self.parts._files([odd]), odd)
+            self.assertIsNone(self.drag("loose.wav", odd), odd)
+        self.assertFalse(self.api.copy_files([999999])["ok"])
+
+    def test_a_file_that_is_gone(self):
+        (self.b.sounds / "loose.wav").unlink()
+        self.assertIsNone(self.drag("loose.wav"))
+        r = self.api.copy_files([self.id["SlamHeavy02.wav"], self.id["loose.wav"]])
+        self.assertFalse(r["ok"])
+        self.assertIn("loose.wav is no longer there", r["say"])
+        self.assertEqual(self.app.copied, [], "all or none")
+
+    def test_only_from_the_folders_in_the_settings(self):
+        self.b.write(sources=[{"id": "packs", "name": "Packs", "folder": str(self.b.packs)}])
+        self.app.reload()
+        self.assertIsNone(self.drag("loose.wav"))
+        self.assertIn("not in one of your folders", self.api.copy_files([self.id["loose.wav"]])["say"])
+        self.assertTrue(self.drag("heart.png"))
+
+    def test_not_through_a_link(self):
+        doors, away = self.b.sounds / "doors", self.b.root / "elsewhere"
+        doors.rename(away)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(doors), str(away)], check=True, capture_output=True)
+        try:
+            self.assertTrue((doors / "SlamHeavy02.wav").is_file())
+            self.assertIsNone(self.drag("SlamHeavy02.wav"))
+            self.assertFalse(self.api.copy_files([self.id["SlamHeavy02.wav"]])["ok"])
+        finally:
+            os.rmdir(doors)  # the link only
+
+    def test_who_wants_credit(self):
+        r = self.api.credits([self.id[n] for n in ("creak_01.wav", "SlamHeavy02.wav", "loose.wav")])
+        self.assertEqual((r["credit"], r["unknown"], len(r["lines"])), (1, 1, 1))
+        self.assertIn('"Heavy slam" by Bob', r["lines"][0])
+        self.assertEqual(self.api.credits([self.id["creak_01.wav"]]), {"ok": True, "credit": 0, "unknown": 0, "lines": []})
+
+    def test_the_clipboard(self):
+        """The real steps on a stand-in clipboard; Windows' own reader takes the list apart."""
+        from app import clipboard
+        shell, k = ctypes.WinDLL("shell32"), clipboard._k
+        shell.DragQueryFileW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_uint]
+        files = [str(self.b.sounds / "loose.wav"), "D:\\M\u00fcsik \u97f3\\t\u00fcr 1.wav"]
+
+        class Board:
+            def __init__(self, busy=0, full=False):
+                self.busy, self.full, self.did, self.got = busy, full, [], {}
+
+            def CreateWindowExW(self, *a):
+                return 77
+
+            def DestroyWindow(self, h):
+                self.did.append("destroy")
+
+            def OpenClipboard(self, h):
+                self.busy -= 1
+                if self.busy >= 0:
+                    return 0
+                self.did.append(("open", h))
+                return 1
+
+            def EmptyClipboard(self):
+                self.did.append("empty")
+                return 1
+
+            def RegisterClipboardFormatW(self, name):
+                return {"Preferred DropEffect": 50000}[name]
+
+            def SetClipboardData(self, kind, h):
+                if self.full:
+                    return 0
+                if kind == clipboard.CF_HDROP:
+                    out = []
+                    for i in range(shell.DragQueryFileW(h, 0xFFFFFFFF, None, 0)):
+                        buf = ctypes.create_unicode_buffer(400)
+                        shell.DragQueryFileW(h, i, buf, 400)
+                        out.append(buf.value)
+                    self.got["files"] = out
+                else:
+                    self.got[kind] = ctypes.string_at(k.GlobalLock(h), 4)
+                    k.GlobalUnlock(h)
+                k.GlobalFree(h)
+                return h
+
+            def CloseClipboard(self):
+                self.did.append("close")
+        u = Board(busy=2)
+        clipboard.put(files, u)
+        self.assertEqual(u.got, {50000: b"\1\0\0\0", "files": files}, "a copy, never a move")
+        self.assertEqual(u.did, [("open", 77), "empty", "close", "destroy"])
+        u = Board(busy=99)
+        with self.assertRaises(clipboard.Busy):
+            clipboard.put(files, u, tries=2)
+        self.assertEqual(u.did, ["destroy"], "a busy clipboard keeps what it has")
+        u = Board(full=True)
+        with self.assertRaises(OSError):
+            clipboard.put(files, u)
+        self.assertEqual(u.did[-2:], ["close", "destroy"])
+        with self.assertRaises(ValueError):
+            clipboard.put([], u)
+
+    def test_a_check_never_reaches_the_real_clipboard(self):
+        from app import clipboard
+        with unittest.mock.patch.object(clipboard, "put", side_effect=AssertionError):
+            self.assertTrue(self.api.copy_files([self.id["loose.wav"]])["ok"])
+        self.app.hidden = False
+        try:
+            with unittest.mock.patch.object(clipboard, "put") as put:
+                self.assertTrue(self.api.copy_files([self.id["loose.wav"]])["ok"])
+            put.assert_called_once_with([str(self.b.sounds / "loose.wav")])
+            with unittest.mock.patch.object(clipboard, "put", side_effect=clipboard.Busy):
+                self.assertIn("Another program", self.api.copy_files([self.id["loose.wav"]])["say"])
+        finally:
+            self.app.hidden = True
 
 
 class SecondStartTest(unittest.TestCase):

@@ -22,8 +22,20 @@ function tabs() {
   for (const [k, t] of TABS) fill(tabOf(k), t, tabCount(k));
   Suite.pick($('tabs'), tabOf(S.tab)); Suite.fit($('tabs'));
 }
-function go(tab) {
-  S.tab = tab; if (tab !== 'drafts' && !N.BRANDS.includes(S.brand)) S.brand = 'all';
+const tabName = () => TABS.find(([k]) => k === S.tab)[1];
+const trail = []; let landing = null; // landing: how far down the place he goes back to was
+const hereNow = () => ({ tab: S.tab, brand: S.brand, platform: S.platform, q: S.q, pick: S.pick, res: res.part, gon: gon.part, mode: cal.mode, at: cal.at, top: $('scroller').scrollTop });
+const trailAdd = (from) => { trail.push(from); if (trail.length > 30) trail.shift(); };
+function goBack() {
+  const p = trail.pop(); if (!p) return;
+  const same = p.tab === S.tab;
+  Object.assign(S, { tab: p.tab, brand: p.brand, platform: p.platform, pick: p.pick }); S.q = $('q').value = p.q;
+  res.part = p.res; gon.part = p.gon; cal.mode = p.mode; cal.at = p.at; landing = p.top;
+  tabs(); if (same) Suite.page(draw); else draw();
+}
+function go(tab, from = hereNow()) { // from: where he was, when something was changed for the new screen already
+  if (tab !== S.tab) trailAdd(from);
+  landing = null; S.tab = tab; if (tab !== 'drafts' && !N.BRANDS.includes(S.brand)) S.brand = 'all';
   S.q = $('q').value = ''; tabs(); draw();
 }
 function paused() {
@@ -36,14 +48,21 @@ function keepView() { // brand, platform, range and what videos are compared on 
   const v = [N.BRANDS.includes(S.brand) ? S.brand : 'all', S.platform, String(res.range || 'all'), wkS.metric], k = v.join();
   if (kept && kept !== k) call('app_view', ...v); kept = k;
 }
+let leftNow = '';
+function keepLeft() { // the screen, and month, week or day, for the next start
+  const k = S.tab + cal.mode; if (leftNow === k) return;
+  if (leftNow) { Suite.keep('screen', S.tab); Suite.keep('calendar', cal.mode); } leftNow = k;
+}
 function draw() {
+  keepLeft();
   if (!S.d) return;
   keepView(); previewOff(); tipOff();
   const at = $('scroller').scrollTop, same = drawn === S.tab, view = $('view');
   view.querySelectorAll('video').forEach((v) => v.pause());
   let nodes;
-  try { nodes = TABS.find((t) => t[0] === S.tab)[2](); } catch (e) { nodes = [title(TABS.find((t) => t[0] === S.tab)[1]), h('div.card.fail', null, h('b', null, 'This screen could not be drawn from the stored files'), h('span', null, e.message))]; }
-  const put = () => { keepFocus(view, () => fill(view, nodes)); $('scroller').scrollTop = same ? at : 0; };
+  try { nodes = TABS.find((t) => t[0] === S.tab)[2](); } catch (e) { nodes = [title(tabName()), h('div.card.fail', null, h('b', null, 'This screen could not be drawn from the stored files'), h('span', null, e.message))]; }
+  const top = landing ?? (same ? at : 0); landing = null;
+  const put = () => { keepFocus(view, () => fill(view, nodes)); $('scroller').scrollTop = top; };
   drawn = S.tab;
   if (same) put(); else Suite.page(put);
 }
@@ -82,7 +101,7 @@ async function readAll() {
   if (!r || !r.ok) {
     const why = (r && r.why) || '';
     if (S.d) Suite.toast((why || 'The content project could not be read.') + ' What you see is from the last time.', { kind: 'error' });
-    else fill($('view'), title('Today'), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: load }, 'Try again'))));
+    else fill($('view'), title(tabName()), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: load }, 'Try again'))));
     return;
   }
   const busy = playing(), same = S.d && still(S.d) === still(r.data);
@@ -111,7 +130,6 @@ document.addEventListener('keydown', (e) => {
   else if ((ctrl || (!typing && plain)) && /^[1-7]$/.test(e.key)) { e.preventDefault(); if (!e.repeat && TABS[+e.key - 1][0] !== S.tab) go(TABS[+e.key - 1][0]); }
   else if (e.key === '?' && !typing && !e.repeat) { e.preventDefault(); keysShow(); }
   else if (e.key === 'Escape' && document.activeElement === $('q')) { e.preventDefault(); if ($('q').value) { $('q').value = S.q = ''; draw(); } else $('q').blur(); }
-  else if (e.key === '/' && !typing && !e.ctrlKey && !e.altKey) { e.preventDefault(); $('q').focus(); $('q').select(); }
   else if (!typing && S.tab === 'calendar' && S.d && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && calKey(e)) e.preventDefault();
   else if ((!typing || document.activeElement.type === 'range') && S.tab === 'drafts' && S.d && !e.ctrlKey && !e.altKey && !e.metaKey && draftKey(e)) e.preventDefault(); // the player's slider is no text field
 });
@@ -120,7 +138,8 @@ addEventListener('focus', () => { if (S.d && Date.now() - readAt > 60000 && !$('
 setInterval(() => { if (document.hasFocus() && S.d && Date.now() - readAt > 110000 && !Suite.busy() && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName) && !playing()) load(); }, 30000);
 document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', (e) => e.preventDefault());
 
-Suite.init({ cards: [() => Suite.card('Keys', [Suite.row('Everything the keyboard does', h('button.btn', { onclick: keysShow }, 'Show the keys'), 'Also with the ? key.')])] });
+// the keys for searching, Settings, Back and the text size are the kit's (suite.js); the list of keys stays this app's own (KEYS in jump.js)
+Suite.init({ back: goBack, search: '#q', settingsKey: true, cards: [() => Suite.card('Keys', [Suite.row('Everything the keyboard does', h('button.btn', { onclick: keysShow }, 'Show the keys'), 'Also with the ? key.')])] });
 // A note that is not saved is lost with the window. Python calls this for every way of closing (Shell.on_close). 'asked': the question
 // is up and the window stays; 'free': it may close; drop: it may, and these notes are not to be kept. Asked again while it is up, there is still one question.
 let closing = false;
@@ -141,6 +160,7 @@ function closeAsk() {
   }
   return 'asked';
 }
-{ const v = INFO.view || {}; S.brand = v.brand || 'all'; S.platform = v.platform || 'all'; res.range = v.range || res.range; wkS.metric = v.metric || wkS.metric; S.notes = { ...INFO.notes }; S.kept = new Set(Object.keys(S.notes)); }
-tabs(); fill($('view'), title('Today'), h('p.empty', null, 'Reading the content project…'));
+{ const v = INFO.view || {}; S.brand = v.brand || 'all'; S.platform = v.platform || 'all'; res.range = v.range || res.range; wkS.metric = v.metric || wkS.metric; S.notes = { ...INFO.notes }; S.kept = new Set(Object.keys(S.notes));
+  const l = INFO.left || {}; S.tab = l.screen || S.tab; cal.mode = l.calendar || cal.mode; keepLeft(); }
+tabs(); fill($('view'), title(tabName()), h('p.empty', null, 'Reading the content project…'));
 Suite.ready(load);
