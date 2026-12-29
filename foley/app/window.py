@@ -19,8 +19,8 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import APP_ID, ICON, NAME, config, folderdialog, scan as worker, suitewin
-from .check import allowed
+from . import APP_ID, ICON, NAME, config, folderdialog, scan as worker, shellwin, suitewin
+from .check import LISTEN, allowed
 from .media import Media
 from .send import Refused, Sender, target
 from .store import Library, MineDamaged, broken
@@ -47,7 +47,9 @@ _k.CloseHandle.argtypes = [W.HANDLE]
 ORIGIN = "app://foley"  # the page's own address; the window shows and reaches nothing else
 FLUSH_LIMIT = 2.0  # seconds the page gets to hand over what is still on its way, when the window closes
 LONGEST = 9000     # characters of one message from the page: 500 files and two folder names
-SAVES = {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send"}  # one after another, as the page sent them
+# A second start waits this long for a copy that is just ending: longer than the kit gives that one at most
+REOPEN = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 4
+SAVES = {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear"}  # one after another, as the page sent them
 
 
 class App(suitewin.Window):
@@ -62,8 +64,8 @@ class App(suitewin.Window):
         self.title = NAME
         self.app_id = APP_ID + (f".Test{os.getpid()}" if hidden else "")
         self.icon = ROOT / "icon" / ICON
-        self.own: dict | None = None  # Foley's part of LOOK: "last" (the last project), "picked" (folders picked as projects)
-        self.new_last, self.new_picks = None, []  # what came to it since the start
+        self.own: dict | None = None  # Foley's part of LOOK: "last" (the last project), "picked" (folders picked as projects), "listen"
+        self.new_last, self.new_picks, self.new_listen = None, [], {}  # what came to it since the start
         self.look_load()
         self.cfg = {"sources": [], "catalogues": {}, "projects_in": "", "projects_skip": set(), "cache_mb": 400}
         self.cfg_error = self.note = ""
@@ -109,10 +111,23 @@ class App(suitewin.Window):
         self.new_last = last
         self.look_save(last=last)
 
+    def listening(self) -> dict:
+        """Volume (0 to 100), playing again and again, playing what gets selected. A value that makes no sense counts as not there."""
+        old = self.own.get("listen") if self.own_read() else None
+        old = {k: v for k, v in old.items() if k in LISTEN and LISTEN[k](v)} if isinstance(old, dict) else {}
+        return {"volume": 100, "loop": False, "follow": False, **old, **self.new_listen}
+
+    def keep_listening(self, new: dict) -> dict:
+        """It counts from now on. The file gets it only when the older values in there are known."""
+        self.new_listen.update(new)
+        if self.own_read():
+            self.look_save(listen=self.listening())
+        return {"ok": True}
+
     def info(self) -> dict:
         self.reload()
         s = self.lib.summary()
-        return {"name": NAME, "error": self.cfg_error or self.note, "last": self.last_used(),
+        return {"name": NAME, "error": self.cfg_error or self.note, "last": self.last_used(), "listen": self.listening(),
                 "sources": [{"id": x["id"], "name": x["name"], "n": s["sources"].get(x["id"], 0), "folder": x["folder"],
                              "here": os.path.isdir(x["folder"])} for x in self.cfg["sources"]], **{k: v for k, v in s.items() if k != "sources"}}
 
@@ -233,7 +248,7 @@ class App(suitewin.Window):
     # ---- one at a time ------------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first window. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 25  # on a full PC the window's program needs up to 20 s to end after closing, and only then is the way free
+        end = time.time() + REOPEN
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -386,6 +401,18 @@ class Api(suitewin.WinApi):
 
     def coll_put(self, cid, ids, on):
         return self._do(self._win.lib.coll_put, cid, ids, on)
+
+    def paths(self, ids):
+        return self._do(self._win.lib.paths, ids)
+
+    def listen(self, new):
+        return self._do(self._win.keep_listening, new)
+
+    def heard(self, fid):
+        return self._do(self._win.lib.played, fid) or {"ok": True}
+
+    def heard_clear(self):
+        return self._do(self._win.lib.played_clear) or {"ok": True}
 
     def lost(self, coll):
         return self._do(self._win.lib.lost, coll)
@@ -574,6 +601,10 @@ class Scanner:
                 self.proc.wait(8)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                try:  # one that was still loading: on a full PC Windows takes seconds to clear it away
+                    self.proc.wait(shellwin.KILL_LIMIT)
+                except subprocess.TimeoutExpired:
+                    self.app.log("the scan was stopped, but Windows has not cleared it away yet")
 
 
 def main() -> int:

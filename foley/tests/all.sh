@@ -1,5 +1,5 @@
 #!/bin/sh
-# Every check, about three minutes. Run from anywhere: sh tests/all.sh
+# Every check, about five minutes. Run from anywhere: sh tests/all.sh
 cd "$(dirname "$0")" || exit 1
 PY=C:/Users/you/AppData/Local/Programs/Python/Python310/python.exe
 L=$(mktemp -d)
@@ -9,6 +9,7 @@ one window-place window_check.py place &
 one window-closing window_check.py closing &
 wait
 one window window_check.py   # alone: it is the most timing-sensitive one
+one window-listening window_check.py listening
 bad=0
 for c in "$L"/*.code; do
   f=${c%.code}; r=$(cat "$c"); echo "$(basename "$f"): $([ "$r" = 0 ] && echo ok || echo FAILED)  $(grep -E '^Ran|failed$|all ok' "$f" | tail -1)  $(grep -c '^ok' "$f") lines ok"

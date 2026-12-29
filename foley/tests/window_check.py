@@ -1,5 +1,5 @@
 """The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
-Run: python tests/window_check.py [place|closing] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|closing|listening] (about two minutes). Prints one line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
@@ -17,6 +17,10 @@ from app.check import KNOWN
 
 u = ctypes.WinDLL("user32")
 bad, last = [], [""]
+# no sound comes out while testing
+SILENT = ("window.plays=0;window.errs=[];HTMLMediaElement.prototype.play=function(){window.plays++;window.au=this;this.fake=true;this.dispatchEvent(new Event('play'));return Promise.resolve()};"
+          "Object.defineProperty(HTMLMediaElement.prototype,'paused',{get(){return !this.fake}});HTMLMediaElement.prototype.pause=function(){if(this.fake){this.fake=false;this.dispatchEvent(new Event('pause'))}};"
+          "addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)));1")
 
 
 def check(name, ok, more=""):
@@ -75,9 +79,7 @@ def main():
         api = lambda name, *a: js(f"window.r=undefined;window.pywebview.api.{name}(...{S(list(a))}).then(x=>window.r=JSON.stringify(x===undefined?null:x),e=>window.r=JSON.stringify('thrown: '+e));1") and wait(lambda: js("window.r!==undefined"), 25) and json.loads(js("window.r"))
         try:
             check("window opens", app.ready.wait(40))
-            js("window.plays=0;window.errs=[];HTMLMediaElement.prototype.play=function(){window.plays++;window.au=this;this.fake=true;this.dispatchEvent(new Event('play'));return Promise.resolve()};"
-               "Object.defineProperty(HTMLMediaElement.prototype,'paused',{get(){return !this.fake}});HTMLMediaElement.prototype.pause=function(){if(this.fake){this.fake=false;this.dispatchEvent(new Event('pause'))}};"
-               "addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)));1")  # no sound comes out while testing
+            js(SILENT)
             total = 10
             check("everything is listed", wait(lambda: count("#rows>*") == total, 15), f"{count('#rows>*')} {names()}")
             check("the drawn name, no version number", count(".tbar .wtitle svg") > 0 and js("document.title") == app.title and not any(c.isdigit() for c in text(".chrome .tbar") or ""), text(".tbar"))
@@ -245,7 +247,7 @@ def main():
             js("document.getElementById('gear').click()")
             check("no tab is lit then, only the gear", lit() == "" and js("document.getElementById('gear').classList.contains('on')") is True, lit())
             check("Settings opens over the library", wait(lambda: count(".rim") == 0 and not seen("#rows"), 3)
-                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Folders,Keys", js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()"))
+                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Folders,Listening,Keys", js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()"))
             js("document.querySelector('.setgrid .seg [data-v=light]').click()")
             check("theme is kept, beside what the app keeps", wait(lambda: app._read("window-settings.json") == {**kept, "theme": "light"}, 5) and js("document.documentElement.className") == "light", app._read("window-settings.json"))
             js("document.querySelector('.setgrid .switch').click()")
@@ -339,6 +341,8 @@ def main():
                 tone(b.sounds / "many" / f"t{i}.wav", 0.02, 100 + i)
             click("#scan")
             check("a scan is running", wait(lambda: app.scanner.state["on"] and app.scanner.proc.poll() is None, 10))
+            # only a scan that has begun can hear "stop"; on a full PC its program took 39 to 60 s to load (measured 2026-12-29)
+            check("and has begun", wait(lambda: app.scanner.state["text"] != "Starting", 90), app.scanner.state)
         except Exception as e:
             check("the check itself", False, repr(e))
         finally:
@@ -353,6 +357,7 @@ def main():
         check("ends cleanly", app.run(drive) == 0)
         done.set()
         check("the scan ends with the window", wait(lambda: app.scanner.proc.poll() is not None, 10))
+        check("by itself, not by force", wait(lambda: app.scanner.state["end"] in ("stopped", "done"), 5), app.scanner.state)
         log = b.data / "app.log"
         check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
     finally:
@@ -401,7 +406,7 @@ def place():
         now.append(app)
         app.run(drive)
         check("saved maximized with the old place", app._read("window.json") == {"rect": rect, "max": True}, str(app._read("window.json")))
-        check("a usual close is no fault", app.lost == "" and not (b.data / "app.log").exists(), app.lost)
+        check("a usual close is no fault", app.lost == "" and not (b.data / "app.log").exists(), app.lost + ((b.data / "app.log").read_text("utf-8")[-800:] if (b.data / "app.log").exists() else ""))
 
         app, other, t, noticed, said = open_app(), open_app(), [], [], []
         now.append(app)
@@ -554,5 +559,269 @@ def closing():
     return end()
 
 
+def listening():
+    """Play on select, volume, again and again, the right-click menu, Ctrl+D and what was played; then a second start with what was kept."""
+    b = Bench()
+    b.scan()
+    now, S = [], json.dumps
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+    kept = lambda app: app._read("window-settings.json").get("listen")
+
+    def tools(app):
+        js = app.shell.js
+        t = type("Tools", (), {})()
+        t.js = js
+        t.count = lambda sel: js(f"document.querySelectorAll({S(sel)}).length")
+        t.text = lambda sel: js(f"(document.querySelector({S(sel)})||{{}}).textContent") or ""
+        t.key = lambda k, more="": js(f"document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{{key:{S(k)},bubbles:true,cancelable:true{more}}}))")
+        t.typed = lambda x: js(f"(()=>{{const q=document.getElementById('q');q.value={S(x)};q.dispatchEvent(new Event('input'))}})()")
+        t.names = lambda: js("[...document.querySelectorAll('#rows .nm b,#rows .tile>b')].map(x=>x.textContent)")
+        t.row = lambda x, more="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)}));if(r)r.dispatchEvent(new MouseEvent('click',{{bubbles:true{more}}}));return !!r}})()")
+        t.right = lambda x, at="": js(f"(()=>{{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes({S(x)})),b=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,button:2,{at or 'clientX:b.left+90,clientY:b.top+20'}}}));return 1}})()")
+        t.menu = lambda: js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(b=>b.textContent).join('|')")
+        t.click = lambda sel, label="": js(f"(()=>{{const b=[...document.querySelectorAll({S(sel)})].find(b=>b.textContent.startsWith({S(label)}));if(b)b.click();return !!b}})()")
+        t.pick = lambda label: t.click(".menu:not(.leaving) .item", label)
+        t.plays = lambda: js("window.plays")
+        t.playing = lambda: js("[...document.querySelectorAll('#rows .playing b')].map(x=>x.textContent).join()")
+        t.sel = lambda: t.text("#rows .sel b")
+        t.stars = lambda: [r["name"] for r in app.lib.find({"coll": "stars"})["rows"]]
+        t.switch = lambda: js("document.querySelector('.setgrid .switch[aria-label=\"Play on select\"]').click()")
+        t.settings = lambda: (js("document.getElementById('gear').click()"), wait(lambda: t.count(".setgrid") == 1, 3))
+        t.back = lambda: (t.key("Escape"), wait(lambda: js("(n=>!!n&&n.offsetParent!==null)(document.querySelector('#rows'))") is True, 3), time.sleep(0.4))
+        t.shut = lambda: (t.key("Escape"), wait(lambda: t.count(".menu") == 0, 3))
+        return t
+
+    def drive(app):
+        t = tools(app)
+        js, key, ctrl = t.js, t.key, ",ctrlKey:true"
+        try:
+            check("opens", app.ready.wait(40))
+            js(SILENT)
+            js("document.execCommand=(c)=>{window.copied=c==='copy'?document.activeElement.value:null;return true};1")  # never the real clipboard
+            check("everything is listed", wait(lambda: t.count("#rows>*") == 10, 15))
+            check("as usual at first: full volume, once, nothing plays on select", app.listening() == {"volume": 100, "loop": False, "follow": False} and kept(app) is None, kept(app))
+            t.click("#types button", "Sounds")
+            check("three sounds", wait(lambda: t.names() == ["Heavy slam", "loose", "Old door creak <img src=x onerror=window.pwned=1>"], 8), t.names())
+
+            # ---- play on select
+            t.row("loose")
+            time.sleep(0.6)
+            check("off: a click only selects", t.plays() == 0 and t.sel() == "loose", t.plays())
+            t.settings()
+            t.switch()
+            check("the switch is kept", wait(lambda: (kept(app) or {}).get("follow") is True, 5), kept(app))
+            t.back()
+            t.typed("o")
+            time.sleep(0.8)
+            t.typed("")
+            check("a list that loads plays nothing", wait(lambda: t.count("#rows>*") == 3, 8) and (time.sleep(0.5) or t.plays() == 0), t.plays())
+            js("document.getElementById('rows').focus()")
+            key("ArrowUp")
+            check("an arrow key plays the next one", wait(lambda: t.playing() == "Heavy slam", 25) and t.plays() == 1, f"{t.playing()} {t.plays()}")
+            key("ArrowDown")
+            check("and stops the one before", wait(lambda: t.playing() == "loose", 25) and t.plays() == 2, f"{t.playing()} {t.plays()}")
+            n = t.plays()
+            js("for(const key of ['ArrowDown','ArrowUp','ArrowUp'])document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));1")
+            check("running along the list plays only the last one", wait(lambda: t.playing() == "Heavy slam", 25) and (time.sleep(0.6) or t.plays() == n + 1), t.plays() - n)
+            t.row("loose")
+            check("a click plays", wait(lambda: t.playing() == "loose", 25))
+            js("(()=>{const r=[...document.querySelectorAll('#rows>*')].find(r=>r.textContent.includes('Heavy'));const go=(e)=>r.dispatchEvent(new MouseEvent(e,{bubbles:true}));go('click');setTimeout(()=>{go('click');go('dblclick')},60)})()")
+            check("a double click plays and does not stop it again", wait(lambda: t.playing() == "Heavy slam", 25) and (time.sleep(0.6) or t.playing() == "Heavy slam"), t.playing())
+            n = t.plays()
+            t.row("loose", ctrl)
+            time.sleep(0.5)
+            check("Ctrl and a click only chooses", t.plays() == n and t.playing() == "Heavy slam" and t.count("#rows .on") == 1, t.playing())
+            t.click("#many button", "Clear")
+            t.right("loose")
+            time.sleep(0.6)
+            check("a right click plays nothing", t.plays() == n and t.sel() == "loose", t.plays() - n)
+            t.shut()
+            t.row("Heavy")
+            t.settings()
+            time.sleep(0.6)
+            check("nothing starts under Settings", t.plays() == n, t.plays() - n)
+            t.switch()
+            wait(lambda: kept(app)["follow"] is False, 5)
+            t.back()
+            t.row("loose")
+            time.sleep(0.6)
+            check("switched off again, a click only selects", t.plays() == n and kept(app)["follow"] is False, kept(app))
+
+            # ---- volume and again and again
+            slider = lambda: js("(s=>s?+s.value:null)(document.querySelector('#side .vol input'))")
+            js("document.getElementById('rows').focus()")
+            key(" ")
+            wait(lambda: t.playing() == "loose", 25)
+            check("the volume is by the player", slider() == 100 and js("window.au.volume") == 1, slider())
+            for _ in range(3):
+                key("ArrowDown", ctrl)
+            check("Ctrl+Down is quieter", slider() == 85 and abs(js("window.au.volume") - 0.85) < 0.001 and t.sel() == "loose", f"{slider()} {t.sel()}")
+            key("ArrowUp", ctrl + ",repeat:true")
+            check("Ctrl+Up is louder, also when held", slider() == 90 and wait(lambda: kept(app)["volume"] == 90, 5), kept(app))
+            js("(s=>{s.value=40;s.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('#side .vol input'))")
+            check("the slider sets it, and it is kept", wait(lambda: kept(app)["volume"] == 40, 5) and abs(js("window.au.volume") - 0.4) < 0.001, kept(app))
+            js("document.getElementById('q').focus()")
+            key("ArrowUp", ctrl)
+            key("d", ctrl)
+            key("L", ctrl + ",shiftKey:true")
+            key("F10", ",shiftKey:true")
+            time.sleep(0.4)
+            check("in the search field none of the new keys do anything", slider() == 40 and t.stars() == [] and js("window.au.loop") is False and t.count(".menu") == 0, f"{slider()} {t.stars()}")
+            js("document.getElementById('rows').focus()")
+            for _ in range(10):
+                key("ArrowDown", ctrl)
+            check("it ends at nothing, with its own sign", slider() == 0 and js("window.au.volume") == 0 and t.count("#side .vol [data-is=mute]") == 1, slider())
+            for _ in range(5):
+                key("ArrowUp", ctrl)
+            key("L", ctrl + ",shiftKey:true")
+            key("L", ctrl + ",shiftKey:true,repeat:true")
+            check("Ctrl+Shift+L plays again and again, and the button shows it", js("window.au.loop") is True and js("document.querySelector('#side .again').getAttribute('aria-pressed')") == "true" and wait(lambda: kept(app)["loop"] is True, 5), kept(app))
+            t.row("Heavy")
+            wait(lambda: t.text("#side h2") == "Heavy slam", 8)
+            check("it stays on for the next sound", js("window.au.loop") is True and t.count("#side .again.on") == 1)
+            js("document.querySelector('#side .again').click()")
+            check("the button switches it off", js("window.au.loop") is False and wait(lambda: kept(app)["loop"] is False, 5), kept(app))
+
+            # ---- Ctrl+D
+            js("document.getElementById('rows').focus()")
+            key("d", ctrl)
+            key("d", ctrl + ",repeat:true")
+            check("Ctrl+D stars, a held key counts once", wait(lambda: t.stars() == ["SlamHeavy02.wav"], 5) and (time.sleep(0.4) or t.stars() == ["SlamHeavy02.wav"]) and t.count("#rows .st.on") == 1, t.stars())
+            key("d", ctrl)
+            check("and takes it away", wait(lambda: t.stars() == [], 5), t.stars())
+            t.settings()
+            key("d", ctrl)
+            time.sleep(0.4)
+            check("not under Settings", t.stars() == [], t.stars())
+            t.back()
+
+            # ---- the right-click menu
+            t.right("loose")
+            check("the menu of a sound", wait(lambda: t.menu() == "Play|Star|Add to collection|Send to project|Show in Explorer|Copy path", 3) and t.sel() == "loose", t.menu())
+            t.shut()
+            check("Escape closes it", t.count(".menu") == 0 and t.count("#rows>*") == 3)
+            t.right("Old door", "clientX:innerWidth-3,clientY:innerHeight-3")
+            check("at the window's edge it stays inside", wait(lambda: t.count(".menu") == 1, 3) and (time.sleep(0.5) or js("(b=>b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight)(document.querySelector('.menu').getBoundingClientRect())") is True),
+                  js("JSON.stringify(document.querySelector('.menu').getBoundingClientRect())"))
+            t.shut()
+            js("document.getElementById('rows').focus()")
+            t.row("loose")
+            for name, press in (("Shift+F10", lambda: key("F10", ",shiftKey:true")), ("the menu key", lambda: key("ContextMenu"))):
+                press()
+                check(f"{name} opens it at the selected row", wait(lambda: t.menu().startswith("Play|"), 3) and js("(()=>{const m=document.querySelector('.menu').getBoundingClientRect(),r=document.querySelector('#rows .sel').getBoundingClientRect();return m.left>=r.left&&m.left<r.right&&Math.min(Math.abs(m.top-r.bottom),Math.abs(m.bottom-r.top))<70})()") is True, t.menu())
+                t.shut()
+            t.right("loose")
+            t.pick("Copy path")
+            check("copies the path", wait(lambda: js("window.copied") == str(b.sounds / "loose.wav"), 5), js("window.copied"))
+            t.right("loose")
+            t.pick("Show in Explorer")
+            check("shows it in Explorer", wait(lambda: str(b.sounds / "loose.wav") in app.opened, 5), app.opened)
+            n = t.plays()
+            t.right("loose")
+            t.pick("Play")
+            check("plays it", wait(lambda: t.playing() == "loose" and t.plays() == n + 1, 25), t.playing())
+            t.right("loose")
+            check("and says Pause then", t.menu().startswith("Pause|"), t.menu())
+            t.pick("Pause")
+            check("pauses it", wait(lambda: t.playing() == "", 5))
+            t.row("Heavy", ctrl)
+            t.row("loose", ctrl)
+            t.right("Heavy")
+            check("for two chosen files, only what counts for both", wait(lambda: t.menu() == "Star, 2 files|Add to collection|Send 2 files to project|Copy 2 paths", 3), t.menu())
+            t.pick("Star, 2")
+            check("stars both", wait(lambda: sorted(t.stars()) == ["SlamHeavy02.wav", "loose.wav"], 5) and wait(lambda: t.count("#rows .st.on") == 2, 5), t.stars())
+            key("F10", ",shiftKey:true")
+            check("by key it counts for both too", wait(lambda: t.menu().startswith("Remove star, 2 files|"), 3), t.menu())
+            t.pick("Copy 2")
+            check("copies both paths", wait(lambda: sorted((js("window.copied") or "").split("\n")) == sorted([str(b.sounds / "loose.wav"), str(b.sounds / "doors" / "SlamHeavy02.wav")]), 5), js("window.copied"))
+            t.right("Heavy")
+            t.pick("Add to collection")
+            check("then the collections", wait(lambda: "New collection" in t.menu(), 5), t.menu())
+            t.shut()
+            t.right("Old door")
+            check("a file that is not chosen: only that one", wait(lambda: t.menu().startswith("Play|Star|"), 3), t.menu())
+            t.shut()
+            js("document.getElementById('rows').focus()")
+            key("d", ctrl)
+            check("Ctrl+D counts for both", wait(lambda: t.stars() == [], 5), t.stars())
+            t.right("Heavy")
+            t.pick("Send 2")
+            check("sends both", wait(lambda: "Send 2 files" in t.text(".dialog"), 8), t.text(".dialog"))
+            time.sleep(0.5)
+            key("F10", ",shiftKey:true")
+            key("d", ctrl)
+            time.sleep(0.4)
+            check("no menu and no star under a dialog", t.count(".menu") == 0 and t.stars() == [])
+            t.click(".dialog button", "Cancel")
+            wait(lambda: t.count(".veil") == 0, 4)
+            t.click("#many button", "Clear")
+            t.click("#types button", "Models")
+            wait(lambda: t.count("#rows .tile") == 3, 8)
+            t.right("rock")
+            check("tiles have it too, without Play", wait(lambda: t.menu().startswith("Star|"), 3), t.menu())
+            t.shut()
+            t.click("#types button", "Sounds")
+            wait(lambda: t.count("#rows>.r") == 3, 8)
+
+            # ---- what was played
+            check("what was played today looks quieter", js("[...document.querySelectorAll('#rows .heard b')].map(x=>x.textContent).join()") == "Heavy slam,loose", js("[...document.querySelectorAll('#rows .heard b')].map(x=>x.textContent).join()"))
+            t.click("#pills .pill", "Played")
+            t.pick("Played lately")
+            check("Played lately, the last one first", wait(lambda: t.names() == ["loose", "Heavy slam"], 8) and "last played" in t.text("#pills [data-p=sort]"), t.names())
+            t.typed("sl -loose")
+            check("a word left out", wait(lambda: t.names() == ["Heavy slam"], 8), t.names())
+            t.typed("")
+            wait(lambda: t.count("#rows>*") == 2, 8)
+            t.settings()
+            t.click(".setgrid .btn", "Clear")
+            check("Clear asks first", wait(lambda: t.count(".dialog .btns .primary") == 1, 4) and app.lib.find({"heard": "yes"})["rows"] != [])
+            time.sleep(0.5)
+            t.click(".dialog .btns .primary")
+            check("then nothing is listed as played", wait(lambda: app.lib.find({"heard": "yes"})["rows"] == [], 5) and wait(lambda: t.count("#rows>*") == 0 and t.count("#rows .heard") == 0, 5) and "Nothing" in t.text("#empty"), t.text("#empty"))
+            wait(lambda: t.count(".veil") == 0, 4)
+            t.back()
+            t.click("#pills .pill", "Clear")
+            check("and all sounds are back in their usual order", wait(lambda: t.names()[:2] == ["Heavy slam", "loose"], 8) and "name" in t.text("#pills [data-p=sort]"), t.names())
+            t.settings()
+            t.switch()
+            wait(lambda: kept(app)["follow"] is True, 5)
+            t.back()
+            t.row("loose")
+            wait(lambda: t.playing() == "loose", 25)
+            js("document.getElementById('rows').focus()")
+            key("L", ctrl + ",shiftKey:true")
+            wait(lambda: kept(app)["loop"] is True, 5)
+            check("no script errors", js("window.errs") == [], js("window.errs"))
+            js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',ctrlKey:true,bubbles:true}));document.getElementById('wclose').click();1")  # closed before the moment is over
+        except Exception as e:
+            check("the check itself", False, repr(e))
+            js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+
+    def again(app):
+        t = tools(app)
+        try:
+            check("opens again", app.ready.wait(40))
+            t.js(SILENT)
+            wait(lambda: t.count("#rows>*") == 10, 15)
+            t.row("loose")
+            check("volume, again and again and Play on select are as they were", wait(lambda: t.playing() == "loose", 25) and t.js("[Math.round(window.au.volume*100),window.au.loop,+document.querySelector('#side .vol input').value].join()") == "30,true,30",
+                  t.js("window.au?[window.au.volume,window.au.loop].join():'nothing played'"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            t.js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+    try:
+        for do in (drive, again):
+            now.append(fw.App(b.settings, b.data, hidden=True))
+            now[-1].run(do)
+            check("a change just before closing is kept", kept(now[-1]) == {"volume": 30, "loop": True, "follow": True}, kept(now[-1]))
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
 if __name__ == "__main__":
-    sys.exit({"place": place, "closing": closing}[sys.argv[1]]() if len(sys.argv) > 1 else main())
+    sys.exit({"place": place, "closing": closing, "listening": listening}[sys.argv[1]]() if len(sys.argv) > 1 else main())

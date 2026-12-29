@@ -54,6 +54,8 @@ button.lead:hover,.playing button.lead{background-color:var(--blue)!important;co
 .ck .ic{width:12px;height:12px;stroke-width:3;opacity:0}
 :is(.r,.tile):hover .ck,.choosing .ck,.ck:focus-visible{opacity:1}
 .on>.ck{background:var(--blue)!important;box-shadow:none;opacity:1}.on>.ck .ic{opacity:1}
+/* played today: a little quieter */
+:is(.r,.tile).heard:not(.sel,.playing) b{color:var(--ink2);font-weight:400}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px}
 .tile{position:relative;border-radius:14px;padding:7px 7px 9px;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 200px}
 .tile:not(.sel):hover{background:var(--soft)}
@@ -97,6 +99,8 @@ button.ph:hover{background-color:var(--ctlh)}
 .big-play .ic{width:16px;height:16px}
 .big-play:focus-visible{outline-offset:2px}
 .play small{margin-left:auto;text-align:right}
+.vol{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--mute)}.vol>.ic{flex:none;width:16px;height:16px}.vol input{flex:1;min-width:0;width:auto}
+:root .side .iconbtn.again.on,:root .side .iconbtn.again.on:hover:not(:disabled){color:#fff;background-color:var(--blue)}
 .filmbar{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
 .acts{display:flex;align-items:center;gap:8px;margin-top:14px}.acts .primary{flex:1}.acts+.sub{margin-top:10px}
 :is(.side,.send) .iconbtn{background-color:var(--ctl);box-shadow:var(--ctlsh)}:root :is(.side,.send) .iconbtn:hover:not(:disabled){background-color:var(--ctlh)} /* the bar's glass is white on a white card */

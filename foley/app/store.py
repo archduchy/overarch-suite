@@ -38,7 +38,9 @@ MINE = """
 CREATE TABLE IF NOT EXISTS stars(path TEXT PRIMARY KEY COLLATE NOCASE, at INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, at INTEGER);
 CREATE TABLE IF NOT EXISTS members(coll INTEGER, path TEXT COLLATE NOCASE, at INTEGER, PRIMARY KEY(coll, path)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS heard(path TEXT PRIMARY KEY COLLATE NOCASE, at INTEGER) WITHOUT ROWID;
 """
+HEARD = 500  # so many played sounds are remembered; "at" is in milliseconds
 
 
 def connect(data: Path) -> sqlite3.Connection:
@@ -124,24 +126,38 @@ def stems(w: str) -> list[str]:
     return out
 
 
-def match(text: str) -> str:
+def forms(w: str) -> list[str]:
+    """The word as it is written in names, for leaving it out: "creak" also as "creaks" and "creaking", but "car" not as "carpet"."""
+    s = stems(w)[-1]
+    short = s[:-1] if s.endswith("e") else s
+    return sorted({w, s, s + "s", s + "es", short + "e", short + "ed", short + "ing", short + "y", short + "ies", s + s[-1] + "ed", s + s[-1] + "ing"})
+
+
+def match(text: str) -> tuple[str, str]:
     'Details left out.'
-    parts = []
-    for tag, phrase, word in re.findall(r'(tag:)?(?:"([^"]*)"|(\S+))', text.lower())[:12]:
+    find, leave = [], []
+    for minus, tag, phrase, word in re.findall(r'(?:(?<!\S)(-))?(tag:)?(?:"([^"]*)"|(\S+))', text.lower())[:12]:
         toks = re.findall(r"\w+", (phrase or word).replace("_", " "))
         if not toks:
             continue
         col = "tags : " if tag else ""
         if phrase:
-            parts.append(f'{col}"{" ".join(toks)}"')
+            parts = [f'{col}"{" ".join(toks)}"']
+        elif minus:
+            parts = [col + "(" + " OR ".join(f'"{s}"' for s in forms(t)) + ")" for t in toks]
         else:
-            parts += [col + "(" + " OR ".join(f'"{s}"*' for s in stems(t)) + ")" for t in toks]
-    return " AND ".join(parts)
+            parts = [col + "(" + " OR ".join(f'"{s}"*' for s in stems(t)) + ")" for t in toks]
+        if minus:
+            leave.append("(" + " AND ".join(parts) + ")")
+        else:
+            find += parts
+    return " AND ".join(find), " OR ".join(leave)
 
 
 SORTS = {"name": "coalesce(nullif(f.title,''), f.name) COLLATE NOCASE, f.id", "new": "f.mtime DESC, f.id",
          "long": "f.seconds IS NULL, f.seconds DESC, f.id", "short": "f.seconds IS NULL, f.seconds, f.id",
-         "big": "f.size DESC, f.id", "small": "f.size, f.id"}
+         "big": "f.size DESC, f.id", "small": "f.size, f.id",
+         "heard": "(SELECT h.at FROM mine.heard h WHERE h.path=f.path) DESC, f.id"}
 LENGTHS = {"1": (0, 1), "5": (1, 5), "30": (5, 30), "120": (30, 120), "long": (120, None)}
 SIZES = {"100k": (0, 100_000), "1m": (100_000, 1_000_000), "10m": (1_000_000, 10_000_000), "100m": (10_000_000, 100_000_000),
          "huge": (100_000_000, None)}
@@ -149,7 +165,7 @@ PAGE = 100
 
 
 class Library:
-    """Reading side for the window, plus stars and collections. One connection behind a lock."""
+    """Reading side for the window, plus stars, collections and what was played. One connection behind a lock."""
 
     def __init__(self, data: Path, log=lambda t: None):
         self.lock = threading.RLock()
@@ -171,11 +187,14 @@ class Library:
     # ---- search ------------------------------------------------------------------------------------------------------
     def _where(self, q: dict) -> tuple[str, str, list]:
         frm, cond, args = "files f", ["f.hidden=0"], []
-        m = match(q.get("text", ""))
+        m, leave = match(q.get("text", ""))
         if m:
             frm = "words w JOIN files f ON f.id=w.rowid"
             cond.append("words MATCH ?")
-            args.append(m)
+            args.append(f"({m}) NOT ({leave})" if leave else m)
+        elif leave:  # full text cannot ask for "all but these" by itself
+            cond.append("f.id NOT IN (SELECT rowid FROM words WHERE words MATCH ?)")
+            args.append(leave)
         elif q.get("text", "").strip():
             cond.append("0")  # only signs were typed: nothing, not everything
         if q.get("coll") == "stars":
@@ -208,14 +227,19 @@ class Library:
             cond.append("f.id IN (SELECT file FROM uses)" if q["used"] == "any"
                         else "f.id IN (SELECT file FROM uses WHERE project=?)")
             args += [] if q["used"] == "any" else [q["used"]]
+        if q.get("heard"):
+            cond.append("f.path IN (SELECT path FROM mine.heard)")
         return frm, " AND ".join(cond), args
 
     def find(self, q: dict) -> dict:
         frm, cond, args = self._where(q)
         ty, targs = ("", []) if not q.get("type") else (" AND f.type=?", [q["type"]])
         sort = SORTS.get(q.get("sort", ""))
+        if not sort and q.get("heard"):
+            sort = SORTS["heard"]
         if not sort:
             sort = "bm25(words, 10, 6, 4, 2, 1), f.id" if frm != "files f" else SORTS["name"]
+        today = int(time.mktime((*time.localtime()[:3], 0, 0, 0, 0, 0, -1)) * 1000)  # since midnight
         t0 = time.perf_counter()
         with self.lock:
             counts = {}
@@ -224,9 +248,10 @@ class Library:
             rows = self.db.execute(
                 f"SELECT f.id, f.path, f.name, f.title, f.type, f.ext, f.seconds, f.width, f.height, f.size, f.source, f.dir, f.grp, f.lic,"
                 f" f.pic, f.sheet<>'' AS sheet, EXISTS(SELECT 1 FROM mine.stars s WHERE s.path=f.path) AS star,"
+                f" EXISTS(SELECT 1 FROM mine.heard h WHERE h.path=f.path AND h.at>=?) AS heard,"
                 f" EXISTS(SELECT 1 FROM uses u WHERE u.file=f.id) AS used"
                 f" FROM {frm} WHERE {cond}{ty} ORDER BY {sort} LIMIT ? OFFSET ?",
-                args + targs + [PAGE, int(q.get("offset", 0))]).fetchall()
+                [today] + args + targs + [PAGE, int(q.get("offset", 0))]).fetchall()
         return {"rows": [self._row(r) for r in rows], "counts": counts, "ms": round((time.perf_counter() - t0) * 1000, 1),
                 "more": len(rows) == PAGE}
 
@@ -338,6 +363,21 @@ class Library:
                 else:
                     self.db.execute("DELETE FROM mine.members WHERE coll=? AND path=?", (cid, p))
         return {"ok": True}
+
+    # ---- what was played ---------------------------------------------------------------------------------------------
+    def played(self, fid: int) -> None:
+        with self.lock, self.db:
+            for p in self._paths([fid]):
+                self.db.execute("INSERT OR REPLACE INTO mine.heard VALUES(?,?)", (p, int(time.time() * 1000)))
+                self.db.execute("DELETE FROM mine.heard WHERE path NOT IN (SELECT path FROM mine.heard ORDER BY at DESC LIMIT ?)", (HEARD,))
+
+    def played_clear(self) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM mine.heard")
+
+    def paths(self, ids: list[int]) -> dict:
+        with self.lock:
+            return {"ok": True, "paths": self._paths(ids)}
 
     def lost(self, coll: str) -> list[str]:
         """Files of a collection the index no longer has (moved, deleted or not scanned)."""

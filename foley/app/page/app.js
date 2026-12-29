@@ -4,10 +4,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const { el, when } = Suite;
-  const saving = new Set(), save = (p) => { saving.add(p); const done = () => saving.delete(p); p.then(done, done); return p; }; // stars and collections, not saved yet
+  let unsaved = null; // the volume, a moment before it is saved
+  const saving = new Set(), save = (p) => { saving.add(p); const done = () => saving.delete(p); p.then(done, done); return p; }; // stars, collections and how it plays, not saved yet
   // no time limit: a copy, a sound or the folder window may take a while. A refused message is said in words
-  const call = async (name, ...a) => { try { const f = window.pywebview && window.pywebview.api[name]; return f ? await (/^(star|coll_)/.test(name) ? save(f(...a)) : f(...a)) : null; } catch (e) { return /refused|too long/.test(e) ? { ok: false, say: 'That did not work: too much at once, or something Foley does not know.' } : null; } };
-  window.FOLEY_flush = () => Promise.allSettled([...saving]).then(() => 1); // the window closes: window.py waits for them (on_close)
+  const call = async (name, ...a) => { try { const f = window.pywebview && window.pywebview.api[name]; return f ? await (/^(star|coll_|listen|heard)/.test(name) ? save(f(...a)) : f(...a)) : null; } catch (e) { return /refused|too long/.test(e) ? { ok: false, say: 'That did not work: too much at once, or something Foley does not know.' } : null; } };
+  window.FOLEY_flush = () => { if (unsaved) unsaved(); return Promise.allSettled([...saving]).then(() => 1); }; // the window closes: window.py waits for them (on_close)
   const icon = (name, fill) => { const s = Suite.icon(name); if (fill) s.classList.add('solid'); return s; };
   const btn = (cls, text, on, label) => { const b = el('button', cls, text); b.type = 'button'; if (on) b.onclick = on; if (label) { b.title = label; b.setAttribute('aria-label', label); } return b; };
   const TYPES = [['', 'All'], ['sound', 'Sounds'], ['music', 'Music'], ['icon', 'Icons'], ['texture', 'Textures'], ['model', 'Models'], ['effect', 'Effects'], ['other', 'Other']];
@@ -15,10 +16,10 @@
   const LIC = { cc0: ['CC0', 'CC0, no credit needed', 'ok'], free: ['Free use', 'Royalty-free', 'ok'], own: ['Yours', 'Your own work', 'ok'], credit: ['Credit', 'Free, credit needed', 'info'], other: ['See terms', 'Other terms', 'warn'], limited: ['Limited', 'Limited use', 'warn'], unknown: ['Unknown', 'License unknown', ''] };
   const LENGTH = [['1', 'Under 1 second'], ['5', '1 to 5 seconds'], ['30', '5 to 30 seconds'], ['120', '30 seconds to 2 minutes'], ['long', 'Over 2 minutes']];
   const SIZE = [['100k', 'Under 100 KB'], ['1m', '100 KB to 1 MB'], ['10m', '1 to 10 MB'], ['100m', '10 to 100 MB'], ['huge', 'Over 100 MB']];
-  const SORT = [['', 'Best match'], ['name', 'Name'], ['new', 'Newest'], ['short', 'Shortest'], ['long', 'Longest'], ['small', 'Smallest'], ['big', 'Largest']];
+  const SORT = [['', 'Best match'], ['name', 'Name'], ['new', 'Newest'], ['short', 'Shortest'], ['long', 'Longest'], ['small', 'Smallest'], ['big', 'Largest'], ['heard', 'Last played']];
   const VISUAL = new Set(['icon', 'texture', 'model', 'effect', 'other']);
 
-  let info = window.START || {}, q = {}, rows = [], more = false, loading = 0, cur = null, item = null, view = '', anchor = -1;
+  let info = window.START || {}, ears = { volume: 100, loop: false, follow: false, ...(info.listen || {}) }, q = {}, rows = [], more = false, loading = 0, cur = null, item = null, view = '', anchor = -1;
   const chosen = new Map(); // id -> row
   const pics = new Map();   // id -> data URI or null
 
@@ -62,7 +63,7 @@
     const coll = q.coll && info.colls.find((c) => String(c.id) === q.coll);
     const add = (key, name, value, onpick) => {
       const b = btn('pill' + (value ? ' on' : ''), null, () => onpick(b)); b.dataset.p = key; b.append(el('span', '', value || name));
-      if (value) { const x = icon('x'); x.onclick = (e) => { e.stopPropagation(); set(key === 'source' ? { source: '', folder: '' } : { [key]: '' }); }; b.append(x); b.title = name + ': ' + value; } else b.append(Suite.arrow());
+      if (value) { const x = icon('x'); x.onclick = (e) => { e.stopPropagation(); set({ [key]: '', ...(key === 'source' ? { folder: '' } : key === 'heard' && q.sort === 'heard' ? { sort: '' } : {}) }); }; b.append(x); b.title = name + ': ' + value; } else b.append(Suite.arrow());
       host.append(b); return b;
     };
     const simple = (key, list) => (b) => menu(b, [['Any', '', { on: !q[key] }], ...list.map(([v, l, c]) => [l, v, { on: q[key] === v, n: c }])], (v) => set({ [key]: v }));
@@ -73,9 +74,10 @@
     add('size', 'Size', q.size && label(SIZE, q.size), simple('size', SIZE));
     add('coll', 'Collection', q.coll && (coll ? coll.name : 'Collection'), collMenu);
     add('used', 'Used in', q.used && (q.used === 'any' ? 'Any project' : q.used), (b) => menu(b, [['Anywhere or not at all', '', { on: !q.used }], ['Any project', 'any', { on: q.used === 'any' }], ...(info.used.length ? ['-'] : [{ head: 'No copies found in your projects yet.' }]), ...info.used.map((u) => [u, u, { on: q.used === u }])], (v) => set({ used: v })));
-    const s = btn('pill', null, () => menu(s, SORT.filter((x) => x[0] || q.text).map(([v, l]) => [l, v, { on: (q.sort || (q.text ? '' : 'name')) === v }]), (v) => set({ sort: v })));
-    s.append(el('span', '', 'Sort: ' + label(SORT, q.sort || (q.text ? '' : 'name')).toLowerCase()), Suite.arrow()); s.dataset.p = 'sort'; host.append(s);
-    if (['source', 'folder', 'lic', 'length', 'size', 'coll', 'used'].some((k) => q[k])) host.append(btn('pill', 'Clear filters', () => set({ source: '', folder: '', lic: '', length: '', size: '', coll: '', used: '' })));
+    if (sounds || q.heard) add('heard', 'Played', q.heard && 'Played lately', (b) => menu(b, [['Played or not', '', { on: !q.heard }], ['Played lately', 'yes', { on: !!q.heard }]], (v) => set({ heard: v, sort: '' })));
+    const usual = q.heard ? 'heard' : q.text ? '' : 'name', s = btn('pill', null, () => menu(s, SORT.filter((x) => (x[0] || q.text && !q.heard) && (x[0] !== 'heard' || q.heard)).map(([v, l]) => [l, v, { on: (q.sort || usual) === v }]), (v) => set({ sort: v })));
+    s.append(el('span', '', 'Sort: ' + label(SORT, q.sort || usual).toLowerCase()), Suite.arrow()); s.dataset.p = 'sort'; host.append(s);
+    if (['source', 'folder', 'lic', 'length', 'size', 'coll', 'used', 'heard'].some((k) => q[k])) host.append(btn('pill', 'Clear filters', () => set({ source: '', folder: '', lic: '', length: '', size: '', coll: '', used: '', heard: '', ...(q.sort === 'heard' ? { sort: '' } : {}) })));
     if (had && !document.documentElement.classList.contains('bym')) { const b = host.querySelector('[data-p=' + had + ']'); if (b) b.focus({ preventScroll: true }); } // the keyboard stays where it was
   }
   async function folderMenu(b, at) {
@@ -123,7 +125,7 @@
   async function empty(count) {
     const e = $('empty'); e.hidden = !!count; e.textContent = ''; if (count) { if (q.coll) lost(); return; }
     if (!info.total) { e.textContent = info.scanned ? 'Nothing was found in your folders. Check the list of folders in Settings, then scan again.' : scanning ? 'Files show up here as the scan finds them.' : 'Nothing is listed yet. Press Scan to look through your folders. The first scan takes a while; you can stop it, and the next one carries on.'; return; }
-    e.textContent = q.coll && Object.keys(q).length === 1 ? 'Nothing in here yet. Choose files and add them.' : 'Nothing matches. ' + (Object.keys(q).some((k) => !['text', 'sort'].includes(k)) ? 'Try with fewer filters.' : 'Try fewer or shorter words.');
+    e.textContent = q.coll && Object.keys(q).length === 1 ? 'Nothing in here yet. Choose files and add them.' : q.heard && Object.keys(q).length === 1 ? 'Nothing played yet. Sounds you play show up here.' : 'Nothing matches. ' + (Object.keys(q).some((k) => !['text', 'sort'].includes(k)) ? 'Try with fewer filters.' : 'Try fewer or shorter words.');
     if (q.coll) lost();
   }
   async function lost() {
@@ -164,11 +166,12 @@
   }
   function common(node, r) {
     node.dataset.id = r.id; node.setAttribute('role', 'option');
-    node.classList.toggle('sel', cur === r.id); node.setAttribute('aria-selected', String(cur === r.id)); node.classList.toggle('on', chosen.has(r.id)); node.classList.toggle('playing', playing() && snd.id === r.id);
+    node.classList.toggle('sel', cur === r.id); node.setAttribute('aria-selected', String(cur === r.id)); node.classList.toggle('on', chosen.has(r.id)); node.classList.toggle('playing', playing() && snd.id === r.id); node.classList.toggle('heard', !!r.heard);
     const ck = btn('ck', null, (e) => { e.stopPropagation(); choose(r, e.shiftKey); }, 'Choose ' + title(r)); ck.append(icon('check')); ck.tabIndex = -1; ck.setAttribute('role', 'checkbox'); ck.setAttribute('aria-checked', String(chosen.has(r.id)));
     const st = btn('st' + (r.star ? ' on' : ''), null, (e) => { e.stopPropagation(); star([r], !r.star); }, r.star ? 'Remove star' : 'Star'); st.append(icon('star')); st.tabIndex = -1;
-    node.onclick = (e) => { $('rows').focus({ preventScroll: true }); if (e.ctrlKey || e.shiftKey) choose(r, e.shiftKey); else show(r.id); };
-    node.ondblclick = () => { if (isSound(r)) toggle(r.id); };
+    node.onclick = (e) => { $('rows').focus({ preventScroll: true }); if (e.ctrlKey || e.shiftKey) choose(r, e.shiftKey); else go(r); };
+    node.ondblclick = () => { if (isSound(r)) { if (ears.follow) start(r.id); else toggle(r.id); } }; // there the first click has started it
+    node.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (!Suite.busy()) rowMenu({ x: e.clientX, y: e.clientY }, chosen.has(r.id) ? [...chosen.values()] : [r]); };
     return [ck, st];
   }
   const where = (r) => r.dir ? r.dir.split('\\').slice(-2).join(' › ') : sourceName(r.source);
@@ -225,8 +228,32 @@
     for (const r of list) r.star = on;
     for (const r of rows) if (list.some((x) => x.id === r.id)) { r.star = on; const node = $('rows').querySelector('[data-id="' + r.id + '"]'); if (node) { const s = node.querySelector('.st'); s.classList.toggle('on', on); s.title = on ? 'Remove star' : 'Star'; s.setAttribute('aria-label', s.title); } }
     if (item && list.some((x) => x.id === item.id)) { item.star = on; const s = $('side').querySelector('.star'); if (s) { s.classList.toggle('on', on); s.title = on ? 'Remove star' : 'Star'; s.setAttribute('aria-label', s.title); } }
-    if (list.length > 1) toast(n(list.length) + ' files starred');
+    if (list.length > 1) toast(on ? n(list.length) + ' files starred' : 'Stars removed from ' + n(list.length) + ' files');
     await refresh(); if (q.coll === 'stars') load(true);
+  }
+  // what is chosen, or else the file that is selected; as the list knows it now
+  const now = (r) => rows.find((x) => x.id === r.id) || r;
+  const meant = () => { const r = rows.find((x) => x.id === cur); return chosen.size ? [...chosen.values()] : r ? [r] : []; };
+  const starAll = (list) => { list = list.map(now); return star(list, !list.every((r) => r.star)); };
+  // the right-click menu: only what the buttons can do too
+  async function rowMenu(at, list) {
+    list = list.map(now); const r = list[0], one = list.length === 1, ids = list.map((x) => x.id), many = n(list.length) + ' files', on = playing() && snd.id === r.id;
+    if (one && r.id !== cur) { const s = $('side'); if (s.scrollTop) { s.scrollTop = 0; await new Promise((ok) => setTimeout(ok, 60)); } show(r.id); } // scrolling closes a menu, so the details go up first
+    const items = one && isSound(r) ? [[on ? 'Pause' : 'Play', 'play', { icon: on ? 'pause' : 'play' }]] : [];
+    items.push([(list.every((x) => x.star) ? 'Remove star' : 'Star') + (one ? '' : ', ' + many), 'star', { icon: 'star' }], ['Add to collection', 'add', { icon: 'plus' }], '-', ['Send ' + (one ? '' : many + ' ') + 'to project', 'send', { icon: 'right' }]);
+    if (one) items.push(['Show in Explorer', 'reveal', { icon: 'folder' }]);
+    items.push([one ? 'Copy path' : 'Copy ' + n(list.length) + ' paths', 'path', { icon: 'note' }]);
+    menu(at, items, async (v) => {
+      if (v === 'play') toggle(r.id); else if (v === 'star') starAll(list); else if (v === 'send') send(ids);
+      else if (v === 'add') addMenu(at, ids, one && item && item.id === r.id ? item.colls : undefined);
+      else if (v === 'reveal') { const x = await call('reveal', r.id); if (!x || !x.ok) told(x); }
+      else { const x = await call('paths', ids); if (x && x.ok && x.paths.length) copy(x.paths.join('\n')); else told(x && x.ok ? null : x); }
+    });
+  }
+  function keyMenu() { // Shift+F10 or the menu key: at the selected row
+    const list = meant(); if (!list.length) return; const node = $('rows').querySelector('[data-id="' + (list.some((r) => r.id === cur) ? cur : list[0].id) + '"]'); if (!node) return;
+    const open = () => { const b = node.getBoundingClientRect(); rowMenu({ x: Math.round(b.left + 48), y: Math.round(b.top + Math.min(b.height, 60) - 12) }, list); }, b = node.getBoundingClientRect(), v = $('results').getBoundingClientRect();
+    if (b.top >= v.top && b.bottom <= v.bottom) open(); else { node.scrollIntoView({ block: 'nearest' }); setTimeout(open, 80); } // scrolling closes a menu, so it opens after that
   }
   function addMenu(from, ids, has) {
     const items = info.colls.filter((c) => c.id !== 'stars').map((c) => [c.name, c.id, { on: has && has.includes(c.id), n: c.here }]);
@@ -240,7 +267,25 @@
   // ---- sound: one player for everything
   const audio = new Audio(), snd = { no: 0, id: 0, want: 0, bars: [], url: '', busy: false };
   const playing = () => !!snd.id && !audio.paused;
+  let soon = 0; audio.volume = ears.volume / 100; audio.loop = ears.loop;
+  const start = (id) => { if (!(snd.id === id && playing())) toggle(id); };
+  function go(r) { // picked by a key or a click; "Play on select" waits a moment, so running down the list doesn't stutter
+    show(r.id); if (ears.follow && isSound(r)) soon = setTimeout(() => { if (cur === r.id && !Suite.busy()) start(r.id); }, 120);
+  }
+  function volume(v) {
+    ears.volume = Math.max(0, Math.min(100, Math.round(v))); audio.volume = ears.volume / 100; volumeShown();
+    const mine = unsaved = () => { clearTimeout(t); if (unsaved === mine) unsaved = null; call('listen', { volume: ears.volume }); }, t = setTimeout(() => { if (unsaved === mine) mine(); }, 300);
+  }
+  function volumeShown() {
+    const s = $('side').querySelector('.vol input'); if (!s) return; s.value = ears.volume; s.style.setProperty('--p', ears.volume + '%'); s.title = 'Volume ' + ears.volume + '% (Ctrl+Up, Ctrl+Down)';
+    const i = s.previousSibling, w = ears.volume ? 'sound' : 'mute'; if (i.dataset.is !== w) { const x = icon(w); x.dataset.is = w; i.replaceWith(x); }
+  }
+  function again(on) {
+    ears.loop = audio.loop = on; call('listen', { loop: on }); const b = $('side').querySelector('.again');
+    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } else toast(on ? 'Sounds play again and again' : 'Sounds play once');
+  }
   async function toggle(id) {
+    clearTimeout(soon);
     if (cur !== id) show(id, false, true);
     if (snd.id === id && snd.url) { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); return; }
     if (snd.busy && snd.want === id) return; // it is on its way
@@ -251,7 +296,8 @@
     const [head, body] = r.src.split(','), bin = atob(body), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
     snd.url = URL.createObjectURL(new Blob([b], { type: head.slice(5).split(';')[0] })); snd.id = id; snd.bars = r.bars; snd.cut = r.cut; snd.note = r.note || '';
     audio.src = snd.url; try { await audio.play(); } catch (e) { if (snd.id === id && e.name !== 'AbortError') toast('This sound could not be played.', 'error'); }
-    wave();
+    wave(); if (snd.id !== id || !playing()) return;
+    call('heard', id); const h = rows.find((x) => x.id === id), node = $('rows').querySelector('[data-id="' + id + '"]'); if (h) h.heard = 1; if (node) node.classList.add('heard');
   }
   function halt(next) { const was = snd.want; snd.no++; audio.pause(); snd.want = 0; snd.busy = false; if (snd.url) { URL.revokeObjectURL(snd.url); audio.removeAttribute('src'); } snd.url = ''; snd.id = 0; snd.bars = []; mark(); if (was && !next) call('quiet'); }
   function mark() {
@@ -282,6 +328,7 @@
   // ---- details
   let showNo = 0;
   async function show(id, same, plays) {
+    if (!same) clearTimeout(soon);
     if (!same && id !== cur && snd.want !== id && !plays) halt();
     cur = id; const me = ++showNo;
     for (const node of $('rows').children) { const on = +node.dataset.id === id; node.classList.toggle('sel', on); node.setAttribute('aria-selected', String(on)); }
@@ -315,7 +362,7 @@
     if (d.formats.length > 1) { h('Formats'); const t = el('div', 'tags'); for (const f of d.formats) { const b = btn('badge' + (f.id === d.id ? ' on' : ''), f.ext.slice(1).toUpperCase() + ' · ' + size(f.size), () => show(f.id)); b.title = f.dir; t.append(b); } box.append(t); }
     if (d.tags.length) { h('Tags'); const t = el('div', 'tags'); for (const x of d.tags.slice(0, 24)) t.append(btn('badge', x, () => { const v = 'tag:' + (/\s/.test(x) ? '"' + x + '"' : x); $('q').value = v; set({ text: v }); })); box.append(t); }
     h('Details'); const f = el('dl', 'facts'), fact = (a, b) => { if (b) f.append(el('dt', '', a), el('dd', '', b)); }; fact('File', d.name); fact('Source', sourceName(d.source)); fact('Sound', d.audio); fact('Changed', when(d.mtime)); box.append(f);
-    if (isSound(d)) wave();
+    if (isSound(d)) { volumeShown(); wave(); }
   }
   function player(d) {
     const b = el('div', 'wavebox'), c = el('canvas', 'wave'), p = el('div', 'play'), pl = btn('big-play', null, () => toggle(d.id), 'Play'); pl.append(icon('play', true));
@@ -323,7 +370,10 @@
     const to = (e) => { if (snd.id !== d.id) { toggle(d.id); return; } if (isFinite(audio.duration)) { audio.currentTime = Math.max(0, Math.min(1, e.offsetX / c.clientWidth)) * audio.duration; wave(); } };
     c.onpointerdown = (e) => { to(e); if (snd.id === d.id) { c.setPointerCapture(e.pointerId); c.onpointermove = to; } }; c.onpointerup = () => { c.onpointermove = null; };
     c.onkeydown = (e) => { const s = { ArrowRight: 0.05, ArrowLeft: -0.05 }[e.key]; if (s && snd.id === d.id && isFinite(audio.duration)) { e.preventDefault(); e.stopPropagation(); audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + s * audio.duration)); wave(); } };
-    p.append(pl, el('span', 'time'), el('small')); b.append(c, p); return b;
+    p.append(pl, el('span', 'time'), el('small'));
+    const v = el('div', 'vol'), s = el('input'), lo = btn('iconbtn again' + (ears.loop ? ' on' : ''), null, (e) => { again(!ears.loop); if (e.detail) $('rows').focus({ preventScroll: true }); }, 'Play again and again (Ctrl+Shift+L)'); // after a mouse the keys belong to the list again
+    s.type = 'range'; s.min = 0; s.max = 100; s.step = 5; s.setAttribute('aria-label', 'Volume'); s.oninput = () => volume(+s.value); s.onpointerup = () => $('rows').focus({ preventScroll: true });
+    lo.append(icon('refresh')); lo.setAttribute('aria-pressed', String(ears.loop)); const vi = icon('sound'); vi.dataset.is = 'sound'; v.append(vi, s, lo); b.append(c, p, v); return b;
   }
   function stage(d) {
     const out = [], st = btn('stage', null, null), sign = icon(d.type === 'model' ? 'model' : 'file'); out.push(st); st.append(sign);
@@ -418,16 +468,21 @@
     if (e.isComposing || e.defaultPrevented || Suite.busy()) return; const at = document.activeElement, inQ = at === inp, onBtn = at && /^(BUTTON|INPUT)$/.test(at.tagName), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
     if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); inp.focus(); inp.select(); return; }
     if (ctrl && e.key.toLowerCase() === 'a' && !inQ) { e.preventDefault(); for (const r of rows) { if (chosen.size >= 500) { toast('500 files at a time is the limit.', 'warn'); break; } chosen.set(r.id, r); } many(); return; }
+    const field = inQ || at && at.tagName === 'INPUT' && at.type !== 'range';
+    if (ctrl && e.key.toLowerCase() === 'd' && !field) { e.preventDefault(); const l = meant(); if (l.length && !e.repeat) starAll(l); return; }
+    if (ctrl && /^Arrow(Up|Down)$/.test(e.key) && !field) { e.preventDefault(); if ($('side').querySelector('.vol')) volume(ears.volume + (e.key === 'ArrowUp' ? 5 : -5)); return; }
+    if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && !field) { e.preventDefault(); if (!e.repeat) again(!ears.loop); return; }
+    if ((e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey && !e.ctrlKey && !e.altKey) && !onBtn) { e.preventDefault(); if (!e.repeat) keyMenu(); return; }
     if (e.key === 'Escape') { // what is not used here leaves full screen
       if (inp.value && (inQ || !chosen.size)) { inp.value = ''; set({ text: '' }); } else if (inQ) inp.blur(); else if (chosen.size) { chosen.clear(); many(); } else return;
       e.preventDefault(); return;
     }
     if (/^Arrow(Up|Down|Left|Right)$/.test(e.key) && !e.ctrlKey && !e.altKey && !(inQ && /Left|Right/.test(e.key)) && !(onBtn && !inQ && at.closest('.side,.pills'))) {
       if (!rows.length) return; const kids = $('rows').children, cols = nowView() === 'grid' ? [...kids].findIndex((k, i) => i && k.offsetTop !== kids[0].offsetTop) : 1, w = cols < 1 ? kids.length : cols; const step = { ArrowLeft: nowView() === 'grid' ? -1 : 0, ArrowRight: nowView() === 'grid' ? 1 : 0, ArrowUp: -w, ArrowDown: w }[e.key]; if (!step) return;
-      e.preventDefault(); const i = rows.findIndex((r) => r.id === cur), t = i < 0 ? 0 : i + step; if (t < 0) return; if (t >= rows.length - 5) next(); if (!rows[t]) return; show(rows[t].id); visible(rows[t].id); $('rows').focus({ preventScroll: true }); return;
+      e.preventDefault(); const i = rows.findIndex((r) => r.id === cur), t = i < 0 ? 0 : i + step; if (t < 0) return; if (t >= rows.length - 5) next(); if (!rows[t]) return; go(rows[t]); visible(rows[t].id); $('rows').focus({ preventScroll: true }); return;
     }
     if (e.key === ' ' && !onBtn && item) { e.preventDefault(); if (isSound(item) && !e.repeat) toggle(item.id); return; }
-    if (e.key === 'Enter' && inQ && rows.length) { show(rows[0].id); $('rows').focus({ preventScroll: true }); return; }
+    if (e.key === 'Enter' && inQ && rows.length) { go(rows[0]); $('rows').focus({ preventScroll: true }); return; }
     if (!onBtn && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ') inp.focus();
   });
 
@@ -436,18 +491,26 @@
     Suite.row('Folders to look through', btn('btn', 'Edit', async () => { const r = await call('settings_open'); if (!r || !r.ok) told(r); }), 'Opens the list (settings.json) in Notepad. Foley reads it again when you come back.'),
     Suite.row('Last scan', el('span', 'count', info.scanned ? when(info.scanned) : 'Never')),
   ]);
+  const listening = () => Suite.card('Listening', [
+    Suite.row('Play on select', Suite.toggle(ears.follow, (on) => { ears.follow = on; call('listen', { follow: on }); }, 'Play on select'), 'A sound plays as soon as you pick it with a click, the arrow keys or Enter.'),
+    Suite.row('Played lately', btn('btn', 'Clear', async () => {
+      if (!await Suite.confirm({ title: 'Clear what was played', text: 'Foley forgets which sounds you played. Files, stars and collections stay as they are.', ok: 'Clear' }) || !told(await call('heard_clear'), 'Cleared')) return;
+      for (const r of rows) r.heard = 0; for (const x of $('rows').querySelectorAll('.heard')) x.classList.remove('heard'); if (q.heard) load();
+    }), 'Sounds you played today look a little quieter in the list, and the filter "Played" finds them.'),
+  ]);
   const keys = () => {
     const l = el('dl', 'kbds');
-    for (const [k, what] of [['Ctrl K', 'Search. Typing anywhere does the same.'], ['Space', 'Play or pause'], ['Arrow keys', 'Next or previous file'], ['Ctrl A', 'Choose all that are listed'], ['Esc', 'Clear the search or what is chosen'], ['F11', 'Full screen']]) { const t = el('dt'); t.append(el('kbd', '', k)); l.append(t, el('dd', '', what)); }
+    for (const [k, what] of [['Ctrl K', 'Search. Typing anywhere does the same.'], ['door -creak', 'Leave a word out of the search'], ['Space', 'Play or pause'], ['Arrow keys', 'Next or previous file'], ['Ctrl Up, Ctrl Down', 'Louder, quieter'], ['Ctrl Shift L', 'Play again and again'], ['Ctrl D', 'Star, or take the star away'], ['Shift F10', 'Menu of the file. A right click does the same.'], ['Ctrl A', 'Choose all that are listed'], ['Esc', 'Clear the search or what is chosen'], ['F11', 'Full screen']]) { const t = el('dt'); t.append(el('kbd', '', k)); l.append(t, el('dd', '', what)); }
     return Suite.card('Keys', l);
   };
   addEventListener('focus', async () => { const was = info.error; await refresh(); if (was !== info.error) pills(); });
   let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(wave, 120); });
   new MutationObserver(wave).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); // the theme: the waveform is drawn in its colours
+  $('rows').addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !Suite.busy()) keyMenu(); }); // the menu key, where the page got no key press for it
   document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', (e) => e.preventDefault());
 
   document.title = info.name || '';
-  Suite.init({ cards: [folders, keys], onSettings: (on) => { if (!on) wave(); } });
+  Suite.init({ cards: [folders, listening, keys], onSettings: (on) => { if (!on) wave(); } });
   head(); pills(); side(); drawn = true;
   Suite.ready(() => { load(); watch(); });
 })();

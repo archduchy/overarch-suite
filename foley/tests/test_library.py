@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -36,6 +37,46 @@ class LibraryTest(unittest.TestCase):
                            "tag:wood": ["creak_01.wav"], '"heavy slam"': ["SlamHeavy02.wav"], '"slam heavy"': ["SlamHeavy02.wav"], "smoke": ["flipbook.png"], "zzz": [], "*": [], '"': [], "a OR b": [],
                            "tag:": [], "') --": []}.items():
             self.assertEqual(self.names(text=text), want, text)
+
+    def test_leave_words_out(self):
+        both, creak, slam = ["SlamHeavy02.wav", "creak_01.wav"], ["creak_01.wav"], ["SlamHeavy02.wav"]
+        for text, want in {"door": both, "door -creak": slam, "-creak door": slam, "door -creaking": slam, "door -creaks": slam, 'door -"heavy slam"': creak, 'door -"slam heavy"': creak, "door -tag:wood": slam,
+                           "door -tag:heavy": both, "door -creak -slam": [], "door -": both, "door - creak": creak, "door --creak": slam, "door-creak": creak, "door -cre": both, 'door -"': both, "door -tag:": both,
+                           "door -bob": creak, "-": [], "- -": [], '-""': []}.items():
+            self.assertEqual(self.names(text=text), want, text)
+        everything = self.names()
+        self.assertEqual(self.names(text="-creak"), [n for n in everything if n != "creak_01.wav"])  # only a word to leave out: all the rest
+        self.assertEqual(self.names(text="-door -tag:love"), [n for n in everything if n not in both + ["heart.png"]])
+        self.assertEqual(self.names(text="-creak", type="sound"), ["SlamHeavy02.wav", "loose.wav"])
+        self.assertEqual(self.lib.find({"text": "door -creak"})["counts"], {"sound": 1})
+        self.assertEqual(store.match("sci-fi")[1], "")  # a minus inside a word is no sign
+        self.assertEqual(self.names(text="creak_01-door"), creak)
+        self.assertNotIn("carpet", store.forms("car"))
+        self.assertTrue({"slamming", "slams"} <= set(store.forms("slam")) and "scraping" in store.forms("scrape"))
+
+    def test_played(self):
+        find = lambda **q: self.lib.find(q)["rows"]
+        ids = {r["name"]: r["id"] for r in find()}
+        self.assertEqual((self.names(heard="yes"), [r for r in find() if r["heard"]]), ([], []))
+        for name in ("creak_01.wav", "theme.wav", "loose.wav", "creak_01.wav"):
+            self.lib.played(ids[name])
+            time.sleep(0.005)
+        self.assertEqual([r["name"] for r in find(heard="yes")], ["creak_01.wav", "loose.wav", "theme.wav"])  # the last one first, each once
+        self.assertEqual([r["name"] for r in find(heard="yes", sort="short")], ["loose.wav", "creak_01.wav", "theme.wav"])
+        self.assertEqual([r["name"] for r in find(heard="yes", text="door")], ["creak_01.wav"])
+        self.assertEqual(sorted(r["name"] for r in find() if r["heard"]), ["creak_01.wav", "loose.wav", "theme.wav"])
+        with self.lib.db:
+            self.lib.db.execute("UPDATE mine.heard SET at=at-86400000 WHERE path LIKE '%theme.wav'")
+        self.assertEqual(({r["name"] for r in find() if r["heard"]}, len(find(heard="yes"))), ({"creak_01.wav", "loose.wav"}, 3))  # yesterday: found, but not quieter
+        with unittest.mock.patch.object(store, "HEARD", 2):
+            self.lib.played(ids["loose.wav"])
+        self.assertEqual([r["name"] for r in find(heard="yes")], ["loose.wav", "creak_01.wav"])  # the oldest go
+        self.lib.played(10 ** 9)  # a file that is gone
+        self.lib.star([ids["loose.wav"]], True)
+        self.lib.played_clear()
+        self.assertEqual((find(heard="yes"), self.names(coll="stars")), ([], ["loose.wav"]))
+        self.lib.star([ids["loose.wav"]], False)
+        self.assertEqual(self.lib.paths([ids["loose.wav"], 10 ** 9]), {"ok": True, "paths": [str(self.b.sounds / "loose.wav")]})
 
     def test_filters(self):
         self.assertEqual(self.names(type="model"), ["barrel.glb", "rock.glb", "tree.glb"])  # one of each, not three formats
@@ -72,6 +113,21 @@ class LibraryTest(unittest.TestCase):
 
 
 class DamageTest(unittest.TestCase):
+    def test_stars_from_an_older_version(self):
+        """mine.db as 1.2.1 wrote it, without the list of played sounds: it gets one, and the stars stay."""
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.scan()
+        lib = b.lib()
+        lib.star([1], True)
+        with lib.db:
+            lib.db.execute("DROP TABLE mine.heard")
+        lib.close()
+        lib = b.lib()
+        self.addCleanup(lib.close)
+        lib.played(1)
+        self.assertEqual((lib.collections()[0]["n"], len(lib.find({"heard": "yes"})["rows"])), (1, 1))
+
     def test_damaged_index_starts_new_and_stars_stay(self):
         b = Bench()
         self.addCleanup(b.clean)
@@ -185,6 +241,31 @@ class KeptTest(unittest.TestCase):
             b.keep_picked(str(i))
         self.assertEqual(self.now()["picked"], [str(i) for i in range(5, 25)])
 
+    def test_listening(self):
+        """Volume, again and again, play on select: nothing saved yet, values that make no sense, kept, read again."""
+        usual = {"volume": 100, "loop": False, "follow": False}
+        a = self.app()
+        self.assertEqual(a.listening(), usual)
+        self.p.write_text(json.dumps({"theme": "light", "listen": {"volume": 400, "loop": "yes", "follow": True, "old": 1}}))
+        a = self.app()
+        self.assertEqual(a.listening(), {**usual, "follow": True})
+        a.keep_listening({"volume": 35})
+        self.assertEqual(self.now(), {"theme": "light", "listen": {"volume": 35, "loop": False, "follow": True}})
+        self.assertEqual(self.app().listening(), {"volume": 35, "loop": False, "follow": True})
+        self.p.write_text(json.dumps({"listen": [1]}))
+        self.assertEqual(self.app().listening(), usual)
+
+    def test_listening_while_the_file_is_held(self):
+        was = {"listen": {"volume": 20, "loop": True, "follow": False}}
+        self.p.write_text(json.dumps(was))
+        with held(self.p):
+            a = self.app()
+            a.keep_listening({"follow": True})
+            self.assertEqual(a.listening()["follow"], True)
+        self.assertEqual(self.now(), was)
+        a.keep_listening({"follow": True})
+        self.assertEqual(self.now(), {"listen": {"volume": 20, "loop": True, "follow": True}})
+
     def test_held_at_the_start_and_while_saving(self):
         was = {"picked": ["old"], "last": {"project": "p", "sub": ""}, "theme": "light"}
         self.p.write_text(json.dumps(was))
@@ -243,11 +324,14 @@ class FolderWindowTest(unittest.TestCase):
 
 class CheckTest(unittest.TestCase):
     def test_only_the_list(self):
-        for name, args in [("find", [{}]), ("find", [{"text": "a", "offset": 100}]), ("item", [5]), ("thumbs", [[1, 2]]), ("star", [[1], True]), ("plan", [[1], "D:\\x", "a/b"]), ("scan_start", [])]:
+        for name, args in [("find", [{}]), ("find", [{"text": "a", "offset": 100}]), ("item", [5]), ("thumbs", [[1, 2]]), ("star", [[1], True]), ("plan", [[1], "D:\\x", "a/b"]), ("scan_start", []),
+                           ("find", [{"heard": "yes", "sort": "heard"}]), ("listen", [{"volume": 0}]), ("listen", [{"volume": 100, "loop": True, "follow": False}]), ("heard", [5]), ("heard_clear", []), ("paths", [[1, 2]])]:
             self.assertTrue(check.allowed(name, args), (name, args))
         for name, args in [("find", [{"text": "a", "x": 1}]), ("find", [{"sort": "name; DROP"}]), ("find", [{"offset": -1}]), ("find", [{"type": ["a"]}]), ("find", [[]]), ("find", []), ("find", [{"coll": "1 OR 1"}]),
                            ("find", [{"offset": ""}]), ("find", [{"text": "a\0b"}]), ("item", ["5"]), ("item", [True]), ("item", [0]), ("thumbs", [list(range(1, 40))]), ("star", [[1], 1]), ("_hub", []), ("__class__", []),
-                           ("send", ["../x"]), ("plan", [[], "a", "b"]), ("plan", [list(range(1, 600)), "a", "b"]), ("theme", ["dark"]), ("win_theme", ["dark"]), ("win_close", []), ("scan_start", [1]), ("info.__class__", []), (["find"], [])]:
+                           ("send", ["../x"]), ("plan", [[], "a", "b"]), ("plan", [list(range(1, 600)), "a", "b"]), ("theme", ["dark"]), ("win_theme", ["dark"]), ("win_close", []), ("scan_start", [1]), ("info.__class__", []), (["find"], []),
+                           ("find", [{"heard": "no"}]), ("listen", [{}]), ("listen", [{"volume": 101}]), ("listen", [{"volume": -1}]), ("listen", [{"volume": 5.5}]), ("listen", [{"volume": True}]), ("listen", [{"loop": 1}]),
+                           ("listen", [{"x": 1}]), ("listen", [[]]), ("heard", ["5"]), ("heard", []), ("heard_clear", [1]), ("paths", [[]]), ("paths", [["C:\\"]])]:
             self.assertFalse(check.allowed(name, args), (name, args))
 
     def test_every_action_exists(self):
@@ -273,8 +357,8 @@ class CheckTest(unittest.TestCase):
         'Details left out.'
         from app.window import SAVES, App
         app = App.__new__(App)
-        self.assertEqual(SAVES, {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send"})
-        self.assertTrue(SAVES <= set(check.RULES) and all(app.in_order(n, []) for n in SAVES))
+        self.assertEqual(SAVES, {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear"})
+        self.assertTrue(SAVES <= set(check.RULES) | check.NONE and all(app.in_order(n, []) for n in SAVES))
         self.assertFalse(any(app.in_order(n, []) for n in (set(check.RULES) | check.NONE) - SAVES))
 
     def test_no_edge_anywhere(self):
@@ -304,7 +388,9 @@ class SecondStartTest(unittest.TestCase):
     """Closed and opened again at once: the program that is just ending still holds the lock."""
 
     def test_waits_for_the_one_that_is_ending(self):
-        from app.window import App
+        from app import shellwin
+        from app.window import REOPEN, App
+        self.assertGreater(REOPEN, shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT)  # the longest an ending copy may take
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p
         k.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -312,11 +398,40 @@ class SecondStartTest(unittest.TestCase):
         a.app_id, a.hidden, a.mutex, a.log = f"Foley.Test.Ending{os.getpid()}", True, None, said.append
         held = k.CreateMutexW(None, False, "Local\\" + a.app_id)  # made-up name, never the real app's
         self.assertTrue(held)
-        other = threading.Timer(12, k.CloseHandle, [held])
+        other = threading.Timer(28, k.CloseHandle, [held])
         other.start()
         self.addCleanup(other.join)
         self.assertTrue(a.first(), said)
         k.CloseHandle(a.mutex)
+
+
+class ScanEndTest(unittest.TestCase):
+    """With the window a scan ends too: by itself, or by force when it does not listen; and then it is really gone."""
+
+    def test_one_that_does_not_listen_is_gone_afterwards(self):
+        from app.window import Scanner
+        s, said, t = Scanner(None), [], []
+        s.app = type("App", (), {"log": staticmethod(said.append)})
+
+        class Deaf:  # takes three seconds to be cleared away after it was stopped by force
+            stdin = type("In", (), {"write": staticmethod(lambda b: t.append(b)), "flush": staticmethod(lambda: None)})
+            dead = None
+
+            def poll(self):
+                return 1 if self.dead and time.monotonic() > self.dead else None
+
+            def kill(self):
+                self.dead = time.monotonic() + 3
+
+            def wait(self, limit):
+                end = time.monotonic() + min(limit, 8 if self.dead else 0.1)
+                while self.poll() is None:
+                    if time.monotonic() > end:
+                        raise subprocess.TimeoutExpired("scan", limit)
+                    time.sleep(0.02)
+        s.proc = Deaf()
+        s.end()
+        self.assertEqual((t, s.proc.poll(), said), ([b"stop\n"], 1, []))
 
 
 if __name__ == "__main__":
