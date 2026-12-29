@@ -90,6 +90,8 @@ class App(suitewin.Window):
     app_id: the taskbar button it belongs to. beta: its own choices and profile, and it leaves the remembered place alone. theme: wins over the setting (PIXELHUB_THEME).
     hidden: for the tests, not to be seen, never active, no taskbar button."""
 
+    parts = {"text": True}  # the kit's right-click menu in text; the page draws it itself (pixelreview.py)
+
     def __init__(self, data: Path, log, *, name="Easel", app_id=APP_ID, old: Path | None = None, beta=False, hidden=False, theme: str | None = None):
         self.data, self._log, self.title, self.beta, self.hidden = Path(data), log, name, beta, hidden
         self.app_id = app_id + (f".Test{os.getpid()}" if hidden else "")

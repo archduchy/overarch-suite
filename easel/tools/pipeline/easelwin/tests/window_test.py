@@ -127,6 +127,11 @@ def main():
     check("a size that is corrected a moment later is waited for", window.settled(lambda: next(sizes), (0, 0, 9, 9), 5) is True and next(sizes, None) is None)
     t = time.monotonic()
     check("one that stays is not waited for long", window.settled(lambda: (0, 0, 9, 7), (0, 0, 9, 9)) is False and time.monotonic() - t < 1)
+    kit, own = HERE.parents[4] / "kit", HERE.parent  # only where the kit lies beside; the copies must not drift from it
+    kit = next((p / n for p in HERE.parents for n in ("kit", "claude app/kit") if (p / n / "shell/suiteparts.py").is_file()), None)
+    if kit:
+        apart = [n for n in ("shell/suitewin.py", "shell/shellwin.py", "shell/suiteparts.py", "winmotion.py") if (kit / n).read_bytes() != (own / Path(n).name).read_bytes()]
+        check("the shared files are the kit's", not apart, apart)
     nasty = '</script><script>window.hacked=1</script>'
 
     def one(app):
@@ -141,6 +146,12 @@ def main():
         check("other names are refused", js("pywebview.api.page_keep({secret:'1'}).then(()=>1,()=>2)") == 2 and js("pywebview.api.win_theme('dark').then(()=>1,()=>2)") == 2 and app.refused == n + 2)
         s = js("pywebview.api.win_state()")
         check("the page learns it has a window", s.get("chrome") is True and s.get("canFull") is True, s)
+        # the text menu's messages; a hidden window has a stand-in for the clipboard
+        js("document.body.innerHTML='<textarea id=t>one two</textarea>';t.focus();t.setSelectionRange(0,3);1")
+        n = app.refused
+        check("copy, then paste at the end", js("(async()=>{const e=pywebview.api.win_edit;await e('copy');t.setSelectionRange(7,7);await e('paste');return t.value})()") == "one twoone", js("t.value"))
+        check("cut takes out what is marked", js("(async()=>{t.setSelectionRange(3,7);await pywebview.api.win_edit('cut');return t.value})()") == "oneone", js("t.value"))
+        check("nothing else goes that way", js("pywebview.api.win_edit('reload').then(()=>1,()=>2)") == 2 and app.refused == n + 1)
         was, aims, moved = rect(app.hwnd), [], window.suitewin.Window._size_moved
         # what the kit reads as the morph's target (this page is too empty for a morph of its own: morphtest.py has the real one)
         window.suitewin.Window._size_moved = lambda w, seq: (aims.append(window.winmotion.client_rect(w.hwnd)), moved(w, seq))[1]

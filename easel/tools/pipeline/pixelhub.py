@@ -1422,6 +1422,7 @@ body.chrome #proj{display:none}@media (max-width:1000px){.tleft .pill{display:no
 .oamenu button::before{content:"";width:14px;height:14px;flex:none;background:var(--blue);-webkit-mask:var(--ic-check) center/12px no-repeat;mask:var(--ic-check) center/12px no-repeat;opacity:0}.oamenu button.on::before{opacity:1}
 .oamenu button>span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}.oamenu .n{color:var(--mute);font-variant-numeric:tabular-nums;margin-left:10px}
 .oamenu button:not(#_):focus-visible{outline:0}.oamenu button.on{background:color-mix(in srgb,var(--blue) 22%,transparent)}.oamenu button.act{background:var(--menuact)}.oamenu button.on.act{background:color-mix(in srgb,var(--blue) 34%,transparent)}:root.light .oamenu button.on.act{background:var(--menuact)}
+.oamenu button:disabled,.oamenu button:disabled .n{color:var(--mute);opacity:.6}
 .oamenu.oa-glide button.act:not(.on){background:none}
 .oamenu .oa-ddglide{position:absolute;z-index:0;left:0;top:0;width:0;height:0;border-radius:8px;pointer-events:none;background:var(--menuact);transition:transform .44s cubic-bezier(.35,0,.15,1)}
 .oamenu hr{border:0;border-top:1px solid var(--line);margin:4px 8px;width:auto}
@@ -2039,7 +2040,7 @@ thm.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b|
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.dataset.v)setView(b.dataset.v)});
 /* a menu's keys: the arrows, Home, End and Page Up and Down move, a letter goes to the next line that starts with what was typed,
    Escape and Tab close it and give the focus back to its button. The line in use follows the mouse too; its fill glides there */
-function menuKeys(m,btn,close){const its=()=>[...m.querySelectorAll('button')],name=b=>(b.firstElementChild||b).textContent.trim().toLowerCase();let buf='',at=0,gl=null;
+function menuKeys(m,btn,close){const its=()=>[...m.querySelectorAll('button:not(:disabled)')],name=b=>(b.firstElementChild||b).textContent.trim().toLowerCase();let buf='',at=0,gl=null;
  const act=b=>{m.querySelectorAll('button.act').forEach(x=>x.classList.remove('act'));b.classList.add('act');const fresh=!gl;
   if(fresh){gl=h('b',{class:'oa-ddglide','aria-hidden':'true'});gl.style.transition='none';m.prepend(gl);m.classList.add('oa-glide')}
   gl.style.width=b.offsetWidth+'px';gl.style.height=b.offsetHeight+'px';gl.style.transform=`translate(${b.offsetLeft}px,${b.offsetTop}px)`;if(fresh){void gl.offsetWidth;gl.style.transition=''}};
