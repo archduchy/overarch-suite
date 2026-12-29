@@ -2,7 +2,7 @@
 const mediaUrl = (name, v) => `media://${INFO.host}/${encodeURIComponent(name)}?v=${encodeURIComponent(v)}`;
 
 function player(v) {
-  const box = h('div.player');
+  const box = h('div.player', { 'data-vid': v.id });
   if (!v.file) {
     if (v.cover) box.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' }));
     else box.append(h('div.none', null, 'There is no finished video file yet.'));
@@ -14,6 +14,7 @@ function player(v) {
   const t = (s) => (isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '–');
   const go = h('button.iconbtn', { 'aria-label': 'Play' }, icon('play', true)), mute = h('button.iconbtn', { 'aria-label': 'Turn the sound on', title: 'Turn the sound on' }, icon('mute'));
   const seek = h('input', { type: 'range', min: 0, max: 1, step: 'any', value: 0, 'aria-label': 'Position' }), time = h('span.time', null, '0:00');
+  const rate = h('span.time.rate', { 'aria-live': 'polite', title: 'Speed: < slower, > faster', hidden: true });
   const show = () => { const p = el.duration ? el.currentTime / el.duration : 0; if (el.duration) seek.max = el.duration; if (!seek.matches(':active')) seek.value = el.currentTime; seek.style.setProperty('--p', (el.duration ? seek.value / el.duration : p) * 100 + '%'); seek.setAttribute('aria-valuetext', t(el.currentTime) + ' of ' + t(el.duration)); time.textContent = t(el.currentTime) + ' / ' + t(el.duration); };
   const flip = () => { if (el.paused) el.play().catch(() => {}); else el.pause(); };
   go.onclick = flip; el.onclick = flip;
@@ -21,15 +22,42 @@ function player(v) {
   el.onvolumechange = () => { const x = el.muted ? 'Turn the sound on' : 'Turn the sound off'; mute.replaceChildren(icon(el.muted ? 'mute' : 'sound')); mute.title = x; mute.setAttribute('aria-label', x); };
   el.onplay = el.onpause = () => { go.replaceChildren(icon(el.paused ? 'play' : 'pause', true)); go.setAttribute('aria-label', el.paused ? 'Play' : 'Pause'); };
   el.ontimeupdate = el.onloadedmetadata = show;
+  el.onratechange = () => { rate.hidden = el.playbackRate === 1; rate.textContent = el.playbackRate + '\u00d7'; };
   el.onended = () => { S.watched[v.id + v.export_stamp] = true; };
   seek.oninput = () => { if (el.duration) el.currentTime = +seek.value; show(); };
   seek.onkeydown = (e) => { const s = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }[e.key]; if (s && el.duration) { e.preventDefault(); e.stopPropagation(); el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + s)); show(); } };
   el.onerror = () => { box.replaceChildren(h('div.none', null, 'This video can\u2019t be played here. "Show the file" opens its folder.')); };
   box.append(el);
-  return h('div', null, box, h('div.pbar', null, go, seek, time, mute),
-    h('div.acts', null, h('button.btn.small', { onclick: async () => { const r = await call('show_file', v.id); if (!r || !r.ok) Suite.toast('The file isn\u2019t there.', { kind: 'error' }); } }, 'Show the file'),
+  return h('div', null, box, h('div.pbar', null, go, seek, time, rate, mute),
+    h('div.acts', null, h('button.btn.small', { onclick: () => showFile(v) }, 'Show the file'),
       v.cover ? h('button.btn.small', { onclick: (e) => { const on = box.querySelector('img'); if (on) { on.remove(); e.target.textContent = 'Show the cover'; } else { el.pause(); box.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' })); e.target.textContent = 'Show the video'; } } }, 'Show the cover') : null));
 }
+
+async function showFile(v) { const r = await call('show_file', v.id); if (!r || !r.ok) Suite.toast('The file isn\u2019t there.', { kind: 'error' }); }
+// The watching keys, for the player in Drafts and in the video's sheet; a held key counts once. True: the key was one of them
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], PICTURE = 30; // pictures a second: the stored files don't say
+function watchKey(v, e) {
+  const k = e.key.toLowerCase();
+  if (!v || !/^([m0,.<>]|arrow(left|right))$/.test(k)) return false;
+  if (e.repeat) return true;
+  if (k === 'm') { if (e.isTrusted || INFO.test) v.muted = !v.muted; return true; } // sound: only from a real press
+  if (k === '<' || k === '>') { v.playbackRate = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(v.playbackRate) + (k === '<' ? -1 : 1)))]; return true; }
+  if (!v.duration) return true; // not loaded yet: there is nowhere to go
+  const go = (t) => { v.currentTime = Math.max(0, Math.min(v.duration, t)); };
+  if (k === '0') go(0); else if (k[0] === 'a') go(v.currentTime + (k === 'arrowleft' ? -5 : 5));
+  else { v.pause(); const last = Math.ceil(v.duration * PICTURE - 0.01) - 1, n = Math.min(last, Math.floor(v.currentTime * PICTURE + 0.001)) + (k === ',' ? -1 : 1); go(n < 0 ? 0 : (Math.min(last, n) + 0.5) / PICTURE); } // the middle of a picture, so that rounding never shows its neighbour
+  return true;
+}
+// Right-click (or Shift F10) on anything that stands for a video. It leads somewhere or copies; it never decides anything
+document.addEventListener('contextmenu', (e) => {
+  const n = e.target.closest && e.target.closest('#view [data-vid]'), v = n && S.d && video(n.dataset.vid);
+  if (!v || Suite.busy()) return;
+  e.preventDefault(); previewOff(); tipOff();
+  const r = n.getBoundingClientRect(), text = v.captions && v.captions.tiktok && v.captions.tiktok.caption;
+  Suite.menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : { x: r.left + 12, y: Math.max(8, Math.min(innerHeight - 8, r.bottom, r.top + 32)) }, [
+    { text: 'Open', run: () => sheet(v.id) }, { text: 'Show the file', disabled: !v.file, run: () => showFile(v) },
+    { text: 'Copy the TikTok caption', disabled: !text, run: () => { if (!copyPlain(text)) Suite.toast('Copying did not work here. Open the video and copy it there.', { kind: 'warn' }); } }], { label: v.title });
+});
 
 const MARK = { pass: ['check', 'k-ok', 'Passed'], not_applicable: ['minus', 'k-na', 'Not needed'], fail: ['x', 'k-bad', 'Failed'], unverified: ['help', 'k-warn', 'Open'] };
 function checks(v) {
@@ -44,8 +72,9 @@ function checks(v) {
 function captions(v) {
   if (!v.captions) return h('p.empty', null, 'No complete caption is stored' + (v.captions_problem ? ': ' + v.captions_problem : '.'));
   const c = v.captions;
-  return h('div', null, h('div.cap.copyable', null, h('b', null, 'TikTok'), c.tiktok && c.tiktok.caption), more('YouTube and Instagram',
-    h('div.cap.copyable', null, h('b', null, 'YouTube title'), c.youtube && c.youtube.title), h('div.cap.copyable', null, h('b', null, 'YouTube description'), c.youtube && c.youtube.description), h('div.cap.copyable', null, h('b', null, 'Instagram'), c.instagram && c.instagram.caption)));
+  const cap = (name, text) => { const t = h('span', null, text); return h('div.cap.copyable', null, h('div.caphd', null, h('b', null, name), text ? copyButton(t, 'Copy', `Copy the ${name}${/^You/.test(name) ? '' : ' caption'}`) : null), t); };
+  return h('div', null, cap('TikTok', c.tiktok && c.tiktok.caption), more('YouTube and Instagram',
+    cap('YouTube title', c.youtube && c.youtube.title), cap('YouTube description', c.youtube && c.youtube.description), cap('Instagram', c.instagram && c.instagram.caption)));
 }
 // the steps of making it, for one that isn't finished
 const stepsOf = (v) => ((v.stages || []).length && v.status === 'production' ? [h('h4', null, 'How far it is'), h('ul.steps', null, v.stages.map((s) => h('li', { k: s.done ? 'ok' : null }, s.done ? icon('check') : null, s.name, h('span.sr', null, s.done ? ': done' : ': not yet'))))] : null);

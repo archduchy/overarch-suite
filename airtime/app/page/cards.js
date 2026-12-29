@@ -32,7 +32,7 @@ function plot(height, name, make) {
   return box;
 }
 // a mark with its tooltip and, for a video, a click that opens it; reachable with the keyboard when it opens something
-const mark = (tag, props, tip, vid) => svg(tag, { ...props, onmousemove: (e) => tipOn(e, ...tip), onmouseleave: tipOff, ...(vid ? { class: (props.class || '') + ' go', tabindex: 0, role: 'button', 'aria-label': tip.join(', '), onclick: () => { tipOff(); sheet(vid); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sheet(vid); } } } : {}) });
+const mark = (tag, props, tip, vid) => svg(tag, { ...props, onmousemove: (e) => tipOn(e, ...tip), onmouseleave: tipOff, ...(vid ? { class: (props.class || '') + ' go', 'data-vid': vid, tabindex: 0, role: 'button', 'aria-label': tip.join(', '), onclick: () => { tipOff(); sheet(vid); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sheet(vid); } } } : {}) });
 const nice = (top) => { if (!(top > 0)) return 1; const p = 10 ** Math.floor(Math.log10(top)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= top * 0.999); };
 const steps = (a, b) => { const s = nice((b - a) / 4), out = []; for (let v = Math.ceil(a / s) * s; v <= b + 1e-9; v += s) out.push(+v.toFixed(6)); return out; };
 const across = (n, w, min) => Math.max(1, Math.ceil(n / Math.max(1, Math.floor(w / min))));

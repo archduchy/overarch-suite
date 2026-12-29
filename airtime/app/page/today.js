@@ -1,7 +1,7 @@
 const tdOpenDraft = toDraft;
 const tdGo = (tab, text) => h('button.link', { onclick: () => go(tab) }, text);
 const tdCard = (title, sub, right, ...body) => h('section.card', null, h('div.chead', null, h('h3', null, title), sub ? h('span.count', null, sub) : null, right ? h('div.ctrls', null, right) : null), ...body);
-const tdRow = (id, title, small, end, act) => h(act ? 'button.row' : 'div.row', act ? { onclick: act } : null, id ? pic(id) : null,
+const tdRow = (id, title, small, end, act, vid = id) => h(act ? 'button.row' : 'div.row', { 'data-vid': vid, onclick: act }, id ? pic(id) : null,
   h('span.g', null, h('span.t', null, title), h('small', null, small)), end ? h('span', { style: 'text-align:right;flex:none' }, end) : null);
 
 // "the last 7 days" counts back from the newest post figure, not the newest follower count: otherwise an unread week reads as 0 views
@@ -67,9 +67,9 @@ const tdLeft = (t) => { const s = Math.floor((t - Date.now()) / 1000), two = (n)
 setInterval(() => { for (const n of document.querySelectorAll('[data-cd]')) { const x = tdLeft(+n.dataset.cd); if (n.textContent !== x) n.textContent = x; } }, 1000);
 function tdUp(plan, paused) { // the next post with its cover, and small covers of the two videos after it
   const r = plan[0], t = +date(r.at), then = [...new Set(plan.map((x) => x.video_id))].filter((id) => id !== r.video_id).slice(0, 2);
-  return h('div.upnext', null, h('button.row', { onclick: () => sheet(r.video_id) }, pic(r.video_id), h('span.g', null, h('span.t', null, titleOf(r.video_id)), h('small', null, `${r.brand} · ${PNAME[r.platform] || r.platform}${r.version === 'music' ? ', with music' : ''} · ${when(r.at)}`),
+  return h('div.upnext', null, h('button.row', { 'data-vid': r.video_id, onclick: () => sheet(r.video_id) }, pic(r.video_id), h('span.g', null, h('span.t', null, titleOf(r.video_id)), h('small', null, `${r.brand} · ${PNAME[r.platform] || r.platform}${r.version === 'music' ? ', with music' : ''} · ${when(r.at)}`),
     h('b', { 'data-cd': t }, tdLeft(t)), h('small', null, paused ? 'until its planned time. It won\u2019t go out while the work is paused' : 'until it goes out'))),
-    then.length ? h('div.then', null, h('small.mute', null, 'Then'), then.map((id) => h('button.thenpic', { 'aria-label': titleOf(id), title: titleOf(id), onclick: () => sheet(id) }, pic(id)))) : null);
+    then.length ? h('div.then', null, h('small.mute', null, 'Then'), then.map((id) => h('button.thenpic', { 'aria-label': titleOf(id), title: titleOf(id), 'data-vid': id, onclick: () => sheet(id) }, pic(id)))) : null);
 }
 // today's posts on a line of 24 hours, one height per platform: a full dot is out, a ring is still to come
 function tdDay() {
@@ -159,7 +159,7 @@ function tdData(M) {
     resFresh(),
     src.length ? h('div.rows', { style: 'margin-top:10px' }, src.map((s) => tdRow(null, s.name, [s.detail, s.fix ? h('small', null, 'The old dashboard’s note: ' + s.fix) : null], h('span.badge', { k: (T[s.state] || [])[1] }, (T[s.state] || [words(s.state)])[0]))))
       : h('p.empty', null, 'The state of the sources was not checked here.'),
-    silent.length ? more(`${plural(silent.length, 'post')} with no plays at all`, h('div.rows', null, silent.map((s) => tdRow(null, titleOf(s.video_id), `${PNAME[s.platform] || s.platform} · 0 plays ${num(s.hours / 24)} days after posting`, null, () => sheet(s.video_id))))) : null);
+    silent.length ? more(`${plural(silent.length, 'post')} with no plays at all`, h('div.rows', null, silent.map((s) => tdRow(null, titleOf(s.video_id), `${PNAME[s.platform] || s.platform} · 0 plays ${num(s.hours / 24)} days after posting`, null, () => sheet(s.video_id), s.video_id)))) : null);
 }
 
 function todayView() {

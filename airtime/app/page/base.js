@@ -27,7 +27,7 @@ const svg = (tag, props, ...kids) => {
 };
 const icon = (name, solid) => { const s = Suite.icon(name); if (solid) s.classList.add('solid'); return s; }; // a name from icons.js
 
-const S = { d: null, M: null, thumbs: {}, tab: 'today', brand: 'all', platform: 'all', q: '', notes: {}, watched: {}, done: {} };
+const S = { d: null, M: null, thumbs: {}, tab: 'today', brand: 'all', platform: 'all', q: '', notes: {}, kept: new Set(), watched: {}, done: {} };
 const INFO = window.APP_INFO || { name: '', host: '' };
 const PNAME = { tiktok: 'TikTok', youtube: 'YouTube', instagram: 'Instagram' };
 const PLATS = ['tiktok', 'youtube', 'instagram'];
@@ -54,7 +54,7 @@ const POST = { posted: ['', 'ok'], scheduled: ['planned', 'info'], draft: ['draf
 
 const video = (id) => S.d.videos.find((v) => v.id === id);
 const titleOf = (id) => { const v = video(id); return v ? v.title : N.title({ vid: id }); };
-const pic = (id) => { const b = S.thumbs[id]; return b ? h('img.pic', { src: 'data:image/jpeg;base64,' + b, alt: '', draggable: 'false', 'data-vid': id }) : h('span.pic.blank', { 'aria-hidden': 'true' }, icon('video')); };
+const pic = (id) => { const b = S.thumbs[id]; return b ? h('img.pic', { src: 'data:image/jpeg;base64,' + b, alt: '', draggable: 'false', 'data-vid': id }) : h('span.pic.blank', { 'aria-hidden': 'true', 'data-vid': id }, icon('video')); };
 const voiceName = (v) => (v ? words(String(v).split(':').pop().replace(/-/g, ' ')) : 'unknown');
 const match = (...t) => S.q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.join(' ').toLowerCase().includes(w));
 const inBrand = (b) => S.brand === 'all' || b === S.brand;
@@ -75,16 +75,21 @@ const platPills = () => pills('plat', [['all', 'All platforms'], ...PLATS.map((p
 // the first row of every screen: title, refresh, then what the screen adds
 const title = (text, ...more) => h('div.titlerow', null, h('h1', null, text), h('button.iconbtn', { id: 'refresh', title: 'Read the files again', 'aria-label': 'Read the files again', onclick: () => load() }, icon('refresh')), ...more);
 const more = (label, ...inside) => h('details', null, h('summary', null, icon('next'), label), ...inside);
-// copies what a node says, by the page's own way; where that is refused the text is marked, so that Ctrl C does it
-function copyText(n) {
+// copies a text by the page's own way. box: where the page takes the focus just now (an open dialog keeps it to itself)
+function copyPlain(text, box = document.body) {
   const t = h('textarea', { readonly: true, 'aria-hidden': 'true', tabindex: '-1', style: 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0' }), had = document.activeElement; let ok = false;
-  t.value = n.textContent; n.after(t); t.focus({ preventScroll: true }); t.select();
+  t.value = text; box.append(t); t.focus({ preventScroll: true }); t.select();
   try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
   t.remove(); if (had) had.focus({ preventScroll: true });
-  if (ok) { Suite.toast('Copied', { kind: 'ok' }); return; }
+  if (ok) Suite.toast('Copied', { kind: 'ok' });
+  return ok;
+}
+// copies what a node says; where that is refused the text is marked, so that Ctrl C does it
+function copyText(n) {
+  if (copyPlain(n.textContent, n.parentNode)) return;
   getSelection().selectAllChildren(n); Suite.toast('Copying did not work here. The text is marked: press Ctrl C.', { kind: 'warn' });
 }
-const copyButton = (n, text) => h('button.btn.small', { onclick: () => copyText(n) }, text);
+const copyButton = (n, text, label) => h('button.btn.small', { 'aria-label': label, title: label, onclick: () => copyText(n) }, text);
 async function openPost(id, p) { const a = await call('open_post', id, p); if (!a || !a.ok) Suite.toast('No usable address is stored for this post.', { kind: 'error' }); }
 const openButton = (id, p) => h('button.btn.small', { title: 'Opens the post in your browser', onclick: () => openPost(id, p) }, 'Open');
 const stopIn = (n) => n.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });

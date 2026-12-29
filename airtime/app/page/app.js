@@ -88,7 +88,7 @@ async function readAll() {
   const busy = playing(), same = S.d && still(S.d) === still(r.data);
   if (same) { S.d.read_at = r.data.read_at; for (const [k, t] of STAMPS) if (S.d[k]) S.d[k][t] = r.data[k][t]; return; } // nothing new: leave the page, a playing video and the note alone
   S.d = r.data; S.M = N.build({ analytics: S.d.analytics, videos: S.d.videos });
-  tabs(); paused(); sources();
+  tabs(); paused(); sources(); keptBar();
   if (busy && document.hasFocus() && $('sheet')) return;
   draw(); covers();
 }
@@ -112,8 +112,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '?' && !typing && !e.repeat) { e.preventDefault(); keysShow(); }
   else if (e.key === 'Escape' && document.activeElement === $('q')) { e.preventDefault(); if ($('q').value) { $('q').value = S.q = ''; draw(); } else $('q').blur(); }
   else if (e.key === '/' && !typing && !e.ctrlKey && !e.altKey) { e.preventDefault(); $('q').focus(); $('q').select(); }
-  else if (!typing && S.tab === 'calendar' && S.d && /^Arrow(Left|Right)$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.repeat) { cal.at = addDays(cal.at, (e.key === 'ArrowLeft' ? -1 : 1) * (cal.mode === 'week' ? 7 : 1)); draw(); }
-  else if (!typing && S.tab === 'drafts' && S.d && plain && draftKey(e)) e.preventDefault();
+  else if (!typing && S.tab === 'calendar' && S.d && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && calKey(e)) e.preventDefault();
+  else if ((!typing || document.activeElement.type === 'range') && S.tab === 'drafts' && S.d && !e.ctrlKey && !e.altKey && !e.metaKey && draftKey(e)) e.preventDefault(); // the player's slider is no text field
 });
 addEventListener('focus', () => { if (S.d && Date.now() - readAt > 60000 && !$('ask') && !playing()) load(); });
 // while the window is in front it looks again every two minutes; a page that has not changed is left alone (load)
@@ -122,10 +122,11 @@ document.addEventListener('dragover', (e) => e.preventDefault()); document.addEv
 
 Suite.init({ cards: [() => Suite.card('Keys', [Suite.row('Everything the keyboard does', h('button.btn', { onclick: keysShow }, 'Show the keys'), 'Also with the ? key.')])] });
 // A note that is not saved is lost with the window. Python calls this for every way of closing (Shell.on_close). 'asked': the question
-// is up and the window stays; 'free': it may close. Asked again while it is up, there is still one question.
+// is up and the window stays; 'free': it may close; drop: it may, and these notes are not to be kept. Asked again while it is up, there is still one question.
 let closing = false;
 function closeAsk() {
-  if (leave || !unsaved()) return 'free';
+  if (leave) { toWrite.clear(); return { drop: Object.keys(S.notes).filter((i) => !S.kept.has(i)) }; }
+  if (!unsaved()) return 'free';
   if (!closing) {
     closing = true;
     if (document.querySelector('.menu:not(.leaving)')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // an open list would lie over it
@@ -140,6 +141,6 @@ function closeAsk() {
   }
   return 'asked';
 }
-{ const v = INFO.view || {}; S.brand = v.brand || 'all'; S.platform = v.platform || 'all'; res.range = v.range || res.range; wkS.metric = v.metric || wkS.metric; }
+{ const v = INFO.view || {}; S.brand = v.brand || 'all'; S.platform = v.platform || 'all'; res.range = v.range || res.range; wkS.metric = v.metric || wkS.metric; S.notes = { ...INFO.notes }; S.kept = new Set(Object.keys(S.notes)); }
 tabs(); fill($('view'), title('Today'), h('p.empty', null, 'Reading the content project…'));
 Suite.ready(load);

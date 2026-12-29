@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(errors="replace")  # a failure must be readable whatever signs it holds
 import test_core  # noqa: E402
 import test_page  # noqa: E402
 

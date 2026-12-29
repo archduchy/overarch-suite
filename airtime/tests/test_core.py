@@ -8,6 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -548,6 +549,7 @@ class Lock(unittest.TestCase):
 import sys, os; sys.path.insert(0, {str(HERE.parent / "app")!r})
 import guard, subprocess, socket, shutil, _xxsubinterpreters as early
 from pathlib import Path
+from unittest import mock
 R = Path({str(root)!r})
 refused = guard.install(read=(R / "in",), write=(R / "in" / "ok.txt",), append=(R / "in" / "log.txt",))
 def no(what, f):
@@ -593,11 +595,31 @@ print("done", len(refused) > 5)
 
 
 class Window(unittest.TestCase):
+    def test_second_start_waits_out_the_first(self):
+        """Opened again while the one before is still ending: the longest that may take is waited out, and only then does it give up."""
+        from app import shellwin, window
+        longest = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT
+        for frees in (longest, None):
+            s, now, said = Shell.__new__(Shell), [1000.0], []
+            s.app_id, s.hidden, s.mutex, s.log = f"Airtime.Wait{os.getpid()}", True, None, said.append
+            held = [window._k.CreateMutexW(None, False, "Local\\" + s.app_id)]
+
+            def sleep(n):
+                now[0] += n
+                if held and frees and now[0] - 1000 >= frees:
+                    window._k.CloseHandle(held.pop())
+            with mock.patch.object(window, "time", mock.Mock(time=lambda: now[0], sleep=sleep)), mock.patch.object(window, "find_window", lambda a: 0):
+                got = s.first()
+            for h in held + [s.mutex] * bool(s.mutex):
+                window._k.CloseHandle(h)
+            self.assertEqual((got, said), (True, []) if frees else (False, ["another one holds the lock but has no window"]))
+            self.assertLess(now[0] - 1000, longest + 5)
+
     def test_messages(self):
         s = Shell.__new__(Shell)
         for name, args in (("app_load", []), ("win_theme", ["dark"]), ("win_motion", [True]), ("win_fullscreen", []), ("win_state", []), ("win_frame", [1360, 880, False]), ("open_post", [DRAFT, "tiktok"]), ("show_file", [DRAFT]),
                            ("decide_ask", [DRAFT, "approve", "", "0af" + "1" * 13]), ("decide_ask", [DRAFT, "changes", "x" * 2000, "a" * 16]),
-                           ("decide_do", ["a" * 32]), ("decide_cancel", []), ("win_drag", ["move"]), ("app_unsaved", [True]), ("app_unsaved", [False])):
+                           ("decide_do", ["a" * 32]), ("decide_cancel", []), ("win_drag", ["move"]), ("app_unsaved", [True]), ("app_unsaved", [False]), ("app_note", [DRAFT, "x" * 2000]), ("app_note", [DRAFT, ""])):
             self.assertTrue(s.allowed(name, args), name)
         for name, args in (("app_load", [1]), ("app_load", None), ("open_post", ["https://x.y", "tiktok"]), ("open_post", [DRAFT, "x"]),
                            ("show_file", ["../../x"]), ("show_file", [DRAFT + "\n"]), ("decide_ask", [DRAFT, "post", "", "a" * 16]),
@@ -606,6 +628,7 @@ class Window(unittest.TestCase):
                            ("decide_do", [""]), ("decide_do", [{}]), ("app_theme", ["dark"]), ("win_theme", ["blue"]), ("win_theme", []), ("win_theme", [["dark"]]), ("win_motion", [1]),
                            ("win_motion", ["true"]), ("win_fullscreen", [True]), ("win_state", [1]), ("win_close", ["x"]), ("win_zoom", {}), ("win_drag", ["s"]), ("win_drag", [["n"]]),
                            ("win_drag", []), ("win_frame", [1360, 880]), ("win_frame", ["1360", 880, False]), ("win_frame", [-1, 880, False]), ("win_frame", [1360, 880, 1]),
+                           ("app_note", [DRAFT, "x" * 2001]), ("app_note", ["../x", "a"]), ("app_note", [DRAFT]), ("app_note", [DRAFT, None]), ("app_note", [DRAFT, "a", "b"]),
                            ("app_unsaved", []), ("app_unsaved", [1]), ("app_unsaved", ["true"]), ("close_seen", []), (["app_load"], []), (None, []), ("win_open", []), ("resume", []), ("post", [DRAFT]), ("_hub", []), ("__init__", [])):
             self.assertFalse(s.allowed(name, args), name)
 

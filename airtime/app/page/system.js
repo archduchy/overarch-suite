@@ -5,7 +5,7 @@ const SYS_EVENT = { posted: ['Posted', 'ok'], inbox: ['Draft sent', 'info'], sch
 const sysCard = (title, sub, ...body) => h('section.card', null, h('div.chead', null, h('h3', null, title), sub ? h('span.count', null, sub) : null), body);
 const sysBadge = (map, k) => { const [t, tone] = map[k] || [words(k), '']; return h('span.badge', { k: tone }, t); };
 const sysSheet = (cols, rows) => h('div.sheetbox.sysbox', null, h('table.sheet', null, h('thead', null, h('tr', null, cols.map((c) => h('th', null, c)))), h('tbody', null, rows.map((r) => h('tr', null, r.map((c) => h('td', null, c)))))));
-const sysVideo = (id) => (gonVideo(id) ? h('button.link', { onclick: () => sheet(id) }, gonTitle(id)) : gonTitle(id || ''));
+const sysVideo = (id) => (gonVideo(id) ? h('button.link', { 'data-vid': id, onclick: () => sheet(id) }, gonTitle(id)) : gonTitle(id || ''));
 const sysBrandOf = (id) => (gonVideo(id) || {}).brand || String(id || '').split('_')[1];
 const sysFor = (x) => inBrand(x.brand || sysBrandOf(x.video_id)) && (!x.platform || inPlat(x.platform));
 const sysOpen = openButton;
@@ -80,7 +80,7 @@ function sysPipeline() {
     batches.length ? sysSheet(['Day', 'Videos'], batches.map(([d, c]) => [d ? gonStamp(d) : 'unknown', h('span.sysline', null, Object.entries(c).map(([s, n]) => h('span', null, badge(s), ' ' + n)))])) : h('p.empty', null, 'No videos yet.'),
     making.length ? [h('h4', null, 'Not finished'), h('div.rows', null, making.map((v) => {
       const st2 = v.stages || [], done = st2.filter((x) => x.done).length, next = st2.find((x) => !x.done);
-      return h('button.row', { onclick: () => sheet(v.id) }, h('span.g', null, h('span.t', null, v.title), h('small', null, `${v.brand}, ${voiceName(v.voice)}`), st2.length ? h('small', null, `${done} of ${st2.length} steps done${next ? ', next: ' + next.name : ''}`) : null));
+      return h('button.row', { 'data-vid': v.id, onclick: () => sheet(v.id) }, h('span.g', null, h('span.t', null, v.title), h('small', null, `${v.brand}, ${voiceName(v.voice)}`), st2.length ? h('small', null, `${done} of ${st2.length} steps done${next ? ', next: ' + next.name : ''}`) : null));
     }))] : null);
 }
 

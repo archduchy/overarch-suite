@@ -199,7 +199,7 @@ class Page(unittest.TestCase):
     def test_saves_keep_their_order(self):
         names = {n for n in dir(Api) if not n.startswith("_")}
         self.assertLessEqual(window.SAVES, names)
-        for n in ("app_view", "app_unsaved", "decide_ask", "decide_cancel", "decide_do"):
+        for n in ("app_view", "app_unsaved", "app_note", "decide_ask", "decide_cancel", "decide_do"):
             self.assertTrue(self.s.in_order(n, []), n)
         for n in ("app_load", "app_thumbs", "save_table", "show_file", "open_post"):  # these wait, and hold up nobody
             self.assertFalse(self.s.in_order(n, []), n)
@@ -230,6 +230,50 @@ class Page(unittest.TestCase):
         self.api.app_view("brand1", "tiktok", "30", "pct")
         self.assertEqual((self.dir / "data" / "settings.json.damaged").read_text(encoding="utf-8"), '{"theme": "li')
         self.assertEqual(self.s.view()["brand"], "brand1")
+
+    def test_a_note_is_kept_until_it_is_saved(self):
+        f, A, B = self.dir / "data" / "notes.json", "2026-10-29_brand1_v04_first-video", "2026-10-29_brand1_v05_second-video"
+        on_disk = lambda: json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+        self.assertEqual((self.s.notes(), on_disk()), ({}, None))
+        self.assertEqual(self.api.app_note(A, "too fast\n\u00e9"), {"ok": True})
+        self.api.app_note(B, "b")
+        self.assertEqual(on_disk(), {A: "too fast\n\u00e9", B: "b"})
+        self.assertEqual(self.s.info()["notes"], on_disk())
+        self.api.app_note(B, "  \n")
+        self.assertEqual(on_disk(), {A: "too fast\n\u00e9"})
+        self.api.app_note(A, "")
+        self.assertFalse(f.exists(), "nothing left: no file")
+        self.assertEqual(self.api.app_note(A, ""), {"ok": True})
+        # what isn't a note of ours is not offered
+        f.write_text(json.dumps({"../x": "a", A: 5, B: "ok", "2026-10-29_brand1_v06_third-video": "x" * 2001}), encoding="utf-8")
+        self.assertEqual(self.s.notes(), {B: "ok"})
+        # another program holds the file: nothing is written over it
+        real, self.s._read = self.s._read, lambda n: (_ for _ in ()).throw(PermissionError("held"))
+        was = f.read_bytes()
+        self.assertEqual((self.api.app_note(A, "new"), self.s.notes(), f.read_bytes()), ({"ok": False}, {}, was))
+        self.s._read = real
+        f.write_text('{"a": "b', encoding="utf-8")
+        self.assertEqual(self.s.notes(), {})
+        self.assertEqual((self.dir / "data" / "notes.json.damaged").read_text(encoding="utf-8"), '{"a": "b')
+
+    def test_a_saved_decision_takes_its_note_along(self):
+        A, B = "2026-10-29_brand1_v04_first-video", "2026-10-29_brand1_v05_second-video"
+        for answer, left in (({"ok": False, "error": "x"}, {A: "a", B: "b"}), ({"ok": True, "decision": "approve", "video_id": A}, {A: "a", B: "b"}), ({"ok": True, "decision": "changes", "video_id": A}, {B: "b"}), ({"ok": True, "decision": "reject", "video_id": B}, {A: "a"})):
+            self.api.app_note(A, "a")
+            self.api.app_note(B, "b")
+            self.s.bridge.commit = lambda token: answer
+            self.assertEqual((self.api.decide_do("x" * 32), self.s.notes()), (answer, left))
+
+    def test_closing_without_saving_drops_the_note(self):
+        A, B = "2026-10-29_brand1_v04_first-video", "2026-10-29_brand1_v05_second-video"
+        for answers in (["asked"], ["free"], [99, 99]):  # asked and not answered, nothing new, no answer at all
+            self.api.app_note(A, "a")
+            self.closing(answers, True)
+            self.assertEqual(self.s.notes(), {A: "a"}, answers)
+        self.api.app_note(B, "from last time")
+        self.assertEqual(self.closing([{"drop": [A]}], False)[0], True)
+        self.assertEqual(self.s.notes(), {B: "from last time"})
+        self.assertEqual((self.api.app_note(A, "a late one"), self.s.notes()), ({"ok": False}, {B: "from last time"}))
 
     def closing(self, answers, unsaved, here=True):
         """on_close with a page that answers like this: a text, seconds it stays silent for (99: for good), or an error."""
