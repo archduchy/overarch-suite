@@ -6,6 +6,7 @@
 // `pickAt`, `picked`, `overlay`, `ghosts` (studio/models.js, studio/objects.js). A picture (flat.mjs) also has `field`, `local`, `kept` and `place`.
 import { LIMITS } from "./glb.mjs";
 import { register as registerFlat } from "./flat.mjs";
+import { register as registerShake } from "./shake.mjs";
 
 const XYZ = ["x", "y", "z"];
 const prop = (id, label) => ({ id, label, channels: XYZ });
@@ -31,7 +32,7 @@ export function unsized(cf) {
 const rests = new Map();
 /** 16 numbers column by column -> the app's { p, r } (r row by row; it may hold a size). */
 export const cfOf = (m) => ({ p: [m[12], m[13], m[14]], r: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]] });
-export const setRest = (asset, model) => { rests.set(asset, { bones: model.bones, rest: model.rest.map(cfOf) }); };
+export const setRest = (asset, model) => { rests.set(asset, { bones: model.bones, rest: model.rest.map(cfOf), fit: model.min && model.max ? fitScale(model) : 1 }); };
 export const dropRest = (asset) => { rests.delete(asset); };
 export const hasRest = (asset) => rests.has(asset);
 /** Whether a layer still is the model it names (a file changed by hand may not be). */
@@ -135,6 +136,8 @@ export function withObject(doc, { shape, name, color }, nextNumber) {
 	const layer = { id, kind: "object", name: name || `${NAMES[shape]} ${same + 1}`, parent: null, shape, color: color ?? newColor(shape) };
 	return { doc: { ...doc, layers: [layer, ...doc.layers], statics: { ...doc.statics, ...Object.fromEntries(objectStart(id, shape)) } }, id };
 }
+/** What Reset puts a layer's own row back to: as it was when it came into the scene (a model faces the way an R6 character faces, in a size that fits). */
+export const startsAt = (l) => l.kind !== "model" ? null : { [`${l.id}.rotation.y`]: 180, ...Object.fromEntries(XYZ.map((c) => [`${l.id}.scale.${c}`, rests.get(l.asset)?.fit ?? 1])) };
 /** Another colour for an object; the same scene when nothing changes. */
 export function withColor(doc, id, color) {
 	const l = doc.layers.find((x) => x.id === id);
@@ -150,5 +153,5 @@ export function withModelLayer(doc, { name, asset, bones, scale }, nextNumber) {
 /** A model far larger or smaller than an R6 character (5 studs) comes in about as tall as one: its Scale. */
 export function fitScale(model) { const size = Math.max(...model.max.map((v, i) => v - model.min[i])); return size > 40 || size < .4 && size > 0 ? Number((5 / size).toPrecision(3)) : 1; }
 
-/** Put every kind into a side's registry; `helpers` are that side's cfMul, nullLocal and valueAt. */
-export function register(kinds, helpers) { app = helpers; kinds.set("model", { ...model }); kinds.set("object", { ...object }); registerFlat(kinds, helpers); }
+/** Put every kind into a side's registry; `helpers` are that side's cfMul, nullLocal, valueAt, setValue and layerDefs. */
+export function register(kinds, helpers) { app = helpers; kinds.set("model", { ...model }); kinds.set("object", { ...object }); registerFlat(kinds, helpers); registerShake(kinds, helpers); }

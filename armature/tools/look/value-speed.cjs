@@ -1,0 +1,13 @@
+// How long the calculation takes, apart from drawing: the best of 40 rounds, which a busy PC hardly changes. Not a test: for comparing versions, turn by turn. With a shake too, where there is one (0.11.0).
+module.exports = async (h) => {
+	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), J = JSON.stringify, { K, B } = require("../tests/lib.cjs")(h);
+	const best = (what, body, n) => h.js(`(async()=>{const b=await import("./assets/index-BarETlm1.js"),s=b.store,d=s.doc,L=d.comp.length;const f=(t,i)=>{${body}};let best=1e9;for(let r=0;r<40;r++){const a=performance.now();for(let i=0;i<${n};i++)f((i*37%${n})/${n}*L,i);best=Math.min(best,performance.now()-a);await new Promise(q=>setTimeout(q,4))}return (best/${n}*1000).toFixed(2)})()`).then((v) => h.note(`${what}: ${v} µs`));
+	const shake = async (rows) => { try { h.note("shaken: " + await h.js(`(async()=>{const m=await import("../shared/shake.mjs"),{app}=await import("./studio/app.js");app.store.apply(d=>m.add(d,${J(rows)}),"shake");return Object.keys(app.store.doc.shakes).length})()`)); return true; } catch { return false; } };
+	const keys = Object.fromEntries(["Neck", "RightShoulder", "LeftShoulder", "RightHip", "LeftHip"].flatMap((j) => ["pitch", "yaw", "roll"].map((c) => [`${j}.rotation.${c}`, Array.from({ length: 12 }, (_, i) => K(i / 6, i % 2 ? 30 : -10, B))])));
+	const r6 = async (n) => { await best(`${n}: a pose`, "b.poseAt(d,t)", 2000); await best(`${n}: the time set, with all that listens`, "s.setTime(t)", 60); };
+	await S.fresh(keys); await S.select("RightShoulder"); await r6("R6"); if (await shake(["Root", "Neck", "RightShoulder", "LeftShoulder", "RightHip", "LeftHip"])) await r6("R6, all shaken");
+	await S.newScene("Hundred"); await S.bring(S.file("Hundred.glb", M.chain({ n: 100, len: .1, side: .3 }))); const id = (await h.doc()).layers[0].id;
+	await h.js(`(()=>{const e={speed:0,influence:33.33};__animator.store.apply(d=>({...d,tracks:Object.fromEntries(Array.from({length:100},(_,i)=>["x","y","z"].map(c=>["${id}_b"+i+".rotation."+c,Array.from({length:21},(_,k)=>({t:k*d.comp.length/20,v:k%2?4:-4,inInterp:"bezier",outInterp:"bezier",inEase:e,outEase:e,continuous:true}))])).flat())}),"k")})()`);
+	const bones = async (n) => { await best(`${n}: where the last of 100 bones is`, `const l=d.layers[0];b.layerKinds.get("model").partWorld(d,l,b.sceneAt(d,()=>null,t),"b99")`, 60); await best(`${n}: the time set, with all that listens`, "s.setTime(t)", 60); };
+	await bones("model"); if (await shake([id, ...Array.from({ length: 100 }, (_, i) => `${id}_b${i}`)])) await bones("model, all shaken"); h.check("measured", true);
+};

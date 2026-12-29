@@ -43,9 +43,10 @@ const sizeOf = (doc) => all.kind === "easel" ? "x1" : settings(doc)[all.kind].si
 
 /** The settings as something to draw with, or a sentence about what does not work. */
 function plan(doc, view) {
+	// first of all: a file for Roblox has no size, so what stands in the hidden fields for width and height must not matter
+	if (all.kind === "roblox") return { kind: all.kind, w: 1280, h: 720, fps: doc.comp.fps, ...shots.timesOf(doc.comp, all.part, doc.comp.fps), view: scene(doc) ? "now" : "three-quarter", background: window.Look.css("--v3-bg"), grid: false, shadow: true, bad: new Set(), says: "" };
 	const me = settings(doc)[all.kind], flat = app.isFlat(doc), size = sizeOf(doc), ground = groundOf(doc), { comp } = doc, whole = (s) => /^\d{1,5}$/.test(s.trim()) ? Number(s) : NaN;
 	const [w, h] = size === "own" ? [whole(me.w), whole(me.h)] : size === "stage" ? stageSize(doc) : size[0] === "x" ? timesSize(doc, Number(size.slice(1))) : size.split("x").map(Number), fps = all.kind === "easel" ? EASEL.fps : me.rate === "own" ? comp.fps : Number(me.rate), bad = new Set();
-	if (all.kind === "roblox") return { kind: all.kind, w: 1280, h: 720, fps: comp.fps, ...shots.timesOf(comp, all.part, comp.fps), view: scene(doc) ? "now" : "three-quarter", background: window.Look.css("--v3-bg"), grid: false, shadow: true, bad, says: "" };
 	const pixel = isPixel(doc), least = pixel && !isVideo(all.kind) ? 1 : 16, good = (n) => n >= least && n <= MOST;
 	if (!good(w)) bad.add("w"); if (!good(h)) bad.add("h");
 	if (bad.size) return { bad, why: `Width and height are whole numbers from ${least} to ${MOST}.` };
@@ -64,9 +65,27 @@ function plan(doc, view) {
 	return { ...out, says: `${say(times.count, "picture")}, ${across} across and ${down} down: ${sw} × ${sh}` };
 }
 
+const eyesOf = (doc) => scene(doc) ? doc.layers.some((l) => l.kind === "camera") ? ["camera", "now"] : ["now"] : ["now", "front", "left", "top", "three-quarter"];
+const eyeOf = (doc) => { const eyes = eyesOf(doc), want = all.view ?? eyes[0]; return eyes.includes(want) ? want : eyes[0]; };
+const fits = (doc, kind) => kind === "easel" ? isPixel(doc) : kind !== "roblox" || !scene(doc);
+
+// --- what is kept: the window's settings over a restart, and each file's last export (the main process keeps both; where it went never comes here) ---
+const TEXT = { size: /^(own|stage|x\d{1,2}|\d{2,4}x\d{2,4})$/, w: /^.{0,8}$/, h: /^.{0,8}$/, rate: /^(own|60|30|24|12)$/, back: /^(app|own|none)$/ };
+const OURS = { kind: (v) => Object.hasOwn(KINDS, v), view: (v) => v === null || Object.hasOwn(VIEWS, v), part: (v) => v === "work" || v === "all", colour: (v) => /^#[0-9a-f]{6}$/i.test(v), grid: (v) => typeof v === "boolean", shadow: (v) => typeof v === "boolean", columns: (v) => /^.{0,8}$/.test(v), priority: (v) => PRIORITIES.some(([name]) => name === v), parts: (v) => Object.hasOwn(PARTS, v) };
+/** Takes over what is a setting and in its form; whatever else is in there is left alone. */
+const putOurs = (o) => { for (const [k, ok] of Object.entries(OURS)) if (o && Object.hasOwn(o, k) && (typeof o[k] === "string" || typeof o[k] === "boolean" || k === "view" && o[k] === null) && ok(o[k])) all[k] = o[k]; };
+const putKind = (me, o) => { for (const [k, form] of Object.entries(TEXT)) if (o && (typeof o[k] === "string" && form.test(o[k]) || k === "size" && o[k] === null && "size" in o)) me[k] = o[k]; };
+const STORES = { space: inSpace, flat: inFlat, pixels: inPixels }, whole = () => structuredClone({ all, ...STORES });
+const putWhole = (o) => { putOurs(o?.all); for (const [n, s] of Object.entries(STORES)) for (const k of Object.keys(KINDS)) putKind(s[k], o?.[n]?.[k]); if (inSpace[all.kind].size === null) inSpace[all.kind].size = first(all.kind).size; };
+let loaded = null; const load = () => loaded ??= window.results.settings().then(putWhole, (e) => console.warn("export settings:", e.message));
+const keep = () => window.results.keep(whole()).catch((e) => console.warn("export settings:", e.message));
+/** One export's settings, for the next time. */
+const picked = (doc) => structuredClone({ ...all, view: eyeOf(doc), mine: settings(doc)[all.kind] });
+const sourceOf = (tab) => ({ path: tab.path, tab: tab.id });
+
 /** Asks what to make. Gives the plan, or null. */
 function choose(store, lost) {
-	const doc = store.doc, scene = app.isScene(doc), flat = app.isFlat(doc), mine = settings(doc), eyes = scene ? doc.layers.some((l) => l.kind === "camera") ? ["camera", "now"] : ["now"] : ["now", "front", "left", "top", "three-quarter"];
+	const doc = store.doc, scene = app.isScene(doc), flat = app.isFlat(doc), mine = settings(doc), eyes = eyesOf(doc);
 	const back = make("div", "modal"), box = make("div", "dialog"); box.dataset["dialog"] = "export"; box.append(make("h2", "", TITLE));
 	const pic = make("canvas", "export-pic"); pic.setAttribute("role", "img"); pic.setAttribute("aria-label", "How it will look"); box.append(pic);
 	const row = (label, ...inside) => { const r = make("div", "row"), l = make("label", "lbl", label); r.append(l, ...inside); box.append(r); if (inside[0].matches("input,select")) { inside[0].id = `export-${inside[0].dataset["export"]}`; l.htmlFor = inside[0].id; } return r; };
@@ -80,7 +99,7 @@ function choose(store, lost) {
 	if (all.kind === "easel" && !isPixel(doc)) all.kind = "sheet"; if (all.kind === "roblox" && scene) all.kind = "mp4";
 	const { comp } = doc, n = Math.round(comp.length * comp.fps), [a, b] = comp.workArea.map((t) => Math.round(t * comp.fps));
 	options(kind, Object.entries(KINDS).filter(([k]) => k === "easel" ? isPixel(doc) : k !== "roblox" || !flat), all.kind);
-	const eye = { value: options(view, eyes.map((v) => [v, VIEWS[v]]), all.view ?? (scene ? eyes[0] : "now")) };
+	const eye = { value: options(view, eyes.map((v) => [v, VIEWS[v]]), all.view ?? eyes[0]) };
 	const cut = a > 0 || b < n; parts.hidden = !cut; options(part, [["work", `Work Area (${a} to ${b})`], ["all", `All (0 to ${n})`]], cut ? all.part : "work");
 	options(priority, PRIORITIES.map(([name]) => [name, name]), all.priority); options(limbs, Object.entries(PARTS), all.parts);
 	/** The fields that differ from one kind of file to the next. */
@@ -156,8 +175,9 @@ function progress(name, count, one = "Picture") {
 	};
 }
 
-async function run(doc, p) {
-	const got = await window.results.begin(p.kind, doc.meta.name); if (!got) return;
+/** `again`: what the main process gave to repeat an export; then it ends with a line in the timeline instead of a window, unless something went differently. */
+async function run(doc, p, tab, again = null, lost = []) {
+	const got = again ?? await window.results.begin(p.kind, doc.meta.name, sourceOf(tab), picked(doc)); if (!got) return;
 	const { id } = got, roblox = p.kind === "roblox", bar = progress(got.name, roblox ? p.result.times.length : p.count, roblox ? "Key" : "Picture"); let end = null, wrong = null, edge = 0; wasCut();
 	const check = () => { if (bar.stopped()) throw new Stopped(); };
 	app.viewport.rest(true);
@@ -169,18 +189,56 @@ async function run(doc, p) {
 	} catch (e) { await window.results.stop(id).catch(() => { }); if (!(e instanceof Stopped)) wrong = e; } finally { app.viewport.rest(false); shots.tidy(); bar.close(); }
 	if (wrong) { if (wrong.message !== "This export was stopped.") await app.showMessage("The export did not work", wrong.message); return; }
 	if (!end) { app.timeline.notice("The export was stopped"); return; }
-	const text = [wasCut() ? "A frame of this project holds more than Armature can draw, so a part of it is left out." : "", edge ? `In ${say(edge, "picture")} something touches the edge of the stage. Easel's own check wants the edge free.` : "", roblox ? "" : `${p.says}${p.kind === "sheet" ? "" : `, ${p.w} × ${p.h}`}`, `In ${end.folder}`, end.other ? `The name you picked was taken or in use, so it is called ${end.name}.` : "", roblox ? `\n${STEPS}` : ""].filter(Boolean).join("\n");
+	const cut = wasCut();
+	if (again && !cut && !edge && !lost.length) { app.timeline.notice(`Exported ${end.name} again${roblox ? "" : `: ${p.says}`}, in ${end.folder}`, 8000, () => void window.results.show(), "Show in Folder"); return; }
+	const text = [cut ? "A frame of this project holds more than Armature can draw, so a part of it is left out." : "", edge ? `In ${say(edge, "picture")} something touches the edge of the stage. Easel's own check wants the edge free.` : "", roblox ? "" : `${p.says}${p.kind === "sheet" ? "" : `, ${p.w} × ${p.h}`}`, `In ${end.folder}`, end.other ? `The name you picked was taken or in use, so it is called ${end.name}.` : "", ...again ? lost : [], roblox ? `\n${STEPS}` : ""].filter(Boolean).join("\n");
 	if (await app.showMessage(`Exported ${end.name}`, text, ["OK", "Show in Folder"]) === "Show in Folder") await window.results.show();
 }
 
 let busy = false;
-export async function exportResult() {
+/** One export at a time; the project's pictures stay in memory while it lasts. */
+async function alone(work) {
 	if (busy || document.querySelector(".modal")) return;
 	busy = true; let letGo = null;
 	try {
-		const { store } = app.tabs.active(), doc = store.doc;
+		const tab = app.tabs.active(), doc = tab.store.doc;
 		if (window.__animator.commands.playing()) app.store.setTime(app.store.time); // whatever moves the time stops playing
-		letGo = holdPictures(doc); const lost = await shots.ready(doc), p = await choose(store, lost);
-		if (p) await run(doc, p); else shots.tidy();
+		letGo = holdPictures(doc); await load(); await work(tab, doc, await shots.ready(doc));
 	} catch (e) { await app.showMessage(TITLE, e.message); } finally { busy = false; letGo?.(); }
+}
+async function ask(tab, _, lost) {
+	const doc = tab.store.doc, p = await choose(tab.store, lost); void keep();
+	if (p) await run(doc, p, tab); else shots.tidy();
+}
+export const exportResult = () => alone(ask);
+
+/** Ctrl+Shift+E: what this file was exported as last, once more, without the window. The window comes when there was nothing yet, or when it can't be done that way now. */
+export const exportAgain = () => alone(async (tab, doc, lost) => {
+	const last = await window.results.last(sourceOf(tab)); if (!last) return ask(tab, doc, lost);
+	/** Puts settings in place and gives what was there. */
+	const swap = (o) => { const was = whole(); for (const [n, s] of Object.entries(STORES)) Object.assign(s, structuredClone(o[n])); Object.assign(all, o.all); return was; };
+	const was = whole(); let p = null, why = null;
+	if (!Object.hasOwn(KINDS, last.kind) || !fits(doc, last.kind)) why = "This file can't be exported the way it was last time any more.";
+	else {
+		const me = settings(doc)[last.kind]; if (!app.isFlat(doc)) me.size = first(last.kind).size;
+		putOurs(last.set); all.kind = last.kind; putKind(me, last.set?.mine);
+		if (!sizeFits(doc)) { me.size = app.isFlat(doc) ? null : first(all.kind).size; why = "The size of the last time doesn't fit this file any more."; } else { p = plan(doc, eyeOf(doc)); why = p.why ?? null; }
+	}
+	const theirs = swap(was); // the window keeps its own settings, unless it opens because of this export
+	const instead = async (reason) => { await app.showMessage("Export Again", `${reason}\nThe export window opens now, with the settings of the last time.`); swap(theirs); return ask(tab, doc, lost); };
+	if (why) return instead(why);
+	if (p.kind === "roblox") {
+		const { part, parts, priority } = theirs.all; app.timeline.notice("Working out the keys…");
+		let keys; try { keys = await prepare(doc, { part, parts }, () => { }); } finally { app.timeline.notice(null); }
+		if (keys.why || !keys.result) return instead(keys.why ?? "The keys could not be worked out.");
+		p = { ...p, ...keys, priority: PRIORITIES.find(([name]) => name === priority)[1] };
+	}
+	const got = await window.results.repeat(doc.meta.name, sourceOf(tab)); if (got?.gone) return instead(got.gone);
+	if (got) await run(doc, p, tab, got, lost); else shots.tidy();
+});
+/** A size from the list this file has now, or its own. */
+function sizeFits(doc) {
+	const { size } = settings(doc)[all.kind]; if (all.kind === "roblox" || all.kind === "easel" || size === "own" || size === null && app.isFlat(doc)) return true;
+	if (isPixel(doc)) return TIMES.some((t) => `x${t}` === size && timesSize(doc, t).every((v) => v <= MOST));
+	return size === "stage" ? app.isFlat(doc) : (all.kind === "sheet" ? CELLS : SIZES).some(([v]) => v === size);
 }

@@ -95,7 +95,9 @@
 	Look.openList = (list, title) => {
 		Object.assign(list.style, { left: "0", top: "0", maxHeight: "" });
 		const t = title.getBoundingClientRect(), top = Math.round(t.bottom + 4);
-		Object.assign(list.style, { top: top + "px", maxHeight: innerHeight - top - 8 + "px", left: Math.round(Math.max(8, Math.min(t.left - 4, innerWidth - list.offsetWidth - 8))) + "px" });
+		Object.assign(list.style, { top: top + "px", maxHeight: innerHeight - top - 8 + "px" });
+		// only now it has its bar for scrolling, which counts for the width
+		Object.assign(list.style, { left: Math.round(Math.max(8, Math.min(t.left - 4, innerWidth - list.offsetWidth - 8))) + "px" });
 		mark(list, null); body.classList.add("listing"); S.outline(list, t);
 	};
 	Look.shutList = (list, title) => { body.classList.remove("listing"); ghost(list, title.getBoundingClientRect()); };
@@ -239,7 +241,9 @@
 		if ($("body>.menu:not(.leaving,.key-menu),.veil:not(.leaving)") || !inSettings() || !isFile) return true;
 		Look.leave(); return false;
 	};
-	S.init({ onSettings: (on) => { body.classList.toggle("settings", on); place(); } });
+	/** Settings' further cards: a file of ours adds a function that gives one. */
+	Look.cards = [];
+	S.init({ cards: Look.cards, onSettings: (on) => { body.classList.toggle("settings", on); place(); } });
 	$("#tabs").addEventListener("click", Look.leave, true);
 	const full = $("#wfull"), name = () => { if (Look.bound({ key: "F11", code: "F11", ctrl: false, shift: false, alt: false, target: null }) && full.title.includes(" (F11)")) for (const a of ["title", "aria-label"]) full.setAttribute(a, full.title.replace(" (F11)", "")); };
 	new MutationObserver(name).observe(full, { attributes: true, attributeFilter: ["title"] });

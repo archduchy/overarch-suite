@@ -5,19 +5,38 @@ page if (layerKinds.size === 0 || !isScene(doc)) return null;
 page const k = ownKind(l);
 page var nullLike = (l) => l.kind === "null" || ownKind(l) !== void 0;
 page const own = ownKind(l);
-page var layerDefs = (d) => isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+page const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+page return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
+page var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
+page var fieldLook = (doc, id) => doc.shakes !== void 0 && layerKinds.shake.isShakeId(id) ? layerKinds.shake.fieldOf(id) : ownOf(doc, id.split(".")[0])?.k.field?.(id);
+page const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
+page schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
+page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+page const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail) : void 0;
+page const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
+page statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
 page const own = ownKind(l);
 page const own = ownKind(gone);
+page if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
 page const mine = ownKind(target);
 page if (ownKind(l)?.partKnown(l)) for (const { part } of ownKind(l).parts(l)) out.push({
 page const own = ownKind(l);
-page schema: doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1,
+page schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
 page ...doc.stage ? { stage: layerKinds.flat.stageOut(doc.stage) } : {},
+page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
 page const own = layerKinds.get(kind);
 page const mine = ownKind(target);
 page if (layers.some(ownKind)) {
 page const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
 page layerKinds.flat?.fits(layers, flat !== void 0, fail);
+page const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
+page statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+page var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
+page var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+page shownAt(doc, `${base}.x`, t),
+page shownAt(doc, `${base}.y`, t),
+page shownAt(doc, `${base}.z`, t)
+page shownAt(doc, `${id}.facing`, t),
 page return ownKind(l)?.partWorld(doc, l, frame, ref.part) ?? frame.nulls[ref.layer];
 page if (ref.part !== void 0 && ownKind(p) && !ownKind(p).partKnown(p)) frame.warnings[l.id] = `${p.name}: its bones are not there, so ${l.name} hangs from the model itself`;
 page } else if (nullLike(l)) {
@@ -26,22 +45,37 @@ page const why = ownKind(l)?.warning?.(l);
 page if (ownKind(l)?.kept) return ownKind(l).kept(l);
 page if (ownKind(l) && !ownKind(l).can(l, l.id, "rotation")) return xyz("position");
 page if (nullLike(l)) return [...xyz("position"), ...xyz("rotation")];
-page if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setValue);
+page let d = setShown(doc, `${base}.x`, t, v[0]);
+page d = setShown(d, `${base}.y`, t, v[1]);
+page return setShown(d, `${base}.z`, t, v[2]);
+page if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 page else if (nullLike(l)) {
 page if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
+page const old = shownAt(doc, `${id}.facing`, t);
+page if (Math.hypot(zx, zz) > 1e-9) d = setShown(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
+page const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
+page shownAt(doc, `${base}.x`, t),
+page shownAt(doc, `${base}.y`, t),
+page shownAt(doc, `${base}.z`, t)
+page return Math.abs(shownAt(doc, id, t) - v) <= EPS$1 ? doc : setShown(doc, id, t, v);
 page const own = ownOf(doc, id);
 page const world = nullLike(l) ? frame.nulls[id] : l.kind === "precomp" ? frame.precomps[id]?.place : frame.camera?.id === id ? frame.camera.cf : void 0;
 page return layerOf$3(doc, id) || ownOf(doc, id) ? put3(doc, `${id}.position`, t, p) : doc;
 page const l = layerOf$3(doc, id) ?? ownOf(doc, id)?.l;
 page if (!l || ownKind(l) && !ownKind(l).can(l, id, "rotation")) return doc;
 page if (nullLike(l)) return put3(doc, `${id}.rotation`, t, anglesNear(q, near));
+page shownAt(doc, `${id}.facing`, t),
+page for (let i = 0; i < 3; i++) d = setShown(d, ids[i], t, z(v[i]));
 page for (const k of layerKinds.values()) k.ghosts?.(group, own?.kind === k ? own.doc : null, own?.layer, own?.list ?? [], (side, step) => ({
+page hooks.beside?.pathRow?.(box);
+page if (doc.shakes !== void 0 && !ids.every(layerKinds.shake.isShakeId)) ids = ids.filter((id) => !layerKinds.shake.isShakeId(id));
 page const own = ownOf(doc, row);
+page return keyGroups(after).filter((ids) => (after.shakes === void 0 || !layerKinds.shake.isShakeId(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.so
 page return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? recordKeys(before, after, t) : after);
 page for (const k of layerKinds.values()) k.draw?.(root, doc, frame);
 page for (const k of layerKinds.values()) k.clear?.(root);
 page count: () => bodies.size + nulls.size + (cam ? 1 : 0) + [...layerKinds.values()].reduce((n, k) => n + (k.count?.(root) ?? 0), 0),
-page for (const k of layerKinds.values()) k.overlay?.(overlay, sceneView.root, mine?.k === k ? mine.l : null, store.selection.layer);
+page for (const k of layerKinds.values()) k.overlay?.(overlay, sceneView.root, mine?.k === k ? mine.l : null, store.selection.layer, chosenRows(store.doc, store.selection));
 page return l ? ownKind(l) ? {
 page k: ownKind(l),
 page } : null : ownOf(doc, id);
@@ -53,24 +87,41 @@ page } : null : ownOf(doc, id);
 page if (layer === null || pick(u.clientX, u.clientY) !== layer || layer !== store.selection.layer && ownOf(store.doc, layer)?.l.id !== store.selection.layer) return;
 page if (!doc.layers.some((l) => l.id === layer) && !ownOf(doc, layer)) return;
 page if (!doc.layers.some((l) => l.id === layer) && !ownOf(doc, layer)) return;
-page const own = ownOf(doc, first.id.split(".")[0])?.k.field?.(first.id);
+page var restValue = (store, id) => hooks.beside?.restOf?.(store.doc, id);
+page hooks.beside?.numberMenu?.(el, e.clientX, e.clientY, {
+page return Number.isFinite(n) ? n : hooks.beside?.readSum?.(text, startValue) ?? NaN;
+page } else hooks.beside?.refuse?.(el);
+page const own = fieldLook(doc, first.id);
 page hooks.beside?.drawCels?.(ctx, g, s, {
 page const part = ref.part === void 0 ? void 0 : ownKind(l)?.partLabel?.(l, ref.part);
 page const k = ref?.part === void 0 ? void 0 : ownKind(doc.layers.find((l) => l.id === ref.layer));
-page const as = ownOf(store.doc, id.split(".")[0])?.k.field?.(id);
+page const as = fieldLook(store.doc, id);
 page ]) objectRow.appendChild(button(`new-${shape}`, text, title, () => hooks.beside?.newObject(shape)));
 page const importBtn = button("import-model", "Import 3D Model…", "Add your own model (.glb, .gltf, .obj, .fbx or .blend) to this scene, with its bones and its animation when it has them", () => hooks.besi
+page if (doc.shakes !== void 0 && layerKinds.shake.isShakeId(`${layer.id}.${p.id}`)) continue;
 page besideRows = hooks.beside?.partRows?.(body, store, layer) ?? null;
 page besideRows = hooks.beside?.panelRows(body, store, layer) ?? null;
 page const part = picked === null ? void 0 : ownOf(doc, picked);
-page const now = JSON.stringify([store.selection.layer, doc.layers, doc.layers.map((l) => ownKind(l)?.partKnown(l))], (k, v) => k === "color" || k === "cels" ? void 0 : v);
+page const now = JSON.stringify([store.selection.layer, doc.layers, doc.layers.map((l) => ownKind(l)?.partKnown(l))], (k, v) => k === "color" || k === "cels" || k === "start" ? void 0 : v);
 page ownKind(l)?.partKnown(l),
-page const as = ownOf(store.doc, id.split(".")[0])?.k.field?.(id);
+page const as = fieldLook(store.doc, id);
 page if (ownKind(layer)) besideRow(row, layer, store);
+page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.carried(doc, found) } : {}
+page const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || clip.shakes !== void 0 && layerKinds.shake.isShakeId(id);
+page if (clip.shakes !== void 0) doc = layerKinds.shake.pasted(doc, clip.shakes, target);
+page if (layer !== "Weapon" && layerKinds.shake?.isShakeId(id)) return {
+page ...clip.shakes !== void 0 ? { shakes: layerKinds.shake.mirrored(clip.shakes, SWAP) } : {}
+page if (commandEnabled("duplicateLayer", ctx)) hooks.beside?.duplicateLayer?.();
 page if (!isScene(doc) || id !== null && !ownKind(l)?.can(l, id, "scale")) {
+page hooks?.beside?.rowMade?.(row, layer);
 page var besideRow = (row, layer, store) => hooks.beside?.layerRow?.(row, layer, store);
+page is: (layer) => hooks.beside?.partHidden?.(layer) ?? false,
+page set: (on) => hooks.beside?.hidePart(on)
 page under: (rows, g, x, y) => hooks.beside?.celUnder?.(rows, g, x, y, {
 page press: (cel, e, timeAt) => hooks.beside.pressCel(cel, e, {
+page Object.assign(hooks, h, h.beside && hooks.beside ? { beside: {
+page ...hooks.beside,
+page ...h.beside
 page importModel: () => hooks.beside?.importModel(),
 page exportResult: () => hooks.beside?.exportResult(),
 page newBox: () => hooks.beside?.newObject("box"),
@@ -95,14 +146,41 @@ page duplicateFrame: () => hooks.beside?.newFrame(true),
 page deleteFrame: () => hooks.beside?.deleteFrame(),
 page holdLonger: () => hooks.beside?.holdFrame(1),
 page holdShorter: () => hooks.beside?.holdFrame(-1),
-page importSeries: () => hooks.beside?.importSeries()
+page importSeries: () => hooks.beside?.importSeries(),
+page insertFrame: () => hooks.beside?.frames(1),
+page removeFrame: () => hooks.beside?.frames(-1),
+page insertFrames: () => void hooks.beside?.askFrames(),
+page reverseKeys: () => hooks.beside?.reverseKeys(),
+page closeLoop: () => hooks.beside?.closeLoop(),
+page mirrorLater: () => void hooks.beside?.mirrorLater(),
+page pasteEase: () => hooks.beside?.pasteEase(clipboard),
+page exportAgain: () => hooks.beside?.exportAgain(),
+page inBetween: () => hooks.beside?.inBetween?.(),
+page turnBack: () => hooks.beside?.backToRest?.("turn"),
+page placeBack: () => hooks.beside?.backToRest?.("place"),
+page sizeBack: () => hooks.beside?.backToRest?.("size"),
+page duplicateLayer: () => hooks.beside?.duplicateLayer?.(),
+page lookAtPart: () => hooks.beside?.lookAtPart(),
+page hidePart: () => hooks.beside?.hidePart(),
+page showAllParts: () => hooks.beside?.showAllParts(),
+page selectOtherSide: () => hooks.beside?.selectOtherSide(),
+page showPath: () => hooks.beside?.showPath()
+page var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
+page case "showAllParts": return hooks.beside?.anyHidden() ?? false;
+page case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
+page if (id === "showPath") return hooks.beside?.pathOn() ?? false;
+page if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 page if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
+page does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
+page input: "Click the crossed eye beside a name",
 page const sizes = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => ownKind(l)?.can(l, l.id, "scale"));
 page const why = isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null;
 page const got = await hooks.beside?.askProject(await api.root());
 page if (await showMessage(title, "The scene must be saved first: its new animation is written beside it in the library. Save the scene now?", ["Save", "Cancel"]) !== "Save" || !await firstSave(tab) || tab
 page if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);
 page if (subject.kind === "scene") for (const k of layerKinds.values()) await k.ready?.(subject.doc);
+page const beside = hooks.beside?.dropFiles?.(type, e) ?? false;
+page if (e.dataTransfer) e.dataTransfer.dropEffect = beside ? "copy" : "none";
 page export { parse, serialize, isSceneText, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, s
 main var layerKinds = new Map();
 main var ownKind = (l) => l && layerKinds.get(l.kind);
@@ -111,17 +189,39 @@ main if (layerKinds.size === 0 || !isScene(doc)) return null;
 main const k = ownKind(l);
 main var nullLike = (l) => l.kind === "null" || ownKind(l) !== void 0;
 main const own = ownKind(l);
-main var layerDefs = (d) => isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+main const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
+main return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
+main var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
+main const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
+main schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
+main ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+main const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail$1) : void 0;
+main const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
+main statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
 main const own = ownKind(gone);
+main if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
 main const mine = ownKind(target);
 main const own = ownKind(l);
-main schema: doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1,
+main schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
 main ...doc.stage ? { stage: layerKinds.flat.stageOut(doc.stage) } : {},
+main ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
 main const own = layerKinds.get(kind);
 main const mine = ownKind(target);
 main if (layers.some(ownKind)) {
 main const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
 main layerKinds.flat?.fits(layers, flat !== void 0, fail$1);
+main const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
+main statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+main if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.shake.isShakeId(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+main if (op.prop !== void 0 && layerKinds.shake.isShakeId(op.prop)) require("./shake-op.cjs").value(doc, op, refuse$2);
+main valueAt: shownAt,
+main const v = d.shakes === void 0 ? seen : layerKinds.shake.under(d, prop, t, seen);
+main var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
+main var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+main shownAt(doc, `${base}.x`, t),
+main shownAt(doc, `${base}.y`, t),
+main shownAt(doc, `${base}.z`, t)
+main shownAt(doc, `${id}.facing`, t),
 main return ownKind(l)?.partWorld(doc, l, frame, ref.part) ?? frame.nulls[ref.layer];
 main if (ref.part !== void 0 && ownKind(p) && !ownKind(p).partKnown(p)) frame.warnings[l.id] = `${p.name}: its bones are not there, so ${l.name} hangs from the model itself`;
 main } else if (nullLike(l)) {
@@ -130,9 +230,16 @@ main const why = ownKind(l)?.warning?.(l);
 main if (ownKind(l)?.kept) return ownKind(l).kept(l);
 main if (ownKind(l) && !ownKind(l).can(l, l.id, "rotation")) return xyz("position");
 main if (nullLike(l)) return [...xyz("position"), ...xyz("rotation")];
-main if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setValue);
+main let d = setShown(doc, `${base}.x`, t, v[0]);
+main d = setShown(d, `${base}.y`, t, v[1]);
+main return setShown(d, `${base}.z`, t, v[2]);
+main if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 main else if (nullLike(l)) {
 main if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
+main const old = shownAt(doc, `${id}.facing`, t);
+main if (Math.hypot(zx, zz) > 1e-9) d = setShown(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
+main const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
 main tool("new_take", "A new take beside a master (<Name> take <N>.r6anim, N never reused): from 'copy' (default) starts from the master's content, 'empty' from a blank doc with the master's comp and weapo
+main if (!grants.has(file)) throw new Error(`refusing to write beside ${file}: it is not a file this window opened or saved`);
 main exports.layerKinds = layerKinds;
-main require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt });
+main require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs });

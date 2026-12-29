@@ -73,8 +73,8 @@ module.exports = async (h) => {
 		h.check("K41 the theme is there before anything is drawn", seen.some((s) => String(s).startsWith("body with light")), seen);
 	});
 	await attempt("reduced motion", async () => {
-		await h.press("#gear"); await rest(); await h.press(".scroller [role=switch]:not([data-keying])"); await h.nap(100); is("K40 less motion is kept", kept().reduced, true); await h.press("#gear"); await h.nap(60); await h.js(`document.querySelector('[data-command="compSettings"]').click()`); await h.nap(40);
-		is("K40 with it a dialog is simply there", await h.js("document.getAnimations().filter(a=>a.effect.target.closest('.modal')).length"), 0); await h.key("Escape"); await h.nap(40); is("and simply gone", await h.js("document.querySelectorAll('.modal,.modal-ghost').length"), 0); await h.press("#gear"); await h.nap(60); await h.press(".scroller [role=switch]:not([data-keying])"); await h.press("#gear"); await rest(); is("and back", kept().reduced, false);
+		await h.press("#gear"); await rest(); await h.press(".scroller [role=switch]:not(#app *)"); await h.nap(100); is("K40 less motion is kept", kept().reduced, true); await h.press("#gear"); await h.nap(60); await h.js(`document.querySelector('[data-command="compSettings"]').click()`); await h.nap(40);
+		is("K40 with it a dialog is simply there", await h.js("document.getAnimations().filter(a=>a.effect.target.closest('.modal')).length"), 0); await h.key("Escape"); await h.nap(40); is("and simply gone", await h.js("document.querySelectorAll('.modal,.modal-ghost').length"), 0); await h.press("#gear"); await h.nap(60); await h.press(".scroller [role=switch]:not(#app *)"); await h.press("#gear"); await rest(); is("and back", kept().reduced, false);
 	});
 	await attempt("lists", async () => {
 		await fresh({ "RightShoulder.rotation.pitch": [K(0, 0, B), K(.5, 30, B)] }); await h.press("[data-play-speed]"); await rest(); const n = await h.js("document.querySelectorAll('body>.menu .item').length"); h.check("K27 a list opens as the suite's menu", n === 3, n); await h.press("body>.menu .item", "½×"); await rest(); is("a choice in it counts", await h.js("__animator.commands.speed()"), .5);

@@ -1,6 +1,7 @@
 // How a 2D project looks at a moment: one way of drawing for the stage in the window and for the export, so what is seen is what comes out.
 import { app } from "./app.js";
 import { flatOf, opacityOf, times } from "../../shared/flat.mjs";
+import { moving } from "../../shared/shake.mjs";
 import { fetchAll, look } from "./flat-pictures.js";
 import { assetsIn, celAt, isInk } from "../../shared/curves2d.mjs";
 import { ink } from "./flat-ink.js";
@@ -15,10 +16,10 @@ export function placesOf(doc, t) {
 	return out;
 }
 const MOVES = ["position.x", "position.y", "rotation", "scale.x", "scale.y", "anchor.x", "anchor.y"];
-/** Whether keys, or a hand just now (`held`: the layer that is dragged), move this layer or one it hangs from. */
+/** Whether keys, a shake, or a hand just now (`held`: the layer that is dragged), move this layer or one it hangs from. */
 function moves(doc, l, held) {
 	for (let at = l, n = 0; at && n <= doc.layers.length; n++) {
-		if (at.id === held || MOVES.some((p) => doc.tracks[`${at.id}.${p}`]?.length > 1)) return true;
+		if (at.id === held || moving(doc, at.id) || MOVES.some((p) => doc.tracks[`${at.id}.${p}`]?.length > 1)) return true;
 		const up = at.parent && (at.parent.layer ?? at.parent); at = up ? doc.layers.find((x) => x.id === up) : null;
 	}
 	return false;

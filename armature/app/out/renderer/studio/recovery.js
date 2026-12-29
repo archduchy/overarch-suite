@@ -141,13 +141,15 @@ function choose(all, went) {
 }
 
 let gaps = 0;
+/** The files whose work came back from a copy: they are open already, or something newer than they are is (session.js). */
+const restored = [];
 async function restore(l) {
 	const got = await kept.take(l.n); gaps += got.lost; const r = app.isSceneText(got.text) || got.kind === "draw" ? app.parseScene(got.text, { trimPastEnd: true, draw: got.kind === "draw" }) : app.parse(got.text, { trimPastEnd: true });
 	if (!r.ok) throw new Error(r.error);
 	const path = got.path && !app.tabs.byPath(got.path) ? got.path : null, tab = app.tabs.open(r.doc, path, { dirty: true });
 	// the old copy goes only when this run has its own
 	const m = tabs.get(tab.id); while (busy) await new Promise((x) => freed.push(x)); busy = true; try { await copy(tab, m); } finally { free(); plan(); }
-	if (m.doc) await kept.drop(l.n); return tab;
+	if (l.path) restored.push(l.path); if (m.doc) await kept.drop(l.n); return tab;
 }
 async function offer({ left: all, went }) {
 	const v = await choose(all, went); if (!v) return; let first = null;
@@ -162,4 +164,4 @@ const begun = (async () => {
 	let old; try { old = await kept.start(); started = true; } catch (e) { app.timeline.notice(`Armature can't keep safety copies: ${e.message}`, 15000); return; }
 	watch(); if (old.left.length) await offer(old);
 })();
-export const recovery = { pieces, text, times, begun, WHEN, started: () => started, now: () => [...tabs].map(([id, m]) => ({ id, copied: m.doc !== null && m.doc === isOpen(id)?.store.doc, size: m.size })) };
+export const recovery = { pieces, text, times, begun, restored, WHEN, started: () => started, now: () => [...tabs].map(([id, m]) => ({ id, copied: m.doc !== null && m.doc === isOpen(id)?.store.doc, size: m.size })) };

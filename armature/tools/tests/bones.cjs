@@ -66,13 +66,13 @@ module.exports = async (h) => {
 	});
 	await attempt("ghosts", async () => {
 		await newScene("Ghost"); await bring(file("Arm2.glb", M.chain({ n: 3 }))); await tracks({ "m1_b1.rotation.z": [[0, 0], [.5, 40], [1, 80], [1.5, 20]], "m1.position.x": [[.25, 0], [1.75, 2]] }); await select("m1"); await h.store("s.setTime(1)");
-		await h.nap(80); if (!(await h.js("__animator.onion()")).on) await L.menu("/Onion Skin$/"); await h.nap(80); let o = await h.js("__animator.onion()");
+		await h.nap(80); if (!(await h.js("__animator.onion()")).on) await L.menu("/Onion SkinO?$/"); await h.nap(80); let o = await h.js("__animator.onion()");
 		h.check("Onion Skin is on", o.on, o); h.check("a ghost stands at the key before and the key after, of any bone or of the model", JSON.stringify([o.before, o.after]) === "[[0.5],[1.5]]" && o.shown, o);
 		const ghosts = () => h.js(`(async()=>{const b=${B};let g=null;b.viewport.stage().traverse(o=>{if(o.name==="onion")g=o});const out=[];for(const c of g.children){if(!c.visible)continue;const bones=[];c.traverse(o=>{if(o.isBone)bones.push([...o.matrixWorld.elements].slice(12,15))});let m=null;c.traverse(o=>{m??=o.material});out.push({bones,colour:m?.color.getHex(),opacity:m?.opacity})}return{shown:g.visible,out}})()`);
 		const g = await ghosts(), t0 = await at("m1_b2"); await h.store("s.setTime(0.5)"); const p1 = await at("m1_b2"); await h.store("s.setTime(1.5)"); const p2 = await at("m1_b2"); await h.store("s.setTime(1)");
 		h.check("each ghost has the pose of its own time", g.out.length === 2 && near(g.out[0].bones[2], p1, 1e-3) && near(g.out[1].bones[2], p2, 1e-3) && !near(p1, t0, .1), [g, p1, p2]); h.check("in the two colours of the app's ghosts, see-through", g.out[0].colour !== g.out[1].colour && g.out.every((x) => x.opacity < .5), g.out.map((x) => [x.colour, x.opacity]));
 		await select("m1_b1"); await h.nap(60); o = await h.js("__animator.onion()"); h.check("also while one of its bones is selected", o.before.length === 1 && o.after.length === 1, o); await h.click(...await screen("m1_b2")); h.check("a ghost never takes a click", (await sel()).startsWith("m1"));
 		await h.store(`s.setSelection({keys:[],layer:null,props:[]})`); await h.nap(60); h.check("nothing selected: no ghosts", (await ghosts()).out.length === 0 && !(await h.js("__animator.onion()")).shown, await ghosts());
-		await select("m1"); await L.menu("/Onion Skin$/"); await h.nap(60); h.check("off: no ghosts", (await ghosts()).out.length === 0);
+		await select("m1"); await L.menu("/Onion SkinO?$/"); await h.nap(60); h.check("off: no ghosts", (await ghosts()).out.length === 0);
 	});
 };

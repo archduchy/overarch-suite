@@ -22,6 +22,7 @@ A test script is `module.exports = async (h) => { ... }`. It runs in Electron's 
 - `h.mcp(tool,args)` one call to the app's own MCP server -> `{status,isError,text,images}`; `h.mcp("tools/list")`. Never print the token.
 - `h.check(name, ok, got)`, `h.note(x)`, `h.nap(ms)`, `h.until(code,ms)`, `h.shot(name)` (a PNG in the run folder), `h.win`, `h.fs`, `h.path`.
   Animations folder: `process.env.R6ANIM_DIR`.
+- `module.exports.before = ({ OUT, dir, fs, path }) => { ... }` runs before the app starts: files in its settings folder (`OUT/profile`), words added to `process.argv`.
 - `h.win.did` lists what the window was asked to do (`minimize`, `maximize`, `fullscreen true`, …): those are only played here, because the real ones
   would show the window on the owner's screen. `h.win.low = true` plays a minimised window; `h.win.raised` lists `restore` and `focus`.
   Windows' own boxes (a page that crashed or hangs) are in `h.seen.box` with `windows: true`; their answers come from `h.queue.box`.

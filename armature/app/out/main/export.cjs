@@ -41,8 +41,38 @@ function plain(e, where) {
 	return new Error(`The export could not be written: ${e.message}`);
 }
 
-/** `showSave`, `showOpen`: Windows' dialogs, a path or null. `ask`: a question in the window. `named`: a name Windows takes. `notes`: the file that keeps the last folder. */
-function registerExport({ handle, showSave, showOpen, ask, named, folder, notes, reveal }) {
+const slow = (ms) => new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("no answer"), { code: "SLOW" })), ms).unref?.());
+/** A folder that is there now, asked in a way that doesn't hold up the program when a network drive doesn't answer. Null, or what is wrong. */
+async function noFolder(dir, ms = 4000) {
+	try { return (await Promise.race([fs.promises.stat(dir), slow(ms)])).isDirectory() ? null : `${dir} is not a folder.`; } catch (e) { return e.code === "SLOW" ? `The folder ${dir} doesn't answer.` : e.code === "EACCES" || e.code === "EPERM" ? `Windows does not allow opening the folder ${dir}.` : `The folder ${dir} is no longer there.`; }
+}
+
+/** What each file was exported as last (`exports.json` in the settings folder), for Export Again, and what the window was left with. The page gives settings and
+ * gets them back; where an export went is kept here and never comes from the page. Whatever is read is looked at anew: somebody may have changed the file. */
+function exportMemory(file) {
+	const MOST = 200, SIZE = 512 * 1024, NAME = /^[^<>:"|?*\\/\x00-\x1f]{1,255}$/, plainSet = (o, most) => { if (!o || typeof o !== "object" || Array.isArray(o)) return null; try { const t = JSON.stringify(o); return t.length <= most ? JSON.parse(t) : null; } catch { return null; } };
+	const good = (e) => { const set = plainSet(e?.set, 2000); return set && typeof e.kind === "string" && Object.hasOwn(KINDS, e.kind) && typeof e.dir === "string" && path.isAbsolute(e.dir) && !e.dir.startsWith("\\\\?\\") && !e.dir.startsWith("\\\\.\\") && typeof e.name === "string" && NAME.test(e.name) && path.basename(e.name) === e.name && (isFolder(e.kind) || path.extname(e.name).toLowerCase() === KINDS[e.kind].ext) ? { kind: e.kind, dir: e.dir, name: e.name, set } : null; };
+	let window = null, files = null; const loose = new Map(); // files: [key, what], the newest last; loose: tabs without a file, until the page starts again
+	const load = () => {
+		if (files) return; files = new Map(); let j = null;
+		try { if (fs.statSync(file()).size <= SIZE) j = JSON.parse(fs.readFileSync(file(), "utf8")); } catch (e) { if (e.code !== "ENOENT") console.warn("exports.json:", e.message); }
+		window = plainSet(j?.window, 8000); for (const e of Array.isArray(j?.files) ? j.files.slice(-MOST) : []) { const ok = good(e); if (ok && typeof e.file === "string" && e.file.length < 1000) files.set(e.file, ok); }
+	};
+	const keep = () => { const to = file(), half = `${to}.${process.pid}.tmp`; try { fs.writeFileSync(half, JSON.stringify({ window, files: [...files].map(([k, e]) => ({ file: k, ...e })) })); fs.renameSync(half, to); } catch (e) { console.warn("exports.json:", e.message); try { fs.rmSync(half, { force: true }); } catch { /* nothing to take away */ } } };
+	const key = (p) => path.resolve(p).toLowerCase();
+	return {
+		of(s) { load(); return (s.path !== null && files.get(key(s.path))) || loose.get(s.tab) || null; },
+		put(s, e) { load(); const ok = good(e); if (!ok) return; if (s.path === null) { loose.set(s.tab, ok); return; } const k = key(s.path); files.delete(k); files.set(k, ok); while (files.size > MOST) files.delete(files.keys().next().value); keep(); },
+		settings() { load(); return window; },
+		keepSettings(o) { load(); const ok = plainSet(o, 8000); if (ok) { window = ok; keep(); } },
+		fresh() { loose.clear(); }
+	};
+}
+
+/** `showSave`, `showOpen`: Windows' dialogs, a path or null. `ask`: a question in the window. `named`: a name Windows takes. `notes`: the file that keeps the last folder.
+ * `memory`: the one for Export Again. `granted`: whether the page has this file open. */
+function registerExport({ handle, showSave, showOpen, ask, named, folder, notes, memory, granted, reveal }) {
+	const kept = exportMemory(memory), from = (s) => ({ path: typeof s?.path === "string" && granted(s.path) ? s.path : null, tab: Number.isSafeInteger(s?.tab) ? s.tab : 0 });
 	let job = null, count = 0, last = null, stops = 0;
 	const read = () => { try { const j = JSON.parse(fs.readFileSync(notes(), "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
 	const note = (o) => { try { fs.writeFileSync(notes(), JSON.stringify({ ...read(), ...o })); } catch (e) { console.warn("export.json:", e.message); } };
@@ -66,7 +96,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	const put = async (h, b, at) => { for (let i = 0; i < b.length;) { const { bytesWritten } = await h.write(b, i, b.length - i, at + i); if (!bytesWritten) throw Object.assign(new Error("nothing was written"), { code: "ENOSPC" }); i += bytesWritten; } };
 
 	/** Asks where it goes and starts the half file. Gives { id, name }, or null when the owner thought better of it. */
-	handle("export:begin", async (kind, wanted) => {
+	handle("export:begin", async (kind, wanted, source, set) => {
 		if (!Object.hasOwn(KINDS, kind)) throw new Error("not a kind of export");
 		if (job) throw new Error("Another export is still running.");
 		const k = KINDS[kind], name = named(typeof wanted === "string" ? wanted : ""), old = read().folder, start = typeof old === "string" && there(old) ? old : folder(k.home), before = stops;
@@ -84,15 +114,37 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 				if (there(to) && await ask({ title: "Replace this file?", text: `${path.basename(to)} is already there.`, buttons: ["Replace", "Cancel"], cancel: 1, focus: 1 }) !== 0) return null;
 			}
 		}
+		return launch(kind, to, before, { from: from(source), set });
+	});
+	/** Makes the half file. `before`: how many exports had been stopped when the asking began. `memo`: whose export it is and its settings, kept when it is done. */
+	async function launch(kind, to, before, memo) {
 		if (stops !== before) return null; // the page started again while Windows' dialog was open: nobody waits for this one
 		if (job) throw new Error("Another export is still running.");
-		const half = `${to}.${crypto.randomBytes(4).toString("hex")}.half`, j = { id: ++count, kind, to, half, ext: k.ext, handle: null, size: 0, pictures: 0, line: Promise.resolve(), gone: false, replace: !isFolder(kind) && there(to) };
+		const half = `${to}.${crypto.randomBytes(4).toString("hex")}.half`, j = { id: ++count, kind, to, half, ext: KINDS[kind].ext, memo, handle: null, size: 0, pictures: 0, line: Promise.resolve(), gone: false, replace: !isFolder(kind) && there(to) };
 		job = j; note({ half });
 		try { if (isFolder(kind)) await fs.promises.mkdir(half); else j.handle = await fs.promises.open(half, "wx"); } catch (e) { stop(); throw plain(e, to); }
 		if (j.gone) { await j.handle?.close(); clear(half); throw new Error("This export was stopped."); }
 		note({ folder: path.dirname(to) });
 		return { id: j.id, name: path.basename(to) };
+	}
+	/** What this file was exported as last: { kind, set }, or null. */
+	handle("export:last", async (source) => { const e = kept.of(from(source)); return e && { kind: e.kind, set: e.set }; });
+	/** The same export once more, without a dialog: into the folder it went to last. A file of that name: the same question Windows' dialog asks. A folder of
+	 * that name stays, the new one gets a number, as always. { id, name }; { gone } with a sentence when the folder isn't there; null when the owner thought better of it. */
+	handle("export:repeat", async (wanted, source) => {
+		if (job) throw new Error("Another export is still running.");
+		const who = from(source), e = kept.of(who), before = stops; if (!e) return { gone: "This file has not been exported yet." };
+		const gone = await noFolder(e.dir); if (gone) return { gone };
+		const name = isFolder(e.kind) ? named(typeof wanted === "string" ? wanted : "") : e.name, to = e.kind === "easel" ? free(path.join(e.dir, name), "") : path.join(e.dir, name);
+		if (!isFolder(e.kind) && there(to)) {
+			if (fs.lstatSync(to).isDirectory()) return { gone: `In ${e.dir} there is a folder called ${name} now.` };
+			if (await ask({ title: "Replace this file?", text: `${name} is already there, in ${e.dir}.`, buttons: ["Replace", "Cancel"], cancel: 1, focus: 1 }) !== 0) return null;
+		}
+		return launch(e.kind, to, before, { from: who, set: e.set });
 	});
+	/** What the export window was left with, also after a restart. */
+	handle("export:settings", async () => kept.settings());
+	handle("export:keep", async (o) => kept.keepSettings(o));
 	/** Bytes at the end, or over what is at `at` already. */
 	handle("export:write", async (id, b, at) => step(id, async (j) => {
 		if (!j.handle) throw new Error("not a file"); bytes(b);
@@ -124,6 +176,8 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		if (j.kind === "easel" && to !== j.to) for (const end of Object.values(EASEL)) { const was = path.join(to, path.basename(j.to) + end); if (there(was)) fs.renameSync(was, path.join(to, path.basename(to) + end)); }
 		if (j.kind === "easel" && to !== j.to) rename(path.join(to, path.basename(to) + EASEL.json), path.basename(to));
 		job = null; last = to; note({ half: null });
+		// the name the owner picked, not the one it got because that was in use
+		kept.put(j.memo.from, { kind: j.kind, dir: path.dirname(j.to), name: path.basename(j.to), set: j.memo.set });
 		return { name: path.basename(to), other: to !== j.to, folder: path.dirname(to) };
 	}));
 	handle("export:stop", async (id) => { if (job?.id === id) stop(); });
@@ -132,6 +186,8 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 
 	return {
 		busy: () => job !== null, stop,
+		/** The page starts anew: its tabs get their numbers from the beginning. */
+		fresh: () => kept.fresh(),
 		/** Before the window closes: true when it may. */
 		async mayClose() {
 			if (!job) return true;

@@ -217,7 +217,7 @@ export const drawing = {
 	},
 	pickPart(l, hit) { const e = ready(l), i = e ? boneAtHit(e, hit) : -1; return i < 0 ? null : boneRow(l, i); },
 	/** The bone lines over the selected model; `l` is null when no model is selected. */
-	overlay(group, root, l, row) { const v = l && views.get(root)?.get(l.id); showBones(group, v?.bones?.length ? v : null, l ? boneOf(l, row) : -1); },
+	overlay(group, root, l, row, rows) { const v = l && views.get(root)?.get(l.id); showBones(group, v?.bones?.length ? v : null, l ? [row, ...rows ?? []].map((r) => boneOf(l, r)).filter((i) => i >= 0) : []); },
 	ghosts: ghostSet((l, style) => { const e = ready(l); if (!e) return null; const flat = ghostMaterial(style), v = drawnModel(l, e, flat); v.own.push(flat); return v; }, (l) => ready(l)),
 	warning(l) { const s = kept.get(l.asset)?.state; return s === "missing" ? `${l.name}: its model file is missing (its keys are kept)` : s === "ok" && !ready(l) ? `${l.name}: its bones do not fit its model file` : null; }
 };
