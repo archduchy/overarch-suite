@@ -29,7 +29,7 @@ GROUPS["review"] = r"""
 """
 
 GROUPS["feedback"] = r"""
- await T.open('wave');RW.play=false;rvRange(9,12);T.ok('the form names the range',/Frames 10.13/.test(T.text('.rvpane .where')),T.text('.rvpane .where'));
+ await T.open('wave');await T.until(()=>RW.info);/* its answer draws the notes side once more: a new box, with the focus and the text of the old one */RW.play=false;rvRange(9,12);T.ok('the form names the range',/Frames 10.13/.test(T.text('.rvpane .where')),T.text('.rvpane .where'));
  {const lab=()=>RVE.pane.querySelector('.where').textContent,t0=RVE.pane.querySelector('textarea'),d0=RW.draft,r0=[RW.in,RW.out];rvRange(null);RW.play=true;rvHead();rvDirty();t0.focus();const f0=RW.f;T.ok('clicking the note box alone keeps it playing',await T.until(()=>RW.f!==f0)&&RW.play);
   t0.value='x';t0.dispatchEvent(new Event('input',{bubbles:true}));const f=RW.f;await T.wait(400);T.ok('typing a note holds the frame',!RW.play&&RW.f===f,[RW.play,RW.f,f]);T.ok('the note names the frame shown',new RegExp('^Frame '+(f+1)+'\\b').test(lab()),[lab(),f]);T.ok('and typing goes on in the same box',document.activeElement===t0&&t0.isConnected&&RW.draft==='x');rvRange(1,3);RW.play=true;t0.value='xy';t0.oninput();T.ok('with a range marked it holds too, and the note keeps the range',!RW.play&&/^Frames 2.4/.test(lab()),lab());r0[0]==null?rvRange(null):rvRange(...r0);RW.play=false;t0.value=d0;t0.oninput();t0.blur()}
  T.click('[data-why="too fast"]');T.ok('one-tap reason',RW.why.has('too fast'));const ta=RVE.pane.querySelector('textarea');ta.value='arm snaps';ta.oninput();
@@ -459,10 +459,13 @@ def server(make_project):
         finally:
             builtins.__import__ = real
         ok("without the Review file the page runs as before", "const MORE=null;" in html and "MORE.list=" not in html)
-        px.pm._write(root / ".pixelhub/window.json", json.dumps({"x": 60, "y": 40, "width": 1200, "height": 800, "maximized": True}))
-        ok("window place read", px.window_get(root) == {"x": 60, "y": 40, "width": 1200, "height": 800, "maximized": True}, px.window_get(root))
-        px.pm._write(root / ".pixelhub/window.json", json.dumps({"x": 90000, "y": 40, "width": 1200, "height": 800}))
-        ok("a place off every screen is dropped", px.window_get(root) == {})
+        from easelwin.window import App
+        place = lambda d: (px.pm._write(root / ".pixelhub/window.json", json.dumps(d)), App(root / ".pixelhub", lambda t: None).place())[1]
+        got = place({"x": 60, "y": 40, "width": 1200, "height": 800, "maximized": True})
+        ok("the window place of 1.2.4 and before is read", got == {"rect": (60, 40, 1260, 840), "max": True}, got)
+        got = place({"rect": [60, 40, 1260, 840], "max": False})
+        ok("window place read", got == {"rect": (60, 40, 1260, 840), "max": False}, got)
+        ok("a place off every screen is dropped", place({"rect": [90000, 40, 91200, 840], "max": False}) is None and place({"x": 90000, "y": 40, "width": 1200, "height": 800}) is None)
         touched = [str(p.relative_to(root)) for d_ in ("prompts", "source", "output", "docs", "layers") for p in (root / d_).rglob("*") if p.is_file() and "big-rig" not in p.parts and p.stat().st_ctime > (root / ".pixelhub/REVIEW.md").stat().st_ctime]
         ok("nothing written outside .pixelhub and exports", not touched, touched)
     finally:

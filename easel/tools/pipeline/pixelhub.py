@@ -30,6 +30,7 @@ STATE = {"files": {}, "prompts": {}, "images": {}, "watch": []}   # id -> Path /
 PING = {"last": time.time(), "bye": 0.0, "ok": 0, "said": False}    # said: the page works but shows an error answer; ok: pings from a page that has drawn its first state
 VERSION_FILES = []                                   # extra project-relative code files a launcher adds to a version
 VER = {"on": False, "id": None, "fallback": ""}      # on: versions are kept; id: this start's; fallback: date, if one runs
+SECOND_WAIT = 60                                     # app mode: seconds a second start waits for the first one's window (its end can take 51: shellwin's limits)
 DRAW_WAIT = 0                                        # app mode: seconds for the page to draw before the window closes
 BETA = None                                          # the beta build's marker (beta-build.json); the launcher sets it
 BACKUP_ITEMS = None                                  # what the daily backup zips (globs); None: pixelver.BACKUP_ITEMS
@@ -196,37 +197,6 @@ def _store_values(store, values, write=None):
     if write:
         _method(store, 7)()                                # Commit
     return out
-
-
-def _window_store(hwnd):
-    import ctypes
-    ctypes.windll.ole32.CoInitialize(None)
-    get = ctypes.windll.shell32.SHGetPropertyStoreForWindow
-    get.restype, get.argtypes = ctypes.HRESULT, [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-    store = ctypes.c_void_p()
-    get(hwnd, _guid(_IID_STORE), ctypes.byref(store))
-    return store
-
-
-def taskbar_identity(hwnd, command, icon, name=APP_NAME, app_id=APP_ID):
-    """Give a window its taskbar identity: what "Pin to taskbar" starts (`command`, a list), its name and its icon."""
-    store = _window_store(hwnd)
-    try:
-        pairs = [(_PID_COMMAND, subprocess.list2cmdline(command)), (_PID_NAME, name)]
-        if icon:
-            pairs.append((_PID_ICON, f"{icon},0"))
-        _store_values(store, pairs + [(_PID_ID, app_id)], write=True)      # the id goes last: it makes the rest count
-    finally:
-        _method(store, 2)()                                # Release
-
-
-def window_identity(hwnd):
-    """{pid: text} of a window's taskbar identity, for checks."""
-    store = _window_store(hwnd)
-    try:
-        return dict(_store_values(store, [(p, None) for p in (_PID_COMMAND, _PID_ICON, _PID_NAME, _PID_ID)]))
-    finally:
-        _method(store, 2)()
 
 
 def shortcut_app_id(lnk, app_id=None):
@@ -1115,11 +1085,17 @@ def is_dark(root):
 
 def dress(html, root):
     """The settings applied before the first paint, as Overarch's app.py does: the theme and reduce-motion classes and
-    the beta flag on <html>, and the settings themselves for the page's script."""
+    the beta flag on <html>, and the settings themselves for the page's script. With a window: also its own choices."""
     g = settings_get(root)
     cls = " ".join(c for c in ("" if is_dark(root) else "light", "oa-reduced" if g["settings"]["reduce_motion"] else "") if c)
     attrs = (f' class="{cls}"' if cls else "") + (' data-beta="1"' if BETA else "")
     html = html.replace('<html lang="en"', '<html lang="en"' + attrs, 1)
+    if _CHROME["win"]:
+        from easelwin.window import head_script
+        try:
+            html = html.replace("<head>", "<head><script>" + head_script(_CHROME["win"].page.start()) + "</script>", 1)
+        except Exception:
+            log(root, "the page's choices not given to it\n" + traceback.format_exc())
     return html.replace("/*__SETTINGS__*/null", json.dumps(g).replace("<", "\\u003c"), 1)
 
 
@@ -1560,6 +1536,7 @@ html.oa-reduced *,html.oa-reduced *::before,html.oa-reduced *::after{animation:n
 .empty{color:var(--mute);padding:26px 4px}.card.empty{padding:22px 24px}
 .oasver{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 .oasver:first-child{border-top:0}.oasver .tag{margin-left:6px}.oasver .acts{display:flex;gap:8px;flex:none}
+.oasver.gone b,.oasver.gone .tag{opacity:.5}
 .oasbk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.oasbk:first-child{border-top:0}
 .oasbk .pill,.slab .pill{padding:1px 8px;font-size:11.5px;margin-left:6px}
 .oadiff{margin:0;font:12px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px;user-select:text}
@@ -1584,7 +1561,7 @@ html[data-beta] :is(#wtitle,.brand)>span::after{content:"Beta";margin-left:8px;p
 /*__MORE_CSS__*/
 </style></head><body>
 <script>window.__errs=[];addEventListener('error',e=>{__errs.push(String(e.message||e))});addEventListener('unhandledrejection',e=>{__errs.push(String(e.reason&&e.reason.message||e.reason))});
-if((window.chrome&&window.chrome.webview)||/[?&]chrome=1/.test(location.search))document.body.classList.add('chrome')</script>
+if(window.pywebview||/[?&]chrome=1/.test(location.search))document.body.classList.add('chrome')</script>
 <div class="chromebar" id="chromebar">
  <div class="tbar" id="tbar"><button id="wfull" class="iconbtn fsbtn" title="Full screen (F11)" aria-label="Full screen" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="ex" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/><path class="co" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m8 0v-3a2 2 0 0 1 2-2h3"/></svg></button><div class="lights">
   <button id="wmin" class="m" title="Minimize" tabindex="-1"><svg viewBox="0 0 8 8"><path d="M1.3 4h5.4"/></svg></button>
@@ -1676,7 +1653,8 @@ const ICONS={play:["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458
  PLAYSVG=ic('play','fill'),PAUSESVG=ic('pause','fill'),CHEV=ic('updown');   /* CHEV: the arrow of a control that opens a menu; folding uses --ic-plus and --ic-minus */
 /* a button's icon as a node: before its text, if it has one */
 const icon=n=>{const t=document.createElement('template');t.innerHTML=ic(n);return t.content.firstChild};
-const store={get:(k,d)=>{try{const v=localStorage.getItem('pah-'+k);return v==null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem('pah-'+k,v)}catch(e){}}};
+/* the page's own choices: in the app's window kept by the app (easelwin/kept.py, .pixelhub/page.json), in a browser by the browser */
+const store=window.EaselStore||{get:(k,d)=>{try{const v=localStorage.getItem('pah-'+k);return v==null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem('pah-'+k,v)}catch(e){}}};
 /* Overarch's applySettings: theme and reduce motion as classes on <html> (the server sets them too, before the first paint) */
 function applySettings(st){if(!st)return;SET.theme=st.theme;SET.auto=!!st.auto_update;SET.note=!!st.change_notes;SET.reduce=!!st.reduce_motion;
  document.documentElement.classList.toggle('light',(ENV||st.theme)==='light');document.documentElement.classList.toggle('oa-reduced',SET.reduce);syncVideos()}
@@ -1946,7 +1924,7 @@ function modal(body,o){o=o||{};const wrap=h('div',{class:'oamodal'}),bx=h('div',
  const lost=()=>!o.quick&&[...typed].some(t=>t.isConnected&&t.value.trim()&&t.value!==t.defaultValue);
  const m={root:wrap,el:bx,done,close(v){if(shut)return;shut=true;foldDialog(wrap,panel,rectOf(from));if(panel._end)panel._end();if(wrap._unveil)wrap._unveil();
    wrap.remove();const i=MODALS.indexOf(m);if(i>=0)MODALS.splice(i,1);if(from&&from.isConnected)from.focus({preventScroll:true});res(v===undefined?null:v)},
-  leave(){if(shut||asking)return;if(!lost()){m.close(null);return}asking=true;
+  lost,leave(){if(shut||asking)return;if(!lost()){m.close(null);return}asking=true;
    confirm_('Close this and lose what you typed?',{title:'Close without saving',ok:'Close it',cancel:'Keep writing',danger:true}).then(y=>{asking=false;if(y)m.close(null)})}};
  wrap.addEventListener('mousedown',e=>{if(e.target===wrap&&!o.sticky&&e.detail<2)m.leave()});   /* not the second press of the double click that opened it */
  if(document.body.classList.contains('chrome')){const at=q=>{const b=$(q).getBoundingClientRect();return`position:fixed;left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px`};   /* the title bar stays usable under the backdrop */
@@ -2325,7 +2303,8 @@ const kb=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':n<1073741824?(n/10
 function diffBody(r){if(!r.lines.length)return h('p',{class:'mute'},'No differences: this version matches the code as it is now.');
  return[h('p',{class:'mute',style:'margin:0 0 8px'},`${r.added} line${r.added===1?'':'s'} added and ${r.removed} removed since this version${r.cut?' (long diff cut)':''}.`),
   h('pre',{class:'oadiff'},...r.lines.flatMap((l,i)=>[i?'\n':'',h('span',{class:l.startsWith('@@')?'h':l.startsWith('+')&&!l.startsWith('+++')?'a':l.startsWith('-')&&!l.startsWith('---')?'d':''},l)]))]}
-function verRow(v){const same=v.current&&v.running!==false,bd=h('button',{class:'pbtn','data-oas-diff':v.id},'Show changes'),br=h('button',{class:'pbtn'+(same?'':' pri'),'data-oas-restore':v.id},same?'In use now':'Restore');br.disabled=same;
+/* v.old: a version before 1.3.0. Its window needs WebView2 (Microsoft's), which Easel no longer uses: shown greyed out, never put back. */
+function verRow(v){const same=v.current&&v.running!==false,bd=h('button',{class:'pbtn','data-oas-diff':v.id},'Show changes'),br=h('button',{class:'pbtn'+(same?'':' pri'),'data-oas-restore':v.id},same?'In use now':v.old?'Too old':'Restore');br.disabled=same||!!v.old;if(v.old&&!same)br.classList.remove('pri');
  bd.onclick=async()=>{bd.disabled=true;try{const x=await api('/api/history.diff',{id:v.id});modal(diffBody(x),{title:'Changes since '+ampm(v.date),wide:true,from:bd})}
   catch(e){toast('No changes shown',e.message,'error')}finally{bd.disabled=false}};
  br.onclick=async()=>{if(!await confirm_(`Put back the version from ${ampm(v.date)}? The code now is kept as a version, so you can undo this.`,{title:'Restore version',ok:'Restore'}))return;
@@ -2333,12 +2312,13 @@ function verRow(v){const same=v.current&&v.running!==false,bd=h('button',{class:
    toast('Restored. The code it replaced is saved as a version.',[j.window?'The app restarts now on the version of '+ampm(j.date)+'.':'Close Easel and open it again to use it.'],'ok');
    if(j.window&&window.pywebview&&pywebview.api&&pywebview.api.win_close)setTimeout(()=>pywebview.api.win_close(),1500)}
   catch(e){br.disabled=false;press(br,'Not restored','bad');toast('Not restored',e.message,'error')}};
- return h('div',{class:'oasver','data-id':v.id},
+ return h('div',{class:'oasver'+(v.old?' gone':''),'data-id':v.id},
   h('div',{},h('b',{},ampm(v.date)),(v.running===undefined?v.current:v.running)?h('span',{class:'tag ok'},'in use now'):null,v.good?h('span',{class:'tag'},'opened fine'):h('span',{class:'tag warn'},'not opened yet'),
-   h('div',{class:'mute'},(ampm(v.label)||'Saved automatically')+' \u00b7 '+v.files+' file'+(v.files===1?'':'s'))),
+   h('div',{class:'mute'},(ampm(v.label)||'Saved automatically')+' \u00b7 '+v.files+' file'+(v.files===1?'':'s')),
+   v.old?h('div',{class:'mute'},v.old):null),
   h('div',{class:'acts'},bd,br))}
 function renderVers(s){const vs=s.versions,card=$('#vcard'),box=$('#vrows');card.hidden=!vs;if(!vs)return;
- const sig=JSON.stringify(vs.map(v=>[v.id,v.label,v.good,v.current,v.running]));if(box.dataset.sig===sig)return;box.dataset.sig=sig;
+ const sig=JSON.stringify(vs.map(v=>[v.id,v.label,v.good,v.current,v.running,v.old]));if(box.dataset.sig===sig)return;box.dataset.sig=sig;
  $('#vcmp').textContent=vs.length?`${vs.length} saved \u00b7 newest first`:'';
  box.replaceChildren(...(vs.length?vs.map(verRow):[h('div',{class:'empty'},'No saved versions yet. The app saves its code each time it opens changed, and it can be put back here.')]))}
 /* Beta build (Overarch's): in the main app a button that opens it; in the beta itself, a row that says so */
@@ -2409,7 +2389,7 @@ let fsWant=null,fsT=0;
 function fsPaint(on){document.body.classList.toggle('fs',on);const b=$('#wfull');b.title=on?'Exit full screen (F11)':'Full screen (F11)';b.setAttribute('aria-pressed',on)}
 async function refreshFs(){try{const s=await pywebview.api.win_state();$('#wfull').style.display=s.canFull?'':'none';fsPaint(!!s.fullscreen)}catch(e){}}
 async function toggleFs(){if(fsWant!=null||!document.body.classList.contains('chrome'))return;fsWant=!document.body.classList.contains('fs');
- try{const r=await pywebview.api.win_fullscreen();if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){}
+ try{const r=await pywebview.api.win_fullscreen();window.easelFrame&&easelFrame();if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){}
  fsWant=null;refreshFs()}
 function fsKeys(){addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefault();if(!e.repeat)toggleFs();return}
   if(e.key!=='Escape'||e.repeat||e.defaultPrevented||!document.body.classList.contains('fs')||MODALS.length||$('#pickmenu,#charmenu,#rvpick,#rv:not([hidden]),#st:not([hidden])'))return;
@@ -2425,11 +2405,11 @@ async function initChrome(){let s=null;try{s=await pywebview.api.win_state()}cat
  addEventListener('mousemove',e=>{if(down&&Math.abs(e.screenX-down[0])+Math.abs(e.screenY-down[1])>3){down=null;pywebview.api.win_drag('move')}});
  addEventListener('mouseup',()=>{down=null});
  bar.addEventListener('dblclick',e=>{if(free(e.target))$('#wzoom').click()});
- $('#wclose').onclick=()=>pywebview.api.win_close();$('#wmin').onclick=()=>pywebview.api.win_min();$('#wzoom').onclick=e=>{if(e.altKey||document.body.classList.contains('fs'))toggleFs();else pywebview.api.win_zoom()};fsKeys();
+ $('#wclose').onclick=()=>pywebview.api.win_close();$('#wmin').onclick=()=>pywebview.api.win_min();$('#wzoom').onclick=e=>{if(e.altKey||document.body.classList.contains('fs'))toggleFs();else pywebview.api.win_zoom().then(()=>window.easelFrame&&easelFrame())};fsKeys();
  document.querySelectorAll('.rz').forEach(g=>g.addEventListener('mousedown',e=>{if(e.button===0){e.preventDefault();pywebview.api.win_drag(g.dataset.rz)}}));
  const act=()=>document.body.classList.toggle('inactive',!document.hasFocus());addEventListener('focus',act);addEventListener('blur',act);act()}
 if(window.pywebview&&pywebview.api&&pywebview.api.win_state)initChrome();
-else if(window.chrome&&window.chrome.webview){addEventListener('pywebviewready',initChrome,{once:true});setTimeout(()=>{if(!window.pywebview)initChrome()},4000)}
+else if(window.pywebview){addEventListener('pywebviewready',initChrome,{once:true});setTimeout(()=>{if(!window.pywebview)initChrome()},4000)}
 </script></body></html>'''
 
 
@@ -2443,8 +2423,8 @@ def page():
         css, js = "", "const MORE=null;"
     out = PAGE.replace("__TITLE__", TITLE_SVG).replace("__FAVICON__", fav).replace("/*__MORE_CSS__*/", css).replace("/*__MORE_JS__*/", js)
     try:                                             # the window morph's page side: it reports each drawn size
-        import pixelwin
-        out = out.replace("</body>", "<script>" + pixelwin.PAGE_JS + "</script></body>", 1)
+        from easelwin.window import FRAME_JS
+        out = out.replace("</body>", "<script>" + FRAME_JS + "</script></body>", 1)
     except Exception:
         pass
     return out
@@ -2639,8 +2619,9 @@ class Handler(BaseHTTPRequestHandler):
             f = ctx.get("focus")
             if f:
                 try:
-                    f()
+                    f = f()                          # False: the window is closing, so the new start opens its own
                 except Exception:
+                    f = None
                     log(ctx["root"], "focus failed\n" + traceback.format_exc())
             return self._send(200, {"ok": True, "window": bool(f)})
         if more:
@@ -2661,15 +2642,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 log(ctx["root"], "settings not saved\n" + traceback.format_exc())
                 return self._send(500, {"error": "The settings file could not be written."})
-            _window_motion(ctx["root"])
-            if "theme" in vals and _CHROME["hwnd"]:      # the caption and border follow the theme
-                try:
-                    _tint(_CHROME["hwnd"], is_dark(ctx["root"]))
-                    if _full():
-                        import pixelwin
-                        pixelwin.retint()
-                except Exception:
-                    log(ctx["root"], "caption not tinted\n" + traceback.format_exc())
+            window_look(ctx["root"])
             return self._send(200, {"ok": True, "settings": st})
         if path in ("/api/beta.info", "/api/beta.open", "/api/backup.list", "/api/backup.now", "/api/history.diff"):
             pv = _ver()
@@ -2751,17 +2724,13 @@ def _get(port, path, post=False):
         return None
 
 
-# ---------------------------------------------------------------- the window (pywebview, as Overarch)
-# Overarch's window chrome: the native frame stays (resize borders, snap, shadow, rounded corners); a WM_NCCALCSIZE
-# subclass turns the caption into client area so the page draws the title bar. Drag and top-edge resize go back to
-# Windows via WM_NCLBUTTONDOWN. The caption and border colours are tinted to the page either way, so with the
-# subclass off (PIXELHUB_NATIVE_FRAME=1, or a failure) the native title bar is dark too.
-_CHROME = {"on": False, "hwnd": 0, "keep": []}      # keep: wndproc callbacks, referenced forever (never collected)
-_HT = {"move": 2, "w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14}   # HTCAPTION, HTLEFT, HTRIGHT, HTTOP, ...
+# ---------------------------------------------------------------- the window (the family's shared Electron window)
+# easelwin/ opens it round this server's page: frame, full screen, morphs, place, taskbar button and the page's own choices.
+_CHROME = {"on": False, "hwnd": 0, "win": None}      # win: easelwin's App, set before the page is asked for
 
 
 def _u32():
-    """A PRIVATE user32 with full 64-bit signatures (pywebview shares ctypes.windll.user32 untyped)."""
+    """user32 with full 64-bit signatures, for the self-tests."""
     u = getattr(_u32, "dll", None)
     if u is not None:
         return u
@@ -2792,173 +2761,32 @@ def _u32():
     return u
 
 
-def _hwnd(window):
-    try:
-        return int(window.native.Handle.ToInt64())
-    except Exception:
-        import ctypes
-        return ctypes.windll.user32.FindWindowW(None, APP_NAME) or 0
-
-
-def _tint(hwnd, dark=True):
-    """Match the DWM caption, border and caption text to the page (Windows 11; COLORREF is 0x00BBGGRR)."""
-    import ctypes
-    from ctypes import wintypes as W
-    dwm = ctypes.WinDLL("dwmapi")                    # private: pywebview sets its own argtypes on windll.dwmapi
-    dwm.DwmSetWindowAttribute.argtypes = [W.HWND, W.DWORD, ctypes.c_void_p, W.DWORD]
-    dwm.DwmSetWindowAttribute.restype = ctypes.c_long
-    cols = ((0x000C0A0A, 0x00332A2A, 0x00F5F1F1) if dark else       # #0a0a0c bar, #2a2a33 --line, #f1f1f5 --ink
-            (0x00F7F5F5, 0x00D6D1D1, 0x001F1D1D))                 # light: #f5f5f7, #d1d1d6, #1d1d1f
-    for attr, val in ((20, 1 if dark else 0),   # DWMWA_USE_IMMERSIVE_DARK_MODE
-                      (35, cols[0]),         # DWMWA_CAPTION_COLOR (the top bar)
-                      (34, cols[1]),         # DWMWA_BORDER_COLOR
-                      (36, cols[2]),         # DWMWA_TEXT_COLOR
-                      (33, 2)):              # DWMWA_WINDOW_CORNER_PREFERENCE: round
-        dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ctypes.c_int(val)), 4)
-
-
-def _install_chrome(hwnd, root):
-    """Subclass the form so its caption becomes client area. Runs on the UI thread (before_show)."""
-    import ctypes
-    from ctypes import wintypes as W
-    u = _u32()
-    old = u.GetWindowLongPtrW(hwnd, -4)              # GWLP_WNDPROC
-    if not old:
-        raise OSError("GetWindowLongPtrW(GWLP_WNDPROC) failed")
-    ours = set(_HT.values())
-    WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
-
-    class WINDOWPOS(ctypes.Structure):
-        _fields_ = [("hwnd", W.HWND), ("after", W.HWND), ("x", ctypes.c_int), ("y", ctypes.c_int),
-                    ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", W.UINT)]
-
-    nest = [0]                                       # depth of WM_WINDOWPOSCHANGED handling
-
-    def proc(h, msg, wp, lp):
-        if msg == 0x0047:                            # WM_WINDOWPOSCHANGED
-            nest[0] += 1
-            try:
-                return u.CallWindowProcW(old, h, msg, wp, lp)
-            finally:
-                nest[0] -= 1
-        if msg == 0x0046 and nest[0] and lp:         # WM_WINDOWPOSCHANGING nested in WM_WINDOWPOSCHANGED
-            # WinForms re-applies the size saved at maximize as a CLIENT size, converted with a standard caption, so
-            # every maximize/restore would grow the window by the caption height. Windows has the right rect: keep it.
-            try:
-                if not (u.IsZoomed(h) or u.IsIconic(h)):
-                    WINDOWPOS.from_address(lp).flags |= 0x0003          # SWP_NOSIZE | SWP_NOMOVE
-            except Exception:
-                log(root, "chrome: windowposchanging\n" + traceback.format_exc())
-            return u.CallWindowProcW(old, h, msg, wp, lp)
-        if msg == 0x0083 and wp:                     # WM_NCCALCSIZE: default insets keep the side/bottom resize borders
-            r = W.RECT.from_address(lp)
-            top = r.top
-            u.CallWindowProcW(old, h, msg, wp, lp)
-            try:
-                extra = 0
-                if u.IsZoomed(h):                    # a maximized window hangs off-screen by the frame: keep the page on screen
-                    dpi = u.GetDpiForWindow(h)
-                    extra = u.GetSystemMetricsForDpi(33, dpi) + u.GetSystemMetricsForDpi(92, dpi)   # SM_CYFRAME + SM_CXPADDEDBORDER
-                r.top = top + extra
-            except Exception:
-                log(root, "chrome: nccalcsize\n" + traceback.format_exc())
-            return 0
+def window_look(root):
+    """The window's caption, border and morphs follow the settings."""
+    win = _CHROME["win"]
+    if win:
         try:
-            if msg == 0x00A1 and wp in ours:         # WM_NCLBUTTONDOWN from win_drag: free the WebView's capture here
-                u.ReleaseCapture()
-            elif msg == 0x0082:                      # WM_NCDESTROY: unhook before the form goes away
-                u.SetWindowLongPtrW(h, -4, old)
-                _CHROME["on"], _CHROME["hwnd"] = False, 0
+            win.look("dark" if is_dark(root) else "light", load_settings(root)["reduce_motion"])
         except Exception:
-            log(root, "chrome: wndproc\n" + traceback.format_exc())
-        return u.CallWindowProcW(old, h, msg, wp, lp)
-
-    cb = WNDPROC(proc)
-    _CHROME["keep"].append(cb)                       # a collected callback would crash the app on the next message
-    u.SetWindowLongPtrW(hwnd, -4, ctypes.cast(cb, ctypes.c_void_p))
-    u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0027)   # NOSIZE | NOMOVE | NOZORDER | FRAMECHANGED
+            log(root, "the window's look not changed\n" + traceback.format_exc())
 
 
-def _post(msg, wp):
-    h = _CHROME["hwnd"]
-    if not h:
-        return {"ok": False}
-    _u32().PostMessageW(h, msg, wp, 0)
-    return {"ok": True}
+class _TestWindow:
+    """What the self-tests use of the window."""
 
+    def __init__(self, app):
+        self.app, self.closed, app.sure = app, app.shell.gone, True      # sure: closes without the question about typed text
 
-def _full():
-    """Is the window full screen? (pixelwin)"""
-    try:
-        import pixelwin
-        return bool(pixelwin._FS["on"])
-    except Exception:
-        return False
+    def evaluate_js(self, code):
+        """The value of the code's last line. A promise is started, not waited for."""
+        return self.app.shell.js("(()=>{const r=(0,eval)(" + json.dumps(code) + ");return r instanceof Promise||r===undefined?null:r})()", timeout=60)
 
-
-class WinApi:
-    """What the page-drawn title bar calls (window.pywebview.api). These run on pywebview's JS-call threads, so they
-    only PostMessage to the window."""
-
-    def win_state(self):
-        h = _CHROME["hwnd"]
-        try:
-            mx = bool(h and _u32().IsZoomed(h))
-        except Exception:
-            mx = False
-        try:
-            import pixelwin
-            more = pixelwin.state()
-        except Exception:
-            more = {}
-        return {"chrome": bool(_CHROME["on"]), "max": mx, **more}
-
-    def win_frame(self, w, h):
-        """The page reports the size it has drawn: the window morph hands over to it (pixelwin)."""
-        import pixelwin
-        return pixelwin.win_frame(w, h)
-
-    def win_drag(self, edge="move"):
-        """Hand a title-bar drag ("move") or a top-edge resize ("n", "nw", "ne") back to Windows."""
-        h, edge = _CHROME["hwnd"], str(edge)
-        if not (_CHROME["on"] and h and edge in _HT):
-            return {"ok": False}
-        u = _u32()
-        if not (u.GetAsyncKeyState(2 if u.GetSystemMetrics(23) else 1) & 0x8000):   # the button is already up
-            return {"ok": False}
-        if (edge != "move" and u.IsZoomed(h)) or _full():
-            return {"ok": False}
-        from ctypes import byref, wintypes
-        pt = wintypes.POINT()
-        u.GetCursorPos(byref(pt))
-        u.PostMessageW(h, 0x00A1, _HT[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF))   # WM_NCLBUTTONDOWN
-        return {"ok": True}
-
-    def win_min(self):
-        return _post(0x0112, 0xF020)                 # WM_SYSCOMMAND SC_MINIMIZE
-
-    def win_zoom(self):
-        h = _CHROME["hwnd"]
-        if _full():                                  # out of full screen first
-            return self.win_fullscreen()
-        return _post(0x0112, 0xF120 if (h and _u32().IsZoomed(h)) else 0xF030)      # SC_RESTORE / SC_MAXIMIZE
-
-    def win_fullscreen(self):
-        """Full screen on or off (F11, the button in the title bar): pixelwin does it on the window's own thread."""
-        try:
-            import pixelwin
-            return pixelwin.win_fullscreen()
-        except Exception:
-            return {"ok": False}
-
-    def win_close(self):
-        # WM_CLOSE, a moment later: this call's answer must reach the page before the window that carries it is gone
-        threading.Timer(0.06, _post, (0x0010, 0)).start()
-        return {"ok": bool(_CHROME["hwnd"])}
+    def destroy(self):
+        self.app.shell.post("close")
 
 
 def _selftest_controls(win):
-    """The page's three lights on the real window, kept unseen (alpha 0): maximize fills the work area exactly, restore
+    """The page's three lights on the real window, kept unseen: maximize fills the work area exactly, restore
     gives the same rectangle back (twice), minimize and restore too, close closes."""
     import ctypes
     from ctypes import wintypes as W
@@ -2969,8 +2797,6 @@ def _selftest_controls(win):
         _fields_ = [("cb", W.DWORD), ("mon", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
     x.MonitorFromWindow.argtypes, x.MonitorFromWindow.restype = [W.HWND, W.DWORD], ctypes.c_void_p
     x.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MI)]
-    x.SetLayeredWindowAttributes.argtypes = [W.HWND, W.DWORD, ctypes.c_ubyte, W.DWORD]
-    x.ShowWindow.argtypes = [W.HWND, ctypes.c_int]
 
     def until(f, t=4.0):
         end = time.time() + t
@@ -2988,13 +2814,6 @@ def _selftest_controls(win):
 
     def click(i):
         win.evaluate_js("document.getElementById('%s').click()" % i)
-    closed = threading.Event()
-    win.events.closed += closed.set
-    ex = u.GetWindowLongPtrW(h, -20) or 0            # GWL_EXSTYLE
-    u.SetWindowLongPtrW(h, -20, ctypes.c_void_p(ex | 0x00080000))       # WS_EX_LAYERED
-    x.SetLayeredWindowAttributes(h, 0, 0, 2)         # alpha 0: on screen for Windows, invisible to the eye
-    x.ShowWindow(h, 4)                               # SW_SHOWNOACTIVATE
-    time.sleep(0.5)
     r0 = rect()
     res["rect"] = r0
     rounds = []
@@ -3014,14 +2833,16 @@ def _selftest_controls(win):
         rounds.append({"max": mx, "work": work, "page": page, "fills": page == work, "bodyClass": state,
                        "restored": back, "rectBack": rect() == r0})
     res["zoom"] = rounds
+    x.EnableWindow(W.HWND(h), True)                  # a test's window is switched off, and Windows gives such a one no commands
     click("wmin")
     mn = until(lambda: u.IsIconic(h))
-    u.PostMessageW(h, 0x0112, 0xF120, 0)             # SC_RESTORE
+    x.EnableWindow(W.HWND(h), False)
+    x.ShowWindow(W.HWND(h), 4)                       # as a click on the taskbar button, without taking the focus
     up = until(lambda: not u.IsIconic(h))
     res["min"] = {"min": mn, "restored": up, "rectBack": rect() == r0}
-    res["dragNeedsButton"] = WinApi().win_drag("move").get("ok") is False
+    res["dragNeedsButton"] = win.app.api.win_drag("move").get("ok") is False
     win.evaluate_js("setTimeout(function(){document.getElementById('wclose').click()},60)")   # returns before it closes
-    res["closed"] = closed.wait(5)
+    res["closed"] = win.closed.wait(20)
     res["ok"] = bool(all(z["max"] and z["fills"] and z["restored"] and z["rectBack"] for z in rounds)
                      and mn and up and res["min"]["rectBack"] and res["dragNeedsButton"] and res["closed"])
     return res
@@ -3060,6 +2881,7 @@ def _selftest_store():
         (r2 / "tools" / "pipeline").mkdir(parents=True)
         three = [r2 / n for n in pv.DEFAULT]
         for q in three:
+            q.parent.mkdir(parents=True, exist_ok=True)
             q.write_text("old", encoding="utf-8")
         vo = pv.save(r2)["id"]
         for q in three:
@@ -3083,6 +2905,29 @@ def _selftest_store():
                              and not list(r2.rglob("*restore-tmp")))
         pv.restore(r2, vo)
         out["restored"] = all(q.read_text(encoding="utf-8") == "old" for q in three)
+        # versions from before 1.3.0: never the default, refused by id, in the list with the reason, and pruning leaves them
+        r3 = tmp / "before"
+        (r3 / "tools" / "pipeline").mkdir(parents=True)
+        g = r3 / "tools" / "pipeline" / "pixelhub.py"
+        before13 = []
+        for i in range(3):
+            g.write_text(f"n = {i}", encoding="utf-8")
+            before13.append(pv.save(r3, ["tools/pipeline/pixelhub.py"], good=True)["id"])
+        (r3 / pv.WINDOW).parent.mkdir(parents=True)
+        for i in range(3, 6):
+            (r3 / pv.WINDOW).write_text(f"n = {i}", encoding="utf-8")
+            pv.save(r3)
+        said = []
+        for vid in (None, before13[0]):
+            try:
+                pv.restore(r3, vid)
+                said.append("restored")
+            except ValueError as e:
+                said.append(str(e))
+        pv.prune(r3, keep=1)
+        rows = pv.listing(r3)
+        out["before13"] = [said == ["no earlier version that opened fine", pv.TOO_OLD], g.read_text(encoding="utf-8") == "n = 2",
+                           sorted(x["id"] for x in rows if x.get("old") == pv.TOO_OLD) == sorted(before13), len(rows)]
         (tmp / "work").mkdir()
         (tmp / "work" / "x.txt").write_text("x" * 50, encoding="utf-8")
         bd = pv.bdir(tmp)
@@ -3100,7 +2945,8 @@ def _selftest_store():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     out["ok"] = bool(out.get("diff") == [2, 1] and out.get("beta") and out.get("held") and out.get("released")
-                     and out.get("promoted") and out.get("atomic") and out.get("restored") and out.get("backup") == [1, 20, True, False, False, True]
+                     and out.get("promoted") and out.get("atomic") and out.get("restored")
+                     and out.get("before13") == [True, True, True, 4] and out.get("backup") == [1, 20, True, False, False, True]
                      and out.get("again") == "already backed up today")
     return out
 
@@ -3189,7 +3035,14 @@ def _selftest_auto(win, root):
     pv = _ver()                                      # an older version (other code), so its Restore can be pressed;
     tmpf = root / "zz-old-code.txt"                  # its file is gone again, so it is not the code in use
     tmpf.write_text("old", encoding="utf-8")
-    old = pv.save(root, files=[tmpf.name], label="self-test")
+    gone = pv.save(root, files=[tmpf.name], label="self-test, before 1.3.0", good=True)      # no window it could open
+    had = (root / pv.WINDOW).is_file()
+    if not had:
+        (root / pv.WINDOW).parent.mkdir(parents=True, exist_ok=True)
+        (root / pv.WINDOW).write_text("old", encoding="utf-8")
+    old = pv.save(root, files=[tmpf.name, pv.WINDOW], label="self-test")
+    if not had:
+        (root / pv.WINDOW).unlink()
     tmpf.unlink()
     js("document.getElementById('refresh').click()")
     sel = "#vrows [data-oas-restore='%s']" % old["id"]
@@ -3199,8 +3052,17 @@ def _selftest_auto(win, root):
         js("document.querySelector('.oamodal [data-oaclose=\"no\"]').click()")
         time.sleep(0.4)
         v["cancelled"] = bool(not js("!!document.querySelector('.oamodal')") and VER["id"] and pv.current(root) is not None)
+    v["tooOld"] = json.loads(js("""(function(i){var r=document.querySelector('#vrows [data-id="'+i+'"]'),b=r&&r.querySelector('[data-oas-restore]');
+      return JSON.stringify(r?{grey:+getComputedStyle(r.querySelector('b')).opacity<1,off:b.disabled,says:b.textContent,why:r.textContent.indexOf('Made before 1.3.0')>=0,
+       diff:!r.querySelector('[data-oas-diff]').disabled}:null)})('%s')""" % gone["id"]) or "null")
+    v["tooOldAnswer"] = js("""window.__old=null;fetch('/api/history.restore',{method:'POST',headers:{'X-Hub':'1','Content-Type':'application/json'},
+      body:JSON.stringify({id:'%s'})}).then(function(r){return r.json().then(function(j){window.__old=[r.status,j.error||'']})});0""" % gone["id"])
+    until(lambda: js("window.__old"), 5)
+    v["tooOldAnswer"] = js("window.__old")
+    v["tooOldStays"] = (pv.vdir(root) / gone["id"]).is_dir() and not tmpf.exists()
     import shutil
-    shutil.rmtree(pv.vdir(root) / old["id"], ignore_errors=True)
+    for x in (old, gone):
+        shutil.rmtree(pv.vdir(root) / x["id"], ignore_errors=True)
     js("document.getElementById('sBackup').click()")
     v["backup"] = until(lambda: (js("document.querySelectorAll('#krows .oasbk').length") or 0) >= 1, 15)
     v["zip"] = len(list(pv.bdir(root).glob("project-*.zip")))
@@ -3218,7 +3080,9 @@ def _selftest_auto(win, root):
                      and v.get("switches") == 5 and v.get("autoOn") and v.get("rows", 0) >= 1 and v.get("inUse") == 1
                      and "no beta build" in v.get("beta", "") and v.get("betaOff") and v.get("themeOn") == "Dark"
                      and v["light"] and v["dark"] and v["reduceOn"] and v["reduceOff"] and v["diff"] and v["diffClosed"]
-                     and v.get("asks") and v.get("cancelled") and v["backup"] and v["zip"] == 1
+                     and v.get("asks") and v.get("cancelled")
+                     and v["tooOld"] == {"grey": True, "off": True, "says": "Too old", "why": True, "diff": True}
+                     and v["tooOldAnswer"] == [400, pv.TOO_OLD] and v["tooOldStays"] and v["backup"] and v["zip"] == 1
                      and v["back"] == "v-reqs|false" and not v["errors"] and res["store"]["ok"])
     return res
 
@@ -4163,9 +4027,11 @@ def _selftest_audit(win):
                 (d / n).write_text("x")
             out["backup"] = [r for _p, r in pv._backup_files(d, ["tools"])] == ["tools/a.py"]
             ids = []
+            (d / pv.WINDOW).parent.mkdir(parents=True, exist_ok=True)
+            (d / pv.WINDOW).write_text("x")
             for i in range(5):
                 (d / "tools" / "a.py").write_text(f"n = {i}")
-                ids.append(pv.save(d, ["tools/a.py"], good=(i == 0) or None)["id"])
+                ids.append(pv.save(d, ["tools/a.py", pv.WINDOW], good=(i == 0) or None)["id"])
             for v in pv.versions(d):                 # only the oldest opened fine: pruning must leave it
                 m = pv.vdir(d) / v["id"] / "meta.json"
                 j = json.loads(m.read_text(encoding="utf-8"))
@@ -4211,24 +4077,20 @@ def _selftest_run(win, root, relaunch=None, ico=None):
                 break
         time.sleep(0.8)                              # past the first morph
         page = json.loads(win.evaluate_js(js) or "{}")
-        u, h = _u32(), _CHROME["hwnd"] or _hwnd(win)
+        u, h = _u32(), _CHROME["hwnd"]
         wr, cr, pt = W.RECT(), W.RECT(), W.POINT(0, 0)
         u.GetWindowRect(h, ctypes.byref(wr))
         u.GetClientRect(h, ctypes.byref(cr))
         u.ClientToScreen(h, ctypes.byref(pt))
         out.update(page=page, chrome=bool(_CHROME["on"]), captionPx=pt.y - wr.top, sidePx=pt.x - wr.left,
                    window=[wr.right - wr.left, wr.bottom - wr.top], client=[cr.right, cr.bottom])
-        native = os.environ.get("PIXELHUB_NATIVE_FRAME") == "1"
         out["ok"] = bool(page.get("cards") and page.get("api") and page.get("shapes") and not page.get("leftover")
                          and not page.get("errors") and page.get("glass") and page.get("lights") == 3
-                         and (native or (out["chrome"] and page.get("chrome") and page.get("tbar") == 42
-                                         and out["captionPx"] == 0)))
-        if out["ok"] and relaunch:                   # the taskbar identity still lands on this (subclassed) window
-            taskbar_identity(h, relaunch, ico)
-            ident = window_identity(h)
-            out["identity"] = {str(k): v for k, v in ident.items()}
-            out["ok"] = bool(ident.get(_PID_COMMAND) == subprocess.list2cmdline(relaunch) and ident.get(_PID_ID) == APP_ID
-                             and ident.get(_PID_NAME) == APP_NAME and (not ico or ident.get(_PID_ICON) == f"{ico},0"))
+                         and out["chrome"] and page.get("chrome") and page.get("tbar") == 42 and out["captionPx"] == 0)
+        if out["ok"] and relaunch:                   # what the window program is told for the taskbar button and its pin
+            told = out["identity"] = win.app.told
+            out["ok"] = bool(told == {"app_id": f"{APP_ID}.Test{os.getpid()}", "title": APP_NAME, "icon": str(ico or ""),
+                                      "relaunch": subprocess.list2cmdline(relaunch)} and (not ico or Path(ico).is_file()))
         if out["ok"]:
             win.evaluate_js("unseenEvery=1;0")       # this window is never shown: it asks as often as one that is
             # nor does it ever have the focus, so opening a menu can send it a blur, which closes the menu again
@@ -4261,14 +4123,12 @@ def _selftest_run(win, root, relaunch=None, ico=None):
 
 
 # ---------------------------------------------------------------- the motion self-test (--selftest motion)
-# The real window, cloaked from before its first show (never on screen, never activated, no taskbar button), on a temp
+# The real window, hidden as the kit hides it (nothing to see, never activated, no taskbar button), on a temp
 # copy of the project's prompts and exports. The probe clicks through the page's changes twice and measures the second
 # (warm) round every animation frame: the first moved frame after the click, how far any shape or content travels, the
 # step at the hand-over (last animated frame to rest, every card's box and title line), old text drawn over a new panel
 # or under new text, the look of the shapes against the cards at rest (no brightness change), and leftovers.
 MOTION_GATES = {"firstMovedMs": 50, "travelPx": 41, "handoverPx": 1.0, "overlayPx2": 60}
-_HIDDEN_ARGS = ("--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows "
-                "--disable-renderer-backgrounding --disable-background-timer-throttling")
 MOTION_PROBE = r'''(async function(){
 const raf=()=>new Promise(r=>requestAnimationFrame(r)),sleep=ms=>new Promise(r=>setTimeout(r,ms)),$=s=>document.querySelector(s);
 const live=()=>document.getAnimations().some(a=>a.pending||a.playState==="running");
@@ -4342,21 +4202,6 @@ const out={rounds:[]};try{
  for(let round=0;round<2;round++){const res=[];for(const[n,a]of steps)res.push(await measure(a,n));out.rounds.push(res)}
  out.ok=true}catch(e){out.ok=false;out.error=String(e&&e.stack||e)}
 window.__motionResult=JSON.stringify(out)})();'''
-
-
-def _hide_window(hwnd, tool=True):
-    """Cloak, never activate, no taskbar button (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, no WS_EX_APPWINDOW), as Overarch's
-    hidden self-test. The window is composed (frames run) but never reaches the screen.
-    tool=False for the window test: Windows maximizes a tool window over the taskbar (the whole monitor, not the work
-    area), so it would test another window than the app's. A cloaked window gets no taskbar button either way."""
-    import ctypes
-    from ctypes import wintypes as W
-    u = _u32()
-    ex = u.GetWindowLongPtrW(hwnd, -20) or 0
-    u.SetWindowLongPtrW(hwnd, -20, ctypes.c_void_p((ex | 0x08000000 | (0x80 if tool else 0)) & ~0x40000))
-    dwm = ctypes.WinDLL("dwmapi")
-    dwm.DwmSetWindowAttribute.argtypes = [W.HWND, W.DWORD, ctypes.c_void_p, W.DWORD]
-    dwm.DwmSetWindowAttribute(hwnd, 13, ctypes.byref(ctypes.c_int(1)), 4)          # DWMWA_CLOAK
 
 
 def _motion_fixture(root, ignore):
@@ -4521,11 +4366,11 @@ def _selftest_motion(win, root):
 
 
 def _selftest_window(win):
-    """--selftest window: maximize, restore and minimize morph (pixelwin.selftest), the window cloaked throughout."""
+    """--selftest window: maximize, restore, full screen and minimize morph (easelwin/morphtest.py), the window hidden."""
     try:
-        import pixelwin
         try:
-            _selftest.result = pixelwin.selftest(win, _CHROME["hwnd"])
+            from easelwin import morphtest
+            _selftest.result = morphtest.selftest(win)
         except Exception:
             _selftest.result = {"ok": False, "error": traceback.format_exc()}
         try:
@@ -4536,125 +4381,74 @@ def _selftest_window(win):
         _selftest.done.set()
 
 
-def _window_motion(root):
-    """Reduce motion also stops the window's own maximize and restore morph."""
-    try:
-        import pixelwin
-        pixelwin._W["reduced"] = bool(load_settings(root)["reduce_motion"])
-    except Exception:
-        log(root, "window motion not set\n" + traceback.format_exc())
-
-
 def run_window(root, url, ctx, relaunch=None, selftest=False):
-    import ctypes
-    import webview
+    """The app's window on the page at url; returns when it is closed (with selftest: the result). ctx: the server's, None
+    when another process serves the page."""
+    from easelwin import window as easel
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(APP_ID))
-    except Exception:
-        pass
-    try:
-        ico = str(make_icon(root))
+        ico = make_icon(root)
     except Exception:
         ico = None
         log(root, "icon not made\n" + traceback.format_exc())
-    motion = selftest in ("motion", "window")         # cloaked from before the first show: frames run, nothing on screen
-    extra = {"hidden": True, "focus": False} if selftest and not motion else ({"focus": False} if motion else {})
-    if selftest and not motion:                       # never shown: Chromium stops such a page's timers for up to 40 s, and with
-        more = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=IntensiveWakeUpThrottling"
-        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = more        # them its pings, which the checks wait for
-    win = webview.create_window(APP_NAME, url, js_api=WinApi(), width=1280, height=860, min_size=(800, 500),
-                                background_color="#111115" if is_dark(root) else "#f5f5f7", text_select=True, **extra)
-
-    def before_show():                               # on the UI thread, after the form exists and before it is shown
-        try:
-            hwnd = _hwnd(win)
-            _CHROME["hwnd"] = hwnd
-            if motion:
-                _hide_window(hwnd, tool=selftest != "window")
-            _tint(hwnd, is_dark(root))
-            if not selftest and not BETA:            # the size and place it had when it was closed
-                try:
-                    import pixelextra
-                    _CHROME["max"] = pixelextra.window_place(root, hwnd)
-                except Exception:
-                    log(root, "window place not set\n" + traceback.format_exc())
-            if os.environ.get("PIXELHUB_NATIVE_FRAME") != "1":
-                _install_chrome(hwnd, root)
-                _CHROME["on"] = True
-            try:                                     # maximize/restore/minimize morph instead of flashing
-                import pixelwin
-                _window_motion(root)
-                pixelwin.attach(hwnd, log=lambda t: log(root, t), hidden=bool(selftest), tint=lambda: _tint(hwnd, is_dark(root)))
-            except Exception:
-                log(root, "window morph not set\n" + traceback.format_exc())
-        except Exception:
-            _CHROME["on"] = False
-            log(root, "window chrome not set\n" + traceback.format_exc())
-
-    def closing():
-        try:
-            import pixelextra
-            import pixelwin
-            pixelextra.window_put(root, _hwnd(win), pixelwin.fs_place())   # closed in full screen: the place it had before
-        except Exception:
-            log(root, "window place not kept\n" + traceback.format_exc())
-
-    def shown():
-        if _CHROME.pop("max", False):
-            ctypes.windll.user32.ShowWindowAsync(_hwnd(win), 3)
-        try:
-            if relaunch:
-                taskbar_identity(_hwnd(win), relaunch, ico)
-        except Exception:
-            log(root, "taskbar identity not set\n" + traceback.format_exc())
+    d = data_dir(root)
+    win = easel.App(d, lambda t: log(root, t), name=APP_NAME, app_id=APP_ID, old=d / ("webview-beta" if BETA else "webview"),
+                    beta=bool(BETA), hidden=bool(selftest))
+    _CHROME["win"] = win
+    window_look(root)
+    win.lock()
 
     def focus():
-        win.show()
-        h = _hwnd(win)
-        if h:
-            u = ctypes.windll.user32
-            if u.IsIconic(h):                        # only a minimized window: restoring a maximized one made it small
-                u.ShowWindow(h, 9)
-            u.SetForegroundWindow(h)
+        """A second start brings this window forward. False: it is closing."""
+        if win.leaving or win.shell.gone.is_set():
+            return False
+        win.forward()
+        return True
+
+    def then(_):
+        """Its own thread, as soon as the window program runs."""
+        end = time.time() + 30
+        while not win.hwnd and time.time() < end and not win.shell.gone.is_set():
+            time.sleep(0.02)
+        _CHROME["hwnd"], _CHROME["on"] = win.hwnd, True
+        if selftest:
+            test = _TestWindow(win)
+            if selftest == "motion":
+                _selftest_motion(test, root)
+            elif selftest == "window":
+                _selftest_window(test)
+            else:
+                _selftest(test, root, relaunch, ico)
+            return
+        if ctx is None:
+            return
+        win.ready.wait(20)
+        ctx["focus"] = focus
+        if DRAW_WAIT > 0:
+            must_draw()
 
     def must_draw():                                 # DRAW_WAIT: a page that never draws is a broken version
         if ctx.get("scanned"):                       # reading the folders is not the page's fault
             ctx["scanned"].wait(600)
         end = time.time() + DRAW_WAIT
         while time.time() < end:
-            if PING["ok"] or PING["said"]:
+            if PING["ok"] or PING["said"] or win.leaving or win.shell.gone.is_set():
                 return
             time.sleep(0.5)
         ctx["failed"] = True
         log(root, f"the page did not draw in {DRAW_WAIT} s: closing the window")
-        try:
-            win.destroy()
-        except Exception:
-            pass
-    win.events.before_show += before_show
-    if not selftest:
-        win.events.shown += shown
-        if not BETA:
-            win.events.closing += closing
-        if ctx is not None and DRAW_WAIT > 0:
-            win.events.shown += lambda: threading.Thread(target=must_draw, daemon=True).start()
-    if ctx is not None and not selftest:
-        ctx["focus"] = focus
-    prof = data_dir(root) / ("webview-selftest" if selftest else "webview-beta" if BETA else "webview")
-    kw = {"private_mode": False, "storage_path": str(prof)}
-    if ico:
-        kw["icon"] = ico
+        win.shell.post("close")
+
     if selftest:
         _selftest.done = threading.Event()
-        if selftest == "motion":
-            webview.start(_selftest_motion, (win, root), **kw)
-        elif selftest == "window":
-            webview.start(_selftest_window, (win,), **kw)
-        else:
-            webview.start(_selftest, (win, root, relaunch, ico), **kw)
+    lost = win.run(url, icon=ico, relaunch=relaunch, then=then, size=(1280, 860), min_size=(800, 500))
+    if selftest:
         _selftest.done.wait(15)                      # the window may close before the checking thread has its result
         return getattr(_selftest, "result", {"ok": False})
-    webview.start(**kw)
+    if lost and ctx is not None and not PING["ok"]:
+        ctx["failed"] = True                         # it ended before the page had drawn
+    elif lost:
+        win.unlock()
+        easel.message_box(f"The window of {APP_NAME} ended by itself.\n\nWhat you saved is still there. Open {APP_NAME} again.", APP_NAME)
 
 
 def main(argv=None):
@@ -4699,17 +4493,8 @@ def main(argv=None):
         a.app = True
     fixture = None
     if a.selftest:                                         # every self-test runs on a temp copy of the project
-        if a.selftest in ("motion", "window"):
-            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _HIDDEN_ARGS
         fixture, _n = _motion_fixture(root, a.ignore + ["prev*"])
         root = fixture                                     # never the real data: a temp copy, removed afterwards
-    if a.app:
-        try:
-            import webview  # noqa: F401
-        except ImportError:
-            log(root, "pywebview is not installed: opening the browser instead (pip install pywebview)")
-            a.app = False
-
     srv = None
     first = a.port + 10 if BETA else a.port                # the beta never takes the main app's port
     for port in range(first, first + 10):
@@ -4729,12 +4514,22 @@ def main(argv=None):
                         ctypes.windll.user32.AllowSetForegroundWindow(-1)
                     except Exception:
                         pass
-                    end = time.time() + 15
-                    while j.get("window") and time.time() < end:      # it may still be opening: up to 15 s
+                    end = time.time() + SECOND_WAIT
+                    while j and j.get("window") and time.time() < end:    # it may still be opening, or closing
                         if (_get(port, "/api/focus", post=True) or {}).get("window"):
                             return 0                       # the running window came forward
                         time.sleep(0.25)
+                        j = _get(port, "/api/hello")
+                        if not j:                          # it has just closed: this start takes its place
+                            try:
+                                srv = Server(("127.0.0.1", port), Handler)
+                                break
+                            except OSError:
+                                j = {"window": True}
+                    if srv:
+                        break
                     run_window(root, url, None, relaunch)  # a browser-mode hub is running: give it a window
+                    _CHROME["win"].unlock()
                     return 0
                 print(f"The hub for {root.name} is already running: {url}")
                 if not a.no_browser:
@@ -4785,6 +4580,8 @@ def main(argv=None):
         finally:
             srv.shutdown()
             srv.server_close()
+            if _CHROME["win"]:
+                _CHROME["win"].unlock()
             bp = None if a.selftest else _ver()      # a backup still being zipped is finished first (the window is gone already)
             if bp and hasattr(bp, "_BACKING"):
                 if bp._BACKING.acquire(timeout=120):
@@ -4792,12 +4589,12 @@ def main(argv=None):
                 else:
                     log(root, "closed before the backup was finished")
         if srv.ctx.get("failed"):
-            raise RuntimeError(f"the page did not draw in {DRAW_WAIT} s")     # the launcher starts an earlier version
+            raise RuntimeError("the page did not draw")      # the launcher starts an earlier version
         if srv.ctx.get("restart") and relaunch:      # a version was put back: open the app again on that code
             env = {k: v for k, v in os.environ.items() if k not in ("PIXELHUB_ROOT", "PIXELHUB_FALLBACK")}
             subprocess.Popen(relaunch, env=env, cwd=str(root))
             return 0
-        if fixture:                                        # the WebView's processes let go of its profile a moment late
+        if fixture:                                        # the window's processes let go of its profile a moment late
             import shutil
             for _ in range(40):
                 shutil.rmtree(fixture, ignore_errors=True)

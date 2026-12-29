@@ -13,9 +13,12 @@ import zipfile
 from pathlib import Path
 
 VDIR = (".pixelhub", "versions")
-DEFAULT = ("tools/pipeline/pixelhub.py", "tools/pipeline/pixelwin.py", "tools/pipeline/pixelver.py",
-           "tools/pipeline/pixelmore.py", "tools/pipeline/pixelreview.py", "tools/pipeline/pixelextra.py")
+DEFAULT = ("tools/pipeline/pixelhub.py", "tools/pipeline/pixelver.py",
+           "tools/pipeline/pixelmore.py", "tools/pipeline/pixelreview.py", "tools/pipeline/pixelextra.py",
+           *(f"tools/pipeline/easelwin/{n}.py" for n in ("__init__", "window", "kept", "oldchoices", "suitewin", "shellwin", "winmotion", "morphtest")))
 KEEP = 30                                            # the newest this many versions stay
+WINDOW = "tools/pipeline/easelwin/shellwin.py"       # the window since 1.3.0; versions without it opened in WebView2
+TOO_OLD = "Made before 1.3.0. It can't open any more: its window needs a part of Microsoft Edge, which Easel no longer uses."
 ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 ROOT_MARK = "PIXELHUB_ROOT"                          # a launcher with this can run from a version folder (fallback)
 
@@ -42,6 +45,11 @@ def versions(root):
                 out.append(info)
     out.sort(key=lambda v: (v.get("time", 0), v["id"]), reverse=True)
     return out
+
+
+def startable(v):
+    """Can this version still open? The ones before 1.3.0 can't: they stay in the list, are never started, put back or deleted."""
+    return WINDOW in (v.get("files") or [])
 
 
 def app_files(root, extra=()):
@@ -152,13 +160,14 @@ def _put(todo):
 
 def restore(root, vid=None, extra=()):
     """Put a saved version's files back over the app's code. The code being replaced is saved first.
-    Returns {"restored": meta, "replaced": meta of what was there}. Raises ValueError for an unknown id."""
+    Returns {"restored": meta, "replaced": meta of what was there}. Raises ValueError for an unknown id and for a
+    version from before 1.3.0 (startable)."""
     root = Path(root).resolve()
     vs = versions(root)
     now = app_files(root, extra)
     if vid is None:
         hsh = code_hash(root, now)
-        pick = next((v for v in vs if v.get("good") and v.get("hash") != hsh), None)
+        pick = next((v for v in vs if v.get("good") and startable(v) and v.get("hash") != hsh), None)
         if pick is None:
             raise ValueError("no earlier version that opened fine")
     else:
@@ -167,6 +176,8 @@ def restore(root, vid=None, extra=()):
         pick = next((v for v in vs if v["id"] == vid), None)
         if pick is None:
             raise ValueError("unknown version")
+        if not startable(pick):
+            raise ValueError(TOO_OLD)
     before = save(root, now, spare=pick["id"])       # what is there now, kept so this can be undone
     src = vdir(root) / pick["id"]
     todo = []
@@ -181,8 +192,8 @@ def restore(root, vid=None, extra=()):
 
 def prune(root, keep=KEEP, spare=None):
     """Drop all but the newest `keep` versions; never the newest one that opened fine (the launcher falls back to it)
-    nor `spare` (the one being put back)."""
-    vs = versions(root)
+    nor `spare` (the one being put back). Versions from before 1.3.0 are neither counted nor dropped."""
+    vs = [v for v in versions(root) if startable(v)]
     good = next((v["id"] for v in vs if v.get("good") and v.get("runnable")), None)
     for v in vs[keep:]:
         if v["id"] not in (good, spare):
@@ -197,10 +208,12 @@ def prune(root, keep=KEEP, spare=None):
 
 
 def listing(root, extra=()):
-    """What the hub's Versions view shows: newest first, with the one in use marked."""
+    """What the hub's Versions view shows: newest first, with the one in use marked and,
+    in "old", why one can't be put back."""
     cur = current(root, app_files(root, extra))
     return [{"id": v["id"], "date": v.get("date", ""), "label": v.get("label", ""), "good": bool(v.get("good")),
-             "current": v["id"] == cur, "files": len(v.get("files") or [])} for v in versions(root)]
+             "current": v["id"] == cur, "files": len(v.get("files") or []),
+             **({} if startable(v) else {"old": TOO_OLD})} for v in versions(root)]
 
 
 # ---------------------------------------------------------------- Show changes (Overarch's history.diff)
@@ -513,7 +526,7 @@ def main(argv=None):
         rows = listing(root)
         for v in rows:
             print(f"{v['id']}  {v['date']}  {'good' if v['good'] else '    '}  {'IN USE' if v['current'] else '      '}  "
-                  f"{v['label'] or 'saved automatically'}")
+                  f"{v['label'] or 'saved automatically'}{'  (before 1.3.0: can not be put back)' if v.get('old') else ''}")
         if not rows:
             print("No version saved yet.")
         return 0

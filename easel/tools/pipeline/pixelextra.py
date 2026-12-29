@@ -550,58 +550,6 @@ def flash(root, hub, b):
     return {"done": True}
 
 
-# ---------------------------------------------------------------- the window's size and place
-def _placement():
-    import ctypes
-    import ctypes.wintypes as W
-
-    class P(ctypes.Structure):
-        _fields_ = [("length", W.UINT), ("flags", W.UINT), ("show", W.UINT), ("mn", W.POINT), ("mx", W.POINT), ("rc", W.RECT)]
-    p = P()
-    p.length = ctypes.sizeof(P)
-    return ctypes, W, p
-
-
-def window_get(root):
-    """What the window was last: {} when unknown, too small, or off every screen."""
-    g = pm._json(Path(root) / ".pixelhub" / "window.json")
-    try:
-        c, W, _ = _placement()
-        x, y, w, h_ = (int(g[k]) for k in ("x", "y", "width", "height"))
-        r = W.RECT(x + 80, y + 5, x + w - 80, y + 40)          # the title bar must be on a screen
-        if w >= 800 and h_ >= 500 and w < 16000 and h_ < 12000 and c.windll.user32.MonitorFromRect(c.byref(r), 0):
-            return {"x": x, "y": y, "width": w, "height": h_, "maximized": bool(g.get("maximized"))}
-    except (KeyError, TypeError, ValueError, OSError, AttributeError):
-        pass
-    return {}
-
-
-def window_place(root, hwnd):
-    """Before the first show: the size and place it had. True: it was maximized (the caller does that once it is shown)."""
-    g = window_get(root)
-    if not g or not hwnd:
-        return False
-    c, W, p = _placement()
-    if c.windll.user32.GetWindowPlacement(W.HWND(hwnd), c.byref(p)):
-        p.flags, p.show, p.rc = 0, 0, W.RECT(g["x"], g["y"], g["x"] + g["width"], g["y"] + g["height"])
-        c.windll.user32.SetWindowPlacement(W.HWND(hwnd), c.byref(p))
-    return g["maximized"]
-
-
-def window_put(root, hwnd, full=None):
-    """At closing: the normal place (also when maximized or minimized), in the same units it is set in, so it never drifts."""
-    if full:                                                   # it closes in full screen: the place it goes back to
-        pm._write(pm.ddir(root) / "window.json", json.dumps(dict(zip(("x", "y", "width", "height", "maximized"), full))))
-        return True
-    c, W, p = _placement()
-    if not hwnd or not c.windll.user32.GetWindowPlacement(W.HWND(hwnd), c.byref(p)):
-        return False
-    r = p.rc
-    pm._write(pm.ddir(root) / "window.json", json.dumps({"x": r.left, "y": r.top, "width": r.right - r.left, "height": r.bottom - r.top,
-                                                        "maximized": p.show == 3 or bool(p.show == 2 and p.flags & 2)}))
-    return True
-
-
 CHANGES = {"sent": sent, "chain.set": chain_set, "chain.del": chain_del, "chars": chars}
 ASKS = {"copy-file": copy_files, "copy-text": copy_text, "show": show, "gemini": gemini, "share": share, "clip": clip, "sheet": sheet, "final": final,
         "history": history, "storage": storage, "backup-list": backup_list, "backup-files": backup_files, "backup-get": backup_get, "clips": clips, "flash": flash, "drop": drop}
@@ -820,7 +768,7 @@ addEventListener('keydown',e=>{if(e.defaultPrevented)return;const t=e.target,typ
 /* ---- what a card remembers: the version, part and speed picked on it, also after a restart */
 function keepCards(){const o={};for(const a of MORE.all){const c=CHOICE.get(a.id),p=PST.get(a.id),e={};if(c&&Object.values(c).some(Boolean))e.c=c;if(p&&p.sp!==1)e.sp=p.sp;if(p&&p.held)e.h=1;if(Object.keys(e).length)o[akey(a)]=e}const s=JSON.stringify(o);if(s!==store.get('cards','{}'))store.set('cards',s)}
 let kept=false;MORE.on.before.push(()=>{if(kept)return;kept=true;let o={};try{o=JSON.parse(store.get('cards','{}'))}catch(e){}for(const a of MORE.all){const e=o[akey(a)];if(!e)continue;if(e.c){const vs=(a.versions||[]).map(v=>v.key);if(!e.c.ver||vs.includes(e.c.ver))CHOICE.set(a.id,e.c)}if(e.sp&&[.25,.5,1,2].includes(e.sp))pst(a.id).sp=e.sp;if(e.h)pst(a.id).held=true}});
-let keepT=0;for(const ev of['click','keyup'])addEventListener(ev,()=>{clearTimeout(keepT);keepT=setTimeout(()=>{if(kept)keepCards()},400)});addEventListener('pagehide',()=>{if(kept)keepCards()});
+let keepT=0;for(const ev of['click','keyup'])addEventListener(ev,()=>{clearTimeout(keepT);keepT=setTimeout(()=>{if(kept)keepCards()},400)});for(const ev of['pagehide','easel-leave'])addEventListener(ev,()=>{if(kept)keepCards()});   /* easel-leave: the app's window is closing */
 
 let AC=null,heard=null;
 function chime(){try{AC=AC||new AudioContext();AC.resume();[[660,0],[880,.11]].forEach(([f,t])=>{const o=AC.createOscillator(),g=AC.createGain(),at=AC.currentTime+t;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.05,at+.02);g.gain.exponentialRampToValueAtTime(.0001,at+.35);o.connect(g).connect(AC.destination);o.start(at);o.stop(at+.4)})}catch(e){}}
