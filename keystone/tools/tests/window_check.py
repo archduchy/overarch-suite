@@ -320,7 +320,9 @@ def look(b: Bench):
             if start == "maximized":
                 js("document.getElementById('wzoom').click();1")
                 check("maximizes", wait(lambda: u.IsZoomed(h), 8) and shown())
-                r = (list(w.full.stage.log) or [{}])[-1]
+                last = lambda: (list(w.full.stage.log) or [{}])[-1]  # written a moment after the stage is gone
+                wait(lambda: last().get("why") == "max", 5)
+                r = last()
                 check("the very first maximize morphs to the size the page ends with, and into its new picture",
                       r.get("why") == "max" and r.get("handWith") == "new" and list(r["handRect"]) == list(window.winmotion.client_rect(h)),
                       {k: r.get(k) for k in ("why", "end", "handWith", "handRect")})
