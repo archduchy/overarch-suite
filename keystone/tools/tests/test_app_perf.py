@@ -108,7 +108,7 @@ class BugFixTests(TempCase):
                 self.assertIn("error", api.scrape_status())
             with mock.patch.object(research, "scheduled_task", side_effect=RuntimeError("x")):
                 self.assertIn("error", api.scrape_task())
-        with mock.patch("webbrowser.open") as op:
+        with mock.patch.object(app.keywin.os, "startfile") as op:
             for bad in ("https://www.webnovel.com/book/x\x00y", "https://www.webnovel.com/book/x\ty"):
                 self.assertIn("error", api.open_url(bad))
             self.assertEqual(op.call_count, 0)

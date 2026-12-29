@@ -37,6 +37,7 @@ import zipfile
 from pathlib import Path
 
 from . import NOT_UTF8, _log, action, bad_note, loose_chapter, store
+from .. import filedialog
 from ..book import BookError, count_words, read_text, split_frontmatter
 
 REPORT_REL = "reports/Web novel platform economics and rules.md"
@@ -1319,12 +1320,10 @@ def pick_folder(ctx, start: str = "") -> dict:
     """Open the system folder dialog (never in tests). Returns {folder} (empty when cancelled)."""
     if ctx.dry:
         return {"error": "The folder dialog is off in self-tests. Type the folder path instead."}
-    import webview
-    if not webview.windows:
+    win = getattr(ctx.api, "_win", None)
+    if not (win and win.hwnd):
         return {"error": "No window to attach the dialog to. Type the folder path instead."}
-    kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
-    r = webview.windows[0].create_file_dialog(kind, directory=start or str(_default_folder(ctx)))
-    return {"folder": str(r[0]) if r else ""}
+    return {"folder": filedialog.pick(win.hwnd, start or str(_default_folder(ctx)))}
 
 
 def _build_all(bk, chapters: list[int], formats: list[str], style: str, include_title: bool, extras: dict | None = None):

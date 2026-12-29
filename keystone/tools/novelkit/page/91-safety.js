@@ -187,9 +187,11 @@ async function offer(kind,book,ref){const k=key(kind,book,ref);if(WAIT[k]||DEALI
  try{await chain;const r=await OA.call("safety.rescue_list");const e=(r.entries||[]).find(x=>x.book===book&&x.kind===kind&&x.ref===ref);if(!e)return;
   const v=await rescueModal([e],"Unsaved text");
   if(v===null)OA.editor.close(kind)}finally{DEALING.delete(k)}}
-OA.rescue={note,drop,offer};
+/* everything typed so far into its rescue copy now (Windows signs out); resolves when it is written */
+function flush(){if(OA.editor&&OA.editor.keep)OA.editor.keep();for(const k of Object.keys(WAIT)){clearTimeout(WAIT[k].t);const a=WAIT[k].args;delete WAIT[k];queue("safety.rescue_put",a)}return chain}
+OA.rescue={note,drop,offer,flush};
 async function atStart(){const cut=await OA.call("safety.move_recover");
  if(cut&&cut.message){OA.modal(`<p>${esc(cut.message)}</p>`,{title:cut.ok?"An import was taken back":"An import was only partly taken back"});await reread()}
  const r=await OA.call("safety.rescue_list");if(r.entries&&r.entries.length)rescueModal(r.entries,"Unsaved text")}
-{const go=()=>setTimeout(atStart,900);if(window.pywebview&&window.pywebview.api)go();else window.addEventListener("pywebviewready",go,{once:true})}
+{const go=()=>setTimeout(atStart,900);if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)go();else window.addEventListener("pywebviewready",go,{once:true})}
 })();

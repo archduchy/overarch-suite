@@ -9,6 +9,11 @@
 .oaednote{margin:0;font-size:12.5px}
 .oaedta{width:100%;min-height:62vh;resize:vertical;box-sizing:border-box;border:0;border-radius:10px;padding:16px 18px;background:var(--fill);color:var(--ink);
  box-shadow:inset 0 0 0 1px var(--rim);outline:0;font:17px/1.7 "New York","Iowan Old Style",Georgia,serif;tab-size:4}
+/* the spelling marks lie over the textarea (85-edit.js): the same text, see-through, only its wavy lines show */
+.oaedrow,.oaedbox{position:relative}
+.oaspell{position:absolute;box-sizing:border-box;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none;color:transparent;
+ white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;margin:0}
+::highlight(oa-spell){text-decoration:underline wavy var(--red) 1px;text-decoration-skip-ink:none}
 .oaedta:focus{box-shadow:inset 0 0 0 1px var(--blue)}
 .oaedta.oacard{min-height:46vh;font:13px/1.55 ui-monospace,Consolas,monospace}
 .oaceprob{display:none;color:var(--badfg);background:var(--badbg);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}

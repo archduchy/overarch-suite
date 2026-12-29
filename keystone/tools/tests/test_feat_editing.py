@@ -314,21 +314,20 @@ class CardTests(Base):
 
 class CloseGuardTests(Base):
     def test_closing_is_held_while_dirty(self):
+        win = app.keywin.Window(lambda: "", data=self.tmp / "window", app_id="Test.Close", log=print, hidden=True, dirty=editing.is_dirty)
+        win.shell = mock.Mock()
+        win.shell.js.return_value = True  # the page asks its question; it closes the window itself after a yes
         self.ok("edit.dirty", on=True, what="chapter 1")
-        self.assertIs(editing._on_closing(), False)
-        asked = []
-
-        class W:
-            def evaluate_js(self, js):
-                asked.append(js)
-        self.assertIs(editing._on_closing(W()), False)
-        for _ in range(50):
-            if asked:
-                break
-            time.sleep(0.02)
-        self.assertTrue(asked and "__oaEditClose" in asked[0])
+        self.assertIs(win.on_close(), False)
+        self.assertIn("__oaEditClose", win.shell.js.call_args[0][0])
+        win.shell.js.side_effect = app.shellwin.ShellError("no answer")  # a page that hangs: the kit asks Keep open or Close anyway
+        with self.assertRaises(app.shellwin.ShellError):
+            win.on_close()
+        self.assertTrue(editing.is_dirty())
+        win.shell.js.reset_mock(side_effect=True)
         self.ok("edit.dirty", on=False)
-        self.assertIs(editing._on_closing(W()), True)
+        self.assertIs(win.on_close(), True)
+        win.shell.js.assert_not_called()  # nothing to lose: no question
 
 
 @unittest.skipUnless(NODE, "node not installed")

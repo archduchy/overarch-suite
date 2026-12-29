@@ -34,6 +34,35 @@ function emPill(t,id){const c=count(t,EM);return`<button class="pbtn oaedem" id=
 function findNext(ta){const from=ta.selectionEnd||0;let i=ta.value.indexOf(EM,from);if(i<0)i=ta.value.indexOf(EM);if(i<0)return;
  ta.focus();ta.setSelectionRange(i,i+1);const before=ta.value.slice(0,i).split("\n").length;ta.scrollTop=Math.max(0,(before-4)*parseFloat(getComputedStyle(ta).lineHeight||"24"))}
 
+/* ---------- spelling marks ----------
+   Words that are not in the English word list (spell.wrong) get a red wavy line. The text lies once more over the textarea,
+   see-through, in the same type and at the same scroll place, and carries the lines; the textarea itself is not touched. */
+const SP={ok:new Set(),bad:new Set(),asked:new Set(),on:new Set(),t:0},SPW=/\p{L}[\p{L}\p{M}'’-]*/gu;
+const spWord=w=>w.replace(/['’-]+$/,"");
+function spellOn(ta){if(!window.Highlight||!CSS.highlights||ta._sp)return;
+ const m=document.createElement("div"),t=document.createTextNode("");m.className="oaspell";m.setAttribute("aria-hidden","true");m.append(t);ta.after(m);
+ const place=()=>{const c=getComputedStyle(ta);for(const k of["font","letterSpacing","wordSpacing","tabSize","textIndent","padding"])m.style[k]=c[k];const lh=parseFloat(c.lineHeight)/parseFloat(c.fontSize);
+  if(lh)m.style.lineHeight=lh.toFixed(4);   /* as a factor, like the textarea's own: in px each line came out 1/64 px higher */
+  m.style.left=ta.offsetLeft+ta.clientLeft+"px";m.style.top=ta.offsetTop+ta.clientTop+"px";m.style.width=ta.clientWidth+"px";m.style.height=ta.clientHeight+"px";m.scrollTop=ta.scrollTop};
+ ta._sp={m,t,place};ta.addEventListener("scroll",()=>{m.scrollTop=ta.scrollTop},{passive:true});
+ for(const k of["keyup","click","blur"])ta.addEventListener(k,()=>{if(ta._sp.at!=null&&spAt(ta)!==ta._sp.at)spell(ta)});
+ new ResizeObserver(place).observe(ta);spell(ta)}
+/* the word being typed is left alone until the caret leaves it */
+const spAt=ta=>document.activeElement===ta&&ta.selectionStart===ta.selectionEnd?ta.selectionEnd:-1;
+function spell(ta){const s=ta._sp;if(!s||!ta.isConnected)return;const v=ta.value,at=spAt(ta),ask=new Set();s.at=null;s.r=[];SP.on.add(ta);
+ if(s.t.data!==v+"\n"){s.t.data=v+"\n";s.place()}
+ for(const x of v.matchAll(SPW)){const w=spWord(x[0]);if(w.length<2||SP.ok.has(w))continue;
+  if(!SP.bad.has(w)){if(!SP.asked.has(w)&&w.length<=60)ask.add(w);continue}
+  const e=x.index+w.length;if(ta._typed&&at===x.index+x[0].length){s.at=at;continue}
+  const r=new Range();r.setStart(s.t,x.index);r.setEnd(s.t,e);s.r.push(r)}
+ const h=new Highlight();for(const x of SP.on)if(x.isConnected)for(const r of x._sp.r)h.add(r);else SP.on.delete(x);   /* a card can be open over a chapter */
+ CSS.highlights.set("oa-spell",h);
+ if(ask.size){clearTimeout(SP.t);SP.t=setTimeout(()=>spAsk(ta),250)}}
+async function spAsk(ta){const l=[];for(const x of ta.value.matchAll(SPW)){const w=spWord(x[0]);if(w.length>1&&w.length<=60&&!SP.ok.has(w)&&!SP.bad.has(w)&&!SP.asked.has(w)){SP.asked.add(w);l.push(w)}}
+ for(let i=0;i<l.length;i+=4000){const part=l.slice(i,i+4000),r=await OA.call("spell.wrong",{words:part});for(const w of part)SP.asked.delete(w);
+  if(r.error)return;const bad=new Set(r.wrong);for(const w of part)(bad.has(w)?SP.bad:SP.ok).add(w)}
+ spell(ta)}
+
 /* both versions side by side when the file changed on disk; resolves "mine", "disk" or null */
 function staleChoice(mine,disk,label,old){const m=OA.modal(`<p class="oaq">${esc(label)} ${old?"changed on disk since that text was typed. Nothing was written":"changed on disk while you were editing (another program, or Claude). Nothing was saved"}. Pick which text to keep.</p>
  <div class="oaedcmp"><div><h4>Your version</h4><textarea readonly class="oaedro" data-k="m"></textarea></div><div><h4>On disk now</h4><textarea readonly class="oaedro" data-k="d"></textarea></div></div>
@@ -62,13 +91,13 @@ async function openEditor(st,quiet){if(OPENING||ED&&ED.n===st.n)return;OPENING=t
   <div class="oaedrow"><textarea id="oaedTa" class="oaedta" spellcheck="true" aria-label="Chapter ${r.n} text"></textarea></div>
   <p class="mute oaednote">Saves only when you press Save (Ctrl+S). The front matter (title and other fields) is kept as it is. Every save keeps the old version in Settings, version history.</p></div>`;
  const ta=$id("oaedTa");ta.value=r.body;ED.ta=ta;b.scrollTop=0;
- let raf=0;ta.addEventListener("input",()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;paintCh();syncDirty();keepRescue("chapter")})});
+ let raf=0;ta.addEventListener("input",()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;ta._typed=true;paintCh();syncDirty();keepRescue("chapter")})});
  ta.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();saveCh()}});
  $id("oaedSave").onclick=saveCh;$id("oaedDone").onclick=doneCh;$id("oaedUndo").onclick=undoCh;
  b.addEventListener("click",e=>{if(e.target.closest("#oaedEm"))findNext(ta)});
- paintCh();ta.focus({preventScroll:true});b.scrollTop=0;if(OA.rests)OA.rests.open(ED);
+ spellOn(ta);paintCh();ta.focus({preventScroll:true});b.scrollTop=0;if(OA.rests)OA.rests.open(ED);
  if(!quiet&&OA.rescue)OA.rescue.offer("chapter",st.book,st.n)}
-function paintCh(){if(!ED)return;const t=ED.ta.value,c=count(t,EM),w=$id("oaedW"),em=$id("oaedEm"),f=$id("oaedFlag"),s=$id("oaedSave");
+function paintCh(){if(!ED)return;spell(ED.ta);const t=ED.ta.value,c=count(t,EM),w=$id("oaedW"),em=$id("oaedEm"),f=$id("oaedFlag"),s=$id("oaedSave");
  if(w)w.textContent=OA.fk(words(t))+" words";if(em){em.hidden=!c;em.textContent=c+" em dash"+(c===1?"":"es")}
  if(f)f.hidden=!ED.flag;if(s)s.textContent=ED.ta.value!==ED.base?"Save":"Saved"}
 const rests=ed=>{if(OA.rests)OA.rests.typed(ed)};   /* the text was saved or replaced: "Rests on this" (27-revise.js) looks again */
@@ -124,16 +153,16 @@ async function openCard(id,quiet){if(OPENING)return;if(CE){OA.toast("Finish the 
  if(!quiet&&OA.rescue)OA.rescue.offer("card",book,id)}
 function cardModal(st){
  const m=OA.modal(`<div class="oaedbar"><span class="pill" title="${esc(st.rel)}">Story card</span>${emPill(st.text,"oaceEm")}<span class="oaedsp"></span><button class="pbtn" id="oaceUndo" ${st.version?"":"hidden"}>Undo save</button></div>
-  <div class="oaceprob" id="oaceProb" role="status"></div><textarea id="oaceTa" class="oaedta oacard" spellcheck="true" aria-label="Card text"></textarea>
+  <div class="oaceprob" id="oaceProb" role="status"></div><div class="oaedbox"><textarea id="oaceTa" class="oaedta oacard" spellcheck="true" aria-label="Card text"></textarea></div>
   <p class="mute oaednote">The part between the --- lines is YAML. The id can't change. Saves only when you press Save (Ctrl+S), and the old version is kept in version history.</p>
   <div class="oabtns"><button class="pbtn" data-oaclose="">Close</button><button class="pbtn pri oaprimary" id="oaceSave">Save</button></div>`,
   {title:"Edit card: "+st.name,wide:true,sticky:true,quick:true,onClose:()=>closed(st)});
  const ta=m.el.querySelector("#oaceTa");ta.value=st.text;st.ta=ta;st.m=m;st.closing=false;
  let tm=0;const prob=m.el.querySelector("#oaceProb"),save=m.el.querySelector("#oaceSave"),em=m.el.querySelector("#oaceEm");
- const paint=()=>{const c=count(ta.value,EM);em.hidden=!c;em.textContent=c+" em dash"+(c===1?"":"es");save.textContent=ta.value!==st.base?"Save":"Saved"};
+ const paint=()=>{spell(ta);const c=count(ta.value,EM);em.hidden=!c;em.textContent=c+" em dash"+(c===1?"":"es");save.textContent=ta.value!==st.base?"Save":"Saved"};
  const check=async()=>{const t=ta.value,r=await OA.call("edit.card_check",{book:st.book,id:st.id,text:t});if(ta.value!==t||CE!==st)return;showProbs(r.problems||(r.error?[r.error]:[]))};
  const showProbs=ps=>{prob.innerHTML=ps.length?ps.map(p=>`<div>${esc(p)}</div>`).join(""):"";prob.classList.toggle("on",!!ps.length);save.disabled=!!ps.length};
- ta.addEventListener("input",()=>{paint();syncDirty();keepRescue("card");clearTimeout(tm);tm=setTimeout(check,350)});
+ ta.addEventListener("input",()=>{ta._typed=true;paint();syncDirty();keepRescue("card");clearTimeout(tm);tm=setTimeout(check,350)});
  ta.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();if(!save.disabled)doSave()}});
  em.onclick=()=>findNext(ta);
  const doSave=async()=>{if(st.busy)return;st.busy=true;try{await cardRun()}finally{st.busy=false}};
@@ -153,7 +182,7 @@ function cardModal(st){
   const r=await OA.call("edit.undo",{book:st.book,id:st.id,version:st.version,stamp:st.stamp});if(CE!==st)return;
   if(r.stale||r.error){OA.toast(r.error_text||r.error,"error");return}
   ta.value=r.text;st.base=r.text;st.stamp=r.stamp;st.version=null;st.saved=true;m.el.querySelector("#oaceUndo").hidden=true;paint();syncDirty();keepRescue("card");check();OA.undoToast("Undone. The text you undid is kept in version history.")};
- paint();check();requestAnimationFrame(()=>ta.focus())}
+ spellOn(ta);paint();check();requestAnimationFrame(()=>ta.focus())}
 function closed(st){if(CE!==st)return;const txt=st.ta.value;
  if(txt===st.base){CE=null;syncDirty();if(st.saved){OA.invalidate();const rf=$id("refresh");if(rf)rf.click()}return}
  /* closed with unsaved changes (Close, Escape): ask, and reopen with the text kept if the user wants to keep editing */
@@ -162,6 +191,8 @@ function closed(st){if(CE!==st)return;const txt=st.ta.value;
 
 /* ---------- opening an editor for rescued text (91-safety.js) ---------- */
 OA.editor={choose:staleChoice,
+ /* what stands in the editors now goes to the rescue copy, also text from the last frame; never drops a copy */
+ keep(){for(const [k,s] of [["chapter",ED],["card",CE]])if(s&&s.ta&&s.ta.value!==s.base)keepRescue(k)},
  /* the editor of this chapter or card, opened if needed; false when it can't be */
  async show(kind,book,ref){const same=s=>s&&s.book===book&&(kind==="chapter"?s.n===ref:s.id===ref);
   if(same(kind==="chapter"?ED:CE))return true;

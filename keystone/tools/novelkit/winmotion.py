@@ -152,7 +152,7 @@ class Run:
 
 # ---------------------------------------------------------------------------------------------- Win32 (the stage)
 def _api():
-    """Private user32/gdi32/dwmapi handles with full signatures (never the shared windll ones: pywebview uses those)."""
+    """Private user32/gdi32/dwmapi handles with full signatures (never the shared windll ones)."""
     a = getattr(_api, "ns", None)
     if a is not None:
         return a
@@ -278,7 +278,7 @@ def union_rect(a, b) -> tuple | None:
 
 
 def dpi_path(system: int, monitors) -> str:
-    """Which path a switch takes (review 2026-12-20, finding 5): pywebview is only system-DPI-aware, so on a monitor
+    """Which path a switch takes (review 2026-12-20, finding 5): the picture is taken at one scale, so on a monitor
     whose scaling differs from the system's the pictures would be mis-sized; then the cloak alone, as with
     NOVELKIT_STAGE=0. 'stage', or 'cloak: ...' with the reason."""
     ms = [int(m) for m in (monitors or []) if m]
@@ -771,16 +771,31 @@ class Stage:
             ok = bool(pic) and not st["blank"] and r.r1 is not None and (pic.w, pic.h) == (r.r1[2] - r.r1[0], r.r1[3] - r.r1[1])
             if ok and self.run is r and r.seq == gen:
                 win = self.P_new
-                slot = self.pics[int(win)]
+                slot = self.pics.get(int(win))
+                if slot is None:  # the stage has gone meanwhile
+                    pic.free()
+                    raise RuntimeError("no stage")
+                lock, state = threading.Lock(), {"put": False, "dead": False}
 
                 def put():
+                    with lock:  # given up by the caller: the picture is freed already
+                        if state["dead"]:
+                            return
+                        state["put"] = True
                     if slot[1] is not None:
                         a.g.SelectObject(slot[0], a.g.GetStockObject(21))
                         slot[1].free()
                     slot[1] = pic
                     a.g.SelectObject(slot[0], pic.bmp)
                     a.u.SetWindowPos(win, None, 0, 0, pic.w, pic.h, 0x0002 | 0x0004 | 0x0010)
-                self._call(put, 0.5)
+                try:
+                    self._call(put, 0.5)
+                except Exception:
+                    with lock:
+                        state["dead"] = not state["put"]
+                    if state["dead"]:
+                        pic.free()
+                    raise
                 dc = a.u.GetDC(win)
                 try:
                     t = time.perf_counter()

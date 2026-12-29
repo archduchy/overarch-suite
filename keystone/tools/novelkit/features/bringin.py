@@ -35,6 +35,7 @@ import yaml
 
 from . import action, bookops, extras, safety, store
 from .publishing import _SCENE, inline_runs
+from .. import filedialog
 from ..book import Book, count_words, split_frontmatter
 
 MAX_FILE = 100 * 1024 * 1024      # the file itself (pictures count here, they are never read)
@@ -952,12 +953,10 @@ def pick(ctx) -> dict:
     """The system's dialog for one file (never in tests). {file} is empty when cancelled."""
     if ctx.dry:
         return {"error": "The file dialog is off in self-tests. Type the file's path instead."}
-    import webview
-    if not webview.windows:
+    win = getattr(ctx.api, "_win", None)
+    if not (win and win.hwnd):
         return {"error": "No window to attach the dialog to. Type the file's path instead."}
-    kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
-    r = webview.windows[0].create_file_dialog(kind, file_types=("Novels (*.docx;*.epub;*.txt;*.md)",))
-    return {"file": str(r[0]) if r else ""}
+    return {"file": filedialog.pick(win.hwnd, kind="Novels", spec="*.docx;*.epub;*.txt;*.md")}
 
 
 @action("bringin.read")

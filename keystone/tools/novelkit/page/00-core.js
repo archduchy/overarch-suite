@@ -392,8 +392,8 @@ window.OA={version:1,q:qNil,view,go,call,cur:()=>cur,book:()=>D,n:()=>+at.value,
 
 if(APP){const init=()=>call("settings.get").then(r=>{if(r&&r.settings)applySettings(r.settings,r.env_theme);
  return call("settings.errors")}).then(r=>{if(r&&r.errors)for(const e of r.errors)OA_ERR.push({module:"features/"+e.module+".py",error:e.error,python:true})});
- /* the startup numbers (self-test): when pywebview's bridge reached the page (WebView2 and pywebview, not this page) */
- if(window.pywebview&&window.pywebview.api){PERF.bridge=performance.now();init()}else window.addEventListener("pywebviewready",()=>{PERF.bridge=performance.now();init()},{once:true})}
+ /* the startup numbers (self-test): when the page was told that it can call Python (the window program, not this page) */
+ if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api){PERF.bridge=performance.now();init()}else window.addEventListener("pywebviewready",()=>{PERF.bridge=performance.now();init()},{once:true})}
 /* ---------- preload ----------
    Right after the first screen is up, every other view's data is fetched and its page is built once off screen, so the
    first click on it has real content to animate instead of "Loading…". Nothing is shown, after() never runs here, and

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ALONE = ("test_app_perf",)      # measures time, so it runs by itself at the end
+ALONE = ("test_app_perf", "test_feat_canon")      # they measure time, so they run by themselves at the end
 # the slowest files, cut into this many processes; every part works out the same cut, so together they run every test once
 # (not test_feat_safety: its tests look for temp folders left behind, so two parts would see each other's)
 PARTS = {"test_feat_bookops": 4, "test_feat_publishing": 2}

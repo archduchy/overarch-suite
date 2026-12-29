@@ -290,33 +290,57 @@ class StageMachine(unittest.TestCase):
         self.assertEqual(ran, [])
         self.assertIsInstance(st._cl, type(threading.Lock()))
 
+    def test_a_picture_given_up_is_freed_once_and_never_put_up_late(self):
+        """The helper thread gives up after half a second; the stage thread may come to the picture later (or never)."""
+        r = self._running(12)
+        r.moved((0, 0, 1920, 1080), 0.0)
+        pic = self.mock.MagicMock(w=1920, h=1080)
+        pic.stats.return_value = {"blank": False}
+        self.st.P_new = 77
+        slot = self.st.pics[77] = [1, None]
+        late = []
+
+        def no_time(fn, _secs):
+            late.append(fn)
+            raise TimeoutError("stage thread")
+        with self.mock.patch.object(wm, "snapshot", return_value=(pic, 1.0)), self.mock.patch.object(self.st, "_call", no_time):
+            self.st._snap_new(r)
+        self.assertFalse(r.snapped[0])
+        self.assertIn("stage thread", r.snapped[1]["error"])
+        late[0]()
+        self.assertIsNone(slot[1])  # a freed picture in the window was a black frame at the end of a morph
+        pic.free.assert_called_once()
+
 
 class WinFrame(unittest.TestCase):
     """Review finding 7: once the stage has the page's matching frame, win_frame says so and the page stops asking."""
 
     def _call(self, stage_takes):
+        import tempfile
         from unittest import mock
         from tools.novelkit import app
         st = mock.MagicMock()
         st.ready.return_value = stage_takes
         reveal = mock.MagicMock(return_value=True)
-        with mock.patch.dict(app._CHROME, {"hwnd": 1}), mock.patch.dict(app._FS, {"seq": 7, "hidden": True, "moved": 7, "on": True}), \
-                mock.patch.dict(app._STAGE, {"s": st}), mock.patch.object(app, "_client_size", return_value=(800, 600)), \
-                mock.patch.object(app, "_fs_reveal", reveal):
-            out = app.Api.win_frame(object.__new__(app.Api), 800, 600, True)
-        return out, reveal
+        with tempfile.TemporaryDirectory() as d:
+            win = app.keywin.Window(lambda: "", data=Path(d), app_id="Test.Frame", log=print, hidden=True)
+            fs, api = win.full, app.Api(dry_scrape=True)
+            win.hwnd, fs.seq, fs.hidden, fs.moved, fs.on, fs.stage, api._win = 1, 7, True, 7, True, st, win
+
+            def size(_h, rc):
+                rc._obj.right, rc._obj.bottom = 800, 600
+            with mock.patch.object(app.suitewin, "_u", mock.MagicMock(GetClientRect=size)), mock.patch.object(win, "fs_reveal", reveal):
+                return api.win_frame(800, 600, True), reveal
 
     def test_staged_stops_the_polling(self):
         out, reveal = self._call(True)
         self.assertTrue(out["staged"])
-        self.assertFalse(out["shown"])
         reveal.assert_not_called()
 
     def test_without_the_stage_the_frame_reveals(self):
         out, reveal = self._call(False)
         self.assertFalse(out["staged"])
-        self.assertTrue(out["shown"])
-        reveal.assert_called_once()
+        reveal.assert_called_once_with(7, "frame")
 
 
 if __name__ == "__main__":

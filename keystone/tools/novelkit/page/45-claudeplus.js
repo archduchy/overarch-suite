@@ -51,7 +51,7 @@ async function runPrompt(id){const book=OA.cur();if(!book){OA.toast("Open a nove
   const x=await send(e.currentTarget,null,"prompt_fill",{book,id,values});if(!x)return;
   m.close(null);OA.jobs.prompt({kind:"free",text:x.text,mode})}}
 OA.prompts={load:loadPrompts,list:()=>PROMPTS,run:runPrompt,edit:editPrompt,card:promptsCard,after:promptsAfter};
-if(window.pywebview&&window.pywebview.api)loadPrompts();else window.addEventListener("pywebviewready",loadPrompts,{once:true});
+if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)loadPrompts();else window.addEventListener("pywebviewready",loadPrompts,{once:true});
 
 /* ---------- a job's edits, one paragraph at a time ---------- */
 async function openEdits(id,rel){const r=await OA.call("claudeplus.edits",{id,rel});if(fail(r))return;

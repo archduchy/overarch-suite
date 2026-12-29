@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
         self.listed = [self.book, self.empty]
         self.patches = [mock.patch.object(app, "list_books", side_effect=lambda *a: list(self.listed)),
                         mock.patch.object(app, "DEMO", self.tmp / "no-demo"),
-                        mock.patch("webbrowser.open", side_effect=AssertionError("a test opened a browser"))]
+                        mock.patch("os.startfile", side_effect=AssertionError("a test opened a browser"))]
         for p in self.patches:
             p.start()
         self.api = app.Api(dry_scrape=True)

@@ -155,5 +155,5 @@ OA.view({name:"Ask the book",group:"Today",order:20,render:askRender,after:askAf
 OA.view({name:"Claude",group:"Today",order:30,load:claudeLoad,render:claudeRender,after:claudeAfter});
 /* a job still running from before a page reload keeps its panel */
 const resume=()=>OA.call("workflow.job_status",{since:0}).then(r=>{if(r&&r.running)panel.resume()});
-if(window.pywebview&&window.pywebview.api)resume();else window.addEventListener("pywebviewready",resume,{once:true});
+if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)resume();else window.addEventListener("pywebviewready",resume,{once:true});
 })();

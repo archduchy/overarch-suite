@@ -20,10 +20,10 @@
  --gbg1:#fff;--gbg2:#f2f2f5;--rim:rgba(0,0,0,.06);
  --shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05)}
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
-/* scrollbars: thin rounded pills, no arrows, transparent track (WebView2/Chromium + standard fallback) */
+/* scrollbars: thin rounded pills, no arrows, transparent track (Chromium + standard fallback) */
 :root{--sb:rgba(255,255,255,.18);--sbh:rgba(255,255,255,.36)}
 :root.light{--sb:rgba(20,20,40,.22);--sbh:rgba(20,20,40,.42)}
-/* standard props only where ::-webkit-scrollbar is unsupported: in Chromium 121+ (WebView2) setting them disables all ::-webkit-scrollbar styling */
+/* standard props only where ::-webkit-scrollbar is unsupported: in Chromium 121+ setting them disables all ::-webkit-scrollbar styling */
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}}
 ::-webkit-scrollbar{width:10px;height:10px;background:transparent}
 ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
@@ -443,7 +443,7 @@ select.mfocus:not(#_):focus-visible{outline:0} /* opened with the mouse: no keyb
 /* ---------- Liquid Glass: controls and navigation only (content cards stay solid) ----------
    Clear, faintly tinted glass: blur + saturate + a touch of brightness so it stays visible on near-black; specular
    rim (bright 1px top edge, soft bottom glow), a diagonal sheen and a pointer-following highlight (--mx/--my).
-   Refraction (html.lgref, Chromium/WebView2 only): the #lg SVG displacement filter, used on a few small floating
+   Refraction (html.lgref, Chromium only): the #lg SVG displacement filter, used on a few small floating
    elements and never on the graph canvas or a scroll area. Solid fallback for reduced transparency. */
 :root{--lgf:rgba(255,255,255,.055);--lgb:blur(16px) saturate(180%) brightness(1.18);--lgref:url(#lg) blur(14px) saturate(180%) brightness(1.18);
  --lgsh:inset 0 1px 0 rgba(255,255,255,.30),inset 0 -1px 0 rgba(255,255,255,.07),inset 0 0 0 1px rgba(255,255,255,.08),inset 0 -12px 20px -14px rgba(255,255,255,.22);
@@ -1498,5 +1498,5 @@ function oaRun(){for(const m of OA_MODS){OA_CUR=m.name;const t=performance.now()
 OA_T.mods=performance.now();if(OA_MODS.length)oaRun();
 if(D)setData(D);else render();
 OA_T.e=performance.now();
-if(APP){if(window.pywebview&&window.pywebview.api)initApp();else window.addEventListener("pywebviewready",initApp)}
+if(APP){if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)initApp();else window.addEventListener("pywebviewready",initApp)}
 </script></body></html>

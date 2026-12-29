@@ -90,7 +90,7 @@ async function joinDialog(book,n){
 
 /* a split or join that was cut off (the app was closed, the PC stopped) is put back before anything else happens */
 async function atStart(){const r=await OA.call("bookops.recover");if(r&&r.message){OA.modal(`<p>${esc(r.message)}</p>`,{title:r.ok?"Everything was put back":"Not everything could be put back"});if(OA.reload)OA.reload()}}
-if(window.pywebview&&window.pywebview.api)atStart();else window.addEventListener("pywebviewready",atStart,{once:true});
+if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)atStart();else window.addEventListener("pywebviewready",atStart,{once:true});
 
 /* ---------- bring in an existing novel: the top of the New novel screen (page/80-extras.js) when "From a file" is on ---------- */
 const PER=50,B={doc:null,path:"",text:"",begin:"",err:"",at:0,busy:false,auto:""};
