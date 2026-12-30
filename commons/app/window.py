@@ -141,6 +141,7 @@ class App(suitewin.Window):
     """boards: the host's folder. data: the window's own folder. hidden: for the tests, not to be seen, never active, no
     taskbar button. port: only for the tests (0: any free one)."""
     LOOK = "look.json"
+    parts = {"text": True, "words": True}  # the kit's right-click menu in text, and red lines from its own word list; own words in words.json
 
     def __init__(self, boards: Path = ROOT / "data", data: Path = ROOT / "window-data", hidden=False, port: int | None = None):
         self.boards, self.data, self.hidden, self.port = Path(boards), Path(data), hidden, port

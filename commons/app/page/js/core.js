@@ -7,6 +7,8 @@ import { LIMITS, newId } from '../shared/schema.js';
 export const $ = (s, n = document) => n.querySelector(s);
 export const S = window.Suite;
 export const { el, icon } = S;
+export const proof = !!window.pywebview?.api?.win_words; // red lines under misspelled words: only in the app's own window, from its own list. A browser has none of it
+export const proofed = (n) => { if (proof) n.spellcheck = true; return n; }; // a field for sentences, not for names, addresses and search words
 export const keep = { // this browser's own memory; it may be switched off (private window)
   get(k, other = null) { try { const v = localStorage.getItem(k); return v === null ? other : JSON.parse(v); } catch { return other; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },

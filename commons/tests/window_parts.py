@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8")
 from app import savedialog  # noqa: E402
 from app import window as w  # noqa: E402
 
@@ -159,7 +160,13 @@ class Hand:
 
 def kept(tmp):
     f = tmp / "window" / "page.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {"n": 0, "v": {}}
+    for left in range(20, -1, -1):
+        try:
+            return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {"n": 0, "v": {}}
+        except PermissionError:  # just the moment in which the app puts a new one in its place: Windows lets nobody read it then
+            if not left:
+                raise
+            time.sleep(0.05)
 
 
 def first(tmp):
@@ -596,7 +603,172 @@ def log(tmp):
     return [x for x in (f.read_text(encoding="utf-8").splitlines() if f.is_file() else []) if x.strip() and not x.startswith("---")]
 
 
-PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, second, stranger, ports, signout)}
+def words(tmp):
+    """Right-click in text and red lines under misspelled words, on a board with a guest: he sees the right words, and nothing of the marks."""
+    marked, event = [], w.App.window_event
+
+    def heard(self, m):
+        if m.get("ev") == "marked":  # Chromium's own answer to a right-click: the misspelled word under the mouse, or nothing
+            marked.append(m["word"])
+        return event(self, m)
+    w.App.window_event = heard
+    a = Hand(tmp).open()
+    a.home()
+    a.js("localStorage.setItem('set',JSON.stringify({...JSON.parse(localStorage.getItem('set')||'{}'),picker:false}));0")  # no templates over the new board
+    check("a board", a.board("Words") and a.draw("I definately walked to the end and recieve Zorvath."))
+    a.js("board.sync.edit([['=',board.objects[0].id,{x:-260}]]);board.jumpTo({x:-300,y:-120,z:1});0")  # beside the guest's
+    until(lambda: a.js("!board.sync.unsaved"), 10)
+    links = a.api(f"boards/{a.id}/links")["links"]
+    g = subprocess.Popen([w.find_node(), str(ROOT / "tests" / "window_guest.mjs"), a.app.origin.rsplit(":", 1)[1], a.id, links["edit"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=0x08000000)
+    g.stdout.readline()
+
+    def guest(say="say"):
+        g.stdin.write((say + "\n").encode())
+        g.stdin.flush()
+        return json.loads(g.stdout.readline()) if say == "say" else None
+
+    def stand(what, **more):
+        return a.app.shell.do("stand", what=what, **more)
+
+    def mouse(at, button="left", n=1):
+        for kind in ("mouseDown", "mouseUp"):
+            stand("input", event={"type": kind, "button": button, "x": round(at[0]), "y": round(at[1]), "clickCount": n})
+
+    def keys(*all_):
+        for c in all_:
+            for kind in ("keyDown", "char", "keyUp"):
+                stand("input", event={"type": kind, "keyCode": c})
+
+    def place(word, sel="div.write"):
+        return a.js(f"""(()=>{{const w=document.createTreeWalker(document.querySelector('{sel}'),4);let n;while(n=w.nextNode()){{const i=n.data.indexOf({json.dumps(word)});if(i>=0){{const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+{len(word)});
+          const b=r.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]}}}}return null}})()""")
+
+    rows = lambda: a.js("[...document.querySelectorAll('.menu:not(.leaving) .item')].map(n=>(n.disabled?'-':'')+n.textContent)")
+    menus = lambda: a.js("document.querySelectorAll('.menu:not(.leaving)').length")
+
+    def shut():
+        a.js("for(const m of document.querySelectorAll('.menu:not(.leaving)'))dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}));0")
+        until(lambda: a.js("!document.querySelector('.menu')"), 5)
+
+    def mark(word):
+        """Is this word marked? For the answer no menu of the page may come first."""
+        shut()
+        n, at = len(marked), place(word)
+        a.js("window.raw=1")
+        mouse(at, "right")
+        until(lambda: len(marked) > n, 5)
+        a.js("window.raw=0")
+        return marked[-1] if len(marked) > n else "no click"
+
+    def right(word, sel="div.write"):
+        shut()
+        mouse(place(word, sel), "right")
+        until(lambda: menus(), 5)
+        return rows()
+
+    def choose(text):
+        a.js(f"[...document.querySelectorAll('.menu:not(.leaving) .item')].find(n=>n.textContent==={json.dumps(text)}).click()")
+        until(lambda: a.js("!document.querySelector('.menu')"), 5)
+
+    def edit():
+        at = a.js("(()=>{const o=board.objects.find(o=>o.t==='note'&&o.tx.startsWith('I ')),r=document.querySelector('#stage').getBoundingClientRect(),c=board.cam;return [r.left+(o.x+o.w/2-c.x)*c.z,r.top+(o.y+o.h-30-c.y)*c.z]})()")
+        mouse(at)
+        mouse(at, n=2)
+        return until(lambda: a.js("!!board.B.editing"), 5)
+    text_ = lambda: a.js("import('/p/js/text.js').then(m=>(m.writtenNow()||{}).tx)")
+    a.js("addEventListener('contextmenu',e=>{if(window.raw)e.stopImmediatePropagation()},true);0")
+    try:
+        check("the note is being written, with red lines on", edit() and a.js("document.querySelector('div.write').spellcheck") is True)
+        a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
+        time.sleep(0.3)
+        keys("Space", "s", "o", "Space")  # in a field that the page itself gave the focus, Chromium looks from the first word typed on
+        time.sleep(2)  # it looks when the typing rests; a click before that puts it off to the next word
+        check("a wrong word is marked, also one that was there before", until(lambda: mark("definately") == "definately", 8), marked[-3:])
+        check("a right one is not", mark("walked") == "", marked[-1:])
+        got = right("definately")
+        check("the menu begins with what was meant, then the kit's rows, and it is the only one", got[:1] == ["definitely"] and "Add to my words" in got and got[-4:] == ["Cut", "Copy", "Paste", "Select all"] and menus() == 1, got)
+        choose("definitely")
+        check("a click puts it in, the note is still being written", until(lambda: text_() == "I definitely walked to the end and recieve Zorvath. so ", 5) and a.js("!!board.B.editing&&document.activeElement===document.querySelector('div.write')"), text_())
+        check("the guest sees it", until(lambda: any(x.startswith("I definitely") for x in guest()), 8), guest())
+        guest("hers")
+        until(lambda: "hers" in a.notes(), 8)
+        a.js("document.querySelector('div.write').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}))")
+        check("one undo takes back only that", until(lambda: sorted(guest()) == ["I definately walked to the end and recieve Zorvath. so ", "from the guest", "hers"], 8), guest())
+        a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
+        time.sleep(0.3)
+        keys("n", "o", "Space")
+        time.sleep(2)
+        check("the mark is there again with the next word", until(lambda: mark("definately") == "definately", 8), marked[-3:])
+        rev = a.js("board.sync.rev")
+        right("Zorvath")
+        choose("Add to my words")
+        check("a word of my own is kept on this PC", until(lambda: (tmp / "window" / "words.json").is_file(), 5) and json.loads((tmp / "window" / "words.json").read_text(encoding="utf-8")) == {"words": ["Zorvath"]})
+        time.sleep(1)
+        check("nothing of it went to the board", a.js("board.sync.rev") == rev and not [p for p in (tmp / "boards").rglob("*") if p.is_file() and b'"words"' in p.read_bytes()])
+        a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
+        time.sleep(0.3)
+        keys("a", "Space")
+        time.sleep(2)
+        check("it loses its mark with the next word, the others keep theirs", until(lambda: mark("Zorvath") == "", 8) and mark("recieve") == "recieve", marked[-3:])
+        shut()
+        a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
+        time.sleep(0.3)
+        keys("t", "e", "h", "Space")
+        time.sleep(2)
+        keys("o", "k")
+        t0 = time.monotonic()
+        still = mark("recieve")
+        check("the marks stay while more is typed", still == "recieve", f"{still}, {time.monotonic() - t0:.2f} s")
+        check("and a new wrong word gets one", until(lambda: mark("teh") == "teh", 8), marked[-3:])
+        right("teh")
+        choose("Select all")
+        check("Select all takes the note's words only", until(lambda: a.js("String(getSelection()).length") > 40, 5) and right("walked")[-4:] == ["Cut", "Copy", "Paste", "Select all"])
+        choose("Cut")
+        check("Cut", until(lambda: text_() == "", 5) and "definately" in stand_board(a), text_())
+        mouse(a.js("(r=>[r.left+r.width/2,r.top+r.height/2])(document.querySelector('div.write').getBoundingClientRect())"), "right")
+        until(lambda: menus(), 5)
+        choose("Paste")
+        check("Paste brings it back, for the guest too", until(lambda: any((y := " ".join(x.split())).startswith("I definately") and y.endswith("teh ok") for x in guest()), 8), guest())
+        right("walked")
+        a.js("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))")
+        check("Escape closes the menu, not the note", until(lambda: not menus(), 5) and a.js("!!board.B.editing"))
+        a.js("import('/p/js/text.js').then(m=>{m.finish()})")
+        at = a.js("(()=>{const r=document.querySelector('#stage').getBoundingClientRect(),c=board.cam,o=board.objects.find(o=>o.tx==='hers');return [r.left+(o.x+o.w/2-c.x)*c.z,r.top+(o.y+o.h/2-c.y)*c.z]})()")
+        mouse(at, "right")
+        until(lambda: menus(), 5)
+        check("on a thing the board's own menu, one only", menus() == 1 and "Duplicate" in "".join(rows()) and "Select all" not in rows()[-1:], rows())
+        shut()
+        a.js("import('/p/js/extras.js').then(m=>{m.settings()})")
+        flip = "document.querySelector('[aria-label=\"Mark misspelled words\"]')"
+        check("Settings has the switch, and it is on", until(lambda: a.js(f"!!{flip}&&{flip}.getAttribute('aria-checked')==='true'"), 5))
+        a.js(flip + ".click()")
+        check("switched off it is kept", until(lambda: json.loads((tmp / "window" / "look.json").read_text(encoding="utf-8")).get("spelling") is False if (tmp / "window" / "look.json").is_file() else False, 5))
+        a.js("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+        until(lambda: a.js("!document.querySelector('.dialog')"), 5)
+        edit()
+        a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
+        time.sleep(0.3)
+        keys("Space", "g", "o", "Space")
+        time.sleep(2)
+        check("and no word is marked any more; the menu still helps", mark("recieve") == "" and right("recieve") == ["-Cut", "-Copy", "Paste", "Select all"] or rows()[-1:] == ["Select all"] and "receive" not in rows(), (marked[-1:], rows()))
+        shut()
+        a.js("import('/p/js/text.js').then(m=>{m.finish()})")
+    finally:
+        g.stdin.close()
+        g.wait(10)
+    a.home()
+    a.js("0")
+    a.app.sure = True
+    a.close()
+    check("everything ends", a.gone())
+
+
+def stand_board(a):
+    """What the window's stand-in for the clipboard holds."""
+    return a.app.shell.do("board") or ""
+
+
+PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, second, stranger, ports, words, signout)}
 DROPPED = "the page did not do it: "  # an answer that did not come because the page was just changing
 KILLED = ["the window is gone: ", "window: its program had not ended after 1 s and was stopped", DROPPED]
 DIED = "the host stopped by itself"

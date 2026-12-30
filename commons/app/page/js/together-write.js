@@ -1,6 +1,6 @@
 /* Writing to each other, for comments and the board chat: a field that grows, naming people with @, one written thing with its small reactions. */
 import { EVERYONE, newId } from '../shared/schema.js';
-import { B, S, canTalk, clock, colorOf, edit, el, icon, isHost, me, nameOf, on } from './core.js';
+import { B, S, canTalk, clock, colorOf, edit, el, icon, isHost, me, nameOf, on, proofed } from './core.js';
 import { may } from './together-rights.js';
 import { face, iconBtn } from './ui.js';
 
@@ -27,7 +27,7 @@ function names(t) {
   return (e) => { if (!box) return false; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { at = (at + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length; look(); } else if (e.key === 'Enter' || e.key === 'Tab') pick(l[at]); else if (e.key === 'Escape') shut(); else return false; e.preventDefault(); e.stopPropagation(); return true; };
 }
 export function writeField(hold, send, run, o = {}) { // Enter sends, Shift+Enter makes a new line
-  const f = el('form', 'say'), t = el('textarea'), b = S.btn(send, 'primary small'); b.type = 'submit'; t.rows = 1; t.placeholder = hold; t.setAttribute('aria-label', hold); t.maxLength = o.max || 5000; const list = names(t);
+  const f = el('form', 'say'), t = proofed(el('textarea')), b = S.btn(send, 'primary small'); b.type = 'submit'; t.rows = 1; t.placeholder = hold; t.setAttribute('aria-label', hold); t.maxLength = o.max || 5000; const list = names(t);
   t.oninput = () => { t.style.height = '0'; t.style.height = Math.min(160, t.scrollHeight + 2) + 'px'; }; t.onkeydown = (e) => { if (e.isComposing || list(e)) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); o.leave?.(); } };
   f.onsubmit = (e) => { e.preventDefault(); const v = t.value.trim(); if (!v) return; t.value = ''; if (run(v) === false) t.value = v; t.oninput(); }; // emptied first: run may draw the place anew and carry over what is still in the field
   f.append(t, b); return f;
