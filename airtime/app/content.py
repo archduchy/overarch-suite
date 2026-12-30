@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import sys
 import types
@@ -56,6 +57,24 @@ def check(module, name: str):
     if missing:
         raise RuntimeError(f"{name}.py no longer has {', '.join(missing)}")
     return module
+
+
+class Once:
+    """open() for the project's code during one reading: a text file is read from the disk once and answered from memory
+    after that (it asks for the same few files hundreds of times). marks() doesn't use it, so a file that changes
+    meanwhile is still noticed, and deciding (decide.py) reads everything fresh."""
+
+    def __init__(self):
+        self.held = {}
+
+    def __call__(self, file, mode="r", *a, **k):
+        if mode != "r" or a:
+            return open(file, mode, *a, **k)
+        key = (file, *sorted(k.items()))
+        if key not in self.held:
+            with open(file, **{**k, "newline": ""}) as f:
+                self.held[key] = f.read()
+        return io.StringIO(self.held[key], k.get("newline"))
 
 
 def approvals(code: Path):
