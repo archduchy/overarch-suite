@@ -42,7 +42,8 @@ class Last:
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             try:
                 os.replace(self.path, self.path.with_name("last.json.damaged"))  # kept, and the next save starts a new one
-            except OSError:
+            except OSError as x:
+                self.log(f"last.json is damaged and can't be set aside: {x!r}")
                 return False
             self.log(f"last.json was damaged and is kept as last.json.damaged: {e!r}")
             return True

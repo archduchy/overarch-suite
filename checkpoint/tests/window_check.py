@@ -1077,11 +1077,11 @@ def words():
 
 
 def kit():
-    """The shared files are the kit's, unchanged (only where the kit is on this PC)."""
+    """The shared files are the kit's, unchanged."""
     sync = Path(os.environ.get("CHECKPOINT_KIT") or r"D:\claude\claude app\kit") / "sync.py"  # another kit: only for a build made ahead of it
     if not sync.is_file():
-        print("skipped: no kit here")
-        return 0
+        print(f"FAIL  no kit at {sync}, so the copies can't be compared\n1 failed")
+        return 1
     return subprocess.run([sys.executable, "-B", str(sync), "--check", str(HERE.parent)]).returncode
 
 

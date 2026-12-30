@@ -82,6 +82,8 @@ class Bench:
             if not self.base.exists():
                 break
             time.sleep(0.3)
+        if self.base.exists():
+            print(f"left behind, a file in it is still held: {self.base}")
 
 
 def wait(test, seconds=15):

@@ -93,8 +93,9 @@ class Window(suitewin.Window):
                     p.write_text(p.read_text(encoding="utf-8", errors="replace")[-LOG_CAP // 2:], encoding="utf-8")
                 with open(p, "a", encoding="utf-8") as f:
                     f.write(line)
-            except OSError:
-                pass
+            except OSError as e:
+                if sys.stderr:
+                    print(f"app.log can't be written: {e!r}\n{line}", file=sys.stderr)
 
     def _read(self, name: str) -> dict:
         """Only a missing file is empty. OSError: it is there and can't be read just now, so nothing may be saved over it."""
@@ -117,7 +118,7 @@ class Window(suitewin.Window):
                 self.log(f"{name} was damaged and is kept as {name}.damaged: {e}")
                 return {}
 
-    def _write(self, name: str, d: dict) -> None:
+    def _write(self, name: str, d: dict) -> bool:
         try:
             tmp = self.data / (name + ".tmp")
             tmp.write_text(json.dumps(d), encoding="utf-8")
@@ -129,8 +130,10 @@ class Window(suitewin.Window):
                     if not left:
                         raise
                     time.sleep(0.05)
+            return True
         except OSError:
             self.log(traceback.format_exc())
+            return False
 
     # ---- what the page may call --------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
@@ -159,7 +162,7 @@ class Window(suitewin.Window):
 
     def in_order(self, name, args) -> bool:
         """What saves: one after another, so the last thing he did is the one that stays."""
-        return name in ("mq_save", "mq_set") or (name == "mq_do" and args[1] in ("pin", "unpin", "use_notes", "undo_notes"))
+        return name in ("mq_save", "mq_set") or (name == "mq_do" and len(args) > 1 and args[1] in ("pin", "unpin", "use_notes", "undo_notes"))
 
     def page(self) -> str:
         return build_page(self.look_class(), {**self.control.list(), "sort": self.sort})
@@ -180,8 +183,7 @@ class Window(suitewin.Window):
                 mine.append(word)
             elif low in {n.lower() for n in self.names}:
                 no.append(low)
-            self._write("words.json", {"words": sorted(mine, key=str.lower), "not": sorted(no)})
-            return True
+            return self._write("words.json", {"words": sorted(mine, key=str.lower), "not": sorted(no)})
         except OSError as e:
             self.log(f"words.json: {e!r}")
             return False
@@ -193,13 +195,14 @@ class Window(suitewin.Window):
             if self.more and self.ready.is_set():
                 try:
                     self.more.new_words()
-                except shellwin.ShellError:
-                    pass  # the window has gone meanwhile
+                except shellwin.ShellError as e:
+                    if not self.shell.gone.is_set():
+                        self.log(f"the red lines did not get the new names: {e}")
 
     # ---- one window at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
-        end = time.time() + ENDING  # on a full PC the window's program needs a while to end after closing, and only then is the way free
+        end = time.time() + ENDING  # the window's program can need half a minute to end after closing, and only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -272,8 +275,8 @@ class Window(suitewin.Window):
     def say_lost(self) -> None:
         """The window program ended by itself: say so, not just a window that vanishes."""
         if not self.hidden:
-            message_box(f"{self.title}'s window stopped working and has closed. Your entries are saved; open it "
-                        f"again.\n\nDetails: {self.data / 'app.log'}", self.title)
+            message_box(f"{self.title}'s window stopped working and has closed. What was shown as saved is "
+                        f"saved. Open it again.\n\nDetails: {self.data / 'app.log'}", self.title)
 
     def redraw(self) -> None:
         time.sleep(1)
@@ -314,8 +317,7 @@ class Api(suitewin.WinApi):
         return self._safe(self._win.control.save, gid, fields)
 
     def mq_set(self, key, value):
-        self._win.look_save(**{key: value})
-        return {"ok": True}
+        return {"ok": self._win.look_save(**{key: value})}
 
 
 def find_window(app_id: str) -> int:

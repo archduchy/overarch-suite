@@ -38,6 +38,7 @@ def _put(path: Path, text: str) -> None:
 class Mine:
     def __init__(self, data: Path, log=lambda t: None):
         self.data, self.path, self.spare, self.log, self.error = data, data / "mine.json", data / "mine-before.json", log, ""
+        self.notice = ""  # what the last save has to say although it worked
         self.lock = threading.Lock()
         self.games: dict[str, dict] = {}
         self.unread = not self._open()  # then nothing is saved until the files could be read
@@ -46,31 +47,43 @@ class Mine:
 
     def _open(self) -> bool:
         """Reads the entries: mine.json, else the spare. False when one of them is there but can't be read just now."""
-        self.error, said = "", ""
+        self.error, damaged = "", False
         try:
             got = self._load(self.path)
-            if got is None:
-                said = "Your own entries (mine.json) were missing;"
         except OSError:
             return self._wait_for(self.path)
         except ValueError:
-            aside = self.data / f"mine-damaged-{time.strftime('%Y%m%d-%H%M%S')}.json"
-            try:
-                os.replace(self.path, aside)
-            except OSError:
-                return self._wait_for(self.path)
-            got, said = None, f"Your own entries (mine.json) were damaged. The file is kept as {aside.name};"
+            got, damaged = None, True
         if got is None:
-            try:
+            own, copy = "Your own entries (mine.json) were missing", ""
+            try:  # before mine.json is moved: self.error has to name every file that is set aside
                 got = self._load(self.spare)
+                if got is None and not damaged:
+                    self.games = {}  # simply the first start
+                    return True
             except OSError:
                 return self._wait_for(self.spare)
-            except ValueError:
-                pass
-            if got is not None or self.spare.exists() or "damaged" in said:  # else simply the first start
-                self.error = said + (" the copy from before the last change is used." if got is not None else " you start without entries.")
+            except ValueError as e:
+                try:
+                    copy = f". The copy from before the last change was damaged too and is kept as {self._aside(self.spare)}"
+                except OSError:
+                    return self._wait_for(self.spare)
+                self.log(f"mine-before.json was damaged and is set aside: {e!r}")
+            if damaged:
+                try:
+                    own = f"Your own entries (mine.json) were damaged. The file is kept as {self._aside(self.path)}"
+                except OSError:
+                    return self._wait_for(self.path)
+            self.error = f"{own}{copy}; " + ("the copy from before the last change is used." if got is not None else "you start without entries.")
         self.games = got or {}
         return True
+
+    @staticmethod
+    def _aside(path: Path) -> str:
+        """Moves a damaged file to a name of its own, so that nothing is written over it."""
+        to = path.with_name(f"{path.stem}-damaged-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        os.replace(path, to)
+        return to.name
 
     def _wait_for(self, path: Path) -> bool:
         """The file is there, only held by something. What the spare says is shown meanwhile."""
@@ -119,27 +132,40 @@ class Mine:
                 if self.unread:
                     self.log(f"mine.json was not saved: {self.error}")
                     return False
+                if self.error:
+                    self.log(self.error)
             new = json.loads(json.dumps(self.games))
             e = new.setdefault(gid, {})
             change(e)
             if not e:
                 del new[gid]
             try:
-                self._keep_spare()
+                notice = self._keep_spare()
                 _put(self.path, json.dumps({"games": new}, ensure_ascii=False, indent=1))
             except OSError as x:
                 self.log(f"mine.json was not saved: {x!r}")
                 return False
-            self.games = new
+            self.games, self.notice = new, notice
             return True
 
-    def _keep_spare(self) -> None:
-        """A copy of mine.json as it is, before it changes. mine.json stays where it is, and only a good one is copied."""
+    def _keep_spare(self) -> str:
+        """A copy of mine.json as it is, before it changes. mine.json stays where it is, and only a good one is copied.
+        What to say when the copy could not be written, else "". OSError: mine.json itself can't be read."""
         try:
-            if self._load(self.path) is not None:
-                _put(self.spare, self.path.read_text(encoding="utf-8"))
-        except ValueError:
-            self.log("mine.json was damaged while the app was open; the spare copy stays as it was.")
+            if self._load(self.path) is None:
+                return ""
+            text = self.path.read_text(encoding="utf-8")
+        except ValueError as x:
+            kept = self.path.with_name(f"{self.path.stem}-damaged-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            kept.write_bytes(self.path.read_bytes())  # a copy: mine.json is replaced in one step, never missing for a moment
+            self.log(f"mine.json was damaged while the app was open and is kept as {kept.name}; the spare copy stays as it was: {x!r}")
+            return f"Your entries are saved. mine.json had been damaged; the damaged file is kept as {kept.name}."
+        try:
+            _put(self.spare, text)
+            return ""
+        except OSError as x:
+            self.log(f"{self.spare.name} was not renewed: {x!r}")
+            return f"Your entries are saved, but their spare copy ({self.spare.name}) could not be renewed, so it is older."
 
     def save(self, gid: str, fields: dict) -> bool:
         def change(e):
