@@ -240,9 +240,18 @@ def save_gif(frames, path, durations, pal=None):
 
 def save_webp(frames, path, durations, k=1):
     """Lossless animated WebP at whole-number scale k (streamed: big scales use a lot of memory)."""
-    rest = (Image.fromarray(zoom(f, k)) for f in frames[1:])
-    Image.fromarray(zoom(frames[0], k)).save(path, save_all=True, append_images=rest, duration=list(durations),
-                                             loop=0, lossless=True, quality=100, method=4)
+    def write(**more):
+        rest = (Image.fromarray(zoom(f, k)) for f in frames[1:])
+        Image.fromarray(zoom(frames[0], k)).save(path, save_all=True, append_images=rest, duration=list(durations),
+                                                 loop=0, lossless=True, quality=100, method=4, **more)
+
+    write()
+    # libwebp can leave out the file's see-through mark when, after the first frame, only fully opaque parts change
+    # (sprites zoomed k times that move by whole pixels): the animation then shows on black. Every frame whole keeps it.
+    with Image.open(path) as im:
+        lost = im.mode != "RGBA" and any((f[..., 3] < 255).any() for f in frames)
+    if lost:
+        write(kmin=0, kmax=1)
 
 
 def save_sheet(frames, png_path, json_path, durations, cols=8, pal=None, extra=None):
@@ -293,28 +302,28 @@ def verify_export(path, frames, k, pal_keys=None, durations=None) -> dict:
     """Read an exported animation back. Every frame must be the 1x frame zoomed k times
     (nearest), alpha 0/255, palette-only. Encoders may merge identical neighbours; that is
     accepted. Durations are compared when given (GIF stores 10 ms steps)."""
-    im = Image.open(path)
-    n = getattr(im, "n_frames", 1)
-    merged = [frames[0]] + [frames[j] for j in range(1, len(frames)) if not np.array_equal(frames[j], frames[j - 1])]
-    ref = frames if n == len(frames) else merged
-    bad_col = bad_px = 0
-    durs = []
-    colours = set()
-    for fr, e in zip(ImageSequence.Iterator(im), ref):
-        durs.append(fr.info.get("duration"))
-        g = np.asarray(fr.convert("RGBA")).copy()
-        g[g[..., 3] == 0] = 0
-        op = g[..., 3] > 0
-        ks = np.unique(pack(g)[op])
-        colours |= set(ks.tolist())
-        if pal_keys is not None:
-            bad_col += int((~np.isin(ks, pal_keys)).sum())
-        z = zoom(e, k).copy()
-        z[z[..., 3] == 0] = 0
-        bad_px += int((g != z).any(-1).sum()) + int(((g[..., 3] != 0) & (g[..., 3] != 255)).sum())
-    out = {"file": Path(path).name, "frames": n, "expected": len(frames), "size": im.size,
-           "colours": len(colours), "off_palette": bad_col, "px_differ": bad_px,
-           "durations_ms": durs, "ok": n in (len(frames), len(merged)) and bad_col == 0 and bad_px == 0}
+    with Image.open(path) as im:
+        n = getattr(im, "n_frames", 1)
+        merged = [frames[0]] + [frames[j] for j in range(1, len(frames)) if not np.array_equal(frames[j], frames[j - 1])]
+        ref = frames if n == len(frames) else merged
+        bad_col = bad_px = 0
+        durs = []
+        colours = set()
+        for fr, e in zip(ImageSequence.Iterator(im), ref):
+            durs.append(fr.info.get("duration"))
+            g = np.asarray(fr.convert("RGBA")).copy()
+            g[g[..., 3] == 0] = 0
+            op = g[..., 3] > 0
+            ks = np.unique(pack(g)[op])
+            colours |= set(ks.tolist())
+            if pal_keys is not None:
+                bad_col += int((~np.isin(ks, pal_keys)).sum())
+            z = zoom(e, k).copy()
+            z[z[..., 3] == 0] = 0
+            bad_px += int((g != z).any(-1).sum()) + int(((g[..., 3] != 0) & (g[..., 3] != 255)).sum())
+        out = {"file": Path(path).name, "frames": n, "expected": len(frames), "size": im.size,
+               "colours": len(colours), "off_palette": bad_col, "px_differ": bad_px,
+               "durations_ms": durs, "ok": n in (len(frames), len(merged)) and bad_col == 0 and bad_px == 0}
     if durations is not None and n == len(frames):
         out["durations_ok"] = all(d is None or abs(d - e) <= 10 for d, e in zip(durs, durations))
         out["ok"] = out["ok"] and out["durations_ok"]
