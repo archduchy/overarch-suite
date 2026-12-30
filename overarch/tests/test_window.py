@@ -1,0 +1,315 @@
+"""The hub's own small parts that need no window: its files, its lock, its folder, and whom it takes for an app."""
+import ctypes
+import os
+import re
+import threading
+import time
+import unittest
+from unittest import mock
+from ctypes import wintypes as W
+from pathlib import Path
+
+from common import HERE, PYW, Bench
+from hub import winapi
+from hub import window as hw
+from hub.registry import Registry
+
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+k.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.c_void_p, W.DWORD, W.DWORD, W.HANDLE]
+k.CreateFileW.restype, k.CloseHandle.argtypes = W.HANDLE, [W.HANDLE]
+k.CreateMutexW.restype, k.CreateMutexW.argtypes = W.HANDLE, [ctypes.c_void_p, W.BOOL, W.LPCWSTR]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.b = Bench()
+        self.addCleanup(self.b.clean)
+        self.b.app("one")
+        self.data = self.b.root / "_data"
+        self.hub = hw.Hub(self.b.write(), self.data, hidden=True)
+
+    def held(self, name):
+        """The file, held by "another program" that lets nobody read it."""
+        h = k.CreateFileW(str(self.data / name), 0x80000000, 0, None, 3, 0, None)
+        self.assertNotEqual(h, W.HANDLE(-1).value)
+        return h
+
+    def log(self):
+        f = self.data / "app.log"
+        return f.read_text(encoding="utf-8") if f.exists() else ""
+
+
+class Files(Base):
+    def test_a_missing_file_is_empty(self):
+        self.assertEqual(self.hub._read("settings.json"), {})
+        self.assertEqual(self.log(), "")
+
+    def test_one_that_cannot_be_read_is_not_saved_over(self):
+        text = '{"theme": "dark", "reduce_motion": true}'
+        (self.data / "settings.json").write_text(text)
+        h = self.held("settings.json")
+        try:
+            self.assertRaises(OSError, self.hub._read, "settings.json")
+            self.assertFalse(self.hub.look_save(theme="light"))
+        finally:
+            k.CloseHandle(h)
+        self.assertEqual((self.data / "settings.json").read_text(), text)
+        self.assertEqual(self.hub.theme, "light")  # it counts until the window is closed
+        self.assertTrue(self.hub.look_save(theme="light"))
+        self.assertEqual(self.hub._read("settings.json"), {"theme": "light", "reduce_motion": True})
+
+    def test_one_that_is_held_for_a_moment(self):
+        (self.data / "settings.json").write_text('{"reduce_motion": true}')
+        h = self.held("settings.json")
+        threading.Timer(0.4, k.CloseHandle, (h,)).start()
+        self.assertTrue(self.hub.look_save(theme="light"))
+        self.assertEqual(self.hub._read("settings.json"), {"theme": "light", "reduce_motion": True})
+        self.assertEqual(self.log(), "")
+
+    def test_saving_waits_for_a_reader(self):
+        (self.data / "window.json").write_text("{}")
+        h = k.CreateFileW(str(self.data / "window.json"), 0x80000000, 3, None, 3, 0, None)  # may be read and written, not replaced
+        threading.Timer(0.4, k.CloseHandle, (h,)).start()
+        self.hub._write("window.json", {"max": True})
+        self.assertEqual((self.hub._read("window.json"), self.log()), ({"max": True}, ""))
+
+    def test_a_damaged_one_is_kept_aside(self):
+        (self.data / "settings.json").write_text('{"theme": "li')
+        self.assertTrue(self.hub.look_save(theme="light"))
+        self.assertEqual((self.data / "settings.json.damaged").read_text(), '{"theme": "li')
+        self.assertEqual(self.hub._read("settings.json"), {"theme": "light"})
+        self.assertIn("was damaged", self.log())
+
+    def test_what_1_7_1_kept_is_there(self):
+        """Theme, less motion and the window's place, as the last version before the shared window wrote them."""
+        (self.data / "settings.json").write_text('{"theme": "light", "reduce_motion": true}')
+        (self.data / "window.json").write_text('{"rect": [120, 90, 1180, 850], "max": false}')
+        h = hw.Hub(self.b.root / "apps.json", self.data, hidden=True)
+        self.assertEqual((h.look_class(), h.place()), ("light oa-reduced", {"rect": (120, 90, 1180, 850), "max": False}))
+
+
+class OneAtATime(Base):
+    def test_waits_for_the_old_program_to_end(self):
+        """On a full PC the old window's program needs up to 23 seconds after its window has gone; the kit waits 30 s, and 10 s more after stopping it."""
+        m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
+        t0 = time.monotonic()
+        threading.Timer(41, k.CloseHandle, (m,)).start()
+        self.assertTrue(self.hub.first())
+        self.assertGreater(time.monotonic() - t0, 40)
+        hw._k.CloseHandle(self.hub.mutex)
+        self.assertEqual(self.log(), "")
+
+    def test_gives_up_when_it_never_ends(self):
+        m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
+        self.addCleanup(k.CloseHandle, m)
+        t0 = time.monotonic()
+        self.assertFalse(self.hub.first())
+        self.assertTrue(44 < time.monotonic() - t0 < 50)
+        self.assertIn("holds the lock but has no window", self.log())
+
+    def test_two_window_programs_never_share_a_folder(self):
+        other = hw.Hub(self.b.root / "apps.json", self.data, hidden=True)  # the newer one that takes over
+        third = hw.Hub(self.b.root / "apps.json", self.data, hidden=True)
+        self.assertEqual([self.hub._profile().name, other._profile().name], [".window", ".window-2"])
+        self.assertRaises(RuntimeError, third._profile)
+        hw._k.CloseHandle(self.hub.profile_lock)
+        self.assertEqual(third._profile().name, ".window")
+        for h in (other, third):
+            hw._k.CloseHandle(h.profile_lock)
+
+
+class Whose(Base):
+    def test_none_of_the_apps_is_the_hub(self):
+        """The list as it is on this PC, only read: neither Overarch's program nor its window program counts as one of the apps."""
+        reg = Registry(HERE.parent / "apps.json")
+        self.assertGreaterEqual(len(reg.apps), 10)
+        command = hw.launch_command()
+        from hub.shellwin import runtime
+        for a in [x for app in reg.apps for x in (app, app.beta_build) if x]:
+            for exe, argv in ((command[0], command), (PYW, [PYW, str(HERE.parent / "Overarch.pyw")]),
+                              (str(runtime()), [str(runtime()), f"--user-data-dir={self.data / '.window'}", f"--shell-name={self.hub.app_id}"])):
+                p = {"exe": exe, "argv": argv}
+                self.assertFalse(a.is_mine(p) or a.may_be_mine(p), (a.id, exe))
+
+    def test_its_window_is_left_to_it(self):
+        """The hub's window has the class of every app of the new kind, and a title."""
+        self.b.app("shell", {"window_class": "Chrome_WidgetWin_"})
+        self.b.app("web", {"run": [PYW, "app.pyw"], "edge_profile": "data/window-profile", "window_class": "Chrome_WidgetWin_"})
+        c = self.b.control()
+        own = {"hwnd": 1, "pid": os.getpid(), "shell": True, "cls": "Chrome_WidgetWin_1", "title": "Overarch"}
+        snap = {"procs": c.snapshot(True)["procs"], "wins": [own]}
+        for a in c.reg.apps:
+            self.assertEqual((c.look(a, snap=snap)["state"], c.look(a, snap=snap)["wins"]), ("closed", []), a.id)
+
+
+class Desk:
+    """Stands in for Windows: which window lies over which, which one is in front, and every call that changes it."""
+    HUB, APP, ASKS, OTHER, UNSEEN = 1, 2, 3, 4, 5
+
+    def __init__(self):
+        self.z, self.front, self.did = [self.HUB, self.UNSEEN, self.OTHER, self.APP], self.HUB, []
+        self.topmost, self.hung, self.popup, self.small, self.stuck, self.on_wait = set(), set(), {}, set(), False, None
+
+    def GetForegroundWindow(self): return self.front
+    def GetWindowThreadProcessId(self, h, p): return 1
+    def GetPropW(self, h, name): return os.getpid() if h == self.HUB else None
+    def GetLastActivePopup(self, h): return self.popup.get(h, h)
+    def GetWindowLongW(self, h, i): return 8 if h in self.topmost else 0
+    def IsHungAppWindow(self, h): return h in self.hung
+    def IsWindowVisible(self, h): return h != self.UNSEEN
+    def ShowWindowAsync(self, h, how): self.did.append(("restore", h)); self.small.discard(h)
+    def FlashWindow(self, h, on): self.did.append(("flash", h))
+
+    def IsIconic(self, h):
+        if self.on_wait and self.did:
+            self.on_wait()
+        return h in self.small
+
+    def GetWindow(self, h, which):
+        return ([*self.z, None])[self.z.index(h) + 1]
+
+    def SetForegroundWindow(self, h):
+        self.did.append(("ask", h))
+        return 0
+
+    def SetWindowPos(self, h, after, *_rest):
+        assert _rest[-1] & 0x4013 == 0x4013  # no size, no move, not active, waits for nobody
+        self.did.append(("top" if after < 0 else "under", h) if after < 0 else ("under", h, after))
+        if self.stuck and after > 0:
+            return 1
+        self.z.remove(h)
+        self.z.insert(0 if after < 0 else self.z.index(after) + 1, h)
+        return 1
+
+    def blur(self, until):
+        """What the window program does, by Chromium's own rule: the next visible window below."""
+        self.did.append(("blur",))
+        self.until = until
+        self.front = next(h for h in self.z[self.z.index(self.HUB) + 1:] if h != self.UNSEEN)
+
+
+class HandOver(unittest.TestCase):
+    """The keyboard goes from the hub's window to the app that was opened. No real window and no real keyboard here."""
+
+    def setUp(self):
+        self.d = d = Desk()
+        p = mock.patch.object(winapi, "_u", d)
+        p.start()
+        self.addCleanup(p.stop)
+        self.ON_TOP = [("top", d.APP), ("top", d.APP)]
+
+    def forward(self, let_go="blur", hub=Desk.HUB):
+        t0 = time.monotonic()
+        ok = winapi.bring_forward(Desk.APP, hub, self.d.blur if let_go == "blur" else let_go)
+        self.took = time.monotonic() - t0
+        return ok
+
+    def test_right_under_the_hub_first_and_only_then_asked(self):
+        self.assertTrue(self.forward())
+        d = self.d
+        self.assertEqual(d.did, [("ask", d.APP), ("under", d.APP, d.HUB), ("blur",)])
+        self.assertEqual(d.front, d.APP)
+
+    def test_windows_allows_it_at_once(self):
+        self.d.SetForegroundWindow = lambda h: self.d.did.append(("ask", h)) or 1
+        self.assertTrue(self.forward())
+        self.assertEqual(self.d.did, [("ask", Desk.APP)])
+
+    def test_its_dialog_gets_it(self):
+        d = self.d
+        d.popup[d.APP] = d.ASKS
+        d.z.insert(d.z.index(d.APP), d.ASKS)
+        self.assertTrue(self.forward())
+        self.assertEqual((d.front, d.z[:3]), (d.ASKS, [d.HUB, d.ASKS, d.APP]))
+
+    def test_a_minimized_one_comes_back_first(self):
+        self.d.small.add(Desk.APP)
+        self.assertTrue(self.forward())
+        self.assertEqual(self.d.did[0], ("restore", Desk.APP))
+
+    def test_an_older_window_program_does_nothing(self):
+        said = []
+        self.assertFalse(self.forward(said.append))
+        self.assertEqual(self.d.did[-2:], self.ON_TOP)  # as before: in full view
+        self.assertEqual((self.d.front, self.d.z[0], len(said)), (Desk.HUB, Desk.APP, 1))
+        self.assertLess(self.took, 1)
+
+    def test_it_asks_with_an_end_and_moves_on_only_after_it(self):
+        """A late answer would bring forward whatever lies under the hub by then."""
+        said, d, move, tops = [], self.d, self.d.SetWindowPos, []
+        d.SetWindowPos = lambda h, after, *r: (after < 0 and tops.append(time.time()), move(h, after, *r))
+        t0 = time.time()
+        self.forward(said.append)
+        self.assertTrue(0 < said[0] - t0 <= 0.35 and tops[0] > said[0])
+
+    def test_nothing_is_asked_while_another_window_lies_between(self):
+        self.d.stuck = True
+        self.assertFalse(self.forward())
+        self.assertNotIn(("blur",), self.d.did)
+        self.assertEqual(self.d.did[-2:], self.ON_TOP)
+
+    def test_another_window_came_forward(self):
+        self.assertFalse(self.forward(lambda until: setattr(self.d, "front", Desk.OTHER)))
+        self.assertEqual(self.d.did[-2:], self.ON_TOP)
+
+    def test_one_that_hangs_is_not_waited_for(self):
+        self.d.hung.add(Desk.APP)
+        self.assertFalse(self.forward())
+        self.assertEqual(self.d.did, [("ask", Desk.APP), *self.ON_TOP])
+        self.assertLess(self.took, 0.1)
+
+    def test_always_on_top_stays_on_top(self):
+        self.d.topmost.add(Desk.APP)
+        self.assertFalse(self.forward())
+        self.assertEqual(self.d.did, [("ask", Desk.APP)])  # it lies over the hub already
+
+    def test_the_owner_is_elsewhere(self):
+        self.d.front = Desk.OTHER
+        self.assertFalse(self.forward())
+        self.assertEqual((self.d.did, self.d.front), ([("ask", Desk.APP), ("flash", Desk.APP)], Desk.OTHER))
+
+    def test_the_owner_goes_elsewhere_meanwhile(self):
+        self.d.on_wait = lambda: setattr(self.d, "front", Desk.OTHER) if self.d.did[-1][0] == "under" else None
+        self.assertFalse(self.forward())
+        self.assertNotIn(("blur",), self.d.did)
+        self.assertEqual(self.d.front, Desk.OTHER)
+
+    def test_no_window_of_its_own(self):
+        self.assertFalse(self.forward(None))
+        self.assertFalse(self.forward(hub=0))
+        self.assertEqual([x for x in self.d.did if x[0] in ("under", "blur")], [])
+
+
+class TheHubsButtons(Base):
+    def test_they_use_the_hand_over(self):
+        sent = []
+        self.hub.shell, self.hub.hwnd = mock.Mock(post=lambda do, **kw: sent.append((do, kw))), 77
+        with mock.patch.object(winapi, "bring_forward", lambda h, hub, let_go: (let_go(12.3456), (h, hub))[1]):
+            self.assertEqual(self.hub.control.focus(5), (5, 77))
+        self.assertEqual(sent, [("blur", {"until": 12345})])
+
+
+class NoEdge(unittest.TestCase):
+    def test_nothing_of_it_is_left(self):
+        for f in [HERE.parent / "Overarch.pyw", *(HERE.parent / "hub").glob("*.py")]:
+            t = f.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"^\s*(import|from)\s+(webview|clr|System)\b|msedge|edgechromium|WEBVIEW2_", t, re.M), f.name)
+        self.assertNotIn("unsafe-eval", (HERE.parent / "hub" / "page" / "index.html").read_text(encoding="utf-8"))
+
+
+class Messages(Base):
+    def test_what_changes_something_keeps_its_order(self):
+        for args, want in ((["open", "one"], True), (["close", "one"], True), (["restart", "one"], True), (["refresh", ""], True), (["dismiss", "one"], True),
+                           (["folder", "one"], False), (["settings", ""], False)):
+            self.assertIs(self.hub.in_order("hub_do", args), want, args)
+        self.assertIs(self.hub.in_order("hub_state", []), False)
+
+    def test_only_the_named_calls(self):
+        h = self.hub
+        self.assertTrue(h.allowed("hub_do", ["open", "one"]) and h.allowed("hub_state", []) and h.allowed("win_theme", ["dark"]))
+        for name, args in (("hub_do", ["open"]), ("hub_do", ["kill", "one"]), ("hub_do", ["open", "../x"]), ("hub_do", {}), (None, []), ("run", []), ("hub_state", [1])):
+            self.assertFalse(h.allowed(name, args), (name, args))
+
+
+if __name__ == "__main__":
+    unittest.main()

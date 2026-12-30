@@ -1,5 +1,6 @@
-"""The real hub window, hidden (cloaked, never active, no taskbar button), with dummy apps and temporary data.
-Run: python tests/window_check.py (about half a minute). Prints one line per check, ends with 1 if one failed."""
+"""The real hub window, hidden (not to be seen, never active, no taskbar button), with dummy apps and temporary data.
+Run: python tests/window_check.py (about a minute), or one part: place, signout, renew, kit. Prints one line per check, ends with
+1 if one failed. How a hub can end and what stays open then: window_end.py."""
 import ctypes
 import json
 import os
@@ -7,15 +8,21 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from ctypes import wintypes as W
 from pathlib import Path
 
 from common import HERE, Bench, wait
+from hub import winapi
 from hub import window as hw
 
 u = ctypes.WinDLL("user32")
+u.GetForegroundWindow.restype = W.HWND
 bad = []
-
+NO_WINDOW = 0x08000000
+# what the page may call: suite.js's messages and the hub's three
+NAMES = ["hub_do", "hub_info", "hub_link", "hub_state", "win_close", "win_drag", "win_frame", "win_fullscreen", "win_min", "win_motion", "win_state", "win_theme",
+         "win_zoom"]
 
 last = [""]
 
@@ -25,6 +32,77 @@ def check(name, ok, more=""):
     print(("ok    " if ok else "FAIL  ") + name + (f"  {more}" if more and not ok else ""), flush=True)
     if not ok:
         bad.append(name)
+
+
+def end_page(hub):
+    """Ends the page's own process, as a crash would: a child of this window's program, on this test's own profile folder."""
+    ask = f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={hub.shell.pid}'|Select-Object Name,ProcessId,CommandLine|ConvertTo-Json"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+    got = json.loads(out or "[]")
+    got = got if isinstance(got, list) else [got]
+    own = f"--user-data-dir={(hub.data / '.window').resolve()} "
+    pages = [p["ProcessId"] for p in got if p["Name"] == "electron.exe" and own in (p["CommandLine"] or "").replace('"', "") + " "
+             and "--type=renderer " in p["CommandLine"]]
+    for pid in pages:
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, creationflags=NO_WINDOW)
+    return len(pages)
+
+
+def out_window(pid=0):
+    'Details left out.'
+    found, got, name = [], W.DWORD(), ctypes.create_unicode_buffer(64)
+
+    def each(h, _l):
+        u.GetWindowThreadProcessId(W.HWND(h), ctypes.byref(got))
+        u.GetClassNameW(W.HWND(h), name, 64)
+        if got.value == (pid or os.getpid()) and name.value == "Overarch.SignOut":
+            found.append(h)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(each), 0)
+    return W.HWND(found[0]) if len(found) == 1 else None
+
+
+def end_session(h, msg, really):
+    """Windows' sign-out message to one of a test's own windows; its answer."""
+    got = ctypes.c_size_t(9)
+    return got.value if h and u.SendMessageTimeoutW(h, msg, really, 0, 2, 8000, ctypes.byref(got)) else "none"
+
+
+def log_of(data):
+    """The entries of a hub's app.log without their time lines."""
+    f = Path(data) / "app.log"
+    return [x for x in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []) if x.strip() and not x.startswith("---")]
+
+
+def monitor(hwnd):
+    class Info(ctypes.Structure):
+        _fields_ = [("size", W.DWORD), ("all", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
+    m = Info(size=ctypes.sizeof(Info))
+    u.MonitorFromWindow.restype = W.HMONITOR
+    u.GetMonitorInfoW(W.HMONITOR(u.MonitorFromWindow(W.HWND(hwnd), 2)), ctypes.byref(m))
+    return [m.all.left, m.all.top, m.all.right, m.all.bottom]
+
+
+class Focus:
+    """Stops the test at once when its hidden window takes the keyboard, and says what was in front just before."""
+
+    def __init__(self, hwnd, clean):
+        self.hwnd, self.clean, self.done, self.seen = hwnd, clean, threading.Event(), deque(maxlen=6)
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self):
+        at = None
+        while not self.done.wait(0.05):
+            h = u.GetForegroundWindow()
+            if h != at:
+                at, pid, name = h, W.DWORD(), ctypes.create_unicode_buffer(64)
+                u.GetWindowThreadProcessId(W.HWND(h), ctypes.byref(pid))
+                u.GetClassNameW(W.HWND(h), name, 64)
+                self.seen.append((time.strftime("%I:%M:%S %p"), h, name.value, winapi.process_names().get(pid.value, "?"), "during: " + last[0]))
+            if h and h == self.hwnd():
+                print("FAIL  took the focus, stopped at once after:", last[0], "; in front before:", list(self.seen), flush=True)
+                self.clean()
+                os._exit(1)
 
 
 def main():
@@ -45,10 +123,10 @@ def main():
     b.beta("three")
     hub = hw.Hub(b.write(), b.root / "_data", hidden=True, control_kw=b.seams())
     hub.control.ask_after = 1.5
-    stolen = []
 
     def drive(hub):
-        js = hub.win.evaluate_js
+        wait(lambda: hub.shell, 30)
+        js = hub.shell.js
         text = lambda sel: js(f"(document.querySelector({json.dumps(sel)})||{{}}).textContent")
         card = lambda i, part: f"document.querySelectorAll('.card')[{i}].querySelector('{part}')"
         badge = lambda i: js(card(i, '.badge') + ".textContent")
@@ -90,7 +168,11 @@ def main():
             check("a new number shows while open", wait(lambda: ver(0) == "v1.2.0", 8), ver(0))
             (one / "v.json").write_text('{"version": "<img src=x onerror=window.pwned=1>"}')
             check("odd text shows nothing", wait(lambda: ver(0) == "", 8) and js("window.pwned===undefined") is True, ver(0))
-            check("cloaked, tool window, not active", u.GetWindowLongW(W.HWND(hub.hwnd), -20) & 0x08000080 == 0x08000080)
+            check("no taskbar button, never active, switched off", u.GetWindowLongW(W.HWND(hub.hwnd), -20) & 0x08000080 == 0x08000080 and not u.IsWindowEnabled(W.HWND(hub.hwnd)))
+
+            mine = [w for w in winapi.top_windows() if w["hwnd"] == hub.hwnd]
+            check("its own window counts as this program's", len(mine) == 1 and mine[0]["shell"] and mine[0]["pid"] == os.getpid(), mine)
+            check("and is none of the apps", text("#count") == "0 of 3 open" and [badge(i) for i in range(3)] == ["Closed"] * 3)
 
             click(0, "Open")
             check("Open button opens", wait(lambda: badge(0) == "Open", 20), badge(0))
@@ -124,6 +206,9 @@ def main():
             check("Restart", wait(lambda: len(b.pids("two")) == 2 and badge(1) == "Open", 25), badge(1))
             seen = [s for s in js("window.seen") or [] if s[0] == "Restarting"]
             check("restarting: not lit until it is open again", bool(seen) and all(s[1:] == [False, True] for s in seen), str(seen))
+            words = [s[0] for s in js("window.seen") or []]
+            words = [w for i, w in enumerate(words) if not i or w != words[i - 1]]
+            check("it says Restarting the whole way, then Open", words[words[:1] == ["Open"]:] == ["Restarting", "Open"], str(words))
             click(2, "Close")
             check("an app that asks is said so", wait(lambda: "still open" in (js(card(2, '.msg span') + ".textContent") or ""), 10))
             click(2, "Dismiss")
@@ -151,7 +236,7 @@ def main():
             check("it is not counted", text("#count") == count and be(2, ".title") == "Show the beta, v1.1.0", f"{count} {text('#count')}")
             b.focused.clear()
             click(2, "Beta")
-            check("Beta brings it forward, once", wait(lambda: b.focused == [int((three / "beta" / "shown").read_text())], 8)
+            check("Beta brings it forward, once", wait(lambda: b.focused == [b.shown("three/beta")], 8)
                   and len(b.pids("three/beta")) == 1, str(b.focused))
             u.PostMessageW(W.HWND(b.focused[0]), 0x0010, 0, 0)
             check("closed by its own X: no longer lit, the app stays open", wait(lambda: be(2, ".classList.contains('on')") is False, 8)
@@ -175,12 +260,23 @@ def main():
             check("the states are still right", wait(lambda: badge(0) == "Closed" and badge(1) == "Open", 6), f"{badge(0)} {badge(1)}")
 
             n = hub.refused
-            js("""for (const m of [['hub_do','["open","C:\\\\\\\\Windows\\\\\\\\notepad.exe"]','a'],['hub_do','["run","one"]','a'],
-                ['_hub','[]','a'],['hub_info.__class__','[]','a'],['hub_do','["open","one","x"]','a'],['hub_do','["open",1]','a'],['hub_do','["beta","three:beta"]','a'],
-                ['hub_do','["open","one"]','a);alert(1'],['pywebviewStateUpdate','{}','a'],{x:1},'text',null])
-                window.chrome.webview.postMessage(m)""")
-            check("unknown messages refused", wait(lambda: hub.refused == n + 12, 6), f"{hub.refused - n} of 12")
+            js(r"""window.no=0;for(const [n,a] of [['hub_do',['open','C:\\Windows\\notepad.exe']],['hub_do',['run','one']],['hub_do',['open','one','x']],
+                ['hub_do',['open',1]],['hub_do',['beta','three:beta']],['hub_do',['open']],['hub_do',[]],['hub_do',[null,null]],['hub_do',[{x:1},'one']],
+                ['hub_do',['open','one\n']],['hub_do',['open','a);alert(1']],['hub_do',[['open'],'one']],['hub_info',[1]],['hub_state',['x']]])
+                window.pywebview.api[n](...a).catch(()=>window.no++);1""")
+            check("odd messages refused, each one answered", wait(lambda: hub.refused == n + 14 and js("window.no") == 14, 6), f"{hub.refused - n} and {js('window.no')} of 14")
             check("and nothing opened by them", badge(0) == "Closed" and len(b.pids("one")) == 1)
+            there = js("Object.keys(window.pywebview.api).sort().join()").split(",")
+            check("only the named messages are there", there == NAMES, str(there))
+            check("no way to the program from the page", js("[typeof require,typeof process,typeof module,typeof window.chrome?.webview].join()") == "undefined,undefined,undefined,undefined")
+            check("no text runs as a program in the page", js("(()=>{try{return new Function('return 1')()}catch(e){return e.name}})()") == "EvalError")
+            js("window.pywebview.api.hub_do('open','x'.repeat(41000)).catch(e=>{window.long=String(e)});1")
+            check("a message that is too long is refused", wait(lambda: "too long" in (js("window.long") or ""), 6))
+            order, real = [], hub.control.do
+            hub.control.do = lambda action, id="": (time.sleep(0.2 / (len(order) + 1)), order.append(id), {"ok": True})[2]
+            js("for(let i=0;i<9;i++)window.pywebview.api.hub_do('dismiss','n'+i);1")
+            check("what changes something runs in the order it was asked", wait(lambda: len(order) == 9, 8) and order == [f"n{i}" for i in range(9)], str(order))
+            hub.control.do = real
             js("window.here=1")
             for go in ("location.href='https://example.com/'", "window.open('https://example.com/')"):
                 before = len(hub.blocked)
@@ -195,11 +291,10 @@ def main():
                   and wait(lambda: js("window.net") == 2, 6))
 
             n = hub.refused
-            js("""for (const m of [['win_theme','["blue"]','a'],['win_theme','[]','a'],['win_motion','[1]','a'],['win_motion','["true"]','a'],
-                ['win_frame','[1,2]','a'],['win_frame','[1,-2,true]','a'],['win_frame','[1.5,2,true]','a'],['win_frame','[1,2,0]','a'],
-                ['win_drag','["s"]','a'],['win_fullscreen','[true]','a'],['hub_theme','["light"]','a'],['win_post','[16]','a'],
-                ['look_save','[]','a'],['_win','[]','a']]) window.chrome.webview.postMessage(m)""")
-            check("odd window messages refused", wait(lambda: hub.refused == n + 14, 6) and hub.theme == "dark", f"{hub.refused - n} of 14")
+            js("""window.no=0;for(const [n,a] of [['win_theme',['blue']],['win_theme',[]],['win_motion',[1]],['win_motion',['true']],
+                ['win_frame',[1,2]],['win_frame',[1,-2,true]],['win_frame',[1.5,2,true]],['win_frame',[1,2,0]],['win_drag',['s']],['win_fullscreen',[true]],
+                ['win_state',[0]],['win_close',['x']],['win_min',[1]],['win_zoom',[1]]]) window.pywebview.api[n](...a).catch(()=>window.no++);1""")
+            check("odd window messages refused", wait(lambda: hub.refused == n + 14 and js("window.no") == 14, 6) and hub.theme == "dark", f"{hub.refused - n} of 14")
 
             rims = lambda: js("document.querySelectorAll('.rim').length")
             has = lambda c: js(f"document.body.classList.contains('{c}')") is True
@@ -207,7 +302,7 @@ def main():
             js("document.getElementById('gear').click()")
             check("Settings opens out of the tiles", rims() > 0 and js("document.getElementById('grid').offsetParent===null") is True)
             check("Settings is there, nothing left moving", wait(lambda: rims() == 0, 3) and js("[...document.querySelectorAll('h1')].pop().textContent") == "Settings"
-                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,App list,Keys")
+                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Claude,App list,Keys")
             js("document.querySelector('.setgrid .seg [data-v=light]').click()")
             check("theme is kept", wait(lambda: hub._read("settings.json").get("theme") == "light", 5)
                   and js("document.documentElement.className") == "light")
@@ -246,7 +341,7 @@ def main():
             def rect():
                 u.GetWindowRect(W.HWND(hub.hwnd), ctypes.byref(r))
                 return [r.left, r.top, r.right, r.bottom]
-            screen = lambda: (lambda m: [m.left, m.top, m.right, m.bottom])(hw.suitewin._monitor(hub.hwnd))
+            screen = lambda: monitor(hub.hwnd)
             shown = lambda: wait(lambda: not hub.full.hidden, 6)
             time.sleep(0.6)
             for big in (False, True):  # from the usual size, then from maximized
@@ -284,12 +379,16 @@ def main():
             code = (f"import sys;sys.path.insert(0,{str(HERE.parent)!r});from hub import window as w;from pathlib import Path;"
                     f"h=w.Hub(Path({str(b.root / 'apps.json')!r}),Path({str(b.root / '_data')!r}),hidden=True);"
                     f"h.app_id={hub.app_id!r};print(h.run())")
-            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+            out = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW)
             check("a second hub shows the first and ends", out.stdout.strip() == "0" and wait(lambda: hub.brought == 1, 5), out.stderr)
             js("window.old=1")
             hub.redraw()
-            check("page comes back after a crash", wait(lambda: js("window.old===undefined && document.querySelectorAll('.card').length") == 3
+            check("the page can be drawn anew", wait(lambda: js("window.old===undefined && document.querySelectorAll('.card').length") == 3
                   and text("#count") == "2 of 3 open", 15), text("#count"))
+            js("window.old=1")
+            check("the page's process is ended", end_page(hub) == 1 and wait(lambda: not hub.here.is_set(), 10))
+            check("page comes back after a crash", wait(lambda: hub.here.is_set(), 30) and wait(
+                lambda: js("window.old===undefined && document.querySelectorAll('.card').length") == 3 and text("#count") == "2 of 3 open", 15))
             d = json.loads((b.root / "apps.json").read_text())
             d["apps"].append({**d["apps"][0], "id": "four", "name": "Four"})
             (b.root / "apps.json").write_text(json.dumps(d))
@@ -300,32 +399,26 @@ def main():
         except Exception as e:
             check("the check itself", False, repr(e))
         finally:
-            js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
+            try:
+                js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
+            except Exception as e:
+                print("the page doesn't answer:", e)
             closed = wait(lambda: not u.IsWindow(W.HWND(hub.hwnd)), 20)
             check("closes from its own button", closed)
             if not closed:
-                hub.win.destroy()
-
-    def watch():
-        while not done.wait(0.1):
-            if hub.hwnd and u.GetForegroundWindow() == hub.hwnd:
-                stolen.append(last[0])
-                print("FAIL  took the focus, stopped at once after:", last[0], flush=True)
-                bad.append("focus")
-                b.clean()
-                os._exit(1)
-    done = threading.Event()
-    threading.Thread(target=watch, daemon=True).start()
+                hub.shell.kill()
+    focus = Focus(lambda: hub.hwnd, b.clean)
     try:
         check("ends cleanly", hub.run(drive) == 0)
-        done.set()
-        check("never took the focus", not stolen, f"after: {sorted(set(stolen))}")
+        focus.done.set()
         time.sleep(1)
         check("open apps stay open when the hub closes", len(b.alive("two")) == 1 and len(b.alive("three")) == 1)
-        log = b.root / "_data" / "app.log"
-        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+        rest = log_of(b.root / "_data")
+        check("the crash is in the log, nothing else", len(rest) == 1 and "page-gone" in rest[0] and not hub.lost, "\n".join(rest[-12:]))
+        check("no WebView2 profile, the shared window's own", not (b.root / "_data" / ".webview").exists() and (b.root / "_data" / ".window").is_dir())
+        check("nothing of pywebview is loaded", not {"webview", "clr"} & set(sys.modules))
     finally:
-        done.set()
+        focus.done.set()
         b.clean()
     print(f"{len(bad)} failed" if bad else "all ok")
     return 1 if bad else 0
@@ -343,25 +436,29 @@ def place():
 
     def drive(hub):
         up = hub.ready.wait(30)
-        h = W.HWND(hub.hwnd)
+        h, js = W.HWND(hub.hwnd), hub.shell.js
         try:
             check("opens maximized", up and wait(lambda: u.IsZoomed(h), 5))
-            hub.win.evaluate_js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
+            js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
             r = W.RECT()
             wait(lambda: not u.IsZoomed(h), 8)
             time.sleep(0.5)
             u.GetWindowRect(h, ctypes.byref(r))
             check("restores to the old place", [r.left, r.top, r.right, r.bottom] == rect, str([r.left, r.top, r.right, r.bottom]))
-            hub.win.evaluate_js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
+            js("setTimeout(()=>document.getElementById('wzoom').click(),200);1")
             check("maximizes again", wait(lambda: u.IsZoomed(h), 8))
-            check("never took the focus", u.GetForegroundWindow() != hub.hwnd)
         finally:
-            hub.give_up("test")  # also closes, as when the page's engine has died
+            js("setTimeout(()=>document.getElementById('wclose').click(),50);1")
+            if not wait(lambda: not u.IsWindow(h), 20):
+                check("closes", False)
+                hub.shell.kill()
+    focus = Focus(lambda: hub.hwnd, b.clean)
     try:
         hub.run(drive)
         check("saved maximized with the old place", hub._read("window.json") == {"rect": rect, "max": True}, str(hub._read("window.json")))
-        check("the reason is in the log", "WebView2 is gone: test" in (b.root / "_data" / "app.log").read_text())
+        check("nothing in the log", not log_of(b.root / "_data"), log_of(b.root / "_data"))
     finally:
+        focus.done.set()
         b.clean()
     print(f"{len(bad)} failed" if bad else "all ok")
     return 1 if bad else 0
@@ -378,25 +475,31 @@ def signout():
     kept = b.root / "_data" / "window.json"
 
     def drive(hub):
-        up, got = hub.ready.wait(30), ctypes.c_size_t()
-        h = W.HWND(hub.hwnd)
+        up = hub.ready.wait(30)
+        h, out = W.HWND(hub.hwnd), out_window()
         try:
             check("window opens", up)
             kept.unlink(missing_ok=True)
-            ok = u.SendMessageTimeoutW(h, 0x0011, 0, 0, 2, 5000, ctypes.byref(got))  # WM_QUERYENDSESSION
-            check("signing out is not held up", ok and got.value == 1, str((ok, got.value)))
-            u.SendMessageTimeoutW(h, 0x0016, 0, 0, 2, 5000, ctypes.byref(got))  # WM_ENDSESSION, called off by another program
+            asks = [end_session(x, 0x0011, 0) for x in (h, out)]  # WM_QUERYENDSESSION, to the window and to the program's unseen one
+            check("signing out is not held up", asks == [1, 1], str(asks))
+            end_session(out, 0x0016, 0)  # WM_ENDSESSION, called off by another program
             check("called off: nothing ends", not ended and not kept.exists() and bool(u.IsWindow(h)))
-            u.PostMessageW(h, 0x0016, 1, 0)
+            t0 = time.monotonic()
+            end_session(out, 0x0016, 1)
+            check("done before Windows goes on", ended == [1] and kept.exists() and time.monotonic() - t0 < 4, str((ended, kept.exists(), time.monotonic() - t0)))
             check("place saved, last step done", wait(lambda: ended == [1] and kept.exists(), 5), str((ended, kept.exists())))
         finally:
-            if not wait(lambda: not u.IsWindow(h), 5):
-                u.PostMessageW(h, 0x0010, 0, 0)
+            u.PostMessageW(h, 0x0010, 0, 0)
+            if not wait(lambda: not u.IsWindow(h), 20):
+                check("closes", False)
+                hub.shell.kill()
+    focus = Focus(lambda: hub.hwnd, b.clean)
     try:
         hub.run(drive)
         log = b.root / "_data" / "app.log"
         check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
     finally:
+        focus.done.set()
         b.clean()
     print(f"{len(bad)} failed" if bad else "all ok")
     return 1 if bad else 0
@@ -420,9 +523,9 @@ hub = hw.Hub(Path({str(b.root / 'apps.json')!r}), Path({str(b.root / '_data')!r}
 hub.app_id = {hub.app_id!r}
 def drive(h):
     ok = h.ready.wait(30)
-    open({str(note)!r}, 'a').write(f'open {{ok}} {{time.time()}} ')
+    open({str(note)!r}, 'a').write(f'open {{ok}} {{time.time()}} {{h.shell.proc.args[1][-9:]}} ')
     time.sleep(6)
-    h.win.destroy()
+    h.shell.post("close")
 hub.run(drive)
 """
     hub.again_command = [sys.executable, "-c", "raise SystemExit(5)"]
@@ -432,36 +535,39 @@ hub.run(drive)
     def drive(hub):
         press = "setTimeout(()=>document.getElementById('refresh').click(),200);1"
         try:
-            check("window opens", hub.ready.wait(30) and wait(lambda: hub.win.evaluate_js("document.querySelectorAll('.card').length") == 1, 10))
-            hub.win.evaluate_js(press)
+            check("window opens", hub.ready.wait(30) and wait(lambda: hub.shell.js("document.querySelectorAll('.card').length") == 1, 10))
+            hub.shell.js(press)
             time.sleep(2)
             check("same version: it stays open", bool(u.IsWindow(W.HWND(hub.hwnd))) and not hub.again)
-            calm = lambda: hub.win.evaluate_js("document.getElementById('refresh').hasAttribute('aria-busy')") is False
+            calm = lambda: hub.shell.js("document.getElementById('refresh').hasAttribute('aria-busy')") is False
             check("the button is ready again", wait(calm, 20))  # a click while it still reads does nothing
             (b.root / "hub.json").write_text('{"version": "1.1.0"}')
-            hub.win.evaluate_js(press)
+            hub.shell.js(press)
             check("a new one that fails: this one stays, as the only hub", wait(lambda: (b.root / "_data" / "app.log").exists(), 20)
                   and wait(lambda: not hub.again and hub.mutex, 5) and u.IsWindow(W.HWND(hub.hwnd)) and hw.find_window(hub.app_id) == hub.hwnd)
             (b.root / "_data" / "app.log").unlink()
             hub.again_command = [sys.executable, "-c", code]
             wait(calm, 20)
-            hub.win.evaluate_js(press)
+            hub.shell.js(press)
             check("newer version: this one closes", wait(lambda: not u.IsWindow(W.HWND(hub.hwnd)), 45))
             hub_closed()
         finally:
             if u.IsWindow(W.HWND(hub.hwnd)):
-                hub.win.destroy()
+                hub.shell.post("close")
+    focus = Focus(lambda: hub.hwnd, b.clean)
     try:
         check("ends cleanly", hub.run(drive) == 0)
         wait(note.exists, 15)
         wait(lambda: closed[0], 10)
         said = note.read_text().split() if note.exists() else []
-        check("and only after the new one was open", said[:2] == ["open", "True"] and len(said) == 3 and float(said[2]) < closed[0], str((said, closed)))
+        check("and only after the new one was open", said[:2] == ["open", "True"] and len(said) == 4 and float(said[2]) < closed[0], str((said, closed)))
+        check("the two never share the window's files", said[3:] == [".window-2"] and hub.shell.proc.args[1].endswith(".window"), str(said))
         time.sleep(8)  # the new one closes by itself
         log = b.root / "_data" / "app.log"
         check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
         check("its place is kept", bool(hub._read("window.json").get("rect")))
     finally:
+        focus.done.set()
         b.clean()
     print(f"{len(bad)} failed" if bad else "all ok")
     return 1 if bad else 0

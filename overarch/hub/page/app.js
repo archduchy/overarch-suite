@@ -89,7 +89,7 @@
       if (r.state === 'closed' && !r.busy) closed++;
       let [word, kind] = STATE[gone ? 'missing' : r.state] || STATE.unknown;
       if (up && r.busy === 'close') [word, kind] = STATE.closing;
-      if (up && r.busy === 'restart') [word, kind] = ['Restarting', ''];
+      if (r.busy === 'restart') [word, kind] = ['Restarting', '']; // the whole way, also while it has no window
       if (r.state === 'open' && r.windows > 1 && !r.busy) word = r.windows + ' windows';
       if (k.badge.textContent !== word) { k.badge.textContent = word; if (k.said) news.push(k.a.name + ': ' + word); k.said = word; }
       k.badge.dataset.k = kind;
@@ -183,6 +183,52 @@
     for (const [k, what] of [['Ctrl K', 'Search. Typing anywhere does the same.'], ['Enter', 'Open the marked app'], ['Ctrl 1 to 9', 'Open that app of the list'], ['F11', 'Full screen']]) { const t = el('dt'); t.append(el('kbd', '', k)); l.append(t, el('dd', '', what)); }
     return Suite.card('Keys', l);
   };
-  Suite.init({ cards: [apps, keys] });
-  build(); Suite.ready(poll);
+  // ---- Claude: asked the first time Overarch opens and never again; after that only the box in Settings. Python keeps count.
+  const YOURS = 'Claude can then open and close your apps, look things up in them, and change designs or answer notes in some of them when you ask it to. Anything Claude reads in your apps becomes part of your chat with it.';
+  async function linkClaude(word, b) { // the button waits while Claude's own program answers
+    const was = b.textContent; b.disabled = true; b.textContent = word === 'link' ? 'Linking\u2026' : 'Unlinking\u2026';
+    const r = await Suite.callLong('hub_link', word) || { ok: false, text: 'That did not work. Try again in a moment.' };
+    b.disabled = false; b.textContent = was;
+    return r;
+  }
+  async function askClaude() {
+    const s = await Suite.callLong('hub_link', 'ask'); if (!s || !s.ask) return;
+    const title = 'Link your apps with your Claude?', h = el('h3', 'asktitle', title), said = el('p', 'ask'), row = el('div', 'btns');
+    said.textContent = s.claude ? YOURS + '\n\nThis adds one entry to Claude\u2019s settings and keeps a copy of them. You can undo it in Settings.'
+      : s.note + '\n\nIf you get Claude later, you can link them in Settings.';
+    let busy = false;
+    const no = Suite.btn(s.claude ? 'Not now' : 'OK', '', () => d.close()), yes = Suite.btn('Link', 'primary', async () => {
+      busy = true; no.disabled = true;
+      said.textContent = 'Linking your apps with Claude. This can take a minute.'; said.setAttribute('role', 'status');
+      const r = await linkClaude('link', yes); busy = false; no.disabled = false;
+      if (r.ok) { d.close(); Suite.toast(r.text, r.part ? { kind: 'warn', ms: 20000 } : { kind: 'ok', ms: 9000 }); return; }
+      h.textContent = 'Not linked'; d.el.setAttribute('aria-label', 'Not linked');
+      said.textContent = r.text + '\n\nYou can also link later, in Settings.'; said.setAttribute('role', 'alert'); yes.remove(); no.textContent = 'Close'; no.focus();
+    });
+    row.append(no); if (s.claude) row.append(yes);
+    const d = Suite.dialog({ quick: true, mayClose: () => !busy, body: [h, said, row] });
+    d.el.setAttribute('aria-label', title);
+  }
+  const claude = () => { // always there; built anew each time Settings opens, so it says what is true now
+    const ctl = el('div', 'linkctl'), hint = el('span', '', 'Looking\u2026'), c = Suite.card('Claude', [Suite.row('Your Claude', ctl, '')]);
+    c.querySelector('.lab').after(el('div', 'hint')); c.querySelector('.hint').append(hint); hint.setAttribute('role', 'status');
+    const show = (s, text) => {
+      ctl.textContent = '';
+      if (!s || !('claude' in s)) { hint.textContent = 'The link is not available here.'; return; }
+      if (s.linked && !s.part) ctl.append(el('span', 'badge linked', 'Connected'));
+      hint.textContent = text || [s.linked && !s.part ? 'Claude can use your apps when you ask it to.' : '', s.note].filter(Boolean).join(' ') || YOURS;
+      const words = [...(s.claude && (!s.linked || s.part) ? ['link'] : []), ...(s.linked ? ['unlink'] : [])]; // partly: both, so it can be put right or taken away
+      for (const word of words) {
+        const b = Suite.btn(word === 'link' ? 'Link' : 'Unlink', '', async () => {
+          for (const x of ctl.querySelectorAll('button')) x.disabled = true;
+          const r = await linkClaude(word, b); show('claude' in r ? r : s, r.text); const n = ctl.querySelector('button'); if (n) n.focus({ preventScroll: true });
+        });
+        ctl.append(b);
+      }
+    };
+    Suite.callLong('hub_link', 'state').then((s) => show(s));
+    return c;
+  };
+  Suite.init({ cards: [claude, apps, keys] });
+  build(); Suite.ready(() => { poll(); askClaude(); });
 })();

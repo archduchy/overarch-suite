@@ -38,7 +38,7 @@ class Opening(Base):
         self.assertFalse([k for k in env["env"] if k.startswith(("CLAUDE", "WEBVIEW2"))])
         self.go(c, "open", "one")  # already open: shown, no second copy
         self.assertEqual(len(self.b.focused), 1)
-        self.assertEqual(self.b.focused[0], int((self.b.root / "one" / "shown").read_text()))
+        self.assertEqual(self.b.focused[0], self.b.shown("one"))
         self.assertEqual(len(self.b.pids("one")), 1)
         self.assertEqual(self.go(c, "close", "one"), "")
         self.assertTrue(wait(lambda: self.st(c, "one") == "closed", 6))
@@ -54,7 +54,7 @@ class Opening(Base):
         self.assertTrue(wait(lambda: (self.b.root / "two" / "shown").exists(), 10))
         self.assertEqual(self.st(c, "two"), "starting")
         self.go(c, "open", "one")
-        self.assertEqual(self.b.focused, [int((self.b.root / "one" / "shown").read_text())])
+        self.assertEqual(self.b.focused, [self.b.shown("one")])
         self.go(c, "restart", "one")
         self.assertEqual((self.st(c, "one"), len(self.b.pids("one"))), ("open", 4))
         self.assertEqual(self.go(c, "close", "one"), "")
@@ -162,9 +162,7 @@ class Closing(Base):
         self.b.app("one", hang=60, life=60)
         c = self.b.control()
         self.go(c, "open", "one")
-        shown = self.b.root / "one" / "shown"
-        self.assertTrue(wait(lambda: shown.exists() and shown.read_text().strip(), 10))  # the app writes it just after its window shows
-        h = int(shown.read_text())
+        h = self.b.shown("one")
         import ctypes
         ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(h), 0x8001, 0, 0)
         self.assertTrue(wait(lambda: self.st(c, "one") == "hung", 20))
@@ -302,7 +300,7 @@ class Betas(Base):
         self.assertFalse([k for k in env["env"] if k.startswith(("CLAUDE", "WEBVIEW2"))])
         self.assertEqual(self.b.focused, [])
         self.press(c)  # already open: shown, no second copy
-        self.assertEqual((self.b.focused, len(self.b.pids("one/beta"))), ([int((d / "beta" / "shown").read_text())], 1))
+        self.assertEqual((self.b.focused, len(self.b.pids("one/beta"))), ([self.b.shown("one/beta")], 1))
         winapi.ask_close(self.b.focused[0])  # what the X of its window does
         self.is_both(c, "closed", "closed")
         self.assertEqual(self.b.pids("one"), [])
@@ -312,7 +310,7 @@ class Betas(Base):
         self.press(c)
         self.go(c, "open", "one")
         self.is_both(c, "open", "open")
-        shown = {n: int((d / n / "shown").read_text()) for n in (".", "beta")}
+        shown = {n: self.b.shown(f"one/{n}") for n in (".", "beta")}
         self.b.focused.clear()
         self.go(c, "open", "one")
         self.press(c)
@@ -451,12 +449,44 @@ class Browsers(Base):
         self.browser(d, "firefox", str(d / "data" / "firefox-profile").upper(), delay=2)
         self.opens_shows_restarts(d, c)
 
+    def test_firefox_that_still_ends(self):
+        """Its last windows are gone a while before the program is: a new one started then would end again without a window."""
+        d, c = self.browser_app({"profile": "firefox-profile"})
+        c.end_wait = 30
+        self.browser(d, "firefox", str(d / "data" / "firefox-profile"), alone=True, until=True)
+        self.assertEqual(self.go(c, "open", "one"), "")
+
+        def waits(n):
+            """Its windows are gone, it is still ending: that is seen, and no other one is started meanwhile."""
+            self.assertTrue(wait(lambda: not c.look(c.reg.get("one"), True)["wins"], 20))
+            for _ in range(10):
+                self.assertEqual((self.st(c, "one"), len(self.b.pids("one")), len(self.b.alive("one"))), ("closing", n, 1))
+                time.sleep(0.1)
+
+        self.assertTrue(c.do("restart", "one")["ok"])
+        waits(1)
+        (d / "end").touch()
+        self.assertTrue(wait(lambda: "one" not in c.busy, 40))
+        (d / "end").unlink()
+        self.assertEqual((c.messages, self.st(c, "one"), len(self.b.pids("one"))), ({}, "open", 2))
+        self.assertEqual(self.go(c, "close", "one"), "")
+        waits(2)
+        with c.lock:  # its end counts from here: on a full PC the looks above and below ran past its 30 s (they do from 1.4 s a look)
+            c.had_window = dict.fromkeys(c.had_window, time.time())
+        self.assertTrue(c.do("open", "one")["ok"])
+        waits(2)
+        (d / "end").touch()
+        self.assertTrue(wait(lambda: "one" not in c.busy, 40))
+        self.assertEqual((c.messages, self.st(c, "one"), len(self.b.pids("one"))), ({}, "open", 3))
+        self.assertFalse((d / "clash").exists())  # no start ever met the one before it
+
     def test_it_moves_to_another_browser_while_it_starts(self):
         d, c = self.browser_app({"profile": "chrome-profile"})
         self.browser(d, "firefox", str(d / "data" / "firefox-profile"))
         (d / "launch.py").write_text(  # nothing to see for longer than an ended program is given, then the file, then the window
             f"import subprocess, time\ntime.sleep(4)\nopen({str(d / 'data' / 'browser.json')!r}, 'w').write("
-            f"'{{\"profile\": \"firefox-profile\"}}')\nsubprocess.Popen([{PYW!r}, {str(d / 'app.pyw')!r}])\n")
+            f"'{{\"profile\": \"firefox-profile\"}}')\nsubprocess.Popen([{PYW!r}, {str(d / 'app.pyw')!r}])\n"
+            f"import os\nwhile not os.path.exists({str(d / 'shown')!r}): time.sleep(0.05)\n")  # its own start may take longer than the 1 s below
         c.settle = 1
         self.assertTrue(c.do("open", "one")["ok"])
         self.assertTrue(wait(lambda: self.st(c, "one") == "starting"))
@@ -513,7 +543,7 @@ class Browsers(Base):
                          (("closed", "open"), 2, 1, False))
         c.do("beta", "one")
         self.assertTrue(wait(lambda: "one:beta" not in c.busy))
-        self.assertEqual(self.b.focused[-1], int((e / "shown").read_text()))
+        self.assertEqual(self.b.focused[-1], self.b.shown("one/beta"))
 
     def test_one_that_does_not_close_is_never_ended(self):
         d, c = self.browser_app({"profile": "firefox-profile"})
@@ -523,7 +553,11 @@ class Browsers(Base):
         self.assertIn("was not restarted", self.go(c, "restart", "one"))
         self.assertEqual((self.st(c, "one"), len(self.b.pids("one")), len(self.b.alive("one"))), ("open", 1, 1))
         for f in (HERE.parent / "hub").glob("*.py"):
-            self.assertNotRegex(f.read_text(encoding="utf-8"), r"TerminateProcess|taskkill|\.(kill|terminate)\(", f.name)
+            text = f.read_text(encoding="utf-8")
+            if f.name == "shellwin.py":  # the kit's: it may end its own child, the window program, and nothing else
+                self.assertEqual((text.count("self.proc = "), text.count("self.proc = subprocess.Popen([str(exe), ")), (2, 1))  # first none
+                text = text.replace("self.proc.kill()", "").replace("self.kill()", "")
+            self.assertNotRegex(text, r"TerminateProcess|taskkill|\.(kill|terminate)\(", f.name)
 
 
 class Leaving(Base):

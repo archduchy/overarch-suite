@@ -1,4 +1,4 @@
-"""Taskbar identity through the shell's property store (ctypes COM): for the open window and for the shortcut file."""
+"""Taskbar identity of the shortcut file through the shell's property store (ctypes COM). The window's own is set by the kit."""
 from __future__ import annotations
 
 import ctypes
@@ -45,15 +45,6 @@ def _put(store, values: dict) -> None:
             raise OSError("properties not saved")
     finally:
         release(store)
-
-
-def set_window_identity(hwnd: int, app_id: str, command: str, name: str, icon: str) -> None:
-    store = ctypes.c_void_p()
-    hr = ctypes.WinDLL("shell32").SHGetPropertyStoreForWindow(W.HWND(hwnd), ctypes.byref(_guid(_STORE)),
-                                                              ctypes.byref(store))
-    if hr or not store:
-        raise OSError(f"no property store: {hr & 0xFFFFFFFF:#x}")
-    _put(store, {2: command, 4: name, 5: app_id, **({3: icon} if icon else {})})
 
 
 def set_shortcut_id(lnk: str, app_id: str) -> None:

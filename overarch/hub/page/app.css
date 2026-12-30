@@ -37,5 +37,8 @@ h2.mark .word.dark,:root.light h2.mark .word.light{display:inline}
 .card.up .acts .btn.btn:not(.be),.acts .btn.be.on{background:var(--lit);color:#111115;box-shadow:0 0 14px color-mix(in srgb,var(--lit) 34%,transparent);transition-duration:.35s,var(--oa-t-warp),var(--oa-t-warp),.2s}
 .card.up .acts .btn:not(.be):hover,.acts .be.on:hover{filter:brightness(1.1)}
 .card.up .acts .btn:not(.be):focus-visible,.acts .be.on:focus-visible{outline-offset:2px} /* the blue ring stands off the button, on the card */
+.asktitle{margin:0 0 10px;font-size:17px;font-weight:600;letter-spacing:-.015em}
+.linkctl{display:flex;align-items:center;gap:10px}
+.badge.linked{color:var(--ink)}
 .kbds{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:0;font-size:13px}
 .kbds dt{justify-self:start}.kbds dd{margin:0;color:var(--ink2)}

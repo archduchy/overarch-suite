@@ -1,13 +1,14 @@
-"""The hub's window: pywebview (WinForms + WebView2) with the family's page-drawn title bar.
+"""The hub's window: the family's shared Electron window with a page-drawn title bar (no Edge, no WebView2).
 
 The page is one local text (index.html with app.css and app.js put into it): no web port, no network, no other page.
 It can call the methods Hub.allowed names and nothing else; each call's arguments are checked before anything runs.
-The frame, full screen, size switches, theme and remembered place are the suite kit's (suitewin.py, winmotion.py and
-page/suite.css, suite.js, icons.js): copies that are never changed here."""
+The frame, full screen, size switches, theme and remembered place are the suite kit's (suitewin.py, shellwin.py, winmotion.py
+and page/suite.css, suite.js, icons.js): copies that are never changed here.
+The window belongs to a child program that ends with the hub. The apps are started from this program, not from that one, so
+they stay open however either of the two ends."""
 from __future__ import annotations
 
 import ctypes
-import inspect
 import json
 import os
 import re
@@ -19,15 +20,17 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import suitewin
+from . import suitewin, winapi
 from .control import BREAKAWAY, Control
+from .linking import WORDS, Linking
 from .registry import Registry
-from .winapi import user_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
+ORIGIN = "app://overarch"  # the page's own address; the window shows nothing else
 LOG_CAP = 200_000
 ACTIONS = ("open", "close", "restart", "folder", "dismiss", "open_all", "settings", "refresh", "beta")
+PROFILES = (".window", ".window-2")  # the window program's own files; the second one while a newer hub takes over
 
 _u = ctypes.WinDLL("user32", use_last_error=True)
 _k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -46,10 +49,10 @@ _k.CloseHandle.argtypes = [W.HANDLE]
 
 
 class Hub(suitewin.Window):
-    """One hub window. data: its own folder (window place, theme, log, WebView profile). hidden: for the self-test,
-    cloaked, never active, no taskbar button."""
+    """One hub window. data: its own folder (window place, theme, log, the window's profile). hidden: for the self-test,
+    not to be seen, never active, no taskbar button."""
 
-    def __init__(self, config: Path = ROOT / "apps.json", data: Path = ROOT / "data", hidden=False, control_kw=None):
+    def __init__(self, config: Path = ROOT / "apps.json", data: Path = ROOT / "data", hidden=False, control_kw=None, link=None):
         self.data, self.hidden = Path(data), hidden
         self.data.mkdir(parents=True, exist_ok=True)
         self.log_lock = threading.Lock()
@@ -62,13 +65,13 @@ class Hub(suitewin.Window):
         self.born = self.reg.version.read()  # the version this window runs
         self.again = False        # a newer hub is being opened in this one's place
         self.again_command = None if hidden else launch_command()
-        self.control = Control(self.reg, log=self.log, **(control_kw or {}))
-        self.hwnd, self.win, self.mutex = 0, None, None
-        self.pages = 1            # how many times our own page may still be loaded
+        self.control = Control(self.reg, log=self.log, **{"focus": self.bring_forward, **(control_kw or {})})
+        self.linking = Linking(self, link or (None if hidden else Linking.real))
+        self.mutex = self.profile_lock = None
         self.blocked: list[str] = []
         self.refused = 0
-        self.gave_up = False
-        self.ready = threading.Event()
+        self.ready = threading.Event()  # the page has been there once
+        self.here = threading.Event()   # and it is there now: loaded, not crashed
 
     # ---- small files -------------------------------------------------------------------------------------------------
     def log(self, text: str) -> None:
@@ -84,47 +87,60 @@ class Hub(suitewin.Window):
                 pass
 
     def _read(self, name: str) -> dict:
-        try:
-            d = json.loads((self.data / name).read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        """Only a missing file is empty. OSError: it is there and can't be read just now, so nothing may be saved over it."""
+        p = self.data / name
+        for left in range(20, -1, -1):
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(d, dict):
+                    return d
+                raise ValueError("not a list of names and values")
+            except FileNotFoundError:
+                return {}
+            except (OSError, ValueError) as e:
+                if left:
+                    time.sleep(0.05)
+                    continue
+                if isinstance(e, OSError):
+                    raise
+                os.replace(p, self.data / (name + ".damaged"))  # kept, and the next save starts a new one
+                self.log(f"{name} was damaged and is kept as {name}.damaged: {e}")
+                return {}
 
     def _write(self, name: str, d: dict) -> None:
         try:
             tmp = self.data / (name + ".tmp")
             tmp.write_text(json.dumps(d), encoding="utf-8")
-            os.replace(tmp, self.data / name)
+            for left in range(20, -1, -1):
+                try:
+                    os.replace(tmp, self.data / name)
+                    break
+                except PermissionError:  # somebody reads the file just now (a virus scanner): once more in a moment
+                    if not left:
+                        raise
+                    time.sleep(0.05)
         except OSError:
             self.log(traceback.format_exc())
 
     # ---- what the page may call --------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
-        if type(args) is not list:
+        if type(name) is not str or type(args) is not list:
             return False
         known = self.win_allowed(name, args)
         if known is not None:
             return known
         if name in ("hub_info", "hub_state"):
             return not args
+        if name == "hub_link":
+            return len(args) == 1 and type(args[0]) is str and args[0] in WORDS
         if name == "hub_do":
             return (len(args) == 2 and all(type(a) is str for a in args) and args[0] in ACTIONS
                     and (args[1] == "" or re.fullmatch(r"[a-z][a-z0-9-]{0,30}", args[1]) is not None))
         return False
 
-    def parse(self, raw):
-        """(name, args, call id) of a message from the page, or None: then nothing happens."""
-        try:
-            if type(raw) is not str or len(raw) > 2000:
-                return None
-            name, params, vid = json.loads(raw)
-            if not (type(name) is str and type(params) is str and type(vid) is str
-                    and re.fullmatch(r"[0-9A-Za-z-]{1,40}", vid)):
-                return None
-            args = json.loads(params)
-            return (name, args, vid) if self.allowed(name, args) else None
-        except (ValueError, TypeError):
-            return None
+    def in_order(self, name, args) -> bool:
+        """What changes something runs one after another, as the page sent it. These two only show something."""
+        return name == "hub_do" and args[0] not in ("folder", "settings")  # hub_link has its own lock and may take a while
 
     def refresh(self) -> dict:
         """The refresh button. A newer hub than the running one: it opens in this one's place. Otherwise the list and
@@ -146,7 +162,7 @@ class Hub(suitewin.Window):
             if self.mutex:
                 _k.CloseHandle(self.mutex)
                 self.mutex = None
-            kw = dict(cwd=str(ROOT), env=user_environment(), close_fds=True)
+            kw = dict(cwd=str(ROOT), env=winapi.user_environment(), close_fds=True)
             try:
                 p = subprocess.Popen(self.again_command, creationflags=BREAKAWAY, **kw)
             except PermissionError:
@@ -155,7 +171,9 @@ class Hub(suitewin.Window):
             while time.monotonic() < end:
                 h = find_window(self.app_id)
                 if h and _u.IsWindowVisible(h):
-                    time.sleep(1)  # its page draws itself
+                    if not self.hidden and winapi.foreground_is_mine():
+                        self.bring_forward(h)  # right above this one, so it is the next in front when this one goes
+                    time.sleep(1)
                     _u.PostMessageW(self.hwnd, 0x0010, 0, 0)
                     return
                 if p.poll() is not None and not h:
@@ -170,13 +188,18 @@ class Hub(suitewin.Window):
         if not self.hidden:
             message_box("The new version of Overarch did not start, so this one stays open.")
 
+    def bring_forward(self, h: int) -> bool:
+        """Another program's window. The window program that is asked may be an older one without this: then nothing happens."""
+        shell = self.shell
+        return winapi.bring_forward(h, self.hwnd, shell and (lambda until: shell.post("blur", until=int(until * 1000))))
+
     def page(self) -> str:
         return build_page(self.look_class(), self.control.info())
 
     # ---- one hub at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first hub. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 10
+        end = time.time() + 45  # longer than the kit's 30 + 10 s for the window's program to end (measured: up to 23 s on a full PC); only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -203,183 +226,63 @@ class Hub(suitewin.Window):
     def run(self, then=None) -> int:
         if not self.first():
             return 0
-        import webview
-        self._patch_webview()
-        if self.hidden:
-            _never_active()
-            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
-                "--disable-features=ElasticOverscroll,CalculateNativeWinOcclusion --disable-renderer-backgrounding "
-                "--disable-backgrounding-occluded-windows --disable-background-timer-throttling")
         try:
-            ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(self.app_id))
-        except OSError:
-            self.log(traceback.format_exc())
-        saved = self.place()
-        kw = {"focus": False} if self.hidden else {}
-        if saved:
-            kw.update(x=0, y=0, maximized=saved["max"])
-        self.win = webview.create_window(self.title, html=self.page(), js_api=Api(self), width=1060, height=760,
-                                         min_size=suitewin.MIN_SIZE, shadow=False,
-                                         background_color=suitewin.BACK[self.theme], **kw)
-
-        def before_show():
-            self.hwnd = int(self.win.native.Handle.ToInt64())
-            _u.SetPropW(self.hwnd, self.app_id, 1)  # first: a second start finds this window by it
-            self.win.native.browser.webview.AllowExternalDrop = False
-            if not self.hidden:
-                self._relaunch()
-            self.dress(saved)
-
-        def guarded():
-            try:
-                before_show()
-            except Exception:
-                self.log(traceback.format_exc())
-
-        def closing():
-            try:
-                self.save_place()
-                _u.RemovePropW(self.hwnd, self.app_id)  # from here on a new start opens its own window
-            except Exception:
-                self.log(traceback.format_exc())
-        self.win.events.before_show += guarded
-        self.win.events.loaded += self.ready.set
-        self.win.events.closing += closing
-        extra = {"icon": str(self.icon)} if self.icon.is_file() else {}
-        try:
-            webview.start(then, (self,) if then else None, gui="edgechromium", private_mode=False,
-                          storage_path=str(self.data / ".webview"), **extra)
+            self.show_window(Api(self), html=self.page(), origin=ORIGIN, profile=self._profile(), icon=self.icon,
+                             relaunch=subprocess.list2cmdline(launch_command()), then=then, size=(1060, 760))
         finally:
-            if self.mutex:
-                _k.CloseHandle(self.mutex)
-                self.mutex = None
+            for h in (self.profile_lock, self.mutex):
+                if h:
+                    _k.CloseHandle(h)
+            self.profile_lock = self.mutex = None
+        if self.lost:
+            self.say_lost()
         self.control.finish()
         return 0
 
-    def _patch_webview(self) -> None:
-        """Our own entry point for page messages, and a lock on what the window may show. When pywebview no longer
-        looks the way this relies on, the hub does not open (better than open and unlocked)."""
-        from webview.platforms import edgechromium as ec
-        init = inspect.getsource(ec.EdgeChrome.__init__)
-        ready = getattr(ec.EdgeChrome.on_webview_ready, "_hub_orig", ec.EdgeChrome.on_webview_ready)
-        src = inspect.getsource(ready)
-        if ("WebMessageReceived += self.on_script_notify" not in init
-                or "CoreWebView2InitializationCompleted += self.on_webview_ready" not in init
-                or "NewWindowRequested += self.on_new_window_request" not in src
-                or not callable(getattr(ec, "js_bridge_call", None))):
-            raise RuntimeError("this pywebview version is not the one the hub was built for (6.2.1)")
-        hub = self
+    def _profile(self) -> Path:
+        """The window program's folder. Two of them must never share one: while a newer hub opens beside this one
+        (_start_again), it takes the other."""
+        for name in PROFILES:
+            ctypes.set_last_error(0)
+            m = _k.CreateMutexW(None, False, f"Local\\{self.app_id}{name}")
+            if m and ctypes.get_last_error() != 183:
+                self.profile_lock = m
+                return self.data / name
+            if m:
+                _k.CloseHandle(m)
+        raise RuntimeError("two other hubs are still closing; open Overarch again in a moment")
 
-        def on_script_notify(self, _sender, args):
-            got = hub.parse(str(args.get_WebMessageAsJson()))
-            if got is None:
-                hub.refused += 1
-                return
-            try:
-                ec.js_bridge_call(self.pywebview_window, *got)
-            except Exception:
-                hub.log(traceback.format_exc())
+    def window_event(self, m: dict) -> None:
+        ev = m.get("ev")
+        if ev == "loaded":
+            self.here.set()
+            self.ready.set()
+        elif ev == "blocked":
+            self.blocked.append(m["url"][:80])
+        elif ev == "link":  # the page has no links
+            self.blocked.append("new window")
+        elif ev == "page-gone":
+            self.here.clear()
+            threading.Thread(target=self.redraw, name="redraw", daemon=True).start()
 
-        def guard(_sender, args):
-            try:
-                uri = str(args.Uri)
-                if uri == "about:blank":
-                    return
-                if uri.startswith("data:text/html") and hub.pages > 0:
-                    hub.pages -= 1
-                    return
-                hub.blocked.append(uri[:80])
-            except Exception:
-                hub.log(traceback.format_exc())
-            args.Cancel = True
+    def window_lost(self, why: str) -> None:
+        self.log(f"the window is gone: {why}")
 
-        def on_new_window_request(self, _sender, args):
-            args.set_Handled(True)
-            hub.blocked.append("new window")
-
-        def failed(_sender, args):
-            kind = str(args.ProcessFailedKind)
-            hub.log(f"WebView2 process failed: {kind}")
-            if kind in ("RenderProcessExited", "1"):
-                threading.Thread(target=hub.redraw, name="redraw", daemon=True).start()
-            elif kind in ("BrowserProcessExited", "0"):
-                hub.give_up(kind)
-
-        def on_webview_ready(self, sender, args):
-            if args.IsSuccess:
-                sender.CoreWebView2.NavigationStarting += guard
-                sender.CoreWebView2.ProcessFailed += failed
-            else:
-                hub.give_up(str(args.InitializationException))
-            ready(self, sender, args)
-
-        def clear_user_data(self):  # on closing: let the browser write its profile and end
-            try:
-                from System import Convert
-                from System.Diagnostics import Process
-                pid = Convert.ToInt32(self.webview.CoreWebView2.BrowserProcessId)
-                self.webview.Dispose()
-                Process.GetProcessById(pid).WaitForExit(5000)
-            except Exception:
-                pass
-        on_webview_ready._hub_orig = ready
-        ec.EdgeChrome.on_script_notify = on_script_notify
-        ec.EdgeChrome.on_new_window_request = on_new_window_request
-        ec.EdgeChrome.on_webview_ready = on_webview_ready
-        ec.EdgeChrome.clear_user_data = clear_user_data
-
-    def give_up(self, why: str) -> None:
-        """The page's engine is gone and with it the title bar the page draws: say so and close, not a blank window."""
-        self.log(f"WebView2 is gone: {why}")
-        if self.gave_up:
-            return
-        self.gave_up = True
-
-        def tell():
-            if not self.hidden:
-                message_box("Overarch's window stopped working and will close. Your apps are not affected; open "
-                            f"Overarch again.\n\nDetails: {self.data / 'app.log'}")
-            _u.PostMessageW(self.hwnd, 0x0010, 0, 0)
-        threading.Thread(target=tell, name="give-up", daemon=True).start()
+    def say_lost(self) -> None:
+        """The window program ended by itself: say so, not just a window that vanishes."""
+        if not self.hidden:
+            message_box("Overarch's window stopped working and has closed. Your apps are not affected; open "
+                        f"Overarch again.\n\nDetails: {self.data / 'app.log'}")
 
     def redraw(self) -> None:
         time.sleep(1)
-        self.pages += 1
-        self.win.load_html(self.page())
-
-    def _relaunch(self) -> None:
-        """So a pinned hub keeps its own name and icon and starts Overarch.pyw, not bare Python."""
-        from .shellprops import set_window_identity
-        command = subprocess.list2cmdline(launch_command())
-        try:
-            set_window_identity(self.hwnd, self.app_id, command, self.title,
-                                f"{self.icon},0" if self.icon.is_file() else "")
-        except Exception:
-            self.log(traceback.format_exc())
+        self.here.clear()
+        self.shell.post("html", html=self.page())
 
 
 def launch_command() -> list[str]:
     exe = Path(sys.executable).with_name("pythonw.exe")
     return [str(exe if exe.is_file() else sys.executable), str(ROOT / "Overarch.pyw")]
-
-
-def _never_active() -> None:
-    'Hidden checks only:'
-    from webview.platforms import winforms as wf
-    form, keep = wf.BrowserView.BrowserForm, []
-    init = form.__init__
-    proto = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, W.WPARAM, W.LPARAM)
-    _u.CallNextHookEx.argtypes, _u.CallNextHookEx.restype = [W.HANDLE, ctypes.c_int, W.WPARAM, W.LPARAM], ctypes.c_ssize_t
-    _u.SetWindowsHookExW.argtypes, _u.SetWindowsHookExW.restype = [ctypes.c_int, _vp, W.HANDLE, W.DWORD], W.HANDLE
-
-    def hooked(self, *a, **k):
-        cb = proto(lambda code, wp, lp: 1 if code == 5 else _u.CallNextHookEx(None, code, wp, lp))  # HCBT_ACTIVATE
-        keep.append(cb)
-        if not _u.SetWindowsHookExW(5, ctypes.cast(cb, _vp), None, _k.GetCurrentThreadId()):
-            raise OSError("no hook")
-        init(self, *a, **k)
-    form.__init__ = hooked
-    form.on_shown = lambda self, *_: self.shown.set()
 
 
 class Api(suitewin.WinApi):
@@ -397,6 +300,9 @@ class Api(suitewin.WinApi):
 
     def hub_state(self):
         return self._safe(self._win.control.state)
+
+    def hub_link(self, word):
+        return self._safe(self._win.linking.do, word)
 
     def hub_do(self, action, app_id):
         if action == "refresh":

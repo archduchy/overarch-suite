@@ -8,7 +8,7 @@ The version number is in `version.json`.
 
 Windows 10 or 11, Python 3.10 to 3.13 with the packages in `requirements.txt`.
 
-The window is one shared program (Electron) that all the apps use. It is too big for GitHub, so it is not in here. The easiest way to get it is the `overarch-suite` repository, whose `setup.py` fetches it. With this repository alone: put it in a folder next to the `overarch` repository, then unpack `electron-v45.7.0-win32-x64.zip` from Electron's releases page into `overarch/shell/runtime` and copy `overarch/shell/program` to `overarch/shell/runtime/resources/app`.
+The window is one shared program (Electron) that all the apps use. It is too big for GitHub, so it is not in here. The easiest way to get it is the `overarch-suite` repository, whose `setup.py` fetches it. With this repository alone: unpack `electron-v45.7.0-win32-x64.zip` from Electron's releases page into `shell/runtime`, then copy the files of `shell/program` into `shell/runtime/resources/app`.
 
 ## Start
 
@@ -19,7 +19,7 @@ pythonw Overarch.pyw
 
 `apps.json` lists the apps and their folders. It is different on every PC, so it is not in here: copy `apps.example.json` to `apps.json` and put your own folders in for `{SUITE}` and your `pythonw.exe` for `{PYTHONW}`. The setup of `overarch-suite` does that by itself.
 
-`shell/program` is the window program that all apps share.
+`shell/program` is the window program that all apps share. `link` lets your own Claude use the apps on your PC. It is off until you say yes to Overarch's question or turn it on in Settings, and you can unlink it there.
 
 ## Good to know
 
