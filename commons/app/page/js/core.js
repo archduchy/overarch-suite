@@ -10,10 +10,10 @@ export const { el, icon } = S;
 export const proof = !!window.pywebview?.api?.win_words; // red lines under misspelled words: only in the app's own window, from its own list. A browser has none of it
 export const proofed = (n) => { if (proof) n.spellcheck = true; return n; }; // a field for sentences, not for names, addresses and search words
 export const keep = { // this browser's own memory; it may be switched off (private window)
-  get(k, other = null) { try { const v = localStorage.getItem(k); return v === null ? other : JSON.parse(v); } catch { return other; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-  raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  drop(k) { try { localStorage.removeItem(k); } catch { /* private window */ } },
+  get(k, other = null) { try { const v = localStorage.getItem(k); return v === null ? other : JSON.parse(v); } catch (e) { console.error(e); return other; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { console.error(e); return false; } },
+  raw(k) { try { return localStorage.getItem(k); } catch (e) { console.error(e); return null; } },
+  drop(k) { try { localStorage.removeItem(k); } catch (e) { console.error(e); } },
 };
 // x, y: the place on the board in the top left corner of the screen; z: screen pixels for one unit
 export const B = { sync: null, id: '', key: '', cam: { x: -400, y: -300, z: 1 }, size: { w: 1, h: 1 }, sel: new Set(), tool: 'select', editing: '', mouse: null, dragging: false, gone: new Set(), ends: new Map(), follow: '', voting: false,
@@ -120,6 +120,6 @@ export const inView = (b, m = 0) => over({ x: b.x - m, y: b.y - m, w: Math.max(b
 export const sizeKey = (e) => { if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key === '.' || e.key === ',') return 0; return e.key === '>' || (e.key !== '<' && e.code === 'Period') ? 1 : e.key === '<' || e.code === 'Comma' ? -1 : 0; };
 export const round = (v) => Math.round(v * 100) / 100;
 export async function toClipboard(text) { // plain http has no clipboard object
-  try { await navigator.clipboard.writeText(text); return true; } catch { const t = el('textarea', 'offscreen', text); document.body.append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ } t.remove(); return ok; }
+  try { await navigator.clipboard.writeText(text); return true; } catch { const t = el('textarea', 'offscreen', text); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; }
 }
 export async function download(name, blob) { if (window.saveFile) return window.saveFile(name, blob); const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() || 'board'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); return true; } // true: it is saved, or the browser has taken it over

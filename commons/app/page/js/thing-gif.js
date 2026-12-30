@@ -43,14 +43,14 @@ async function* paint(b, f, c, k) {
 const sizeOf = (b) => (isGif(b) ? [b[6] | (b[7] << 8), b[8] | (b[9] << 8)] : [1 + three(b, 24), 1 + three(b, 27)]);
 const count = (b) => { let n = 0; if (!isGif(b)) { for (const [k] of parts(b)) if (k === 'ANMF') n++; return n; } let i = 13 + (b[10] & 128 ? 3 * (2 << (b[10] & 7)) : 0); const skip = () => { while (i < b.length && b[i]) i += b[i] + 1; i++; }; while (i < b.length) { const k = b[i++]; if (k === 0x21) { i++; skip(); } else if (k === 0x2c) { n++; const f = b[i + 8]; i += 9 + (f & 128 ? 3 * (2 << (f & 7)) : 0) + 1; skip(); } else break; } return n; }; // without unpacking
 
-// A file -> {blob, w, h, W, H} of a moving WebP, or null: it does not move, or this browser cannot pack WebP
+// A file -> {blob, w, h, W, H} of a moving WebP, or null: it does not move. An error: it moves, but can't be made into one
 export async function film(file, tell = () => {}) {
-  if (file.size > 60e6) return null; const b = new Uint8Array(await file.arrayBuffer()); if (b.length < 30 || !(isGif(b) || isFilm(b))) return null; const n = Math.min(MOST.frames, count(b)); if (n < 2) return null; const [W, H] = sizeOf(b); let f = Math.min(1, MOST.side / Math.max(W, H), Math.sqrt(MOST.pixels / (W * H * n)));
+  if (file.size > 60e6) return null; const b = new Uint8Array(await file.arrayBuffer()); if (b.length < 30 || !(isGif(b) || isFilm(b))) return null; const all = count(b), n = Math.min(MOST.frames, all); if (n < 2) return null; const [W, H] = sizeOf(b); let f = Math.min(1, MOST.side / Math.max(W, H), Math.sqrt(MOST.pixels / (W * H * n)));
   for (let again = 0; again < 4; again++, f *= 0.7) {
     const c = canvas(Math.round(W * f), Math.round(H * f)), k = c.getContext('2d', { willReadFrequently: true }), out = []; k.imageSmoothingQuality = 'high'; let clear = false, size = 0, i = 0;
-    for await (const ms of paint(b, f, c, k)) { if (i++ >= n) break; const p = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8)); if (p?.type !== 'image/webp') return null; const l = still(new Uint8Array(await p.arrayBuffer())); if (l.some(([x]) => x !== 'VP8 ')) clear = true; const d = new Uint8Array(16); put3(d, 6, c.width - 1); put3(d, 9, c.height - 1); put3(d, 12, ms); d[15] = 2; out.push(part('ANMF', join([d, ...l.map(([x, y]) => part(x, y))]))); size += p.size; tell(i / n); if (size > MOST.bytes) break; if (i % 8 === 0) await rest(); }
-    if (size > MOST.bytes) continue; if (out.length < 2) return null; return { blob: new Blob([riff([head(c.width, c.height, 2 | (clear ? 16 : 0)), part('ANIM', new Uint8Array(6)), ...out])], { type: 'image/webp' }), w: c.width, h: c.height, W, H };
-  } return null;
+    for await (const ms of paint(b, f, c, k)) { if (i++ >= n) break; const p = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8)); if (p?.type !== 'image/webp') throw new Error('This browser cannot pack WebP'); const l = still(new Uint8Array(await p.arrayBuffer())); if (l.some(([x]) => x !== 'VP8 ')) clear = true; const d = new Uint8Array(16); put3(d, 6, c.width - 1); put3(d, 9, c.height - 1); put3(d, 12, ms); d[15] = 2; out.push(part('ANMF', join([d, ...l.map(([x, y]) => part(x, y))]))); size += p.size; tell(i / n); if (size > MOST.bytes) break; if (i % 8 === 0) await rest(); }
+    if (size > MOST.bytes) continue; if (out.length < 2) throw new Error('The moving picture is damaged'); return { blob: new Blob([riff([head(c.width, c.height, 2 | (clear ? 16 : 0)), part('ANIM', new Uint8Array(6)), ...out])], { type: 'image/webp' }), w: c.width, h: c.height, W, H, ...(all > n ? { cut: [n, all] } : {}) };
+  } throw new Error('The moving picture is too big');
 }
 // To show it: {list: pictures, ends: when each one is over, all}. side: as long as it is shown
 export async function reel(blob, side) {

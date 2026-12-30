@@ -278,7 +278,7 @@ stage.addEventListener('auxclick', (e) => e.preventDefault());
 let wheelAt = -1e9, wheelMouse = false;
 stage.addEventListener('wheel', (e) => {
   if (e.target.closest('.scrolls')) return; e.preventDefault(); const t = performance.now(), [sx, sy] = at(e), k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * k, dy = e.deltaY * k;
-  if (t - wheelAt > 350) { const seen = e.deltaMode !== 0 || (!e.deltaX && Math.abs(e.wheelDeltaY || 0) >= 120 && (e.wheelDeltaY || 0) % 120 === 0) || (!e.deltaX && Math.abs(e.deltaY) >= 100) ? 'mouse' : 'touchpad'; if (!e.ctrlKey && seen !== B.device) { B.device = seen; try { localStorage.setItem('device', seen); } catch { /* private window */ } } wheelMouse = nav() === 'mouse'; } wheelAt = t;
+  if (t - wheelAt > 350) { const seen = e.deltaMode !== 0 || (!e.deltaX && Math.abs(e.wheelDeltaY || 0) >= 120 && (e.wheelDeltaY || 0) % 120 === 0) || (!e.deltaX && Math.abs(e.deltaY) >= 100) ? 'mouse' : 'touchpad'; if (!e.ctrlKey && seen !== B.device) { B.device = seen; try { localStorage.setItem('device', seen); } catch (e) { console.error(e); } } wheelMouse = nav() === 'mouse'; } wheelAt = t;
   if (e.ctrlKey || e.metaKey) zoomAt(sx, sy, Math.exp(-Math.max(-120, Math.min(120, dy)) * (Math.abs(dy) >= 50 ? 0.0022 : 0.01)), Math.abs(dy) >= 50); else if (wheelMouse && !e.shiftKey) zoomAt(sx, sy, Math.exp(-Math.max(-240, Math.min(240, dy)) * 0.0018)); else if (e.shiftKey && !dx) pan(-dy, 0); else pan(-dx, -dy);
 }, { passive: false });
 export function setSpace(v) { if (space !== v) { space = v; cursor(); } }

@@ -44,7 +44,7 @@ class Kept:
                 try:
                     me = w.ask_host("me")
                 except Exception as e:  # asked again at the next start
-                    w.log(f"the host did not say the owner's name: {type(e).__name__}")
+                    w.log(f"the host did not say the owner's name: {e!r}")
                     me = None
                 now["v"] = {**first_values(me or {}), "look": w.theme, "calm": "1" if w.reduce_motion else "0", **now["v"]}
                 if me is not None and w._write(FILE, {"n": 1, "v": now["v"]}):
@@ -65,6 +65,7 @@ class Kept:
                 return {"ok": False}
             v = {k: x for k, x in {**now["v"], **new}.items() if x is not None}
             if len(v) > NAMES:
+                self.win.log(f"the page's choices were not saved: {len(v)} names, {NAMES} at most")
                 return {"ok": False}
             if v != now["v"] or not now["n"]:
                 if not self.win._write(FILE, {"n": now["n"] + 1, "v": v}):

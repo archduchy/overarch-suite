@@ -100,6 +100,6 @@ test('empty connections don\'t pile up', async () => {
 });
 
 test('many joins make no endless member list; a guest\'s own seat isn\'t thrown away', async () => {
-  const { h, b, r, room, end } = await two(); await r.tx([['+', note()]]); assert.equal(room.joins.rate, 1); room.joins.rate = 1e-9; /* so a slow PC doesn't earn new places meanwhile */ let busy = 0; for (let i = 0; i < 90; i++) { const x = new Raw(h); const m = await x.in(b, 'view'); if (m.t === 'bye') busy++; x.ws.terminate(); } assert.ok(busy >= 20, String(busy)); assert.ok(Object.keys(room.door.members).length < 100);
+  const { h, b, r, room, end } = await two(); await r.tx([['+', note()]]); assert.equal(room.joins.rate, 1); room.joins.rate = 1e-9; /* no new places while the loop runs */ let busy = 0; for (let i = 0; i < 90; i++) { const x = new Raw(h); const m = await x.in(b, 'view'); if (m.t === 'bye') busy++; x.ws.terminate(); } assert.ok(busy >= 20, String(busy)); assert.ok(Object.keys(room.door.members).length < 100);
   room.joins.rate = 1; room.joins.left = 1e9; room.joins.burst = 1e9; for (let i = 0; i < 1200; i++) { const m = room.admit({ token: b.links.view, name: 'x' }); assert.ok(m.id); } assert.ok(Object.keys(room.door.members).length <= 400); assert.ok(room.door.members[r.me.me.id]); await end();
 });

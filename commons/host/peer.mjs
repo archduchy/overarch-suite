@@ -1,9 +1,10 @@
 // One connection of one person: reads its messages at a pace the host can stand, and lets go of whoever misbehaves.
-import { PROTOCOL, allMay, cleanName, cleanText, newId } from '../app/page/shared/schema.js';
+import { PROTOCOL, allMay, cleanName, cleanText, isId, newId } from '../app/page/shared/schema.js';
 import { Bucket, HOST } from './limits.mjs';
-import { HOST_ID, Refused, secret } from './room.mjs';
+import { HOST_ID, Refused, seat, secret } from './room.mjs';
+import { tell } from './disk.mjs';
 
-const CODES = { link: 4001, removed: 4002, busy: 4003, board: 4004, version: 4005, pass: 4006, wrongpass: 4006 };
+const CODES = { link: 4001, removed: 4002, busy: 4003, board: 4004, version: 4005, pass: 4006, wrongpass: 4006, unread: 4007 };
 
 export class Peer {
   constructor(ws, desk) {
@@ -16,7 +17,7 @@ export class Peer {
       this.queue.push(data); if (!this.held) this.work();
     });
     ws.on('pong', () => { this.alive = true; });
-    ws.on('close', () => this.over()); ws.on('error', () => {});
+    ws.on('close', () => this.over()); ws.on('error', () => {}); // 'close' follows
   }
   // Works off what came in. When the person's or everybody's share is used up, reading stops for a moment: the browser at the other end then waits too.
   work() { // whatever goes wrong with one person's messages ends that person's connection, never the host
@@ -45,6 +46,7 @@ export class Peer {
     try {
       if (m.v !== PROTOCOL) return this.leave(CODES.version, 'version');
       const host = m.key !== undefined; if (host && !this.desk.isHost(m.key)) return this.leave(CODES.link, 'link');
+      if (!host) { const door = isId(m.board) && await this.desk.boards.door(m.board), s = door && seat(door, m); if (s && !s.link && !s.known) return this.leave(CODES.link, 'link'); } // whoever has no business here opens no board
       room = await this.desk.open(m.board); if (!room) return this.leave(CODES.board, 'board');
       if (this.gone) return;
       if (!host && [...room.peers].filter((p) => p.member !== HOST_ID).length >= HOST.peersPerBoard) return this.leave(CODES.busy, 'busy');
@@ -54,10 +56,10 @@ export class Peer {
       clearTimeout(this.late); this.room = room; this.member = who.id; this.role = who.role; this.session = secret(); this.at = { m: who.id };
       this.since = [...room.peers].some((p) => p.member === who.id) ? 0 : was; // the last visit ended then; with another page still open it hasn't
       room.peers.add(this); this.desk.sessions.set(this.session, this);
-      if (who.secret) { await room.saveDoor().catch(() => {}); if (this.gone) return; }
+      if (who.secret) { await room.saveDoor().catch((e) => { tell(e); room.saveDoorSoon(); }); if (this.gone) return; }
       this.send({ t: 'welcome', you: this.id, me: { ...who, co: room.man(who.id)?.co ? 1 : 0 }, session: this.session, epoch: room.epoch, rev: room.rev, may: allMay(room.door.may), board: { id: room.id, name: room.door.name }, members: room.members(), seqs: Object.fromEntries(room.seqs.get(who.id) || []), trouble: room.trouble, limits: { objects: room.limits.objects, weight: room.limits.weight } });
     } catch (e) {
-      if (e instanceof Refused) this.leave(CODES[e.message] || 4001, e.message); else { this.desk.log(`hello: ${e.stack}`); this.leave(1011, 'error'); }
+      if (e instanceof Refused) this.leave(CODES[e.message] || 4001, e.message); else { tell(e); if (e.unread) this.leave(CODES.unread, 'unread'); else this.leave(1011, 'error'); }
     } finally { if (room && !this.room) this.desk.left(room); if (!this.gone) this.work(); } // turned away: the board may close again
   }
   read(m) {
@@ -99,7 +101,7 @@ export class Peer {
   }
   leave(code, why) {
     if (this.gone) return;
-    try { if (this.ws.readyState === 1 && this.ws.bufferedAmount < 1_000_000) { this.ws.send(JSON.stringify({ t: 'bye', why })); } this.ws.close(code, why); } catch {}
+    try { if (this.ws.readyState === 1 && this.ws.bufferedAmount < 1_000_000) { this.ws.send(JSON.stringify({ t: 'bye', why })); } this.ws.close(code, why); } catch (e) { this.desk.log(`leaving: ${e.stack}`); }
     const w = this.ws; setTimeout(() => { if (w.readyState !== 3) w.terminate(); }, 3000).unref();
     if (this.ws.isPaused) this.ws.resume(); // or the answer to "close" is never read
     this.over();

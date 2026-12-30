@@ -9,7 +9,7 @@ import { closePop, pop } from './ui.js';
 const pill = el('button', 'pill clockpill'), text = el('span'); pill.type = 'button'; pill.hidden = true; pill.append(icon('timer'), text); $('#mid').append(pill); let tick = 0, rang = 0;
 const T = () => B.sync?.side?.timer, leftOf = (t) => (t.end ? t.end - nowThere() : t.left);
 // Browsers let a page make sound only after a press in it: every press wakes the sound up
-export const soundOn = () => B.set.sound !== false; let audio = null; const wake = () => { if ((!soundOn() && !music.piece) || navigator.userActivation?.hasBeenActive === false) return; try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume().catch(() => {}); } catch { /* no sound here */ } };
+export const soundOn = () => B.set.sound !== false; let audio = null; const wake = () => { if ((!soundOn() && !music.piece) || navigator.userActivation?.hasBeenActive === false) return; try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume().catch(console.error); } catch (e) { console.error(e); } };
 addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true);
 export const sound = () => { wake(); return audio; };
 export const chimes = { count: 0, get state() { return audio?.state || 'none'; } }; // for tests

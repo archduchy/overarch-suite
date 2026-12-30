@@ -9,7 +9,7 @@ import { ANON, EVERYONE, LIMITS, TYPES, runWeight, allMay, apply, cleanMay, clea
 import { Bucket, HOST, RATES, buckets } from './limits.mjs';
 import { KEEP, Store } from './store.mjs';
 import { pack, unpack } from './pack.mjs';
-import { freeBytes, readJson, swap, writeWhole } from './disk.mjs';
+import { aside, freeBytes, miss, readJson, swap, tell, unread, writeWhole } from './disk.mjs';
 
 const gzip = promisify(zlib.gzip);
 export const HOST_ID = 'the-host';
@@ -32,6 +32,13 @@ const no = (why) => { throw new Refused(why); };
 
 const tally = (V) => { const all = {}; for (const o of Object.values(V.v)) for (const [id, n] of Object.entries(o)) all[id] = (all[id] || 0) + n; return all; };
 
+// What somebody shows at the door, held against door.json: {link: the role their link gives, known: the member they already are}
+export function seat(door, { token, member, secret: own }) {
+  const link = typeof token === 'string' && token.length > 20 && token.length < 100 ? ['edit', 'comment', 'view'].find((r) => door.links[r] && !door.shut?.includes(r) && same(door.links[r], token)) : null, M = door.members || {};
+  const known = isId(member) && member !== HOST_ID && Object.hasOwn(M, member) && typeof own === 'string' && own.length < 100 && same(M[member].h, hash(own)) ? M[member] : null;
+  return { link, known };
+}
+
 export class Room {
   constructor(id, dir, opts = {}) {
     this.id = id; this.dir = dir; this.opts = opts; this.limits = { ...LIMITS, ...opts.limits };
@@ -40,27 +47,28 @@ export class Room {
     this.hush = new Map(); this.hushed = 0; this.hands = new Map(); this.bin = []; this.binWeight = 0; this.acts = new Map(); this.passes = new Bucket(0.2, 10);
     this.ring = []; this.ringBytes = 0; this.out = []; this.peers = new Set(); this.moved = new Set(); this.crowd = buckets(RATES.guests); this.each = new Map();
     this.incoming = new Map(); this.trouble = ''; this.changed = false; this.safeRev = 0; this.pics = new Map(); this.picBytes = 0; this.joins = new Bucket(HOST.joinsPerMinute / 60, HOST.joinsPerMinute);
+    this.binShut = false; this.binHurt = false; this.early = new Map(); this.uncovered = new Map(); this.doorBad = false; this.binBad = false; this.closed = false; // see readBin; Bad: the last try to save it failed
     this.store = new Store(dir, { onSafe: (r) => { this.safeRev = r; this.tell({ t: 'safe', r }); }, onTrouble: (why) => { this.trouble = why; this.tell({ t: 'trouble', why }); opts.log?.(`board ${id}: ${why ? 'saving failed (' + why + '), trying again' : 'saving works again'}`); }, ...opts.store });
   }
 
   async load() {
     this.store.named = (at) => !!this.door?.named?.[at];
     this.door = (await readJson(path.join(this.dir, 'door.json'))) || (await readJson(path.join(this.dir, 'door.prev.json')));
-    if (!this.door) throw new Error('This board has no door.json');
+    if (!this.door) throw unread(path.join(this.dir, 'door.json'), { message: 'missing or damaged' });
     this.door.members ||= {}; this.mays = null;
     const { state, lines } = await this.store.load();
     if (state) this.take(state);
-    const old = await fs.readFile(path.join(this.dir, 'bin.json'), 'utf8').then(unpack, () => null); if (old) { this.bin = old.bin || []; this.binWeight = this.bin.reduce((n, b) => n + b.w, 0); this.acts = new Map(old.acts || []); }
+    const old = await this.readBin(); if (old) { this.bin = old.bin || []; this.binWeight = this.bin.reduce((n, b) => n + b.w, 0); this.acts = new Map(old.acts || []); } else this.binShut = true;
     const binRev = old?.r ?? this.rev; // it knows everything up to here
     for (const e of lines) {
       if (e.hush) { this.sr = e.sr; this.keepHush(e.hush[0], e.hush[1]); continue; }
       if (e.side) { this.side = { ...this.side, ...e.side }; this.sr = e.sr; if ('priv' in e.side && !e.side.priv) { this.uncoverBin(); this.dropHush(); } continue; }
-      if (e.r > binRev) this.remember(e.v ? ANON : e.m, Date.now(), e.ops); else for (const s of e.ops) apply(this.objs, s);
+      if (e.r > binRev) { const last = this.bin.at(-1); this.remember(e.v ? ANON : e.m, Date.now(), e.ops); if (this.binShut) { if (this.bin.at(-1) !== last) this.early.set(this.bin.at(-1), e.r); for (const s of e.ops) { const a = this.acts.get(s[0] === '+' ? s[1].id : s[1]); if (a) this.early.set(a, e.r); } } } else for (const s of e.ops) apply(this.objs, s);
       this.rev = e.r; this.setSeq(e.m, e.c, e.n);
     }
     for (const o of [...this.objs.values()]) if ((o.t === 'rea' && !this.objs.has(o.o)) || (o.t === 'cell' && !this.objs.has(o.o))) this.objs.delete(o.id); // what they belonged to is gone, and nobody's undo can bring it back now
     this.straighten(); this.trash.clear(); this.weigh(); this.safeRev = this.rev; this.changed = lines.length > 0; this.wakeSoon();
-    for (const f of await fs.readdir(path.join(this.dir, 'pics'))) { const m = /^([0-9a-f]{64})\.(png|jpg|webp)$/.exec(f); if (m) { const size = (await fs.stat(path.join(this.dir, 'pics', f))).size; this.pics.set(m[1], { ext: m[2], size }); this.picBytes += size; } else if (/^new-.*\.tmp$/.test(f)) await fs.rm(path.join(this.dir, 'pics', f), { force: true }).catch(() => {}); } // half a picture from before a crash
+    for (const f of await fs.readdir(path.join(this.dir, 'pics'))) { const m = /^([0-9a-f]{64})\.(png|jpg|webp)$/.exec(f); if (m) { const size = (await fs.stat(path.join(this.dir, 'pics', f))).size; this.pics.set(m[1], { ext: m[2], size }); this.picBytes += size; } else if (/^new-.*\.tmp$/.test(f)) await fs.rm(path.join(this.dir, 'pics', f), { force: true }).catch(tell); } // half a picture from before a crash
     for (const n of this.store.notes) this.opts.log?.(`board ${this.id}: ${n}`);
     await this.lookAtDisk();
     this.beat = setInterval(() => this.tick(), 25); this.slow = setInterval(() => this.now(), 15_000);
@@ -74,25 +82,45 @@ export class Room {
   weigh() { this.weight = 0; for (const o of this.objs.values()) this.weight += weight(o); }
   async lookAtDisk() { this.lowDisk = (await freeBytes(this.dir)) < (this.opts.freeDisk ?? HOST.freeDisk); }
   async now() { // every 15 seconds
-    await this.lookAtDisk().catch(() => {}); this.trim();
+    await this.lookAtDisk(); this.trim(); if (this.binShut) await this.binBack(); if (this.closing) return;
     if (this.store.logBytes > 2_000_000 || (this.changed && Date.now() - (this.copied || 0) > 5 * 60_000)) await this.copy();
+    else if (this.binBad && this.binNew && !this.trouble) await this.saveBin().catch(tell); // it failed: tried again until it works, not only with the next whole copy
   }
-  async copy(version = false) { this.copied = Date.now(); this.changed = false; const ok = await this.store.compact(() => this.state(), { version }); if (!ok) this.changed = true; else if (this.binNew) await this.saveBin().catch(() => {}); return ok; }
+  // bin.json as it is on the disk, {} without one. null: it is there and can't be read, or it is damaged and no copy of it could be kept: then it may not be written over
+  async readBin() {
+    const f = path.join(this.dir, 'bin.json'); let data; try { data = await fs.readFile(f); } catch (e) { if (e.code === 'ENOENT') return {}; tell(unread(f, e)); return null; }
+    const old = await unpack(data.toString('utf8')); if (old && typeof old === 'object') return old;
+    const kept = await aside(this.dir, 'bin.json', data); tell(`board ${this.id}: bin.json is damaged: what was taken away and who changed what is not in the bin any more; ${kept ? 'a copy is kept' : 'no copy could be made, so it stays as it is'}`); this.binHurt = true; return kept ? {} : null;
+  }
+  // The bin couldn't be read while opening. As soon as it can be, it comes before what was taken away since. -> whether it was read
+  async binBack() {
+    const old = await this.readBin(); if (!old) return false; if (!this.binShut) return true;
+    const had = (x) => (this.early.get(x) ?? Infinity) <= (old.r ?? -1), acts = new Map(old.acts || []); // from the log, and in the old bin already
+    for (const [id, a] of this.acts) if (!had(a)) { acts.delete(id); acts.set(id, a); }
+    this.bin = [...(old.bin || []).map((b) => this.uncoverIn(b, this.uncovered)), ...this.bin.filter((b) => !had(b))]; this.binWeight = this.bin.reduce((n, b) => n + b.w, 0); this.acts = acts;
+    this.binShut = false; this.early.clear(); this.uncovered.clear(); this.binNew = true; this.trim(); return true;
+  }
+  async copy(version = false) { this.copied = Date.now(); this.changed = false; const ok = await this.store.compact(() => this.state(), { version }); if (!ok) this.changed = true; else if (this.binNew) await this.saveBin().catch(tell); return ok; }
   async saveBin() { // one after the other, each with everything there is by then
-    return this.binWrite = (this.binWrite || Promise.resolve()).catch(() => {}).then(async () => { this.binNew = false; try { await writeWhole(path.join(this.dir, 'bin.json'), await pack({ r: this.rev, bin: [...this.bin], acts: [...this.acts] })); } catch (e) { this.binNew = true; throw e; } });
+    return this.binWrite = (this.binWrite || Promise.resolve()).catch(() => {}).then(async () => {
+      try { if (this.binShut && !(await this.binBack())) throw new Error(`board ${this.id}: the bin is not saved, bin.json can't be read`); this.binNew = false; await writeWhole(path.join(this.dir, 'bin.json'), await pack({ r: this.rev, bin: [...this.bin], acts: [...this.acts] })); this.binBad = false; } catch (e) { this.binNew = true; this.binBad = true; throw e; }
+    });
   }
   async close() {
     clearInterval(this.beat); clearInterval(this.slow); clearTimeout(this.wake); clearTimeout(this.doorTimer); this.closing = true;
     this.tick(); for (const p of [...this.peers]) p.leave(1012, 'closing');
     for (const q of this.incoming.keys()) q.destroy(); await Promise.all(this.incoming.values()); // pictures on their way hold files open in here
-    if (this.doorTimer) await this.saveDoor(); await this.doorWrite?.catch(() => {});
+    await (this.doorTimer ? this.saveDoor() : this.doorWrite)?.catch(tell);
     const end = this.rev !== this.store.versionRev; if (this.changed || end) await this.copy(end ? 'end' : false); // everybody left: this state is kept
-    if (this.binNew) await this.saveBin().catch(() => {}); await this.binWrite?.catch(() => {});
-    await this.store.close(this.changed ? () => this.state() : null);
+    await (this.binNew ? this.saveBin() : this.binWrite)?.catch((e) => { tell(e); this.lost = true; });
+    await this.store.close(this.changed ? () => this.state() : null); if (this.store.waiting.length) this.lost = true; // lost: not everything of this board reached the disk
+    this.closed = true; await (this.doorTimer || this.doorBad ? this.saveDoor() : this.doorWrite)?.catch((e) => { tell(e); this.lost = true; }); // from here on nothing of this room writes any more: the next one may be open already
   }
+  get behind() { return this.trouble || (this.doorBad || this.binBad ? 'disk' : ''); } // something isn't on the disk that should be
 
   // ---- who may come in
-  saveDoorSoon() { if (!this.doorTimer) this.doorTimer = setTimeout(() => this.saveDoor().catch(() => {}), 400); }
+  saveDoorSoon() { this.doorIn(400); }
+  doorIn(ms) { if (!this.doorTimer && !this.closed) this.doorTimer = setTimeout(() => this.saveDoor().catch((e) => { tell(e); if (!this.closing) this.doorIn(5000); }), ms); }
   man(id) { return isId(id) && Object.hasOwn(this.door.members, id) ? this.door.members[id] : null; }
   may(k) { return (this.mays ||= allMay(this.door.may))[k]; }
   boss(p) { return p.role === 'host' || (p.role === 'edit' && !!this.man(p.member)?.co); } // the host and the co-hosts
@@ -116,18 +144,17 @@ export class Room {
   }
   sayRole(id) { const m = this.door.members[id]; for (const p of this.peers) if (p.member === id) { p.role = m.role; p.send({ t: 'role', role: m.role, co: m.co ? 1 : 0 }); } this.who(); }
   noCoHosts() { for (const [id, m] of Object.entries(this.door.members)) if (m.co) { delete m.co; this.sayRole(id); } }
-  saveDoorNow() { this.saveDoor().catch(() => this.saveDoorSoon()); } // who may come in, and as what: not a moment later
+  saveDoorNow() { this.saveDoor().catch((e) => { tell(e); this.saveDoorSoon(); }); } // who may come in, and as what: not a moment later
   async saveDoor() {
     clearTimeout(this.doorTimer); this.doorTimer = null;
-    this.doorWrite = (this.doorWrite || Promise.resolve()).catch(() => {}).then(async () => { const s = JSON.stringify(this.door, null, 1); await writeWhole(path.join(this.dir, 'door.json'), s); await writeWhole(path.join(this.dir, 'door.prev.json'), s); });
+    this.doorWrite = (this.doorWrite || Promise.resolve()).catch(() => {}).then(async () => { const s = JSON.stringify(this.door, null, 1); try { await writeWhole(path.join(this.dir, 'door.json'), s); await writeWhole(path.join(this.dir, 'door.prev.json'), s); this.doorBad = false; } catch (e) { this.doorBad = true; throw e; } });
     return this.doorWrite;
   }
   // -> {id, role, secret (only when new)}; throws Refused
   admit({ host, token, member, secret: own, name, color, pass }) {
     const M = this.door.members; name = cleanName(name); color = Number.isInteger(color) && color >= 0 && color < 12 ? color : 0;
     if (host) { const m = M[HOST_ID] ||= { role: 'host', name: 'Host', color: 0 }; if (name) m.name = name; if (Number.isInteger(color)) m.color = color; const was = m.seen || 0; m.seen = Date.now(); this.saveDoorSoon(); return { id: HOST_ID, role: 'host', was }; }
-    const link = typeof token === 'string' && token.length > 20 && token.length < 100 ? ['edit', 'comment', 'view'].find((r) => this.door.links[r] && !this.door.shut?.includes(r) && same(this.door.links[r], token)) : null;
-    const known = isId(member) && member !== HOST_ID && Object.hasOwn(M, member) && typeof own === 'string' && own.length < 100 && same(M[member].h, hash(own)) ? M[member] : null;
+    const { link, known } = seat(this.door, { token, member, secret: own });
     if (known && known.ban) no('removed');
     const P = this.door.pass; let opened = 0;
     if (P && (known || link) && !(known && known.pw === P.id && Date.now() - known.pwAt < PASS_MS)) {
@@ -513,10 +540,12 @@ export class Room {
   }
   uncoverBin(member = null) { // taken away meanwhile: their text waits for the notes to come back
     const back = new Map(); for (const [id, h] of this.hush) if (!(member && h.m !== member) && !this.objs.has(id)) { back.set(id, { tx: h.tx, rt: h.rt || [] }); const t = this.trash.get(id); if (t) Object.assign(t, back.get(id)); }
-    if (back.size) for (const b of this.bin) if (b.objs.some((o) => o.pv && back.has(o.id))) { this.binNew = true; b.objs = b.objs.map((o) => { if (!o.pv || !back.has(o.id)) return o; const { pv, ...rest } = o; return { ...rest, ...back.get(o.id) }; }); }
+    if (this.binShut) for (const [id, t] of back) this.uncovered.set(id, t); // the old bin may hold them too
+    for (const b of this.bin) this.uncoverIn(b, back);
   }
+  uncoverIn(b, back) { if (back.size && b.objs.some((o) => o.pv && back.has(o.id))) { this.binNew = true; b.objs = b.objs.map((o) => { if (!o.pv || !back.has(o.id)) return o; const { pv, ...rest } = o; return { ...rest, ...back.get(o.id) }; }); } return b; }
   get veil() { return !!this.side.priv?.anon; }
-  reveal() { const veil = this.veil; this.uncover(); this.dropHush(); this.setSide({ priv: null }); if (veil) { for (const p of this.peers) this.moved.add(p); this.copy().then(() => this.copy()).catch(() => {}); } } // twice: then no file but the log of these minutes, which goes with it, knows who wrote what
+  reveal() { const veil = this.veil; this.uncover(); this.dropHush(); this.setSide({ priv: null }); if (veil) { for (const p of this.peers) this.moved.add(p); this.copy().then(() => this.copy()).catch(tell); } } // twice: then no file but the log of these minutes, which goes with it, knows who wrote what
 
   // ---- showing the frames one after the other; everybody can follow the one who shows them
   show(peer, m) {
@@ -552,10 +581,11 @@ export class Room {
     try { await (file ? swap(file, to) : writeWhole(to, data)); } catch (e) { this.pics.delete(src); this.picBytes -= size; throw e; }
     return src;
   }
-  async dropUnused() { // pictures that neither the board nor a kept version shows
+  async dropUnused() { // pictures that neither the board nor a kept version shows. None goes while the bin or an older state couldn't be read: it may need them
+    if (this.binShut || this.binHurt) return; this.store.missed = null;
     const used = new Set(), see = (l) => { for (const o of l) if (o.t === 'img') used.add(o.src); };
-    see(this.objs.values()); for (const b of this.bin) see(b.objs); for (const v of await this.store.versions()) for (const src of await this.store.picsOf(v)) used.add(src); see(this.objs.values());
-    for (const [src, p] of this.pics) if (!used.has(src)) { const f = path.join(this.dir, 'pics', `${src}.${p.ext}`); const st = await fs.stat(f).catch(() => null); if (st && Date.now() - st.mtimeMs < (this.opts.picGrace ?? 24 * 3600_000)) continue; await fs.rm(f, { force: true }).catch(() => {}); this.pics.delete(src); this.picBytes -= p.size; }
+    see(this.objs.values()); for (const b of this.bin) see(b.objs); for (const v of await this.store.versions()) for (const src of await this.store.picsOf(v)) used.add(src); see(this.objs.values()); if (this.store.missed) return;
+    for (const [src, p] of this.pics) if (!used.has(src)) { const f = path.join(this.dir, 'pics', `${src}.${p.ext}`); const st = await fs.stat(f).catch(miss()); if (st && Date.now() - st.mtimeMs < (this.opts.picGrace ?? 24 * 3600_000)) continue; try { await fs.rm(f, { force: true }); } catch (e) { tell(e); continue; } this.pics.delete(src); this.picBytes -= p.size; }
   }
   bucket(member, kind) { let b = this.each.get(member); if (!b) this.each.set(member, b = { ...buckets(member === HOST_ID ? RATES.host : RATES.guest), whole: new Bucket(...RATES.whole), from: new Bucket(...RATES.from), upload: new Bucket(...RATES.upload), people: new Bucket(...RATES.people), all: new Bucket(...RATES.all) }); return kind ? b[kind] : b; }
 }

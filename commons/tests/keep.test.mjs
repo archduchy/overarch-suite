@@ -12,7 +12,7 @@ import { pack, seal, sealed, unpack, unseal } from '../host/pack.mjs';
 const DAY = 86400_000;
 test('old files: everything the host of 2026-12-26 wrote opens without loss', async () => {
   const data = folder(); fs.cpSync(path.join(root, 'tests', 'old-data'), data, { recursive: true }); const F = JSON.parse(fs.readFileSync(path.join(data, 'facts.json'), 'utf8')); fs.rmSync(path.join(data, 'facts.json'));
-  const binned = fs.readdirSync(path.join(data, 'bin'))[0]; fs.renameSync(path.join(data, 'bin', binned), path.join(data, 'bin', `${F.bin.id}~${Date.now() - 80 * DAY}`)); // 30 days were too many before, 90 are not
+  const binned = fs.readdirSync(path.join(data, 'bin'))[0]; fs.renameSync(path.join(data, 'bin', binned), path.join(data, 'bin', `${F.bin.id}~${Date.now() - 80 * DAY}`)); // the bin keeps 90 days
   const h = await new Host({ data }).start(), b = { id: F.full.id, links: F.full.links };
   const st = await h.api('state'), of = (id) => st.boards.find((x) => x.id === id); assert.equal(st.boards.length, 3); assert.equal(of(F.full.id).star, 1); assert.ok(of(F.full.id).thumb); assert.equal(of(F.pass.id).pass, 1); assert.equal(st.bin.length, 1); assert.equal(st.bin[0].name, 'Old in the bin');
   const H = person(h, b, 'host'), A = person(h, b, 'edit', { who: F.full.ann }), B = person(h, b, 'edit', { who: F.full.bob }), G = new Raw(h); await live(H, A, B); assert.equal(fingerprint(H.view), F.full.print); assert.equal(H.view.size, F.full.things); assert.equal(A.me.id, F.full.ann.member); assert.equal(B.me.role, 'comment'); assert.equal((await G.in(b, 'edit', F.full.gone)).why, 'removed'); assert.ok(H.members.get(F.full.gone.member).ban);

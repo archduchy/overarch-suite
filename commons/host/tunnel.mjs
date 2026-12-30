@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tell } from './disk.mjs';
 
 export function findProgram(root) {
   if (process.env.COMMONS_CLOUDFLARED) return process.env.COMMONS_CLOUDFLARED;
@@ -23,7 +24,7 @@ export class Tunnel {
     let seen = '';
     const read = (d) => { if (this.url) return; seen = (seen + d).slice(-20_000); const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(seen.replace(/https:\/\/api\.trycloudflare\.com/g, '')); if (m) this.set('on', m[0]); };
     c.stdout.on('data', read); c.stderr.on('data', read);
-    c.on('error', () => { this.child = null; this.set('off', '', 'failed'); });
+    c.on('error', (e) => { tell(e); this.child = null; this.set('off', '', 'failed'); });
     c.on('exit', () => { if (this.child !== c) return; this.child = null; this.set('off', '', this.stopping ? '' : 'ended'); this.stopping = false; });
     clearTimeout(this.wait); this.wait = setTimeout(() => { if (this.state === 'starting') { this.stop(); this.set('off', '', 'failed'); } }, 45_000); this.wait.unref();
   }

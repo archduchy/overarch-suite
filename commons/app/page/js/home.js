@@ -8,19 +8,22 @@ const S = window.Suite, { el, icon, btn } = S, $ = (s, n = document) => n.queryS
 let key = '';
 function takeKey() {
   const m = /^#host=([\w-]{16,200})$/.exec(location.hash);
-  if (m) { key = m[1]; try { localStorage.setItem('hostkey', key); } catch { /* private window: it works until this page closes */ } history.replaceState(null, '', '/'); return true; }
-  try { key ||= localStorage.getItem('hostkey') || ''; } catch { /* the same */ }
+  if (m) { key = m[1]; try { localStorage.setItem('hostkey', key); } catch (e) { console.error(e); } history.replaceState(null, '', '/'); return true; }
+  try { key ||= localStorage.getItem('hostkey') || ''; } catch (e) { console.error(e); }
   return false;
 }
 takeKey();
-addEventListener('hashchange', () => { if (takeKey()) load(); });
+let oldOf = ''; // the board whose older versions the board page sent us here for: /#old=<id>
+function takeOld() { const m = /^#old=([\w-]{6,24})$/.exec(location.hash); if (m) { oldOf = m[1]; history.replaceState(null, '', '/'); } return !!m; }
+takeOld();
+addEventListener('hashchange', () => { if (takeKey() || takeOld()) load(); });
 
 // ---- asking the host
 const SAY = {
   bad: 'This file is not a saved board.', big: 'This file is too big.', disk: 'The disk is full or does not take the file.', full: 'There is no more room.',
   busy: 'Too many boards are open at once. Close one and try again.', wait: 'Too many tries. Wait a minute.', key: 'This page may no longer do that. Open the app again.',
   address: 'This is not a web address. Example: https://boards.example.org', version: 'This older version cannot be read any more.', board: 'This board is gone.',
-  net: 'The host does not answer.', name: 'Give it a name first.', folder: 'This folder is gone.', template: 'This template is gone.', empty: 'There is nothing on this board yet.', picture: 'This picture cannot be used.', error: 'Something went wrong. The host\'s log says what.',
+  unread: 'The file of this board cannot be read right now. Older versions are in its menu.', net: 'The host does not answer.', name: 'Give it a name first.', folder: 'This folder is gone.', template: 'This template is gone.', empty: 'There is nothing on this board yet.', picture: 'This picture cannot be used.', error: 'Something went wrong. The host\'s log says what.',
 };
 const say = (e) => SAY[e.why] || SAY.error;
 class Trouble extends Error { constructor(why) { super(why); this.why = why; } }
@@ -55,14 +58,14 @@ const people = (n) => (n === 1 ? '1 person on it now' : `${n} people on it now`)
 
 // ---- what is shown
 let state = null, view = 'boards', lost = 0, timer = 0, turn = 0;
-try { view = sessionStorage.getItem('view') || 'boards'; } catch { /* private window */ }
+try { view = sessionStorage.getItem('view') || 'boards'; } catch (e) { console.error(e); }
 const INSIDE = ['boards', 'templates', 'sharing', 'bin'], sections = ['wait', 'nokey', ...INSIDE], tabs = $('.tabs');
 function show(name) {
   for (const s of sections) $('#v-' + s).hidden = s !== name;
   const inside = INSIDE.includes(name); if (name === 'templates') own.load(); tabs.hidden = !inside; $('#settings').hidden = !inside;
   if (inside) S.pick(tabs, $(`[data-v=${name}]`, tabs));
 }
-function go(name) { view = name; try { sessionStorage.setItem('view', name); } catch { /* private window */ } S.page(() => { show(name); draw(); }, $('.scroller')); }
+function go(name) { view = name; try { sessionStorage.setItem('view', name); } catch (e) { console.error(e); } S.page(() => { show(name); draw(); }, $('.scroller')); }
 tabs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.v !== view) go(b.dataset.v); });
 new ResizeObserver(() => S.fit(tabs)).observe(tabs);
 function locked(title, text) { state = null; clearTimeout(timer); $('#notes').replaceChildren(); $('#nk-title').textContent = title; $('#nk-text').textContent = text; show('nokey'); }
@@ -74,7 +77,7 @@ async function load() {
     const s = await ask('state'); if (mine !== turn) return; // a newer answer is on its way
     const first = !state; state = s; lost = 0;
     if (first) show(INSIDE.includes(view) ? view : 'boards');
-    draw();
+    draw(); if (oldOf) { const b = s.boards.find((x) => x.id === oldOf); oldOf = ''; if (b) versions(b, null); }
   } catch (e) {
     if (mine !== turn) return;
     if (e.why === 'key') return locked('This page is locked', 'The key kept in this browser does not fit any more. Open the app again, or use the address that the start window shows.');
@@ -95,8 +98,8 @@ function draw() {
 
 // ---- boards
 const like = { sort: 'opened', grid: true }; // how this browser likes the list
-try { const v = JSON.parse(localStorage.getItem('home')); if (v && ['opened', 'changed', 'made', 'name'].includes(v.sort)) like.sort = v.sort; if (v && typeof v.grid === 'boolean') like.grid = v.grid; } catch { /* the first time, or a private window */ }
-const keepLike = () => { try { localStorage.setItem('home', JSON.stringify(like)); } catch { /* private window */ } };
+try { const v = JSON.parse(localStorage.getItem('home')); if (v && ['opened', 'changed', 'made', 'name'].includes(v.sort)) like.sort = v.sort; if (v && typeof v.grid === 'boolean') like.grid = v.grid; } catch (e) { console.error(e); }
+const keepLike = () => { try { localStorage.setItem('home', JSON.stringify(like)); } catch (e) { console.error(e); } };
 const SORT = { opened: 'Last opened', changed: 'Last changed', made: 'Made', name: 'Name' }, abc = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const ORDER = { opened: (a, b) => (b.opened || b.created || 0) - (a.opened || a.created || 0), changed: (a, b) => b.changed - a.changed, made: (a, b) => (b.created || 0) - (a.created || 0), name: (a, b) => abc.compare(a.name, b.name) };
 let starred = false;
@@ -134,7 +137,7 @@ function row(b) {
 }
 const drop = (id, x) => { seer.unobserve(x.r); x.r.remove(); rows.delete(id); };
 function told(b) { // the line under the name
-  if (b.broken) return ['Its files cannot be read.'];
+  if (b.broken) return ['Its files cannot be read.']; if (b.unread) return ['Its file cannot be read right now.'];
   const opened = b.opened ? `opened ${time(b.opened)}` : 'never opened', changed = `changed ${time(b.changed)}`, made = `made ${time(b.created)}`, first = b.people ? [people(b.people)] : [];
   if (like.grid || narrow.matches) { // little room: only the time the boards are ordered by
     const t = like.sort === 'opened' ? b.opened : like.sort === 'made' ? b.created : b.changed, short = t ? time(t) : 'never opened';
@@ -153,7 +156,7 @@ function drawBoards() {
     let x = rows.get(b.id); if (x && x.broken !== !!b.broken) { drop(b.id, x); x = null; } if (!x) rows.set(b.id, x = row(b)); x.b = b;
     const put = (n, t) => { if (n.textContent !== t) n.textContent = t; };
     put(x.nm, b.name); x.nm.title = b.broken ? b.name : `${b.name}\nMade ${time(b.created)}\nChanged ${time(b.changed)}\n${b.opened ? 'Opened ' + time(b.opened) : 'Never opened'}`; parts(x.meta, told(b));
-    const says = b.broken ? 'Damaged' : b.trouble ? 'Not saving' : b.pass ? 'Password' : ''; put(x.bad, says); x.bad.hidden = !says; x.bad.dataset.k = b.broken || b.trouble ? 'bad' : 'info';
+    const says = b.broken ? 'Damaged' : b.unread ? 'Cannot be read' : b.trouble ? 'Not saving' : b.pass ? 'Password' : ''; put(x.bad, says); x.bad.hidden = !says; x.bad.dataset.k = b.broken || b.unread || b.trouble ? 'bad' : 'info';
     x.more.setAttribute('aria-label', 'More for ' + b.name); x.more.title = 'More'; x.share?.setAttribute('aria-label', 'Share ' + b.name);
     if (x.star) { x.star.classList.toggle('on', !!b.star); x.star.setAttribute('aria-pressed', String(!!b.star)); x.star.title = b.star ? 'Take the star away' : 'Star'; x.star.setAttribute('aria-label', 'Star for ' + b.name); if (x.seen) picture(x); }
     if (box.children[i] !== x.r) box.insertBefore(x.r, box.children[i] || null);
@@ -213,7 +216,7 @@ $('#file').onchange = async (e) => {
 function whole(p) { const m = [...document.querySelectorAll('.menu')].pop(); if (m && m.scrollHeight > m.clientHeight + 1) { m.style.maxHeight = innerHeight - 16 + 'px'; m.style.top = Math.round(Math.max(8, Math.min(m.getBoundingClientRect().top, innerHeight - 8 - m.offsetHeight))) + 'px'; } return p; }
 async function more(b, at) {
   const tab = document.documentElement.classList.contains('inwin') ? [] : [{ text: 'Open in a new tab', value: 'tab', icon: 'openlink' }];
-  const what = await whole(S.menu(at, b.broken ? [{ text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }] : [
+  const what = await whole(S.menu(at, b.broken || b.unread ? [...(b.broken ? [] : [{ text: 'Try to open it', value: 'open', icon: 'right' }]), { text: 'Older versions', value: 'old', icon: 'history' }, '-', { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }] : [
     { text: 'Open', value: 'open', icon: 'right' }, ...tab, '-', { text: 'Rename', value: 'name', icon: 'edit' }, { text: b.star ? 'Take the star away' : 'Star', value: 'star', icon: 'star' }, { text: 'Duplicate', value: 'copy', icon: 'copy' }, { text: 'Move to a folder', value: 'folder', icon: 'folder' }, { text: 'Make a template', value: 'tpl', icon: 'template' }, { text: 'Change the picture', value: 'cover', icon: 'picture' }, ...(b.cover ? [{ text: 'Use the board’s own picture', value: 'uncover', icon: 'undo' }] : []), '-',
     { text: 'Share', value: 'share', icon: 'share' }, { text: 'Copy link to edit', value: 'link', icon: 'link' }, '-',
     { text: 'Older versions', value: 'old', icon: 'history' }, { text: 'Save as a file', value: 'file', icon: 'download' }, { text: 'Details', value: 'info', icon: 'note' }, '-',
@@ -254,22 +257,23 @@ async function versions(b, ctl) {
   const V = `boards/${b.id}/versions`, list = el('div', 'vers'), top = el('div', 'keepnow'), again = async () => { got = await ask(V); fill(); };
   const keep = btn('Keep this version', 'primary', async () => { const name = await line('Keep this version', 'Name for it', '', 'Keep'); if (name) await busy(keep, async () => { await ask(V, { keep: name }); await again(); toast(`Kept: “${name}”`, { kind: 'ok' }); }); });
   top.append(el('p', 'mute', 'Older versions are kept by themselves. Named ones stay until you take the name away.'), keep);
+  if (got.unread) top.replaceChildren(el('p', 'mute', 'The file of this board cannot be read right now. It stays as it is. An older version can be opened as a new board.'));
   // seconds only where two versions in the list would read the same
   const when = (v) => time(v.at, got.versions.filter((x) => time(x.at) === time(v.at)).length > 1);
-  const asNew = (v, c) => busy(c, async () => { const { id } = await ask(V, { at: v.at, as: 'new', name: `${b.name.slice(0, 50)} (${v.name ? v.name.slice(0, 24) : S.when(new Date(v.at))})` }); await load(); made('The older version is now a board of its own', id); });
+  const asNew = (v, c) => busy(c, async () => { const { id, hidden } = await ask(V, { at: v.at, as: 'new', name: `${b.name.slice(0, 50)} (${v.name ? v.name.slice(0, 24) : S.when(new Date(v.at))})` }); await load(); made('The older version is now a board of its own' + (hidden ? `. ${hidden === 1 ? 'One private note' : hidden + ' private notes'} came without the words` : ''), id); });
   const goBack = async (v, c) => { if (await S.confirm({ title: 'Go back to this version?', text: `“${b.name}” becomes what it was ${when(v)}, for everybody. The board as it is now is kept as a version first.`, ok: 'Go back' })) await busy(c, async () => { await ask(V, { at: v.at }); d.close(); await load(); toast(`“${b.name}” is back to ${when(v)}`, { kind: 'ok' }); }); };
   const call = async (v, c) => { const name = await line(v.name ? 'Change the name' : 'Give it a name', 'Name', v.name, 'Save'); if (name && name !== v.name) await busy(c, async () => { await ask(V, { at: v.at, name }); await again(); }); };
   const fill = () => {
     list.replaceChildren(...got.versions.map((v) => {
       const r = el('div', 'row'), t = el('div', 'txt'), n = btn('', 'asnew', () => asNew(v, n)), m = el('button', 'iconbtn'); t.append(el('b', '', v.name || when(v))); if (v.name) t.append(el('small', '', when(v)));
-      n.append(el('span', 'long', 'Open as a new board'), el('span', 'short', 'Open')); n.setAttribute('aria-label', 'Open as a new board');
+      n.append(el('span', 'long', 'Open as a new board'), el('span', 'short', 'Open')); n.setAttribute('aria-label', 'Open as a new board'); if (got.unread) { r.append(t, n); return r; }
       m.type = 'button'; m.title = 'More'; m.setAttribute('aria-label', 'More for this version'); m.append(icon('more')); const menu = async (at) => {
         const what = await S.menu(at, [{ text: 'Open as a new board', value: 'new', icon: 'copy' }, { text: 'Go back to this', value: 'back', icon: 'undo' }, '-', { text: v.name ? 'Change the name' : 'Give it a name', value: 'name', icon: 'edit' }, ...(v.name ? [{ text: 'Take the name away', value: 'none', icon: 'x' }] : [])]);
         if (what === 'new') asNew(v, m); if (what === 'back') goBack(v, m); if (what === 'name') call(v, m); if (what === 'none') busy(m, async () => { await ask(V, { at: v.at, name: '' }); await again(); });
       };
       m.onclick = () => menu(m); r.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }); }); r.append(t, n, m); return r;
     }));
-    if (!got.versions.length) list.append(el('p', 'empty', 'No older versions yet. The first one is made after some work on the board.'));
+    if (!got.versions.length) list.append(el('p', 'empty', got.unread ? 'There are no older versions of this board.' : 'No older versions yet. The first one is made after some work on the board.'));
   };
   fill(); const d = S.dialog({ title: `Older versions of “${b.name}”`, quick: true, body: [top, list] });
 }
@@ -277,7 +281,7 @@ async function versions(b, ctl) {
 // ---- links
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* a page without https may not: the old way */ }
-  const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; (document.querySelector('.dialog') || document.body).append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* no */ } t.remove(); return ok;
+  const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; (document.querySelector('.dialog') || document.body).append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
 }
 const KIND = { internet: 'Internet', own: 'Your own address', home: 'Home network', pc: 'This PC only' }, BEST = ['internet', 'own', 'home', 'pc'];
 const ROLES = [['edit', 'Can edit', 'Draw, write, move and delete.'], ['comment', 'Can comment', 'Look and comment.'], ['view', 'Can only look', 'Look around, change nothing.']];
@@ -367,6 +371,6 @@ $('#settings').onclick = () => {
 $('#browse').onclick = () => own.browse();
 $('#emptybin').onclick = (e) => own.drop(state.bin, e.currentTarget);
 // what the parts in their own files need from here; a new board goes into the folder that is open
-const parts2 = { ask, busy, toast, load, line, go, time, Trouble, say, state: () => state, draw: () => state && drawBoards(), settle: async (id) => { const f = folders.folder.id; if (f) await ask('folders/move', { boards: [id], folder: f }).catch(() => {}); } };
+const parts2 = { ask, busy, toast, load, line, go, time, Trouble, say, state: () => state, draw: () => state && drawBoards(), settle: async (id) => { const f = folders.folder.id; if (f) try { await ask('folders/move', { boards: [id], folder: f }); } catch (e) { toast('The new board is not in the folder that is open. ' + say(e), { kind: 'error' }); } } };
 for (const p of [folders, finds, own]) p.start(parts2);
 Look.icons(); load();

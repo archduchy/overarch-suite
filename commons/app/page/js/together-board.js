@@ -35,7 +35,7 @@ let due = 0, sentAt = 0, sent = null, busy = false; const GAP = 60_000, REST = 8
 export const thumbs = { made: 0, gap: GAP, rest: REST }; // for tests
 export function drawThumb(frame = '', w = 640) { // the whole board, or what one frame shows
   const all = layers().map((id) => B.sync.view.get(id)).filter(Boolean), F = frame && get(frame), l = all.map((o) => (o.pv || B.sync.hush.has(o.id) || (B.sync.side.priv && o.t === 'note' && B.sync.words(o).own) ? { ...o, tx: '', rt: [], veil: true } : o)), b = F ? boxOf(F) : union(l.map(boxOf)), c = document.createElement('canvas'), h = Math.round(w / 1.6); c.width = w; c.height = h; const k = c.getContext('2d'); k.fillStyle = look.back; k.fillRect(0, 0, w, h); if (!b) return c;
-  const s = F ? Math.min(w / b.w, h / b.h) : Math.min(1.2, 600 / Math.max(1, b.w), 360 / Math.max(1, b.h)), by = new Map(l.map((o) => [o.id, o])); k.setTransform(s, 0, 0, s, w / 2 - (b.x + b.w / 2) * s, h / 2 - (b.y + b.h / 2) * s); for (const o of l) { try { drawObject(k, o, { get: (id) => by.get(id) || get(id), picture: (src) => bitmapNow(src), scale: s, editing: '', rough: l.length > 800 }); } catch { /* one thing that can't be drawn does not spoil the picture */ } } return c;
+  const s = F ? Math.min(w / b.w, h / b.h) : Math.min(1.2, 600 / Math.max(1, b.w), 360 / Math.max(1, b.h)), by = new Map(l.map((o) => [o.id, o])); k.setTransform(s, 0, 0, s, w / 2 - (b.x + b.w / 2) * s, h / 2 - (b.y + b.h / 2) * s); for (const o of l) { try { drawObject(k, o, { get: (id) => by.get(id) || get(id), picture: (src) => bitmapNow(src), scale: s, editing: '', rough: l.length > 800 }); } catch (e) { console.error(e); } } return c;
 }
 // A frame as the picture of the board in the host's list; it stays until the board's own picture is asked for again
 async function cover(id) {
@@ -44,7 +44,7 @@ async function cover(id) {
 const coverRow = () => { const fr = [...B.sync.view.values()].filter((o) => o.t === 'frame'), b = S.btn('Choose', 'small', async () => { const v = await S.menu(b, [{ text: 'The whole board', value: 'all', icon: 'map' }, ...(fr.length ? ['-', ...fr.slice(0, 60).map((f) => ({ text: titleOf(f), value: f.id, icon: 'frame' }))] : [])], { label: 'Picture in the list of boards' }); if (v) cover(v === 'all' ? '' : v); }); return S.row('Picture in the list of boards', b, 'The whole board or one frame. A picture of your own: in the list, in the menu of the board.'); };
 async function make() {
   due = 0; if (!isHost() || !B.key || !live() || busy) return; if (document.hidden || B.dragging || B.editing) { plan(); return; } sent ??= keep.get('thumb:' + B.id, ''); const print = fingerprint(B.sync.view) + '|' + look.back; if (print === sent) return; busy = true;
-  try { const blob = await new Promise((f) => drawThumb().toBlob(f, 'image/png')); if (blob && blob.size <= 400_000) { await api(`boards/${B.id}/thumb`, blob); thumbs.made++; } sent = print; keep.set('thumb:' + B.id, sent); } catch { /* next time */ } sentAt = Date.now(); busy = false;
+  try { let blob = null; for (const w of [640, 440, 300]) { blob = await new Promise((f) => drawThumb('', w).toBlob(f, 'image/png')); if (blob?.size <= 400_000) break; } await api(`boards/${B.id}/thumb`, blob); thumbs.made++; sent = print; keep.set('thumb:' + B.id, sent); } catch (e) { console.error(e); } sentAt = Date.now(); busy = false;
 }
 const plan = () => { if (!B.key || !isHost()) return; if (!due) due = setTimeout(make, Math.max(thumbs.rest, sentAt + thumbs.gap - Date.now())); };
 on('change', plan); on('live', plan);

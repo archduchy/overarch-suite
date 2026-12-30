@@ -1,8 +1,8 @@
 /* Folders on the home page: a row above the boards. A board lies in one folder or in none; a deleted folder leaves its boards. */
 const S = window.Suite, { el, icon, btn } = S;
-let H = null, at = '', print = '', dragged = null; try { at = sessionStorage.getItem('folder') || ''; } catch { /* private window */ }
+let H = null, at = '', print = '', dragged = null; try { at = sessionStorage.getItem('folder') || ''; } catch (e) { console.error(e); }
 export const folder = { get id() { return H.state()?.folders.some((f) => f.id === at) ? at : ''; }, has: (b) => !folder.id || b.folder === folder.id, name: (id) => H.state().folders.find((f) => f.id === id)?.name || '' };
-const go = (id) => { at = id; try { sessionStorage.setItem('folder', id); } catch { /* private window */ } H.draw(); };
+const go = (id) => { at = id; try { sessionStorage.setItem('folder', id); } catch (e) { console.error(e); } H.draw(); };
 const send = (what, body, ctl, text) => H.busy(ctl, async () => { const r = await H.ask(what, body); await H.load(); if (text) H.toast(text, { kind: 'ok' }); return r; });
 
 async function add(ctl) { const name = await H.line('New folder', 'Name', '', 'Create'); if (!name) return ''; const r = await send('folders', { name }, ctl); return r?.id || ''; }

@@ -11,7 +11,8 @@ import { closeSide, face, iconBtn, plural, redraw, side, sideOpen } from './ui.j
 
 const ICON = { note: 'sticky', text: 'type', shape: 'shapes', line: 'connector', img: 'picture', frame: 'frame', pen: 'pen' }, kindName = (t) => KINDS[t]?.name || { cell: 'Cell', emo: 'Emoji', tag: 'Tag' }[t] || 'Thing';
 let lists = { gone: null, acts: null }, bad = false; const name = { gone: 'bin', acts: 'acts' };
-async function load(what) { if (!live()) return; try { lists[what] = await B.sync.lately(what); bad = false; } catch { bad = true; } redraw(name[what]); }
+async function load(what) { if (!live()) return; try { lists[what] = await B.sync.lately(what); bad = false; } catch { bad = true; if (lists[what]) S.toast(STALE, { kind: 'warn' }); } redraw(name[what]); }
+const STALE = 'The list could not be brought up to date', backs = async () => { if (!live() || !canEdit() || !may('back')) return; try { lists.gone = await B.sync.lately('gone'); redraw('acts'); } catch { S.toast(STALE, { kind: 'warn' }); } }; // what the activity list offers to bring back
 const wait = (b, what) => { if (lists[what]) return false; b.append(el('p', 'empty', bad ? 'That could not be loaded.' : 'Loading')); if (bad) b.append(S.btn('Try again', 'small', () => load(what))); return true; };
 const day = (ms) => ['Today', 'Yesterday'][days(ms)] || new Date(ms).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 // More of a list: the host gives 500 at a time
@@ -45,9 +46,9 @@ export function activity(at) {
         if (g1) { const q = off(S.btn('Bring back', 'small', () => { if (send({ t: 'revive', id: g1.i })) q.disabled = true; })); q.dataset.k = 'b' + a.id; if (g1.n > 1) q.title = `Brings back ${plural(g1.n, 'thing')} that were deleted together`; r.append(q); } b.append(r); }
       if (!open) { const o = S.btn(`${l.length - 5} more by ${nameOf(m)}`, 'small', () => { unfold.add(k); redraw('acts'); }); o.dataset.k = 'u' + k; b.append(o); } } }
     further(b, 'acts');
-  }, at?.nodeType ? at : null); if (sideOpen() === 'acts') { load('acts'); if (canEdit() && may('back')) B.sync.lately('gone').then((l) => { lists.gone = l; redraw('acts'); }).catch(() => {}); }
+  }, at?.nodeType ? at : null); if (sideOpen() === 'acts') { load('acts'); backs(); }
 }
-let soon = 0; on('change', () => { const w = { bin: 'gone', acts: 'acts' }[sideOpen()]; if (w && !soon) soon = setTimeout(() => { soon = 0; if (sideOpen() !== name[w]) return; load(w); if (w === 'acts' && canEdit() && may('back')) B.sync.lately('gone').then((l) => { lists.gone = l; redraw('acts'); }).catch(() => {}); }, 1500); });
+let soon = 0; on('change', () => { const w = { bin: 'gone', acts: 'acts' }[sideOpen()]; if (w && !soon) soon = setTimeout(() => { soon = 0; if (sideOpen() !== name[w]) return; load(w); if (w === 'acts') backs(); }, 1500); });
 
 // ---- versions: only on the host's own page
 let olds = null; const path = () => `boards/${B.id}/versions`;

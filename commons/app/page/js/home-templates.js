@@ -2,7 +2,7 @@
 const S = window.Suite, { el, icon, btn } = S, $ = (s) => document.querySelector(s);
 let H = null, list = null, pics = new Map();
 const address = async (t) => { if (!t.thumb) return ''; const k = t.id + t.thumb; if (!pics.has(k)) pics.set(k, URL.createObjectURL(await (await H.ask(`templates/${t.id}/thumb`, undefined, true)).blob())); return pics.get(k); };
-const pic = async (t, box) => { try { const a = await address(t); if (!a) return; const i = el('img'); i.alt = ''; i.src = a; box.classList.add('has'); box.replaceChildren(i); } catch { /* the sign stays */ } };
+const pic = async (t, box) => { try { const a = await address(t); if (!a) return; const i = el('img'); i.alt = ''; i.src = a; box.classList.add('has'); box.replaceChildren(i); } catch (e) { console.error(e); } };
 export async function load() { try { const l = (await H.ask('templates')).templates; if (JSON.stringify(l) !== JSON.stringify(list)) { list = l; draw(); } } catch (e) { if (!list) H.toast(H.say(e), { kind: 'error' }); } return list || []; }
 function draw() {
   const box = $('#tpls'); box.hidden = !list.length; $('#notpl').hidden = !!list.length;
@@ -20,7 +20,7 @@ function form(title, ok, v, words) {
   let keep = false; const done = () => { const name = n.value.trim(); if (name) d.close({ name, about: a.value.trim(), ...(keep ? { words: 1 } : {}) }); else n.focus(); }; n.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } }); row.append(btn('Cancel', '', () => d.close()), btn(ok, 'primary', done));
   const d = S.dialog({ title, quick: true, body: [f('Name', n), f('What it is for', a), ...(words ? [S.row('Keep the words on notes', S.toggle(false, (x) => { keep = x; }, 'Keep the words on notes'), 'Off: the notes come empty. Comments and chat never come along.')] : []), row] }); d.el.classList.add('asks'); n.select(); return d.done;
 }
-export async function from(b) { const v = await form('Make a template from this board', 'Make the template', { name: b.name }, true); if (v) await H.busy(null, async () => { const { id } = await H.ask('templates', { board: b.id, ...v }); if (b.thumb && v.words) { try { await H.ask(`templates/${id}/thumb`, await (await H.ask(`boards/${b.id}/thumb`, undefined, true)).blob()); } catch { /* it goes without a picture */ } } H.toast('The template is ready', { kind: 'ok', ms: 6000, button: { text: 'Show', run: () => H.go('templates') } }); await load(); }); }
+export async function from(b) { const v = await form('Make a template from this board', 'Make the template', { name: b.name }, true); if (v) await H.busy(null, async () => { const { id } = await H.ask('templates', { board: b.id, ...v }); let bare = false; if (b.thumb && v.words) { try { await H.ask(`templates/${id}/thumb`, await (await H.ask(`boards/${b.id}/thumb`, undefined, true)).blob()); } catch (e) { console.error(e); bare = true; } } H.toast(bare ? 'The template is ready, but its picture could not be made' : 'The template is ready', { kind: bare ? 'warn' : 'ok', ms: 6000, button: { text: 'Show', run: () => H.go('templates') } }); await load(); }); }
 async function menu(t, at) {
   const v = await S.menu(at, [{ text: 'New board from it', value: 'use', icon: 'plus' }, { text: 'Name and description', value: 'edit', icon: 'edit' }, '-', { text: 'Delete for good', value: 'drop', icon: 'trash', danger: true }], { label: t.name });
   if (v === 'use') make(t); if (v === 'edit') { const x = await form('Name and description', 'Save', t); if (x) await H.busy(null, async () => { await H.ask(`templates/${t.id}/name`, x); await load(); }); }
@@ -34,7 +34,7 @@ export async function fresh(ctl) {
   await H.busy(ctl, () => begin(name, from1));
 }
 // The board page puts a ready-made one on the new board when it opens it
-async function begin(name, t) { const own = t?.id.startsWith('own:'), { id } = await H.ask(own ? `templates/${t.id.slice(4)}/board` : 'boards', { name }); if (t && !own) try { localStorage.setItem('start:' + id, JSON.stringify(t.id)); } catch { /* private window: it begins empty */ } await H.settle(id); location.href = '/b/' + id; }
+async function begin(name, t) { const own = t?.id.startsWith('own:'), { id } = await H.ask(own ? `templates/${t.id.slice(4)}/board` : 'boards', { name }); if (t && !own) try { localStorage.setItem('start:' + id, JSON.stringify(t.id)); } catch (e) { console.error(e); } await H.settle(id); location.href = '/b/' + id; }
 const picker = (own, onPick) => H.busy(null, async () => { const { openPicker } = await import('./pick.js'); let d = null; const list = (l) => l.map((t) => ({ id: t.id, name: t.name, about: t.about, src: () => address(t), menu: async (at) => { await menu(t, at); d.fresh(list(await load())); } })); d = openPicker({ own: list(own), onPick }); });
 
 // ---- the picture of a board
