@@ -398,6 +398,12 @@
         "feature": "rulers"
       },
       {
+        "id": "view.hideOthers",
+        "label": "Hide the others",
+        "checkbox": true,
+        "feature": "document"
+      },
+      {
         "id": "view.toggleGuides",
         "label": "Layout Guides",
         "accelerator": "Shift+G",
@@ -652,6 +658,21 @@
         "type": "separator"
       },
       {
+        "id": "picture.edit",
+        "label": "Edit Picture"
+      },
+      {
+        "id": "picture.new-empty",
+        "label": "New Empty Picture…"
+      },
+      {
+        "id": "picture.turn-into",
+        "label": "Turn into a Picture"
+      },
+      {
+        "type": "separator"
+      },
+      {
         "id": "selection.toggleMask",
         "label": "Use as Mask",
         "accelerator": "CmdOrCtrl+Alt+M"
@@ -665,6 +686,19 @@
         "id": "selection.toggleLock",
         "label": "Lock/Unlock",
         "accelerator": "CmdOrCtrl+Shift+L"
+      },
+      {
+        "id": "selection.unhideAll",
+        "label": "Unhide all on this page"
+      },
+      {
+        "id": "selection.unlockAll",
+        "label": "Unlock all on this page"
+      },
+      {
+        "id": "selection.swapPaint",
+        "label": "Swap fill and outline",
+        "accelerator": "Shift+X"
       },
       {
         "type": "separator"
@@ -847,6 +881,29 @@
       {
         "id": "text.link",
         "label": "Add link"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "id": "text.align-left",
+        "label": "Align text left",
+        "accelerator": "CmdOrCtrl+Alt+L"
+      },
+      {
+        "id": "text.align-center",
+        "label": "Align text center",
+        "accelerator": "CmdOrCtrl+Alt+T"
+      },
+      {
+        "id": "text.align-right",
+        "label": "Align text right",
+        "accelerator": "CmdOrCtrl+Alt+R"
+      },
+      {
+        "id": "text.align-justified",
+        "label": "Justify text",
+        "accelerator": "CmdOrCtrl+Alt+J"
       },
       {
         "type": "separator"

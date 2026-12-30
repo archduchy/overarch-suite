@@ -26,8 +26,9 @@ import { fullDiskPath, isDiskPath, servesFiles } from '@/app/document/io/served'
 import { FileChangedOnDiskError, readFileModified } from '@/app/document/io/source/modified'
 import { createDocumentSourceState } from '@/app/document/io/source/state'
 import type { DocumentKeeper, DocumentSourceAccess } from '@/app/document/io/types'
-import { createDocumentRecovery, type RecoverySource } from '@/app/document/recovery'
+import type { RecoverySource } from '@/app/document/recovery'
 import { createRecoveryCover } from '@/app/document/recovery/cover'
+import { createPaintedRecovery } from '@/app/document/recovery/painting'
 import { recoveryEnabled } from '@/app/document/recovery/preferences'
 import { storageLocationOf } from '@/app/integrations/storage/location'
 import { storageKeepsComments } from '@/app/integrations/storage/providers'
@@ -193,10 +194,8 @@ export function createDocumentSourceActions({
     return exportFigFile(editor.graph, { pageId, documentName, withoutGlyphs: true })
   }
 
-  const recovery = createDocumentRecovery({
+  const recovery = createPaintedRecovery(editor, changes, {
     state,
-    version: changes.revision,
-    layoutVersion: changes.layoutRevision,
     isEnabled: () => recoveryEnabled.value && !librariesMoved && !state.practice,
     buildFigFile: buildRecoveryFigFile,
     buildCover: createRecoveryCover(editor, () => {
@@ -252,11 +251,11 @@ export function createDocumentSourceActions({
       // Known before the next save starts, which compares it with the file's time.
       await noteSourceModified(modified)
       recacheRecentCover(version)
-      return recovery.markProtectedVersion(version)
+      return recovery.protectSaved(version)
     },
     onDownloadSuccess: (version) => {
       withdrawReloadOffer()
-      return recovery.markProtectedVersion(version)
+      return recovery.protectSaved(version)
     },
     onSavedToNewFile: () => {
       turnAutosave(autosaveFilesEnabled.value)
@@ -522,7 +521,7 @@ export function createDocumentSourceActions({
     await write(
       await leftOut.noting((onLeftOut) => exportFigFile(editor.graph, { ...options, onLeftOut }))
     )
-    await recovery.markProtectedVersion(version)
+    await recovery.protectSaved(version)
     return true
   }
 
@@ -577,7 +576,7 @@ export function createDocumentSourceActions({
     saveFigFile: (options?: SaveOptions) =>
       saveAndTrack(() => saveFigFile(options), !options?.unattended),
     saveFigFileAs: () => saveAndTrack(saveFigFileAs, true),
-    hasUnsavedChanges: changes.hasUnsavedChanges,
+    hasUnsavedChanges: recovery.hasUnsavedChanges,
     hasUnsavedDocumentEdits: changes.hasUnsavedDocumentEdits,
     lastEditedAt: changes.editedAt,
     markDocumentSaved,

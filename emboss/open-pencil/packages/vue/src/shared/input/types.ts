@@ -27,6 +27,12 @@ export interface DragDraw {
   toLocal: (x: number, y: number) => Vector
   /** A line is drawn by its length and angle, as in Figma, not as a box. */
   line?: boolean
+  /** Set while Space is held, when the pointer moves the shape instead of sizing it. */
+  moving?: boolean
+  /** Where the pointer last was, in the parent's axes. */
+  last?: Vector
+  /** An arrow is drawn from its tail to its head. */
+  arrow?: boolean
   /** Lands a coordinate on the pixel grid while Snap to pixel grid is on. */
   snap: (value: number) => number
   nodeId: string
@@ -509,6 +515,7 @@ export const TOOL_TO_NODE: Partial<Record<Tool, NodeType>> = {
   RECTANGLE: 'RECTANGLE',
   ELLIPSE: 'ELLIPSE',
   LINE: 'LINE',
+  ARROW: 'VECTOR',
   POLYGON: 'POLYGON',
   STAR: 'STAR',
   TEXT: 'TEXT',

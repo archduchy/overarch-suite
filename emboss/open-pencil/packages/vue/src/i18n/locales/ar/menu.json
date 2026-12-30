@@ -109,5 +109,11 @@
   "splitDown": "تقسيم إلى الأسفل",
   "closeView": "إغلاق العرض",
   "removeGuide": "إزالة الدليل",
-  "playSelectedFrame": "تشغيل الإطار المحدد"
+  "playSelectedFrame": "تشغيل الإطار المحدد",
+  "textAlignLeft": "محاذاة النص لليسار",
+  "textAlignCenter": "توسيط النص",
+  "textAlignRight": "محاذاة النص لليمين",
+  "textAlignJustified": "ضبط النص",
+  "shortcutDrawMove": "تحريك الشكل أثناء الرسم (مع الاستمرار أثناء السحب)",
+  "shortcutContextMenu": "فتح قائمة التحديد"
 }

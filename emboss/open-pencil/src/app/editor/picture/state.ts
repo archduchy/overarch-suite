@@ -21,7 +21,7 @@ export interface RemovalPreview {
   nodeId: string
   /** The picture the layer shows, which the removal replaces. */
   hash: string
-  /** The untouched picture, which every try starts from. */
+  /** The picture with its background, which every try starts from. */
   source: string
   options: RemovalOptions
   /** The worker that has read the picture, and what it made of it, when it was tried already. */
@@ -31,6 +31,8 @@ export interface RemovalPreview {
 /** How a picture's background went, to try again from there. */
 export interface RemovalRecord {
   options: RemovalOptions
+  /** The picture it was made from, with everything painted on it by then. */
+  source: string
   /** Whether background inside a hole is still there. */
   holeKept: boolean
 }

@@ -43,6 +43,11 @@ function drawsBakedImagesForExport(r: SkiaRenderer, node: SceneNode): boolean {
   return r.images.exporting !== null && drawsAdjustedImage(node)
 }
 
+/** A painted picture's texture belongs to the canvas, while a node picture serves exports too. */
+function drawsPaintedPicture(r: SkiaRenderer, node: SceneNode): boolean {
+  return r.images.painted !== null && r.images.onScreen && drawsImage(node)
+}
+
 /**
  * Draws a shape with effects from its node picture, recording one when there is none: the
  * picture holds the shape with its shadows and blurs, so a tile that holds it again replays it
@@ -57,6 +62,7 @@ export function drawShapeThroughNodePicture(
   if (
     samplesImagesForExport(r, node) ||
     drawsBakedImagesForExport(r, node) ||
+    drawsPaintedPicture(r, node) ||
     isRecordingPatternTile(r)
   ) {
     draw(canvas)

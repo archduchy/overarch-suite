@@ -8,6 +8,8 @@ import type { WindowAsk } from './link'
 export function createWindowCloser(app: {
   /** Whether closing now would lose something, so there is a question to ask. */
   asks: () => boolean
+  /** Tidies up when there is nothing to ask; it fails for nobody and takes a moment at most. */
+  release: () => Promise<void>
   /** Asks it; true when the window may close. */
   confirm: () => Promise<boolean>
   failed: (error: unknown) => void
@@ -16,8 +18,12 @@ export function createWindowCloser(app: {
   let open = false
   return async (): Promise<void> => {
     if (!open && !app.asks()) {
-      app.tell({ ask: 'leave' })
-      return
+      await app.release()
+      // Something may have been done meanwhile.
+      if (!app.asks()) {
+        app.tell({ ask: 'leave' })
+        return
+      }
     }
     app.tell({ ask: 'wait' })
     if (open) return

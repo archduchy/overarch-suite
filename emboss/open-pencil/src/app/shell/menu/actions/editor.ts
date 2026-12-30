@@ -14,6 +14,7 @@ import { openFindFromMenu } from '@/app/editor/find/open'
 import { playPrototype, togglePrototypeTab } from '@/app/editor/prototype/open'
 import { toggleEditorMode } from '@/app/editor/simple'
 import { setSpellCheck, spellingPreferences } from '@/app/editor/spelling/preferences'
+import { TEXT_ALIGN_MENU_IDS, TEXT_ALIGNMENTS } from '@/app/editor/align-text'
 import { requestTextLink } from '@/app/editor/text-link'
 import { createSelectedTextSteps, TEXT_STEP_MENU_IDS } from '@/app/editor/text-steps'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'
@@ -50,6 +51,13 @@ function onSelectedTexts(toggle: (...nodes: SceneNode[]) => void) {
 const textStepActions = mapValues(
   mapKeys(createSelectedTextSteps(store), (_, step) => TEXT_STEP_MENU_IDS[step]),
   onCanvasSelection
+)
+
+const textAlignActions = Object.fromEntries(
+  TEXT_ALIGNMENTS.map((alignment) => [
+    TEXT_ALIGN_MENU_IDS[alignment],
+    onSelectedTexts((...nodes) => formatting.setAlignment(alignment, ...nodes))
+  ])
 )
 
 export function createSharedEditorMenuActions(
@@ -138,6 +146,7 @@ export function createSharedEditorMenuActions(
     'text.underline': onSelectedTexts(formatting.toggleUnderline),
     'text.strikethrough': onSelectedTexts(formatting.toggleStrikethrough),
     'text.link': onCanvasSelection(requestTextLink),
+    ...textAlignActions,
     ...textStepActions,
     'text.spell-check': () => setSpellCheck(!spellingPreferences.value.enabled),
     ...mapValues(ALIGN_ITEMS, ([axis, align]) =>

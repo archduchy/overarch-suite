@@ -13,6 +13,7 @@ const UNKEYED: Readonly<Record<Tool, string>> = {
   RECTANGLE: '',
   ELLIPSE: '',
   LINE: '',
+  ARROW: '',
   POLYGON: '',
   STAR: '',
   PEN: '',

@@ -208,7 +208,8 @@ export function applyPatternFill(
   if (!canDrawSource(tiles, source)) {
     return false
   }
-  const dependsOnRenderState = nested || r.viewportImageRendering
+  const dependsOnRenderState =
+    nested || r.viewportImageRendering || (r.images.onScreen && r.images.painted !== null)
   const shader = recordWithoutReentry(r, tiles, source, fill, graph, drawSourceFills)
   setShaderOn(r, paints, shader)
   if (dependsOnRenderState || !tiles.shaders.set(key, { shader, sourceId: source.id })) {

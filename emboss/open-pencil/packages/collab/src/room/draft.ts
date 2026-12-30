@@ -1,12 +1,15 @@
 import * as Y from 'yjs'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { prepareImages } from '@open-pencil/scene-graph/images'
 import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
 import { sleep } from '@open-pencil/std/timing'
 
 import type { CollabEditor } from '../editor'
 import { createYjsGraphSync } from '../graph-sync'
+import { withRoomNames } from '../node/painted'
 import type { YNodes } from '../shared-tree/fields'
+import { logCollabSyncError } from '../sync-errors'
 
 /** How long the layers of a draft are written before the editor gets its turn. */
 const DRAFT_SLICE_MS = 12
@@ -29,12 +32,19 @@ export interface RoomDraft {
  */
 export async function draftRoom(editor: CollabEditor): Promise<RoomDraft> {
   const { graph } = editor
+  try {
+    // Made a piece at a time; reading one later would hold the editor up until it is.
+    await prepareImages(graph.images)
+  } catch (error) {
+    logCollabSyncError('A painted picture could not be read', error)
+  }
+  let isMade = false
   const ydoc = new Y.Doc()
   const ynodes: YNodes = ydoc.getMap('nodes')
   const yimages = ydoc.getMap<Uint8Array>('images')
   const sync = createYjsGraphSync({
     getEditor: () => editor,
-    getYdoc: () => ydoc,
+    getYdoc: () => (isMade ? null : ydoc),
     getYnodes: () => ynodes,
     getYimages: () => yimages,
     setSuppressYjsEvents: () => undefined
@@ -67,13 +77,15 @@ export async function draftRoom(editor: CollabEditor): Promise<RoomDraft> {
   try {
     await write('layers', (node) => {
       // A picture still on its way is looked for again once the document is shared.
-      if (layerMediaHashes(node).every((hash) => yimages.has(hash))) written.add(node.id)
+      const named = withRoomNames(graph, node).node
+      if (layerMediaHashes(named).every((hash) => yimages.has(hash))) written.add(node.id)
     })
     await write('places')
   } catch (error) {
     stop()
     throw error
   }
+  isMade = true
 
   return {
     ydoc,

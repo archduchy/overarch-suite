@@ -61,6 +61,7 @@ const KEY_COMMANDS: readonly EditorCommandId[] = [
   'selection.toggleMask',
   'selection.toggleVisibility',
   'selection.toggleLock',
+  'selection.swapPaint',
   'selection.flipHorizontal',
   'selection.flipVertical',
   'selection.tidyUp',

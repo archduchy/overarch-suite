@@ -4,6 +4,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { useFormCommit } from '@/app/shell/commit-field'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 
@@ -18,16 +19,23 @@ const emit = defineEmits<{ close: [] }>()
 const store = useEditorStore()
 const messages = useMessages('dev-mode')
 const text = ref(store.getMeasurement(id)?.freeText ?? '')
-let discarded = false
+let settled = false
 
 function remove() {
-  discarded = true
+  settled = true
   store.removeMeasurement(id)
   emit('close')
 }
 
-onBeforeUnmount(() => {
-  if (!discarded && !disabled) store.updateMeasurement(id, { freeText: text.value.trim() })
+function save() {
+  if (settled || disabled) return
+  settled = true
+  store.updateMeasurement(id, { freeText: text.value.trim() })
+}
+onBeforeUnmount(save)
+useFormCommit(() => {
+  save()
+  emit('close')
 })
 </script>
 

@@ -1,5 +1,6 @@
 import { HOST_LIMITS } from '@open-pencil/collab/hosting'
 import { DEFAULT_REMOVAL, type RemovalOptions } from '@open-pencil/core/images'
+import { asPaintedPicture } from '@open-pencil/scene-graph/images'
 import { isAbortError } from '@open-pencil/std/errors'
 import { messageStores } from '@open-pencil/vue/i18n'
 
@@ -8,10 +9,17 @@ import { ownEditorStore, type EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 
 import { arrivedStep, pictureMayChange, settleAdjusting, showPicture } from '../edits'
-import { isPictureLocked, isPictureMoving, pictureStillShown, type ShownPicture } from '../shown'
+import {
+  isPictureLocked,
+  isPictureMoving,
+  isPicturePainted,
+  pictureStillShown,
+  type ShownPicture
+} from '../shown'
 import { pictureState, type RemovalPreview } from '../state'
 import { openBackgroundRemover, type BackgroundRemover } from './client'
 import type { BackgroundOutcome } from './protocol'
+import { isBackgroundRemoved, keptPicture, removalSource } from './removed'
 
 const REMOVE_LABEL = 'Remove background'
 
@@ -34,7 +42,7 @@ interface Removal {
   nodeId: string
   /** The picture the layer showed when it was asked for. */
   hash: string
-  /** The untouched picture it is made from. */
+  /** The picture with its background that it is made from. */
   source: string
   options: RemovalOptions
   done: Done
@@ -57,9 +65,12 @@ export function applyRemovals(store: EditorStore, removals: readonly Removal[]):
   const { records } = pictureState(store)
   store.recordEdit(arrivedStep(REMOVE_LABEL), () => {
     for (const { picture, source, options, done } of ready) {
-      const hash = store.storeImage(done.png)
-      records.set(hash, { options, holeKept: done.holes && !options.holes })
-      showPicture(store, picture, hash, source, REMOVE_LABEL)
+      // What was painted is still in it, so it is known as painted wherever it goes.
+      const painted = isPicturePainted(store, source)
+      const hash = store.storeImage(painted ? asPaintedPicture(done.png) : done.png)
+      records.set(hash, { options, source, holeKept: done.holes && !options.holes })
+      // The way back stays the one to the very first picture.
+      showPicture(store, picture, hash, picture.original ?? source, REMOVE_LABEL)
     }
   })
   return ready.length
@@ -88,24 +99,29 @@ type Attempt =
 /** Tries one picture in a worker of its own, which `track` is told of so it can be stopped. */
 async function attempt(
   store: EditorStore,
-  { node, hash, original }: ShownPicture,
+  picture: ShownPicture,
   options: RemovalOptions,
   track: (remover: BackgroundRemover) => void
 ): Promise<Attempt> {
   const messages = messageStores.picture.get()
-  const source = original ?? hash
-  const bytes = store.graph.images.get(source)
-  if (!bytes)
-    return { status: 'none', why: original ? messages.missingOriginal : messages.missingPicture }
-  const remover = openBackgroundRemover(bytes)
+  const { node, hash } = picture
+  const from = removalSource(store, picture)
+  const kept = await keptPicture(store, from)
+  if (!kept) {
+    return {
+      status: 'none',
+      why: from === hash ? messages.missingPicture : messages.missingOriginal
+    }
+  }
+  const remover = openBackgroundRemover(kept.bytes)
   track(remover)
-  let kept = false
+  let handedOver = false
   try {
     const outcome = await remover.remove(options)
     if (outcome.status === 'refused') return { status: 'none', why: refusalMessage(outcome.reason) }
-    const asked = { nodeId: node.id, hash, source, options }
+    const asked = { nodeId: node.id, hash, source: kept.name, options }
     if (!outcome.doubt) return { status: 'sure', removal: { ...asked, done: outcome } }
-    kept = true
+    handedOver = true
     const preview = { ...asked, tried: { remover, outcome } }
     return { status: 'unsure', preview, close: () => remover.close() }
   } catch (error) {
@@ -114,7 +130,7 @@ async function attempt(
     console.error(error)
     return { status: 'none', why: messages.removalFailed, failed: true }
   } finally {
-    if (!kept) remover.close()
+    if (!handedOver) remover.close()
   }
 }
 
@@ -167,7 +183,7 @@ export async function removeBackgrounds(
   if (state.run || !pictureMayChange(store, pictures)) return
   const messages = messageStores.picture.get()
   const free = pictures.filter((picture) => !isPictureLocked(store, picture))
-  const whole = options ? free : free.filter(({ original }) => original === null)
+  const whole = options ? free : free.filter((picture) => !isBackgroundRemoved(store, picture))
   if (whole.length === 0) {
     toast.info(messages.alreadyRemoved)
     return
@@ -179,10 +195,15 @@ export async function removeBackgrounds(
   }
 
   let remover: BackgroundRemover | null = null
+  let stopped = false
   const track = (started: BackgroundRemover) => {
     remover = started
+    if (stopped) started.close()
   }
-  const cancel = () => remover?.close()
+  const cancel = () => {
+    stopped = true
+    remover?.close()
+  }
   const nodeIds = new Set(still.map(({ node }) => node.id))
   const attempts: Attempt[] = []
   try {
@@ -205,18 +226,20 @@ export async function removeBackgrounds(
 }
 
 /** Opens the preview on a picture whose background went, to try it another way. */
-export function reviseRemoval(target: EditorStore, { node, hash, original }: ShownPicture): void {
+export function reviseRemoval(target: EditorStore, picture: ShownPicture): void {
   const store = ownEditorStore(target)
   const state = pictureState(store)
-  if (!original) return
-  if (!store.graph.images.has(original)) {
+  if (!isBackgroundRemoved(store, picture)) return
+  const { node, hash } = picture
+  const source = removalSource(store, picture)
+  if (!store.graph.images.has(source)) {
     toast.error(messageStores.picture.get().missingOriginal)
     return
   }
   state.preview = {
     nodeId: node.id,
     hash,
-    source: original,
+    source,
     options: state.records.get(hash)?.options ?? DEFAULT_REMOVAL,
     tried: null
   }

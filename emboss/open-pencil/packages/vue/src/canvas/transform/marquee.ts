@@ -6,6 +6,7 @@ import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { isGeneratedFrame } from '@open-pencil/scene-graph/generated'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import { isPastPointerDragThreshold } from '#vue/shared/input/drag-threshold'
 import type { DragMarquee } from '#vue/shared/input/types'
@@ -37,7 +38,7 @@ function encloses(outer: Rect, inner: Rect) {
 /** The innermost shown, unlocked layers a marquee touches, where the frames around them show them. */
 function nestedHits(graph: SceneGraph, parentId: string, marquee: Rect): string[] {
   return graph.getChildren(parentId).flatMap((node) => {
-    if (!node.visible || node.locked || node.internalOnly) return []
+    if (!node.visible || node.locked || node.internalOnly || isViewHidden(graph, node.id)) return []
     const bounds = getAxisAlignedWorldBounds(node, graph)
     const touched = intersects(marquee, bounds)
     const opens = node.childIds.length > 0 && !isGeneratedFrame(node)
@@ -75,7 +76,7 @@ export function handleMarqueeMove(
   const rootId = scopeId ?? canvasRootId(editor.graph, editor.state)
   const hits = deep ? nestedHits(editor.graph, rootId, marquee) : []
   for (const node of deep ? [] : editor.graph.getChildren(rootId)) {
-    if (!node.visible || node.locked) continue
+    if (!node.visible || node.locked || isViewHidden(editor.graph, node.id)) continue
     const bounds = getAxisAlignedWorldBounds(node, editor.graph)
     // As in Figma, on the page a frame or section holding layers needs to be fully enclosed.
     const enclose = !scopeId && editor.graph.isOpenContainer(node.id)

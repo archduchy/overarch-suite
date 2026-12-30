@@ -1,4 +1,5 @@
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
+import { isLazyImageName, isPaintedPicture } from '@open-pencil/scene-graph/images'
 import { isAnimatedGIF } from '@open-pencil/scene-graph/media'
 import { meshOfPaint } from '@open-pencil/scene-graph/mesh'
 import { pictureOriginalOf } from '@open-pencil/scene-graph/pictures'
@@ -14,7 +15,7 @@ export interface ShownPicture {
   index: number
   fill: Fill
   hash: string
-  /** The picture it was before its background went; null when it is as it was. */
+  /** The picture it was before it was painted on or its background went; null when it is as it was. */
   original: string | null
 }
 
@@ -45,6 +46,14 @@ export function isPictureLocked(store: EditorStore, { node }: ShownPicture): boo
 export function isPictureMoving(store: EditorStore, { fill, hash }: ShownPicture): boolean {
   const bytes = store.graph.images.get(hash)
   return Boolean(fill.animatedImageHash) || (bytes !== undefined && isAnimatedGIF(bytes))
+}
+
+/** Whether the stored picture `hash` holds something painted here. */
+export function isPicturePainted(store: EditorStore, hash: string): boolean {
+  // Asking for the bytes would make the file of one that is being painted.
+  if (isLazyImageName(hash)) return true
+  const bytes = store.graph.images.get(hash)
+  return bytes !== undefined && isPaintedPicture(bytes)
 }
 
 /** The picture layer `nodeId` shows, when it is still the one stored as `hash`. */

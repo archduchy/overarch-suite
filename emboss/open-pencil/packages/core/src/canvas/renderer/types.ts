@@ -70,6 +70,8 @@ export interface RenderOverlays {
   /** Nodes a previewing canvas draws from its preview session instead of the document. */
   /** Layers a previewing canvas leaves to its live islands. */
   playIslands?: ReadonlySet<string>
+  /** Layers the view leaves out ("Hide the others"); exports pass none and draw them. */
+  viewHidden?: ReadonlySet<string>
   /**
    * Layers a presentation moves or fades as they animate onto or off their slide, by ID: an offset
    * in their parent's coordinates and an opacity the layer's own is multiplied by.

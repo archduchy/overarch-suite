@@ -6,6 +6,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { removeBackgrounds } from '@/app/editor/picture/background/remove'
+import { isBackgroundRemoved } from '@/app/editor/picture/background/removed'
 import { bringBackOriginals } from '@/app/editor/picture/edits'
 import { isPictureLocked, isPictureMoving, type ShownPicture } from '@/app/editor/picture/shown'
 import { pictureState } from '@/app/editor/picture/state'
@@ -25,9 +26,10 @@ const hintId = useId()
 useKeptFocus(useTemplateRef<HTMLElement>('root'))
 
 const free = computed(() => pictures.filter((picture) => !isPictureLocked(store, picture)))
-const whole = computed(() =>
-  free.value.filter((picture) => !picture.original && !isPictureMoving(store, picture))
+const removable = computed(() =>
+  free.value.filter((picture) => !isBackgroundRemoved(store, picture))
 )
+const whole = computed(() => removable.value.filter((picture) => !isPictureMoving(store, picture)))
 const edited = computed(() => free.value.filter((picture) => picture.original))
 
 /** How many of the pictures a button is for: "(3)", or "(1 of 3)" when it leaves some out. */
@@ -51,10 +53,10 @@ const notes = computed(() => {
   const words = messages.value
   if (!layersMayChange(store)) return [words.viewOnly]
   const removes = whole.value.length > 0
-  const moves = free.value.some((picture) => !picture.original && isPictureMoving(store, picture))
+  const moves = removable.value.length > whole.value.length
   return [
     ...(free.value.length < pictures.length ? [words.someLocked] : []),
-    ...(removes && edited.value.length > 0 ? [words.someDone] : []),
+    ...(removes && removable.value.length < free.value.length ? [words.someDone] : []),
     ...(removes && moves ? [words.someMoving] : []),
     words.oneAtATime
   ]

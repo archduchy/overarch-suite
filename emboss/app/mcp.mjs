@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { config, ensureDataDir, paths } from './lib/config.mjs'
 import { NeedsWindow } from './lib/errors.mjs'
-import { ensureEditor, ensureServer, openWindow, serverStatus, stopServer, whoAnswers, windowOpen } from './lib/open.mjs'
+import { askMCP, ensureEditor, ensureServer, openWindow, serverStatus, stopServer, whoAnswers, windowOpen } from './lib/open.mjs'
 import { findOtherCopy, quitCommand, quitOtherCopy } from './lib/other-copy.mjs'
 import { launcherPath } from './lib/launcher.mjs'
 
@@ -62,10 +62,7 @@ function shared(work) {
   return () => (running ??= work().finally(() => (running = null)))
 }
 
-/**
- * Whether our own server holds the MCP port, so that a token may go there: it says so itself, since
- * any program could have taken that port and answer on it.
- */
+/** Whether our own server says that its MCP server runs. That one proves itself with each call (`askMCP`). */
 async function holdsMCPPort() {
   if ((await whoAnswers()) !== 'ours') return false
   const { mcpReady, stopping } = await serverStatus().catch(() => ({}))
@@ -175,14 +172,12 @@ const GONE =
 const plainly = (error) => (isGone(error) ? GONE : String(error?.message ?? error))
 
 async function post(message) {
-  const { clientToken } = JSON.parse(readFileSync(paths.discovery, 'utf8'))
   const passive = message.method !== 'tools/call'
-  const response = await fetch(`${MCP_ORIGIN}/mcp`, {
+  const response = await askMCP('/mcp', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      authorization: `Bearer ${clientToken}`,
       ...(passive ? { 'x-emboss-passive': '1' } : {}),
       ...(session ? { 'mcp-session-id': session } : {}),
       ...(session ? {} : { 'x-openpencil-resumes': previous ?? 'none' }),
@@ -277,10 +272,9 @@ async function closeSession() {
   if (!session) return
   try {
     if (!(await holdsMCPPort())) return
-    const { clientToken } = JSON.parse(readFileSync(paths.discovery, 'utf8'))
-    await fetch(`${MCP_ORIGIN}/mcp`, {
+    await askMCP('/mcp', {
       method: 'DELETE',
-      headers: { authorization: `Bearer ${clientToken}`, 'mcp-session-id': session, 'x-emboss-passive': '1' },
+      headers: { 'mcp-session-id': session, 'x-emboss-passive': '1' },
       signal: AbortSignal.timeout(2_000)
     })
   } catch {

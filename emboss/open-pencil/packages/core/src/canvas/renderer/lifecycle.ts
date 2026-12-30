@@ -24,6 +24,7 @@ export function releaseLiveImages(r: Pick<SkiaRenderer, 'images' | 'surface'>): 
     if (surface === r.surface) image.delete()
   }
   r.images.live.clear()
+  r.images.painted?.release()
 }
 
 function releaseFonts(r: SkiaRenderer): void {

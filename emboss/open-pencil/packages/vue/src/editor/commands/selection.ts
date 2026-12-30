@@ -1,6 +1,9 @@
+import { computed } from 'vue'
+
 import { readIcon } from '@open-pencil/scene-graph/icons'
 
 import type { EditorCommandMapOptions } from './context'
+import { canSwapPaint, swapFillAndStroke, unhideAllLayers, unlockAllLayers } from './layer-batch'
 import { openPathAdjustment } from './path-adjustment'
 import { createSelectSameCommands } from './select-same'
 import { addAutoLayoutToSelection, selectedMaskTarget } from './selected'
@@ -14,9 +17,11 @@ export function createSelectionCommands(
   const { editor, selection, capabilities, messages: t, otherPages, moveSelectionToPage } = options
 
   function arrangeSelection(arrangement: Parameters<typeof editor.arrangeNodes>[1]) {
-    void editor.arrangeNodes([...selection.selectedIds.value], arrangement).catch((error: unknown) => {
-      console.error('[Vue] Arrange failed:', error)
-    })
+    void editor
+      .arrangeNodes([...selection.selectedIds.value], arrangement)
+      .catch((error: unknown) => {
+        console.error('[Vue] Arrange failed:', error)
+      })
   }
 
   return {
@@ -302,6 +307,30 @@ export function createSelectionCommands(
       },
       enabled: capabilities.canToggleLock,
       run: () => editor.toggleLock()
+    },
+    'selection.unlockAll': {
+      id: 'selection.unlockAll',
+      get label() {
+        return t.value.unlockAll
+      },
+      enabled: computed(() => true),
+      run: () => unlockAllLayers(editor)
+    },
+    'selection.unhideAll': {
+      id: 'selection.unhideAll',
+      get label() {
+        return t.value.unhideAll
+      },
+      enabled: computed(() => true),
+      run: () => unhideAllLayers(editor)
+    },
+    'selection.swapPaint': {
+      id: 'selection.swapPaint',
+      get label() {
+        return t.value.swapPaint
+      },
+      enabled: computed(() => canSwapPaint(editor)),
+      run: () => swapFillAndStroke(editor)
     },
     'selection.flipHorizontal': {
       id: 'selection.flipHorizontal',

@@ -13,6 +13,7 @@ import { defaultIcons } from '#core/icons'
 import { releaseFigPopulationWorker } from '#core/kiwi/fig/population/client'
 import { releaseOriginalFigArchive } from '#core/kiwi/fig/session/original-archive'
 import { createLayoutRunner } from '#core/layout/mutations'
+import { createPictures } from '#core/pixels/create'
 import { fontManager } from '#core/text/font/manager'
 import { prepareTextFonts } from '#core/text/prepare'
 import { fontResolver } from '#core/text/resolver'
@@ -232,6 +233,7 @@ export function createEditor(options?: EditorOptions) {
   const undoActions = createUndoActions(ctx)
   const text = createTextActions(ctx, clipboard.deleteNodes)
   const nodes = createNodeActions(ctx)
+  const pictures = createPictures(ctx, nodes)
   const shapes = createShapeActions(ctx, nodes.updateNodeWithUndo)
   const clipboardProperties = createClipboardPropertiesActions(
     ctx,
@@ -374,6 +376,7 @@ export function createEditor(options?: EditorOptions) {
     stopFontLoadEvents()
     stopUnblockEvents()
     meshFrames.disposeMeshFrames()
+    void pictures.dispose()
     unsubscribeFromGraph()
     // Presentations, build previews, playing timelines, and previews would go on drawing.
     presenting.stopPresenting()
@@ -507,7 +510,6 @@ export function createEditor(options?: EditorOptions) {
       return node ? textSelectionStyle.selectionLink(node) : null
     },
 
-    // Alignment (align, flip, rotate)
     ...createAlignmentActions(ctx),
 
     // Canvas views: editing, or a preview where instances with a behaviour respond to the pointer
@@ -517,6 +519,7 @@ export function createEditor(options?: EditorOptions) {
     // Bitmap-to-vector replacement
     ...createVectorizeActions(ctx),
     ...createIconActions(ctx),
+    pictures,
     ...createLottieActions(ctx),
     ...slides,
     ...stickies,
@@ -544,10 +547,8 @@ export function createEditor(options?: EditorOptions) {
     ...designTokens,
     ...createStyleActions(ctx, updateNodeWithUndo, textSelectionStyle.selectionStyle),
 
-    // Text editing
     ...text,
 
-    // Viewport
     ...viewport,
     ...frameNavigation,
 
@@ -576,7 +577,6 @@ export function createEditor(options?: EditorOptions) {
     // Paste properties: the look of a copied layer, onto the selection
     ...clipboardProperties,
 
-    // Components — bridge functions
     ...componentBridge,
 
     // Structure — bridge functions that need selectedNodes

@@ -54,6 +54,43 @@ export function helloProof(token, nonce) {
   return createHmac('sha256', token).update(`emboss-hello:${nonce}`).digest('hex')
 }
 
+/**
+ * How the window, the launcher and Claude's connector show that they hold the secret, and the server
+ * that it does, without either ever sending it. Whoever asks says hello first; the answer carries a
+ * seal over the port, the asker's own number and the run, which is new with each start. Only then comes
+ * the request, signed for this port, run, method and address; and its answer is signed too. So what
+ * another program on the port gets to see opens nothing: not here, and not after the next start.
+ * The window has the same in `launcher/window/proof.cjs`.
+ */
+export const PROOF_HEADER = 'x-emboss-proof'
+/** What the window sends to the MCP port in place of the token its page put there. */
+export const TOKEN_LEFT_OUT = 'Bearer left-out'
+
+/** What the window signs with. It gets this in its order, and it opens nothing of the launcher's. */
+export const windowKey = (token) => createHmac('sha256', token).update('emboss-window-key').digest('hex')
+/** What the launcher and the connector sign with. */
+export const launcherKey = (token) => createHmac('sha256', token).update('emboss-launcher-key').digest('hex')
+
+const sign = (key, ...parts) => createHmac('sha256', key).update(parts.join('\n')).digest('hex')
+export const newRun = () => randomBytes(16).toString('hex')
+export const helloSeal = (key, port, nonce, run) => sign(key, 'hello', port, nonce, run)
+export const signAsk = (key, { port, run, nonce, method, path }) =>
+  `${run}.${nonce}.${sign(key, 'ask', port, run, nonce, method, path)}`
+export const signAnswer = (key, { port, nonce, path }) => `${nonce}.${sign(key, 'answer', port, nonce, path)}`
+
+/**
+ * Who signed a request, by `keys` (`{ window, launcher }`): `{ by, answer, isOld }`, or null when
+ * nobody did. `answer` belongs on the answer; `isOld` says it was meant for a run before this one.
+ */
+export function readAsk(keys, { headers, method, url }, port, run) {
+  const given = headers[PROOF_HEADER]
+  const [, itsRun, nonce] = /^([0-9a-f]{32})\.([0-9a-f]{32})\.[0-9a-f]{64}$/.exec(given ?? '') ?? []
+  if (!nonce) return null
+  const ask = { port, run: itsRun, nonce, method, path: url }
+  const by = Object.keys(keys).find((name) => secretsMatch(given, signAsk(keys[name], ask)))
+  return by ? { by, answer: signAnswer(keys[by], ask), isOld: itsRun !== run } : null
+}
+
 const TOOL_NAME = /^[a-z0-9_:-]{1,128}$/
 
 /** The page's tool settings, or null when they are not exactly that. */

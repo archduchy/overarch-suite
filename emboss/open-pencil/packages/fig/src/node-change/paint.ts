@@ -1,4 +1,3 @@
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { clamp } from 'es-toolkit/math'
 import { invert, mapValues, pickBy } from 'es-toolkit/object'
 import { isEmptyObject } from 'es-toolkit/predicate'
@@ -33,6 +32,7 @@ import { isFigmaShaderPaint } from '@open-pencil/scene-graph/paints'
 import type { Color, Matrix, Vector } from '@open-pencil/scene-graph/primitives'
 import { isMemoryShortage } from '@open-pencil/std/errors'
 
+import { imageNameFromBytes, imageNameToBytes } from './picture-names'
 import { staticVariableData } from './variable/expression'
 import { readVideoTimeline, writeVideoTimeline } from './video'
 
@@ -76,7 +76,7 @@ export function safeColor(color: Color | Omit<Color, 'a'>): Color {
 /** A media hash as a file holds it; one that is no hash, which names no picture, is left out. */
 function writtenHash(hash: string): { hash: Uint8Array } | undefined {
   try {
-    return { hash: hexToBytes(hash) }
+    return { hash: imageNameToBytes(hash) }
   } catch (error) {
     if (isMemoryShortage(error)) throw error
     return undefined
@@ -175,7 +175,9 @@ export function fillToKiwiPaint(fill: Fill): Paint {
 type MediaHash = string | Uint8Array | Record<string, number>
 
 function bytesHashToString(hash: Exclude<MediaHash, string>): string {
-  return bytesToHex(hash instanceof Uint8Array ? hash : Uint8Array.from(Object.values(hash)))
+  return imageNameFromBytes(
+    hash instanceof Uint8Array ? hash : Uint8Array.from(Object.values(hash))
+  )
 }
 
 function mediaHash(source: { hash?: MediaHash } | undefined): string | undefined {

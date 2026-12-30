@@ -1,5 +1,5 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { imageSize } from '@open-pencil/scene-graph/images'
+import { imageSize, storedImages } from '@open-pencil/scene-graph/images'
 import { isVideoClip } from '@open-pencil/scene-graph/media'
 
 import { ResourceCache } from '#core/cache/resource'
@@ -30,10 +30,11 @@ const previewDecisions = new WeakMap<SceneGraph, { count: number; needed: boolea
  * images. Kept per document and image count, since the renderer asks on every frame.
  */
 export function needsImagePreviews(graph: SceneGraph): boolean {
-  const count = graph.images.size
+  const images = storedImages(graph.images)
+  const count = images.size
   const known = previewDecisions.get(graph)
   if (known?.count === count) return known.needed
-  const needed = count > PREVIEW_IMAGE_COUNT || exceedsImageBudgets(graph.images.values())
+  const needed = count > PREVIEW_IMAGE_COUNT || exceedsImageBudgets(images.values())
   previewDecisions.set(graph, { count, needed })
   return needed
 }

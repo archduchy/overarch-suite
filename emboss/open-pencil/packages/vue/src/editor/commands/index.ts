@@ -9,6 +9,8 @@ export {
   physicalShortcut
 } from './shortcut'
 export { TEXT_STEP_SHORTCUTS, type TextStep } from './text-steps'
+export { isHidingOthers } from './layer-batch'
+export { TEXT_ALIGN_SHORTCUTS, typingAlignKey, type TextAlignment } from './text-align'
 export type { EditorCommandMetadata, PlatformShortcut } from './registry'
 export type { ParsedShortcut } from './shortcut'
 export type { EditorCommand, EditorCommandId } from './use'

@@ -1,4 +1,5 @@
 import { generatedFrameOwner } from '@open-pencil/scene-graph/generated'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import { createSelectionContainerActions } from './selection/container'
 import { createSelectionHitTestActions } from './selection/hit-test'
@@ -61,13 +62,23 @@ export function createSelectionActions(ctx: EditorContext) {
   function selectAll() {
     const parentIds = selectAllScope(ctx.graph, ctx.state)
     const layers = parentIds.flatMap((id) => ctx.graph.getChildren(id))
-    select(layers.filter((node) => !node.locked && !node.internalOnly).map((node) => node.id))
+    select(
+      layers
+        .filter((node) => !node.locked && !node.internalOnly && !isViewHidden(ctx.graph, node.id))
+        .map((node) => node.id)
+    )
   }
 
   function selectInverse() {
     const children = ctx.graph.getChildren(ctx.state.currentPageId)
     ctx.setSelectedIds(
-      new Set(children.filter((node) => !ctx.state.selectedIds.has(node.id)).map((node) => node.id))
+      new Set(
+        children
+          .filter(
+            (node) => !ctx.state.selectedIds.has(node.id) && !isViewHidden(ctx.graph, node.id)
+          )
+          .map((node) => node.id)
+      )
     )
   }
 

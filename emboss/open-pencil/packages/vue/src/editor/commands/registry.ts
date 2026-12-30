@@ -96,6 +96,9 @@ export const EDITOR_COMMAND_METADATA = {
     shortcut: 'Mod+Shift+L',
     contextTestId: 'context-toggle-lock'
   },
+  'selection.unlockAll': {},
+  'selection.unhideAll': {},
+  'selection.swapPaint': { shortcut: 'Shift+X' },
   'selection.flipHorizontal': {
     shortcut: 'Shift+H',
     contextTestId: 'context-flip-horizontal'
@@ -164,6 +167,7 @@ export const EDITOR_COMMAND_METADATA = {
   'view.togglePixelPreview': { shortcut: { mac: 'Control+P', other: 'Control+Alt+Y' } },
   'view.toggleAnnotations': {},
   'view.toggleInspect': { shortcut: 'Shift+D' },
+  'view.hideOthers': {},
   'view.collapseLayers': { shortcut: 'Alt+L' },
   'view.zoom100': { shortcut: 'Mod+0', aliases: ['Shift+0'] },
   'view.zoomFit': { shortcut: 'Shift+1', aliases: ['Mod+1'] },

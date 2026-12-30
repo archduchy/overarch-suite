@@ -1,10 +1,12 @@
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
+import { hexToBytes } from '@noble/hashes/utils.js'
 
 import type { NodeChange, PluginData } from '@open-pencil/kiwi/fig/codec'
-import { computeImageHash } from '@open-pencil/scene-graph/images'
+import { computeImageHash, isLazyImageName } from '@open-pencil/scene-graph/images'
 import { isVideoClip } from '@open-pencil/scene-graph/media'
 import { renameStillPaintImage } from '@open-pencil/scene-graph/paints'
 import { OPEN_PENCIL_PLUGIN_ID, savedPluginId } from '@open-pencil/scene-graph/plugin-data'
+
+import { imageNameFromBytes } from './picture-names'
 
 /** The fields of a paint that reference an image. */
 const IMAGE_FIELDS = ['image', 'imageThumbnail', 'animatedImage'] as const
@@ -74,7 +76,7 @@ export function forEachImageReference(
 
 function referenceName(image: ImageReference): string | null {
   if (image.hash === undefined) return null
-  return typeof image.hash === 'string' ? image.hash : bytesToHex(image.hash)
+  return typeof image.hash === 'string' ? image.hash : imageNameFromBytes(image.hash)
 }
 
 /**
@@ -120,12 +122,23 @@ export function nameImagesForFigma(
   return names
 }
 
+/** The painted pictures the records show whose bytes `images` lacked when they were named. */
+export function unnamedPictures(changes: readonly NodeChange[]): Set<string> {
+  const missing = new Set<string>()
+  forEachImageReference(changes, (image) => {
+    const name = referenceName(image)
+    if (name && isLazyImageName(name)) missing.add(name)
+  })
+  return missing
+}
+
 /**
  * `images` as a `.fig` archive stores them: each under the name `names` gave it, or the SHA-1 of
  * its bytes when no record references it, and each name once, so images that were stored twice
  * under different names are written once. Videos' clips go to `videos/` as Figma keeps them, and
  * only those a record names or `keepsClip` keeps, so a video deleted from the document does not
- * stay behind in its file.
+ * stay behind in its file. A painted picture's passing states are written only when a record shows
+ * them.
  */
 export function figImageEntries(
   images: ReadonlyMap<string, Uint8Array>,
@@ -134,6 +147,7 @@ export function figImageEntries(
 ): Array<{ name: string; data: Uint8Array }> {
   const entries = new Map<string, Uint8Array>()
   for (const [name, data] of images) {
+    if (isLazyImageName(name) && !names.has(name)) continue
     if (!isVideoClip(data)) entries.set(`images/${names.get(name) ?? computeImageHash(data)}`, data)
     else if (names.has(name) || keepsClip(name)) entries.set(`videos/${name}`, data)
   }

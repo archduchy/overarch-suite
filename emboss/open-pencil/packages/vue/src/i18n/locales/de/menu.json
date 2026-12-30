@@ -109,5 +109,11 @@
   "keyboardShortcuts": "Tastenkürzel",
   "newBoard": "Neues Board",
   "toggleAIChat": "KI-Chat umschalten",
-  "playSelectedFrame": "Ausgewählten Rahmen abspielen"
+  "playSelectedFrame": "Ausgewählten Rahmen abspielen",
+  "textAlignLeft": "Text linksbündig",
+  "textAlignCenter": "Text zentrieren",
+  "textAlignRight": "Text rechtsbündig",
+  "textAlignJustified": "Text im Blocksatz",
+  "shortcutDrawMove": "Form beim Zeichnen verschieben (beim Ziehen gedrückt halten)",
+  "shortcutContextMenu": "Menü für die Auswahl öffnen"
 }

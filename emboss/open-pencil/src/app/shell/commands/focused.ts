@@ -7,6 +7,7 @@ import {
 } from '@open-pencil/vue/editor/keyboard'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { runInPicture } from '@/app/editor/picture-mode/menu'
 
 /**
  * Commands a focused text field carries out itself. As in VS Code's
@@ -73,7 +74,7 @@ export function runFocusedCommand(
     else if (id.startsWith('view.')) runCommand(id)
     return
   }
-  runCommand(id)
+  if (!runInPicture(store, id)) runCommand(id)
 }
 
 /** An action on the canvas selection that waits, like the commands above, while a field has focus. */

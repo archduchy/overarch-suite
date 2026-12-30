@@ -32,8 +32,11 @@ export interface EditorKeyboardOptions {
    * and run before an editor key on the same chord, which runs only when theirs returns `false`.
    */
   shortcuts?: readonly EditorShortcut[]
-  /** More reasons to hold the editor's keys back, as a focused value field of the host's. */
-  ignore?: (event: KeyboardEvent) => boolean
+  /**
+   * More reasons to hold the editor's keys back, as a focused value field of the host's. It is
+   * told the shortcut the key would run, or none for a held tool or a nudge.
+   */
+  ignore?: (event: KeyboardEvent, shortcut?: EditorShortcut) => boolean
   /**
    * Whether this editor takes the keys now. The keys listen on the window, so a page with more
    * than one editor passes the one in use, and the others stay still. Every key, the held Space

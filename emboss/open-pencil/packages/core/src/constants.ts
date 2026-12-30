@@ -20,6 +20,8 @@ export function isWebKitGTK({ platform, userAgent }: Pick<Navigator, 'platform' 
   )
 }
 
+/** What the browser says of itself, in its workers too; undefined outside one. */
+export const BROWSER_NAVIGATOR = typeof navigator === 'undefined' ? undefined : navigator
 export const IS_WEBKITGTK = typeof navigator !== 'undefined' && isWebKitGTK(navigator)
 
 export const BLACK: Color = { r: 0, g: 0, b: 0, a: 1 }

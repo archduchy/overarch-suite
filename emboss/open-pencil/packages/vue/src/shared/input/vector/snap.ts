@@ -2,6 +2,7 @@ import type { Editor, NodeEditState } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { pointBounds, visualBoundsToRect } from '@open-pencil/scene-graph/geometry'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import { explicitSnapTargets } from '#vue/shared/input/snap/explicit-targets'
 import {
@@ -25,6 +26,7 @@ function siblingSnapTargets(editor: Editor, editedNode: SceneNode): SceneNode[] 
   return editor.graph
     .getChildren(parentId)
     .filter((node) => node.id !== editedNode.id && node.visible)
+    .filter((node) => !isViewHidden(editor.graph, node.id))
     .map((node) => worldBoundsNode(node, editor))
 }
 

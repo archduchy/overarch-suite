@@ -42,8 +42,11 @@ function check(line) {
   if (!OWN_ORIGIN.test(given.origin)) throw new Error('the origin is not on this PC')
   if (!given.url.startsWith(`${given.origin}/`)) throw new Error('the address is not of the origin')
   const { url, origin, place, name, icon, appId, starter, firstPlace = null, downloads = null } = given
+  const { key = null, mcpPort = null } = given
+  if (key !== null && !/^[0-9a-f]{64}$/.test(key)) throw new Error('the key is not one')
+  if (mcpPort !== null && !(Number.isInteger(mcpPort) && mcpPort > 0 && mcpPort < 65_536)) throw new Error('mcpPort is not a port')
   return {
-    url, origin, place, name, icon, appId, starter, firstPlace,
+    url, origin, place, name, icon, appId, starter, firstPlace, key, mcpPort,
     downloads: typeof downloads === 'string' && path.isAbsolute(downloads) ? downloads : null,
     isHidden: given.hidden === true,
     isQuiet: given.quiet === true,

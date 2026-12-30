@@ -19,6 +19,8 @@ import { pasteFromClipboard } from '@/app/editor/clipboard/system'
 import { browserSystemClipboard } from '@/app/editor/clipboard/system/browser'
 import { pasteSketchLayers, tauriSystemClipboard } from '@/app/editor/clipboard/system/tauri'
 import type { SystemClipboard } from '@/app/editor/clipboard/system/types'
+import { copyFromPicture, cutFromPicture, pasteIntoPicture } from '@/app/editor/picture-mode/entry'
+import { editsPicture, isPainting } from '@/app/editor/picture-mode/painting'
 import { isTauri } from '@/app/tauri/env'
 
 function cursorPosition(store: EditorStore) {
@@ -70,6 +72,10 @@ export function bindEditorClipboard(store: EditorStore) {
   useEventListener(window, 'copy', (e: ClipboardEvent) => {
     if (isEditing(e) || hasDocumentTextSelection()) return
     e.preventDefault()
+    if (editsPicture(store)) {
+      if (!isPainting()) void copyFromPicture(store)
+      return
+    }
     if (isTauri()) {
       void tauriSystemClipboard.copy(store)
       return
@@ -81,6 +87,10 @@ export function bindEditorClipboard(store: EditorStore) {
     if (isEditing(e)) return
     e.preventDefault()
     if (refusesEdit(store)) return
+    if (editsPicture(store)) {
+      if (!isPainting()) void cutFromPicture(store)
+      return
+    }
     if (isTauri()) {
       const selectedIds = new Set(store.state.selectedIds)
       void tauriSystemClipboard.copy(store).then((copied) => {
@@ -96,6 +106,10 @@ export function bindEditorClipboard(store: EditorStore) {
     if (isEditing(e)) return
     e.preventDefault()
     if (refusesEdit(store)) return
+    if (editsPicture(store)) {
+      if (!isPainting()) void pasteIntoPicture(store, extractImageFilesFromClipboard(e)[0] ?? null)
+      return
+    }
 
     // The event's data is read now, as it is gone once the event ends.
     const pasted: PastedData = {

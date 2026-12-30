@@ -51,6 +51,11 @@
       "import": "./dist/text/web-font/assets.js",
       "default": "./dist/text/web-font/assets.js"
     },
+    "./pixels": {
+      "types": "./dist/pixels/index.d.ts",
+      "import": "./dist/pixels/index.js",
+      "default": "./dist/pixels/index.js"
+    },
     "./vector": {
       "types": "./dist/vector/index.d.ts",
       "import": "./dist/vector/index.js",
@@ -282,6 +287,7 @@
     "@open-pencil/kiwi": "workspace:*",
     "@open-pencil/mermaid": "workspace:*",
     "@open-pencil/pen": "workspace:*",
+    "@open-pencil/pixels": "workspace:*",
     "@open-pencil/scene-graph": "workspace:*",
     "@open-pencil/sketch": "workspace:*",
     "@open-pencil/std": "workspace:*",

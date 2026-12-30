@@ -12,6 +12,7 @@ const DRAWN: ReadonlySet<Tool> = new Set<Tool>([
   'RECTANGLE',
   'ELLIPSE',
   'LINE',
+  'ARROW',
   'POLYGON',
   'STAR',
   'FRAME',

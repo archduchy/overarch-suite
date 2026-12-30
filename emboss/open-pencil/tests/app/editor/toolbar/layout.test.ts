@@ -28,7 +28,7 @@ import {
 } from '@/app/editor/toolbar/layout'
 import { toolShortcutLabels } from '@/app/editor/toolbar/shortcuts'
 
-const SHAPES: ToolbarEntry[] = ['RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR']
+const SHAPES: ToolbarEntry[] = ['RECTANGLE', 'LINE', 'ARROW', 'ELLIPSE', 'POLYGON', 'STAR']
 const SHORTCUTS = toolShortcutLabels(TOOL_SHORTCUTS, 'mac')
 const LABELS = { ...SHORTCUTS }
 
@@ -72,7 +72,7 @@ describe('normalizeToolbarLayout', () => {
 
   test('puts a tool the stored layout lacks into its default flyout', () => {
     const result = layout([['SELECT'], ['STAR', 'RECTANGLE', 'ELLIPSE'], ['LINE']])
-    expect(result.groups[2]).toEqual(['STAR', 'RECTANGLE', 'ELLIPSE', 'POLYGON'])
+    expect(result.groups[2]).toEqual(['STAR', 'RECTANGLE', 'ARROW', 'ELLIPSE', 'POLYGON'])
     expect(result.groups.at(-1)).toEqual(['LINE'])
   })
 
@@ -122,7 +122,7 @@ describe('toolbarItems', () => {
         key: 'LINE',
         label: 'L',
         shortcut: 'L',
-        flyout: ['LINE', 'ELLIPSE', 'POLYGON', 'STAR']
+        flyout: ['LINE', 'ARROW', 'ELLIPSE', 'POLYGON', 'STAR']
       }
     })
     expect(items.at(-1)).toEqual({ kind: 'action', action: 'insert-icon' })
@@ -179,7 +179,7 @@ describe('editing', () => {
 
   test('removing a tool from its flyout leaves only it a button, after the flyout', () => {
     expect(detachToolbarEntry(base, 'ELLIPSE').groups.slice(2, 4)).toEqual([
-      ['RECTANGLE', 'LINE', 'POLYGON', 'STAR'],
+      ['RECTANGLE', 'LINE', 'ARROW', 'POLYGON', 'STAR'],
       ['ELLIPSE']
     ])
     expect(detachToolbarEntry(base, 'TEXT')).toBe(base)
@@ -213,7 +213,15 @@ describe('dragging', () => {
 
   test('a tool dropped between two flyout members joins the flyout', () => {
     const dropped = placeToolbarEntry(base, 'PEN', indexOf('LINE'))
-    expect(dropped.groups[2]).toEqual(['RECTANGLE', 'PEN', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR'])
+    expect(dropped.groups[2]).toEqual([
+      'RECTANGLE',
+      'PEN',
+      'LINE',
+      'ARROW',
+      'ELLIPSE',
+      'POLYGON',
+      'STAR'
+    ])
   })
 
   test('a tool dropped between groups becomes a button there', () => {
@@ -250,6 +258,7 @@ describe('dragging', () => {
       'RECTANGLE',
       'LINE',
       'PEN',
+      'ARROW',
       'ELLIPSE',
       'POLYGON',
       'STAR'

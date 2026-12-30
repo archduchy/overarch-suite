@@ -9,7 +9,7 @@ import type { ToolbarLayout } from '@/app/editor/toolbar/layout'
 const SIMPLE_TOOLS = [
   ['SELECT'],
   ['FRAME'],
-  ['RECTANGLE', 'ELLIPSE', 'LINE', 'POLYGON', 'STAR'],
+  ['RECTANGLE', 'ELLIPSE', 'LINE', 'ARROW', 'POLYGON', 'STAR'],
   ['TEXT']
 ] as const satisfies readonly (readonly Tool[])[]
 

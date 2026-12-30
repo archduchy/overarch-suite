@@ -9,6 +9,7 @@ import { hitsShape, strokeReach } from './outline/hit'
 import { paintShows } from './paints/shows'
 import type { Vector } from './primitives'
 import type { SceneNode, NodeType } from './types'
+import { isViewHidden } from './view-hidden'
 
 export const CONTAINER_TYPES = new Set<NodeType>([
   'CANVAS',
@@ -261,6 +262,7 @@ export function* reachableChildren(
     // A locked layer and everything in it are invisible to a press and to hover, as in Figma: a
     // click falls through to what lies under it, and a drag from it draws a marquee.
     if (!child || child.internalOnly || !child.visible || (child.locked && !walk.locked)) continue
+    if (isViewHidden(graph, child.id)) continue
     // Where its masks cut a layer away, a click falls through to what lies under it (Figma, live).
     if (inside(run)) yield child
   }
@@ -369,6 +371,7 @@ function frameChildAt(
   for (let i = container.childIds.length - 1; i >= 0; i--) {
     const child = graph.nodes.get(container.childIds[i])
     if (!child || child.internalOnly || !child.visible || child.type !== 'FRAME') continue
+    if (isViewHidden(graph, child.id)) continue
     if (child.locked && !locked) continue
     // A board, such as a top-level frame in a section, keeps its empty area as background.
     if (opensByItself(graph, child, framesOpen) && !ownsItsEmptyArea(graph, child)) continue
@@ -557,6 +560,7 @@ function dropTargetIn(
     if (excludeIds.has(childId)) continue
     const child = graph.nodes.get(childId)
     if (!child || child.internalOnly || !child.visible || child.locked) continue
+    if (isViewHidden(graph, child.id)) continue
     const target = rules.takes(child)
     if (!target && !rules.passThrough.has(child.type)) continue
 

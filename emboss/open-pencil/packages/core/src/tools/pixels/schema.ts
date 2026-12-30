@@ -1,0 +1,210 @@
+import * as v from 'valibot'
+
+import type { PaintBlend } from '@open-pencil/pixels'
+
+import { nodeIdInputSchema, positionInputs, toolNumber } from '#core/tools/schema'
+
+import {
+  MAX_BRUSH_SIZE,
+  MAX_COORDINATE,
+  MAX_POLYGON_POINTS,
+  MAX_RADIUS,
+  MAX_STROKES,
+  MAX_STROKE_POINTS
+} from './limits'
+
+/** A number from `min` to `max`, which the description states. */
+export function between(min: number, max: number, description: string) {
+  return toolNumber(
+    v.pipe(
+      v.number(),
+      v.minValue(min),
+      v.maxValue(max),
+      v.description(`${description} (${min} to ${max})`)
+    )
+  )
+}
+
+export const coordinate = (description: string) =>
+  between(-MAX_COORDINATE, MAX_COORDINATE, description)
+
+export const pointSchema = v.strictObject({ x: coordinate('x'), y: coordinate('y') })
+
+const BLEND_MODES = [
+  'NORMAL',
+  'DARKEN',
+  'MULTIPLY',
+  'LINEAR_BURN',
+  'COLOR_BURN',
+  'LIGHTEN',
+  'SCREEN',
+  'LINEAR_DODGE',
+  'COLOR_DODGE',
+  'OVERLAY',
+  'SOFT_LIGHT',
+  'HARD_LIGHT',
+  'DIFFERENCE',
+  'EXCLUSION',
+  'HUE',
+  'SATURATION',
+  'COLOR',
+  'LUMINOSITY'
+] as const satisfies readonly PaintBlend[]
+
+export const blendSchema = v.picklist(BLEND_MODES)
+
+export const colorSchema = v.pipe(v.string(), v.description('Such as #1E90FF; alpha allowed'))
+
+export const useSelectionSchema = v.optional(
+  v.pipe(
+    v.boolean(),
+    v.description('false ignores the selection; by default only selected pixels change')
+  ),
+  true
+)
+
+export const editPictureInputSchema = v.strictObject({
+  action: v.picklist(['info', 'new', 'from_layers']),
+  id: v.optional(v.pipe(nodeIdInputSchema, v.description('info: the picture layer'))),
+  ids: v.optional(
+    v.pipe(
+      v.array(nodeIdInputSchema),
+      v.minLength(1),
+      v.maxLength(1000),
+      v.description('from_layers: the layers, all on one page')
+    )
+  ),
+  width: v.optional(between(1, 16_384, 'new: width in pixels, which the layer gets too')),
+  height: v.optional(between(1, 16_384, 'new: height in pixels')),
+  x: v.optional(positionInputs.x),
+  y: v.optional(positionInputs.y),
+  parent_id: v.optional(v.pipe(nodeIdInputSchema, v.description('new: the frame it goes in'))),
+  scale: v.optional(between(0.1, 8, 'from_layers: pixels to one unit of the page'), 1),
+  name: v.optional(v.string())
+})
+
+const strokeSchema = v.strictObject({
+  points: v.pipe(
+    v.array(v.pipe(v.array(toolNumber()), v.minLength(2), v.maxLength(3))),
+    v.minLength(1),
+    v.maxLength(MAX_STROKE_POINTS),
+    v.description('Points as [x, y] or [x, y, pressure 0 to 1], in picture pixels')
+  )
+})
+
+const stopSchema = v.strictObject({
+  at: between(0, 1, 'Place from start to end'),
+  color: colorSchema,
+  opacity: v.optional(between(0, 1, 'Opacity'), 1)
+})
+
+export const paintInputSchema = v.strictObject({
+  id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
+  action: v.picklist(['stroke', 'bucket', 'gradient']),
+  color: v.optional(v.pipe(colorSchema, v.description('stroke and bucket: needed unless erasing'))),
+  opacity: v.optional(between(0, 1, 'Most the call covers'), 1),
+  blend: v.optional(blendSchema, 'NORMAL'),
+  erase: v.optional(v.pipe(v.boolean(), v.description('stroke and bucket: erase')), false),
+  lock_alpha: v.optional(
+    v.pipe(v.boolean(), v.description('Keep every pixel as see-through as it is')),
+    false
+  ),
+  strokes: v.optional(v.pipe(v.array(strokeSchema), v.minLength(1), v.maxLength(MAX_STROKES))),
+  size: v.optional(between(1, MAX_BRUSH_SIZE, 'stroke: brush diameter in pixels'), 10),
+  hardness: v.optional(between(0, 1, 'stroke: 1 is a sharp edge'), 1),
+  flow: v.optional(between(0.01, 1, 'stroke: how much each dab adds'), 1),
+  spacing: v.optional(between(0.01, 10, 'stroke: dab distance as a share of the size'), 0.1),
+  pencil: v.optional(v.boolean(), false),
+  pressure_size: v.optional(
+    v.pipe(v.boolean(), v.description('stroke: pressure changes the size')),
+    false
+  ),
+  at: v.optional(v.pipe(pointSchema, v.description('bucket: the pixel to start from'))),
+  tolerance: v.optional(between(0, 255, 'bucket: how different a colour may be'), 32),
+  contiguous: v.optional(v.pipe(v.boolean(), v.description('bucket: only touching pixels')), true),
+  shape: v.optional(
+    v.pipe(
+      v.picklist(['line', 'circle', 'angle', 'mirrored', 'diamond']),
+      v.description('gradient shape')
+    ),
+    'line'
+  ),
+  from: v.optional(v.pipe(pointSchema, v.description('gradient start'))),
+  to: v.optional(v.pipe(pointSchema, v.description('gradient end'))),
+  stops: v.optional(
+    v.pipe(v.array(stopSchema), v.minLength(1), v.maxLength(32), v.description('gradient colours'))
+  ),
+  use_selection: useSelectionSchema
+})
+
+export const selectPixelsInputSchema = v.strictObject({
+  id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
+  action: v.picklist([
+    'rectangle',
+    'ellipse',
+    'polygon',
+    'wand',
+    'color_range',
+    'grow',
+    'shrink',
+    'feather',
+    'invert',
+    'all',
+    'none',
+    'get'
+  ]),
+  combine: v.optional(v.picklist(['replace', 'add', 'subtract', 'intersect']), 'replace'),
+  x: v.optional(coordinate('rectangle and ellipse: left')),
+  y: v.optional(coordinate('rectangle and ellipse: top')),
+  width: v.optional(between(0, 100_000, 'rectangle and ellipse')),
+  height: v.optional(between(0, 100_000, 'rectangle and ellipse')),
+  points: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.array(toolNumber()), v.length(2))),
+      v.minLength(3),
+      v.maxLength(MAX_POLYGON_POINTS),
+      v.description('polygon: corners as [x, y]')
+    )
+  ),
+  at: v.optional(v.pipe(pointSchema, v.description('wand: the pixel'))),
+  tolerance: v.optional(between(0, 255, 'wand: how different a colour may be'), 32),
+  contiguous: v.optional(v.pipe(v.boolean(), v.description('wand: only touching pixels')), true),
+  colors: v.optional(
+    v.pipe(v.array(colorSchema), v.minLength(1), v.maxLength(16), v.description('color_range'))
+  ),
+  fuzziness: v.optional(between(1, 255, 'color_range: how close a colour must be'), 40),
+  amount: v.optional(between(1, MAX_RADIUS, 'grow, shrink, and feather: pixels'))
+})
+
+export const editPixelsInputSchema = v.strictObject({
+  id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
+  action: v.picklist(['delete', 'fill', 'move', 'scale', 'rotate', 'flip', 'copy_to_new_layer']),
+  color: v.optional(v.pipe(colorSchema, v.description('fill'))),
+  opacity: v.optional(between(0, 1, 'fill'), 1),
+  dx: v.optional(coordinate('move: pixels to the right'), 0),
+  dy: v.optional(coordinate('move: pixels down'), 0),
+  factor_x: v.optional(between(0.01, 100, 'scale: width factor')),
+  factor_y: v.optional(between(0.01, 100, 'scale: height factor; factor_x without it')),
+  degrees: v.optional(between(-360, 360, 'rotate: counterclockwise')),
+  direction: v.optional(v.picklist(['horizontal', 'vertical'])),
+  copy: v.optional(
+    v.pipe(v.boolean(), v.description('move, scale, rotate, flip: keep the pixels in place too')),
+    false
+  ),
+  sampling: v.optional(
+    v.pipe(
+      v.picklist(['smooth', 'hard']),
+      v.description('hard keeps pixel art sharp when scaling or rotating')
+    ),
+    'smooth'
+  ),
+  use_selection: useSelectionSchema
+})
+
+export const readPixelsInputSchema = v.strictObject({
+  id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
+  x: v.optional(coordinate('left'), 0),
+  y: v.optional(coordinate('top'), 0),
+  width: v.optional(between(1, MAX_COORDINATE, 'pixels wide')),
+  height: v.optional(between(1, MAX_COORDINATE, 'pixels high'))
+})

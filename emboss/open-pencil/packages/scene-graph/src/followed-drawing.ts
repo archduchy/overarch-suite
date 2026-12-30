@@ -1,6 +1,6 @@
 import type { WriteCause } from './cause'
 import type { SceneGraph } from './graph'
-import { isFollowedFrame } from './images'
+import { isFollowedFrame, storedImages } from './images'
 import { shaderEffectImages } from './shaders/model'
 
 /**
@@ -20,14 +20,17 @@ export interface FollowedDrawing {
 /** What the still frames drawn here for others' changes take. */
 function followedFrameBytes(graph: SceneGraph): number {
   let bytes = 0
-  for (const image of graph.images.values()) if (isFollowedFrame(image)) bytes += image.length
+  // Painted pictures are none of those, and going through them would pack each as a file.
+  for (const image of storedImages(graph.images).values())
+    if (isFollowedFrame(image)) bytes += image.length
   return bytes
 }
 
 /** Lets go of those that no layer shows any more, as they can be drawn again. */
 function dropUnusedFrames(graph: SceneGraph): void {
   const unused = new Set<string>()
-  for (const [name, image] of graph.images) if (isFollowedFrame(image)) unused.add(name)
+  for (const [name, image] of storedImages(graph.images))
+    if (isFollowedFrame(image)) unused.add(name)
   if (unused.size === 0) return
   for (const node of graph.getAllNodes()) {
     for (const paint of [...node.fills, ...node.strokes]) unused.delete(paint.imageHash ?? '')

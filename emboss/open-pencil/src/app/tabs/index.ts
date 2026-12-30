@@ -50,6 +50,7 @@ export {
   getTabForStore,
   getTabsSnapshot,
   keepTabId,
+  losesEdits,
   openNewFileTab,
   openRecoveryIds,
   prepareForClose,

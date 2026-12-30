@@ -3,6 +3,7 @@ import type { Ref } from 'vue'
 
 import { useOpenOverlays } from '@open-pencil/vue/lifecycle/overlays'
 
+import { isPainting } from '@/app/editor/picture-mode/painting'
 import { createAltTap, mainMenuKey } from '@/app/shell/title-bar/keys'
 
 /**
@@ -64,7 +65,7 @@ export function useMainMenuKeys(
       // Handled even where it does nothing: Windows takes an unhandled F10 or Alt+F to its window
       // menu, which then catches the next keys unseen, the Escape that would close a dialog too.
       event.preventDefault()
-      if (event.repeat) return
+      if (event.repeat || isPainting()) return
       if (openMenu.value) {
         if (key === 'toggle') openMenu.value = ''
         return
@@ -83,7 +84,7 @@ export function useMainMenuKeys(
     (event) => {
       const release = altTap.keyup(event)
       if (release) event.preventDefault()
-      if (release !== 'tap') return
+      if (release !== 'tap' || isPainting()) return
       if (openMenu.value) openMenu.value = ''
       else if (!overlays?.holdsKeys()) toggleButtonFocus()
     },

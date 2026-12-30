@@ -6,11 +6,13 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, screen } = require('electron'
 const path = require('node:path')
 
 const { BACK, createFrame, lookOf } = require('./frame.cjs')
+const { sayGoodbye } = require('./goodbye.cjs')
 const { browserKeys, contextMenu } = require('./keys.cjs')
 const { followClicks, openOutside } = require('./links.cjs')
 const { note, noteIn } = require('./notes.cjs')
 const { guardPermissions } = require('./permissions.cjs')
 const { readPlace } = require('./place.cjs')
+const { guardRequests } = require('./proof.cjs')
 const { take } = require('./profile.cjs')
 const { setSwitches } = require('./switches.cjs')
 const { takeDownloads } = require('./downloads.cjs')
@@ -19,12 +21,11 @@ const HIDDEN_SIZE = { width: 1500, height: 950 }
 const POPUP_SIZE = { width: 1100, height: 720 }
 /** How long a page may take to answer that the person wants to close the window. */
 const ANSWER_MS = 5000
-/** How long it may take to say goodbye, which saves unsaved work for the next start. */
+/** How long it may take to say goodbye, which saves unsaved work for the next start, until all is over. */
 const GOODBYE_MS = 4000
-/**
- * What it wrote while closing may still be on its way to the disk when the window is gone, and nothing
- * tells when it is there. A precaution: in trials nothing was lost without this wait either.
- */
+/** How much of that its databases may take to write it. */
+const WRITE_MS = 2500
+/** A precaution for what is not in a database, such as small settings: nothing tells when it is on the disk. */
 const SETTLE_MS = 700
 /** A page that keeps ending is not loaded again and again. */
 const MOST_CRASHES = 3
@@ -178,7 +179,12 @@ function start() {
     })
     for (const other of BrowserWindow.getAllWindows()) if (other !== window) other.destroy()
     if (page.isCrashed()) return end()
-    window.close()
+    void sayGoodbye(page, WRITE_MS).then((isSaid) => {
+      if (window.isDestroyed()) return
+      // Without closing it as well, for that would be a second goodbye.
+      if (isSaid || page.isCrashed()) window.destroy()
+      else window.close()
+    })
   }
 
   window.on('close', (event) => {
@@ -351,5 +357,5 @@ function start() {
 
   frame?.showWhenDrawn()
   // A failure is told by the event above.
-  page.loadURL(order.url).catch(() => {})
+  void guardRequests(session, order).then(() => page.loadURL(order.url)).catch(() => {})
 }

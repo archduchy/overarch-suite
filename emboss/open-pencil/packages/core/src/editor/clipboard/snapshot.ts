@@ -7,6 +7,8 @@ import {
   type AppliedBoundPaints
 } from '@open-pencil/scene-graph/variables'
 
+import { namedByBytes } from '#core/pixels/names'
+
 import { clipboardPlacement, type ClipboardPlacement } from './placement'
 import { captureClipboardVariables, type ClipboardVariables } from './variables'
 
@@ -78,12 +80,13 @@ export function captureClipboardSnapshot(
   const dependencies = layerDependencies(graph, capturedNodes)
   const images = new Map<string, Uint8Array>()
   copyImages(graph.images, images, dependencies.images)
+  const layers = namedByBytes(images, { nodes, components: [...componentDependencies.values()] })
   return {
     sourceRootId: graph.rootId,
-    componentDependencies: [...componentDependencies.values()],
+    componentDependencies: layers.components,
     styleDefinitions: dependencies.styles.map((style) => structuredClone(style)),
     variableDependencies: captureClipboardVariables(graph, dependencies),
-    nodes,
+    nodes: layers.nodes,
     placement: clipboardPlacement(graph, roots),
     images,
     appliedBoundPaints: captureAppliedBoundPaints(

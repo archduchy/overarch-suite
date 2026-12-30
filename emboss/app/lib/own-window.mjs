@@ -85,9 +85,11 @@ function environment() {
 /**
  * Starts it with the switches `args` and gives it its order: one line on its standard input, where no
  * other program sees the address with its ticket. `opened` resolves to `{ opened: true, pid }` or to
- * `{ error, isLate }`. `letGo` closes the line, by which one without a window ends.
+ * `{ error, isLate }`. `letGo` closes the line, by which one without a window ends. With `key` it asks
+ * nothing of a program that cannot prove to be our server (`guard.mjs`); a server from before that has
+ * no such proof, and then there is none.
  */
-export function startOwn(browser, args, { url, isHidden = false, isQuiet = false, refusesFonts = false }) {
+export function startOwn(browser, args, { url, isHidden = false, isQuiet = false, refusesFonts = false, key = null }) {
   const child = spawn(browser.exe, args, {
     // Not in the program folder, which an update renames while it may still be ending.
     cwd: DATA_DIR,
@@ -121,7 +123,8 @@ export function startOwn(browser, args, { url, isHidden = false, isQuiet = false
     starter: launcherPath() ?? join(APP_DIR, 'Emboss.exe'),
     hidden: isHidden,
     quiet: isQuiet,
-    refusesFonts
+    refusesFonts,
+    ...(key ? { key, mcpPort: config.mcp ? config.mcpPort : null } : {})
   }
   child.stdin.write(`${JSON.stringify(order)}\n`)
   let timer

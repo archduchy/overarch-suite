@@ -14,7 +14,7 @@ import type { RecoverySource, RecoveryStore } from '@/app/document/recovery/type
 import { recoveryVersionsId } from '@/app/document/recovery/versions'
 import { createCanvasId } from '@/app/storage/id'
 
-interface DocumentRecoveryOptions {
+export interface DocumentRecoveryOptions {
   state: { documentName: string }
   /** The document's content revision; rendering and layout do not advance it. */
   version: () => number
@@ -36,6 +36,11 @@ interface DocumentRecoveryOptions {
   /** Whether others can join the document by its link, which its copy remembers. */
   hosted?: () => boolean
   isEnabled?: () => boolean
+  /**
+   * Whether a copy stays after a save, made anew, as while a picture is painted on: the journal of
+   * the strokes that follow only helps beside a copy of the document.
+   */
+  keepsCopy?: () => boolean
   store?: RecoveryStore
   recoveryId?: string
   /** When copies of edits are written; tests shorten it. */
@@ -59,6 +64,10 @@ export interface DocumentRecoveryController {
    * on, for the page that opens it next. The copy names the document's file, if it has one.
    */
   keepCopy(): Promise<void>
+  /** Has a copy as `keepCopy` does, behind the work, unless recovery is off. */
+  keepCopyForPainting(): void
+  /** Painting ended: a copy that was only there for it goes, unless edits need it. */
+  releaseCopy(): void
   markProtectedVersion(version: number): Promise<void>
   discardRecovery(): Promise<void>
   disposeRecovery(): void
@@ -74,6 +83,7 @@ export function createDocumentRecovery({
   source = () => null,
   hosted = () => false,
   isEnabled = () => true,
+  keepsCopy = () => false,
   store = getRecoveryStore(),
   recoveryId = createCanvasId(),
   timing = RECOVERY_COPY_TIMING,
@@ -99,6 +109,10 @@ export function createDocumentRecovery({
   let hurriedSince: number | null = null
   /** Whether a copy is wanted though nothing was edited. */
   let wanted = false
+  /** Whether the copy is only there because a picture is open: it holds nothing unsaved. */
+  let onlyForPainting = false
+  /** The last copy made outright, by `keepCopy` or for painting. */
+  let copying: Promise<void> = Promise.resolve()
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
   /** A copy without a cover still keeps the work, so a failed drawing never stops the write. */
@@ -155,6 +169,7 @@ export function createDocumentRecovery({
     // The first copy, of a document just made, says nothing of what later ones cost.
     if (!isFirst) lastCopy = { started, duration: clock() - started }
     persistedVersion = version
+    onlyForPainting = false
     copiedLayout = layout
     copiedHosted = isHosted
     if (generation !== lifecycleGeneration) return
@@ -263,7 +278,37 @@ export function createDocumentRecovery({
    */
   async function invalidateActiveWrite(): Promise<void> {
     lifecycleGeneration++
-    await Promise.all([writing?.catch(() => undefined), cleanup])
+    await Promise.all([writing?.catch(() => undefined), cleanup, copying])
+  }
+
+  /** Copies one after the other; a discard waits for the one under way, so it takes that too. */
+  function keepCopy(forPainting = false): Promise<void> {
+    const made = makeCopy(forPainting)
+    copying = made.catch(() => undefined)
+    return made
+  }
+
+  async function makeCopy(forPainting: boolean): Promise<void> {
+    // One that is there or on its way has a reason of its own.
+    const isWanted = writing !== null || wanted
+    await invalidateActiveWrite()
+    if (!forPainting) onlyForPainting = false
+    else if (persistedVersion === null && !isWanted) onlyForPainting = true
+    const version = currentVersion()
+    if (persistedVersion === version && !copyOutdated()) return
+    const cover = drawCover()
+    await writeSnapshot(hosted(), await buildFigFile(), cover)
+    persistedVersion = version
+    copiedLayout = currentLayout()
+    copiedHosted = hosted()
+  }
+
+  async function removeIdleCopy(): Promise<void> {
+    await copying
+    if (!onlyForPainting || currentVersion() !== protectedVersion) return
+    onlyForPainting = false
+    persistedVersion = null
+    await store.remove(id)
   }
 
   return {
@@ -272,6 +317,7 @@ export function createDocumentRecovery({
       const previousId = id
       await invalidateActiveWrite()
       id = nextId
+      onlyForPainting = false
       // The adopted snapshot holds the document as it is now.
       const version = currentVersion()
       protectedVersion = version
@@ -291,22 +337,27 @@ export function createDocumentRecovery({
       wanted = true
       writeInBackground()
     },
-    async keepCopy() {
-      await invalidateActiveWrite()
-      const version = currentVersion()
-      if (persistedVersion === version && !copyOutdated()) return
-      const cover = drawCover()
-      await writeSnapshot(hosted(), await buildFigFile(), cover)
-      persistedVersion = version
-      copiedLayout = currentLayout()
-      copiedHosted = hosted()
+    keepCopy: () => keepCopy(),
+    keepCopyForPainting() {
+      if (disposed || !isEnabled()) return
+      void keepCopy(true).catch((error) => console.warn('[Recovery] Snapshot failed:', error))
+    },
+    releaseCopy() {
+      // A picture opened meanwhile gets its copy after this.
+      cleanup = Promise.all([cleanup, removeIdleCopy()]).then(
+        () => undefined,
+        (error) => console.warn('[Recovery] Failed to remove a copy:', error)
+      )
     },
     async markProtectedVersion(version) {
       await invalidateActiveWrite()
       wanted = false
       protectedVersion = version
       requestedVersion = currentVersion()
-      if (persistedVersion == null || persistedVersion <= version) {
+      if (keepsCopy() && isEnabled() && !disposed) {
+        onlyForPainting = true
+        await keepCopy(true)
+      } else if (persistedVersion == null || persistedVersion <= version) {
         // Cleared first, so layout that changes during the removal does not write the copy back.
         persistedVersion = null
         await store.remove(id)

@@ -38,6 +38,7 @@ export const UNIT_TEST_GROUPS = {
   render: ['packages/core/tests/canvas'],
   'scene-graph': [
     'packages/std/tests',
+    'packages/pixels/tests',
     'packages/scene-graph/tests',
     'packages/collab/tests',
     'packages/embed/tests'

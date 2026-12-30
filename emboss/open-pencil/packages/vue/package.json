@@ -44,6 +44,11 @@
       "import": "./dist/canvas/annotations/index.js",
       "default": "./dist/canvas/annotations/index.js"
     },
+    "./canvas/picture": {
+      "types": "./dist/canvas/picture/index.d.ts",
+      "import": "./dist/canvas/picture/index.js",
+      "default": "./dist/canvas/picture/index.js"
+    },
     "./canvas/statuses": {
       "types": "./dist/canvas/statuses/index.d.ts",
       "import": "./dist/canvas/statuses/index.js",
@@ -502,6 +507,7 @@
     "@nanostores/i18n": "^1.3.4",
     "@nanostores/vue": "^1.1.0",
     "@open-pencil/dom-css": "workspace:*",
+    "@open-pencil/pixels": "workspace:*",
     "@open-pencil/scene-graph": "workspace:*",
     "@open-pencil/std": "workspace:*",
     "@tanstack/hotkeys": "^0.24.0",

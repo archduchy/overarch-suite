@@ -11,8 +11,8 @@ import { AppearanceControlsRoot } from '@open-pencil/vue/primitives/AppearanceCo
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { useSimpleSection } from '@/app/editor/simple'
+import { useBlendModeGroups } from '@/components/blend-mode/groups'
 import NumberField from '@/components/inputs/NumberField.vue'
-import { useBlendModeGroups } from '@/components/properties/blend-mode/use'
 import VariableNumberField from '@/components/properties/VariableNumberField.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import PanelFieldGroup from '@/components/ui/panel/PanelFieldGroup.vue'

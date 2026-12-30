@@ -34,6 +34,7 @@ export default defineConfig(
       'group-bounds': './src/group-bounds.ts',
       guides: './src/guides.ts',
       'hit-test': './src/hit-test.ts',
+      'view-hidden': './src/view-hidden.ts',
       'icons/index': './src/icons/index.ts',
       images: './src/images.ts',
       'instances/index': './src/instances/index.ts',

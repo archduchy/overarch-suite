@@ -37,7 +37,7 @@ export function trialArguments({ engine: kind }, env = process.env) {
 const isHeadless = (arg) => /^--?headless(=|$)/.test(arg)
 
 /** Resolves to whether it opened: a window that is still there keeps a second one from it. */
-async function spawnOwn(browser, url, renew, deadline) {
+async function spawnOwn(browser, url, renew, deadline, key) {
   const folder = folderOf(browser)
   const given = trialArguments(browser)
   const args = [...sharedArguments(folder), ...given.filter((arg) => !isHeadless(arg))]
@@ -46,7 +46,7 @@ async function spawnOwn(browser, url, renew, deadline) {
   let address = url
   const start = async (isLate) => {
     if (isLate) address = await renew()
-    return startOwn(browser, args, { url: address, isQuiet: given.some(isHeadless), refusesFonts: fontsRefused(folder) })
+    return startOwn(browser, args, { url: address, isQuiet: given.some(isHeadless), refusesFonts: fontsRefused(folder), key })
   }
   const run = await untilOpen(browser, start, { deadline })
   if (!run) return false
@@ -61,15 +61,16 @@ async function spawnOwn(browser, url, renew, deadline) {
 
 /**
  * Opens the window with `url`; `renew` gives another address, for when a slow window has to be started
- * once more. Resolves to false when one that is still open is in its way.
+ * once more, and `key` is for Emboss's own (`startOwn`). Resolves to false when one that is still open
+ * is in its way.
  */
-export async function spawnWindow(url, renew = () => url) {
+export async function spawnWindow(url, renew = () => url, key = null) {
   const browser = await browserInUse()
   const deadline = Date.now() + PROFILE_MS
   if (!(await profileFree(browser, PROFILE_MS))) await endLeftover(browser)
   forgetPages(browser)
   const isFirst = prepareProfile(browser, { hidden: false })
-  if (isOwn(browser)) return spawnOwn(browser, url, renew, deadline)
+  if (isOwn(browser)) return spawnOwn(browser, url, renew, deadline, key)
   const folder = folderOf(browser)
   const args = [
     ...trialArguments(browser),

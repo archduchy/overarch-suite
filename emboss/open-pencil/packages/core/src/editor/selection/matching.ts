@@ -3,6 +3,7 @@ import { uniq } from 'es-toolkit'
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
 import { generatedFrameOwner } from '@open-pencil/scene-graph/generated'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import type { EditorContext } from '#core/editor/types'
 
@@ -95,6 +96,7 @@ export function createSelectionMatchingActions(
   function reachableLayers(parentId: string, into: SceneNode[] = []): SceneNode[] {
     for (const node of ctx.graph.getChildren(parentId)) {
       if (!node.visible || node.locked || node.internalOnly) continue
+      if (isViewHidden(ctx.graph, node.id)) continue
       into.push(node)
       if (!generatedFrameOwner(ctx.graph, node)) reachableLayers(node.id, into)
     }
@@ -162,6 +164,7 @@ export function createSelectionMatchingActions(
           (sibling) =>
             sibling.id !== ancestor.id &&
             sibling.visible &&
+            !isViewHidden(ctx.graph, sibling.id) &&
             !sibling.locked &&
             MATCHING_CONTAINERS.has(sibling.type)
         )

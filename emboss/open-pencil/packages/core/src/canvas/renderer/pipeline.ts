@@ -3,6 +3,7 @@ import { pick } from 'es-toolkit'
 import type { Canvas, SkPicture } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import { viewHiddenLayers } from '@open-pencil/scene-graph/view-hidden'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import { recordSamplingDetail } from '#core/canvas/images/sampling'
@@ -174,6 +175,7 @@ export function renderFromEditorState(
     {
       playing: !editChrome,
       playIslands,
+      viewHidden: viewHiddenLayers(graph),
       // The Animate tab's Play moves the slide's layers through its build.
       layerMotion: state.buildPreview?.layers,
       // The Motion timeline draws its frame at the playhead.
@@ -237,6 +239,8 @@ function sceneContentDependsOnOverlay(overlays: RenderOverlays): boolean {
     overlays.playing === true ||
     // A frame played in place is left to its island, which no recorded picture shows.
     overlays.playIslands != null ||
+    // Recorded pictures and tiles hold every layer.
+    overlays.viewHidden != null ||
     // A build or a timeline playing on the canvas moves its layers every frame.
     overlays.layerMotion != null ||
     overlays.motion != null ||
@@ -438,10 +442,10 @@ export function render(
       r.tiledSceneCovered = true
     }
     const sceneSaves = sceneCanvas.save()
+    r.images.onScreen = true
     try {
       sceneCanvas.scale(r.dpr, r.dpr)
       clipToStage(r, sceneCanvas, graph)
-
       p.beginPhase('render:scene')
       if (layer === 'scene' && !requiresUncachedSceneRender) {
         // The scene layer is tiles, idle or moving; the whole-scene picture serves one canvas.
@@ -472,6 +476,7 @@ export function render(
       }
       p.endPhase('render:scene')
     } finally {
+      r.images.onScreen = false
       sceneCanvas.restoreToCount(sceneSaves)
     }
     if (documentSurface) presentDocumentSurface(canvas, documentSurface)

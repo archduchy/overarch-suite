@@ -109,5 +109,11 @@
   "keyboardShortcuts": "键盘快捷键",
   "newBoard": "新建白板",
   "toggleAIChat": "切换 AI 聊天",
-  "playSelectedFrame": "播放选中的画框"
+  "playSelectedFrame": "播放选中的画框",
+  "textAlignLeft": "文本左对齐",
+  "textAlignCenter": "文本居中",
+  "textAlignRight": "文本右对齐",
+  "textAlignJustified": "文本两端对齐",
+  "shortcutDrawMove": "绘制时移动形状（拖动时按住）",
+  "shortcutContextMenu": "打开所选内容的菜单"
 }

@@ -18,7 +18,11 @@ import IconZoomOut from '~icons/lucide/zoom-out'
 
 import { resolveEditorProfile } from '@open-pencil/core'
 import type { BuiltinIOFormatId } from '@open-pencil/core/io'
-import { formatShortcutKeys, useEditorCommands } from '@open-pencil/vue/editor/commands'
+import {
+  formatShortcutKeys,
+  isHidingOthers,
+  useEditorCommands
+} from '@open-pencil/vue/editor/commands'
 import type { MenuEntry } from '@open-pencil/vue/editor/menu-model'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { useMessages, useLocale } from '@open-pencil/vue/i18n'
@@ -30,6 +34,7 @@ import type {
 import { showRobloxExport } from '@/app/document/export/roblox/dialog'
 import { createPlaceMenuActions } from '@/app/document/io/place'
 import { useEditorStore } from '@/app/editor/active-store'
+import { itemInPicture, pictureMenuLabel, restsInPicture } from '@/app/editor/picture-mode/menu'
 import { withPictureCommands } from '@/app/editor/picture/commands'
 import { setEditorMode, useSimpleMode } from '@/app/editor/simple'
 import {
@@ -120,6 +125,10 @@ const EDITS_LAYERS: ReadonlySet<string> = new Set([
   'text.underline',
   'text.strikethrough',
   'text.link',
+  'text.align-left',
+  'text.align-center',
+  'text.align-right',
+  'text.align-justified',
   'arrange.align-left',
   'arrange.align-center',
   'arrange.align-right',
@@ -140,6 +149,7 @@ export function useAppMenu() {
   const menu = useMessages('menu')
   const simpleMessages = useMessages('simple')
   const pictureMessages = useMessages('picture')
+  const pictureModeMessages = useMessages('painting')
   const robloxMessages = useMessages('roblox')
   const tourMessages = useMessages('tour')
   const simple = useSimpleMode()
@@ -227,6 +237,10 @@ export function useAppMenu() {
     'text.underline': 'underline',
     'text.strikethrough': 'strikethrough',
     'text.link': 'addLink',
+    'text.align-left': 'textAlignLeft',
+    'text.align-center': 'textAlignCenter',
+    'text.align-right': 'textAlignRight',
+    'text.align-justified': 'textAlignJustified',
     'text.adjust': 'adjustText',
     'text.increase-size': 'increaseFontSize',
     'text.decrease-size': 'decreaseFontSize',
@@ -261,7 +275,8 @@ export function useAppMenu() {
     'view.toggleOutlines': () => store.state.outlineView === true,
     'view.togglePixelPreview': () => Boolean(store.state.pixelPreview),
     'view.toggleAnnotations': () => store.state.showAnnotations !== false,
-    'view.toggleInspect': () => resolveEditorProfile(store.state).inspecting
+    'view.toggleInspect': () => resolveEditorProfile(store.state).inspecting,
+    'view.hideOthers': () => isHidingOthers(store)
   }
 
   /** The outline view and pixel preview items, by whether each is on. */
@@ -410,7 +425,8 @@ export function useAppMenu() {
     if (entry.id === 'tour.start') return tourMessages.value.menuItem
     if (entry.id === 'export-roblox') return robloxMessages.value.menuItem
     const key = translatedMenuItemLabels[entry.id]
-    return key ? menu.value[key] : entry.label
+    if (key) return menu.value[key]
+    return pictureMenuLabel(entry.id, pictureModeMessages.value) ?? entry.label
   }
 
   function resolvePalette(entry: AppMenuActionItem) {
@@ -451,7 +467,8 @@ export function useAppMenu() {
     }
 
     if (entry.command) {
-      const item = commandMenuItem(entry.command, appMenuShortcut(entry.id))
+      const command = commandMenuItem(entry.command, appMenuShortcut(entry.id))
+      const item = itemInPicture(store, entry.command, command)
       const isOn = commandCheckState[entry.command]
       if (isOn) {
         item.checked = isOn()
@@ -474,7 +491,7 @@ export function useAppMenu() {
       paletteShortcut: entry.shortcut,
       shortcut: appMenuShortcutLabel(entry.id),
       action: itemAction(entry),
-      disabled: disabled(entry),
+      disabled: restsInPicture(store, entry.id) || disabled(entry),
       checked: checked(entry),
       onCheckedChange: onCheckedChange(entry),
       sub: entry.sub ? visibleMenuEntries(entry.sub.map(buildEntry)) : undefined
@@ -527,6 +544,7 @@ export function useAppMenu() {
   /** What the simple editor's menus keep while it changes the canvas, so it can be put back. */
   const keptWhile: Partial<Record<string, () => boolean>> = {
     'view.toggleGuides': () => store.state.showGuides === false,
+    'view.hideOthers': () => isHidingOthers(store),
     'view.toggleOutlines': () => store.state.outlineView === true,
     'view.togglePixelPreview': () => Boolean(store.state.pixelPreview),
     'view.toggleInspect': () => resolveEditorProfile(store.state).inspecting

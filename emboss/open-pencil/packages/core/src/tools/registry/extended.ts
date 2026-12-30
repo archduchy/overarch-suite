@@ -46,6 +46,7 @@ import {
   setImageFill,
   setMinMax
 } from '#core/tools/modify'
+import { editPicture, editPixels, paint, readPixels, selectPixels } from '#core/tools/pixels'
 import { getPrototype, setInteractions, setPrototypeFrames } from '#core/tools/prototype'
 import {
   diffJSX,
@@ -181,6 +182,12 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   setFontRange,
   setBlend,
   setImageFill,
+  // Painting on pictures
+  editPicture,
+  paint,
+  selectPixels,
+  editPixels,
+  readPixels,
   // Structure (advanced)
   cloneNodes,
   groupNodes,

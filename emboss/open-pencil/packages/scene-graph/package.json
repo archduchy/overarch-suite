@@ -189,6 +189,12 @@
       "import": "./dist/guides.js",
       "default": "./dist/guides.js"
     },
+    "./view-hidden": {
+      "types": "./dist/view-hidden.d.ts",
+      "bun": "./src/view-hidden.ts",
+      "import": "./dist/view-hidden.js",
+      "default": "./dist/view-hidden.js"
+    },
     "./hit-test": {
       "types": "./dist/hit-test.d.ts",
       "bun": "./src/hit-test.ts",

@@ -34,6 +34,22 @@ export const OBJECT_MENU: AppMenuGroupSchema = {
     },
     { type: 'separator' },
     {
+      id: 'picture.edit',
+      label: 'Edit Picture',
+      palette: { keywords: ['paint', 'brush', 'pixels', 'retouch'] }
+    },
+    {
+      id: 'picture.new-empty',
+      label: 'New Empty Picture…',
+      palette: { keywords: ['paint', 'blank', 'pixels'] }
+    },
+    {
+      id: 'picture.turn-into',
+      label: 'Turn into a Picture',
+      palette: { keywords: ['rasterize', 'pixels', 'merge', 'bitmap'] }
+    },
+    { type: 'separator' },
+    {
       id: 'selection.toggleMask',
       label: 'Use as Mask',
       command: 'selection.toggleMask'
@@ -47,6 +63,21 @@ export const OBJECT_MENU: AppMenuGroupSchema = {
       id: 'selection.toggleLock',
       label: 'Lock/Unlock',
       command: 'selection.toggleLock'
+    },
+    {
+      id: 'selection.unhideAll',
+      label: 'Unhide all on this page',
+      command: 'selection.unhideAll'
+    },
+    {
+      id: 'selection.unlockAll',
+      label: 'Unlock all on this page',
+      command: 'selection.unlockAll'
+    },
+    {
+      id: 'selection.swapPaint',
+      label: 'Swap fill and outline',
+      command: 'selection.swapPaint'
     },
     { type: 'separator' },
     {

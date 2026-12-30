@@ -12,6 +12,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 
 import { floatingChatOpen, propertiesTab } from '@/app/ai/chat/panel'
 import { provideTabEditorStore } from '@/app/editor/active-store'
+import { pictureMode } from '@/app/editor/picture-mode/state'
 import { useRemovalDialog } from '@/app/editor/picture/background/dialog'
 import { pictureState } from '@/app/editor/picture/state'
 import { appRuntimeConfig } from '@/app/runtime/config'
@@ -72,6 +73,12 @@ const RemoveBackgroundDialog = lazyComponent(
 const removalShown = useRemovalDialog(store)
 const CropPictureDialog = lazyComponent(() => import('@/components/picture/CropPictureDialog.vue'))
 const cropNeeded = onceNeeded(() => pictures.cropping !== null)
+const picture = pictureMode(store)
+const PictureModeBars = lazyComponent(() => import('@/components/picture-mode/PictureModeBars.vue'))
+const NewPictureDialog = lazyComponent(
+  () => import('@/components/picture-mode/NewPictureDialog.vue')
+)
+const newPictureNeeded = onceNeeded(() => picture.creating)
 const { isMobile } = useViewportKind()
 /** Whether the AI chat floats over the canvas while the panels are hidden; Toggle AI chat opens it too. */
 const floatingChat = floatingChatOpen(store)
@@ -217,7 +224,8 @@ const { pending: roomPending } = useBoardTab()
             <CanvasSplitRoot />
             <ActiveRoomOverlay />
             <PathAdjustmentPanel />
-            <EditorToolbar v-if="showPanels || (toolsStay && !canvasAlone)" />
+            <PictureModeBars v-if="picture.session" />
+            <EditorToolbar v-else-if="showPanels || (toolsStay && !canvasAlone)" />
             <template v-if="!showPanels">
               <WorkspacePill
                 v-if="canvasAlone"
@@ -333,8 +341,11 @@ const { pending: roomPending } = useBoardTab()
     <div class="relative flex min-w-0 flex-1">
       <EditorCanvas />
       <ActiveRoomOverlay />
-      <MobileHud />
-      <EditorToolbar />
+      <PictureModeBars v-if="picture.session" />
+      <template v-else>
+        <MobileHud />
+        <EditorToolbar />
+      </template>
     </div>
     <MobileDrawer />
   </div>
@@ -353,4 +364,5 @@ const { pending: roomPending } = useBoardTab()
   <CommentDeleteDialog />
   <RemoveBackgroundDialog v-if="removalShown" />
   <CropPictureDialog v-if="cropNeeded" />
+  <NewPictureDialog v-if="newPictureNeeded" />
 </template>

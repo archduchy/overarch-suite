@@ -7,7 +7,10 @@ import { DEFAULT_REMOVAL } from '@open-pencil/core/images'
 import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { openPictureLayer } from '@/app/editor/picture-mode/entry'
+import { pictureMode } from '@/app/editor/picture-mode/state'
 import { removeBackgrounds, reviseRemoval } from '@/app/editor/picture/background/remove'
+import { isBackgroundRemoved } from '@/app/editor/picture/background/removed'
 import { openCrop } from '@/app/editor/picture/crop/open'
 import { bringBackOriginals, replacePicture } from '@/app/editor/picture/edits'
 import { PICTURE_TYPES, readPictureFile } from '@/app/editor/picture/file'
@@ -31,6 +34,8 @@ const store = useEditorStore()
 const messages = useMessages('picture')
 const styles = tv(pictureTheme)()
 const state = pictureState(store)
+const mode = pictureMode(store)
+const modeMessages = useMessages('painting')
 useKeptFocus(useTemplateRef<HTMLElement>('root'))
 const hintId = useId()
 const adjustmentsId = useId()
@@ -40,8 +45,16 @@ const viewOnly = computed(() => !layersMayChange(store))
 const missing = computed(() => !store.graph.images.has(picture.hash))
 const moving = computed(() => isPictureMoving(store, picture))
 const fixed = computed(() => locked.value || viewOnly.value)
+/**
+ * What gives the layer another picture rests while this one is open for painting: painting would
+ * end there and then, and pixels that are lifted would be gone.
+ */
+const painting = computed(() => mode.session !== null)
+const resting = computed(() => fixed.value || painting.value)
 /** The run is this picture's own, or another one that has to end first. */
 const running = computed(() => state.run?.nodeIds.has(picture.node.id) === true)
+/** Painting keeps the original too, but took no background away that could be tried again. */
+const removed = computed(() => isBackgroundRemoved(store, picture))
 const record = computed(() => state.records.get(picture.hash))
 const adjusting = ref(false)
 
@@ -49,6 +62,7 @@ const note = computed(() => {
   if (viewOnly.value) return messages.value.viewOnly
   if (locked.value) return messages.value.locked
   if (missing.value) return messages.value.fileMissing
+  if (painting.value) return modeMessages.value.restsWhileOpen
   return null
 })
 
@@ -71,7 +85,7 @@ async function replaceWith(file: File) {
   const bytes = await readPictureFile(file)
   // The layer may have changed while the file was read.
   const current = bytes && pictureStillShown(store, node.id, hash)
-  if (current) replacePicture(store, current, bytes)
+  if (current && !painting.value) replacePicture(store, current, bytes)
 }
 </script>
 
@@ -83,14 +97,26 @@ async function replaceWith(file: File) {
     :aria-label="messages.picture"
     :class="styles.section()"
   >
+    <AppButton
+      size="xs"
+      variant="soft"
+      :class="styles.action()"
+      :disabled="fixed || missing || moving || Boolean(state.run)"
+      :loading="mode.opening"
+      data-test-id="picture-edit"
+      @click="openPictureLayer(store, picture.node.id)"
+    >
+      <template #leading><icon-lucide-brush aria-hidden="true" /></template>
+      {{ modeMessages.edit }}
+    </AppButton>
     <RemovalBusy v-if="state.run && running" :run="state.run" />
-    <template v-else-if="picture.original">
-      <div :class="styles.outcome()" data-test-id="picture-removed">
-        <span>{{ messages.backgroundRemoved }}</span>
+    <template v-else>
+      <div v-if="picture.original" :class="styles.outcome()" data-test-id="picture-removed">
+        <span>{{ removed ? messages.backgroundRemoved : modeMessages.paintedOn }}</span>
         <button
           type="button"
           :class="styles.textButton()"
-          :disabled="fixed"
+          :disabled="resting"
           data-test-id="picture-bring-back"
           @click="bringBackOriginals(store, [picture])"
         >
@@ -102,7 +128,7 @@ async function replaceWith(file: File) {
         <button
           type="button"
           :class="styles.textButton()"
-          :disabled="fixed || Boolean(state.run)"
+          :disabled="resting || Boolean(state.run)"
           data-test-id="picture-clear-hole"
           @click="clearHole"
         >
@@ -110,21 +136,21 @@ async function replaceWith(file: File) {
         </button>
       </div>
       <button
+        v-if="removed"
         type="button"
         :class="styles.textButton()"
-        :disabled="fixed || Boolean(state.run)"
+        :disabled="resting || Boolean(state.run)"
         data-test-id="picture-revise"
         @click="reviseRemoval(store, picture)"
       >
         {{ messages.notRight }}
       </button>
-    </template>
-    <template v-else>
       <AppButton
+        v-else
         size="xs"
         variant="soft"
         :class="styles.action()"
-        :disabled="fixed || missing || moving || Boolean(state.run)"
+        :disabled="resting || missing || moving || Boolean(state.run)"
         :aria-describedby="hintId"
         data-test-id="picture-remove-background"
         @click="removeBackgrounds(store, [picture])"
@@ -132,7 +158,7 @@ async function replaceWith(file: File) {
         <template #leading><icon-lucide-eraser aria-hidden="true" /></template>
         {{ messages.removeBackground }}
       </AppButton>
-      <p :id="hintId" :class="styles.note()">
+      <p v-if="!removed" :id="hintId" :class="styles.note()">
         {{ moving ? messages.moving : messages.removeBackgroundHint }}
       </p>
     </template>
@@ -141,7 +167,7 @@ async function replaceWith(file: File) {
       <AppButton
         size="xs"
         variant="soft"
-        :disabled="fixed || missing"
+        :disabled="resting || missing"
         data-test-id="picture-crop"
         @click="openCrop(store, [picture])"
       >
@@ -151,7 +177,7 @@ async function replaceWith(file: File) {
       <AppButton
         size="xs"
         variant="soft"
-        :disabled="fixed"
+        :disabled="resting"
         data-test-id="picture-replace"
         @click="chooseFile()"
       >

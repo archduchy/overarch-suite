@@ -9,7 +9,6 @@ import {
 } from '@open-pencil/fig'
 import {
   FigBlobTable,
-  nameImagesForFigma,
   type FigNodeChangeExportRuntime,
   sceneNodeToKiwi
 } from '@open-pencil/fig/node-change'
@@ -29,7 +28,7 @@ import {
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { figCompressionLevel } from '#core/io/formats/fig/compression'
-import { fitArchive } from '#core/io/formats/fig/export/images'
+import { fitArchive, namedImages } from '#core/io/formats/fig/export/images'
 import { tellLeftOut } from '#core/io/formats/fig/export/left-out'
 import { hasStructureFaults, hasTreeFaults } from '#core/io/formats/fig/export/repair'
 import {
@@ -451,8 +450,7 @@ async function buildPatch(
   }
   // Named before narrowing, so a field compares with the archive under the name Figma reads, and
   // from a copy, so the file stores the bytes each name was taken from.
-  const images = new Map(graph.images)
-  const imageNames = nameImagesForFigma(records, images)
+  const { images, imageNames } = namedImages(graph, graph, records)
   const narrowed = await narrowToChangedFields(
     graph,
     runtime,

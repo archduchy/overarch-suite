@@ -1,6 +1,6 @@
 import { IS_BROWSER } from '@open-pencil/core/constants'
 
-import { commitFocusedField } from '@/app/shell/menu/save-actions'
+import { commitFocusedField } from '@/app/shell/commit-field'
 
 /** The presses `leaveTab` makes, which an overlay that follows its tab by itself can tell apart. */
 const leaving = new WeakSet<Event>()

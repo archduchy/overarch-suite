@@ -169,10 +169,10 @@ function startChromium(browser, url) {
   return { ...run, opened, close: (patience) => close(browser, run, () => void send('Browser.close').catch(() => {}), patience) }
 }
 
-function startOwnHidden(browser, url) {
+function startOwnHidden(browser, url, key) {
   prepareProfile(browser, { hidden: true })
   const profile = folderOf(browser)
-  const run = startOwn(browser, sharedArguments(profile), { url, isHidden: true, refusesFonts: fontsRefused(profile) })
+  const run = startOwn(browser, sharedArguments(profile), { url, isHidden: true, refusesFonts: fontsRefused(profile), key })
   return { ...run, close: (patience) => close(browser, run, run.letGo, patience) }
 }
 
@@ -183,9 +183,9 @@ const running = (browser, { child, ended, close: end }) =>
  * Starts the browser without a window and opens the address `makeUrl` gives in it. Resolves to
  * `{ pid, ended, close, hurry }`, where `ended` resolves once the process is gone and `hurry` helps
  * one that is ending, or to null once `stillNeeded` says no while another holds the profile.
- * `sayGoodbye` has a page in Firefox close itself.
+ * `sayGoodbye` has a page in Firefox close itself. `key` is for Emboss's own window (`startOwn`).
  */
-export async function startHidden(browser, makeUrl, { stillNeeded = () => true, sayGoodbye = () => {} } = {}) {
+export async function startHidden(browser, makeUrl, { stillNeeded = () => true, sayGoodbye = () => {}, key = null } = {}) {
   if (!canStart(browser)) throw new StartError(`Emboss does not start ${nameOf(browser.id)}. Open Emboss again.`)
   const deadline = Date.now() + PROFILE_DEADLINE_MS
   // One that lost its first process goes on, and still hears this.
@@ -194,7 +194,7 @@ export async function startHidden(browser, makeUrl, { stillNeeded = () => true, 
     const isFree = await profileFree(browser, deadline - Date.now(), stillNeeded)
     if (!stillNeeded()) return null
     if (isOwn(browser)) {
-      const run = await untilOpen(browser, () => startOwnHidden(browser, makeUrl()), { deadline, stillNeeded })
+      const run = await untilOpen(browser, () => startOwnHidden(browser, makeUrl(), key), { deadline, stillNeeded })
       if (run) {
         noteOpened(browser)
         return running(browser, run)

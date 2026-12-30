@@ -27,6 +27,8 @@ type TextEditInputOptions = {
   hitTestFrameTitle: (cx: number, cy: number) => SceneNode | null
   getClickCount: () => number
   onEditCanvasLabel?: (kind: CanvasLabelKind, node: SceneNode) => void
+  /** A double-click on the selected layer, when it is none this file edits. */
+  onOpenLayer?: (node: SceneNode) => void
   setDrag: SetDrag
 }
 
@@ -43,6 +45,7 @@ export function createTextEditInput(options: TextEditInputOptions) {
     hitTestFrameTitle,
     getClickCount,
     onEditCanvasLabel,
+    onOpenLayer,
     setDrag
   } = options
 
@@ -261,6 +264,7 @@ export function createTextEditInput(options: TextEditInputOptions) {
     }
 
     editor.select([hit.id])
+    if (!rapid && selectedId === hit.id) onOpenLayer?.(hit)
   }
 
   /**

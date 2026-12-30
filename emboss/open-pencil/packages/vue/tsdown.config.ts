@@ -66,6 +66,7 @@ export default defineConfig({
     'canvas/labels/index': './src/canvas/labels/index.ts',
     'canvas/overlays/index': './src/canvas/overlays/index.ts',
     'canvas/annotations/index': './src/canvas/annotations/index.ts',
+    'canvas/picture/index': './src/canvas/picture/index.ts',
     'canvas/statuses/index': './src/canvas/statuses/index.ts',
     'canvas/title-buttons/index': './src/canvas/title-buttons/index.ts',
     'canvas/surface/index': './src/canvas/surface/index.ts',

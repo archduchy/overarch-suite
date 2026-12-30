@@ -286,6 +286,18 @@ Settings tools never expose credentials, AI models, MCP connections, storage, or
 | `set_listing_role`      | Make a layer of a menu's or select's listing an item, group, label, or separator                |
 | `convert_to_components` | Turn a layer into a component; its ID changes, and the answer gives `old_id` and `new_id`       |
 
+### Pictures
+
+Painting on the pixels of a picture layer. Coordinates are pixels of the picture, and each call is one undo step. A selection lasts while the document is open and isn't saved in the file.
+
+| Tool            | Description                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `edit_picture`  | Read a picture's size and state, add an empty picture, or draw layers into one new picture         |
+| `paint`         | Brush, pencil, and eraser strokes, bucket fill, and gradients                                      |
+| `select_pixels` | Rectangle, ellipse, polygon, wand, and color-range selections; grow, shrink, feather, and invert   |
+| `edit_pixels`   | Delete, fill, move, scale, rotate, or flip pixels, or copy them into a new layer                   |
+| `read_pixels`   | Read an area as hex colors with its average color and see-through share; changes nothing           |
+
 ### Modify
 
 | Tool                  | Description                                                                                                                                                      |

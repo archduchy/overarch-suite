@@ -10,6 +10,7 @@ b() {
 }
 # std first: every other package reads its built copy, also in the live copy at go-live.
 (b std) || exit 1
+if [ -d "$root/packages/pixels" ]; then (b pixels) || exit 1; fi
 (b scene-graph) || exit 1
 (b collab) & (b fig) & (b dom-css) & (b kiwi) & wait
 (b core) || exit 1

@@ -1,5 +1,6 @@
 import type { TreeNode } from '@open-pencil/design-jsx'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { copyImageStore } from '@open-pencil/scene-graph/images'
 
 import {
   finishRenderPlacement,
@@ -51,7 +52,7 @@ export function previewContext(
   const graph = extractPageContext(source, pageId, owner ? [owner, ...components] : components, {
     componentSets: true
   })
-  graph.images = new Map(source.images)
+  graph.images = copyImageStore(source.images)
   graph.variables = structuredClone(source.variables)
   graph.variableCollections = structuredClone(source.variableCollections)
   // In the document's order: `<Instance>` finds the first component of a name, as in the document.

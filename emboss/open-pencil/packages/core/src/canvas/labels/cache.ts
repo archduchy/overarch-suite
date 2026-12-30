@@ -1,4 +1,5 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { isViewHidden, viewHiddenLayers } from '@open-pencil/scene-graph/view-hidden'
 
 import { type PageKey, pageKeyFor } from '#core/canvas/renderer/page-key'
 import type { RenderOverlays } from '#core/canvas/renderer/skia'
@@ -60,6 +61,8 @@ function collectVisibleLabels<
   for (const cached of cachedItems) {
     const node = graph.getNode(cached.nodeId)
     if (!node) continue
+    if (viewHiddenLayers(graph) && graph.closest(node.id, (l) => isViewHidden(graph, l.id)))
+      continue
     const bounds = geometry.bounds(node)
     if (!isInViewport(bounds.x, bounds.y, bounds.width, bounds.height, viewport)) continue
     const origin = geometry.toWorld(node, { x: 0, y: 0 })
