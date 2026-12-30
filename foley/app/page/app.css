@@ -70,7 +70,7 @@ button.ph:hover{background-color:var(--ctlh)}
 .tile .st:hover{background-color:color-mix(in srgb,var(--ink) 14%,var(--menu))}
 /* a white drawing in light, a black one in dark: a ground it can be seen on (tell() in app.js) */
 :root.light [data-g=pale],:root:not(.light) [data-g=dim]{background-color:color-mix(in srgb,var(--ink) 66%,var(--canvas))!important}
-/* details; .frame is not the scrolling box itself: its corners came out as holes */
+/* details; .side scrolls, not .frame: a scrolling .frame loses its round corners */
 .frame{flex:none;width:var(--side);padding:0;overflow:hidden;border-radius:var(--r) var(--r) 0 0}
 .side{height:100%;overflow-y:auto;padding:18px 20px 28px}
 .side::-webkit-scrollbar-track{margin-top:var(--r)} /* the bar starts below the rounded corner */

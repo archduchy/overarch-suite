@@ -9,7 +9,7 @@ import re
 
 from .config import norm
 
-VERSION = 6  # raise when the reading changes, so the next scan reads the catalogues again
+VERSION = 7  # raise when the reading changes, so the next scan reads the catalogues again
 MANIFESTS = {"_manifest.csv", "manifest.csv", "_index.csv"}
 PRIVATE = re.compile(r"credential|secret|token|passw|cookie|api.?key|^auth|^config", re.I)  # never opened, whatever they are
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|unlicense)[^\\/]*$", re.I)
@@ -164,9 +164,9 @@ class Papers:
         try:
             fn(path)
         except FileNotFoundError:
-            self.problems.append(f"Not found: {path}")
+            self.problems.append(f"Not found: {path}.")
         except Exception as e:
-            self.problems.append(f"Not readable: {path}")
+            self.problems.append(f"Not readable: {path}.")
             self.log(f"{path}: {type(e).__name__}: {e}")
 
     def _file(self, path: str, rank: int, claim: dict) -> None:
@@ -200,6 +200,7 @@ class Papers:
     def _info(self, p: str) -> None:
         """Info files of the toolkit (license, author, page, sheet layout) and the sound pack's index.json."""
         if os.path.getsize(p) > 20_000_000:
+            self.problems.append(f"Too large, not read: {p}.")
             return
         name = os.path.basename(p).lower()
         with open(p, encoding="utf-8-sig") as f:
@@ -285,14 +286,21 @@ class Papers:
 
     # ---- catalogues of other tools -----------------------------------------------------------------------------------
     def _lines(self, p: str):
+        unread = []
         with open(p, encoding="utf-8", errors="replace") as f:
-            for line in f:
+            for n, line in enumerate(f, 1):
                 try:
                     d = json.loads(line)
                 except ValueError:
+                    if line.strip():
+                        unread.append(n)
                     continue
                 if isinstance(d, dict):
                     yield d
+        if unread:
+            left = "1 line is" if len(unread) == 1 else f"{len(unread):,} lines are"
+            self.problems.append(f"Partly readable: {p} ({left} left out).")
+            self.log(f"{p}: lines left out: {unread[:50]}")
 
     def _registry(self, p: str) -> None:
         for d in self._lines(p):

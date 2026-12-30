@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .store import IMAGE, SOUND
 
-QUIET = 0x08000000
+QUIET = 0x08000000  # no console; normal priority, as somebody waits for it
 DIRECT = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac",
           ".m4a": "audio/mp4"}
 DIRECT_MAX = 3_000_000
@@ -45,28 +45,34 @@ class Media:
     def _place(self, r, what: str, end: str) -> Path:
         return self.dir / (hashlib.sha1(f"{r['path'].lower()}|{r['size']}|{r['mtime']}|{what}".encode()).hexdigest() + end)
 
-    @staticmethod
-    def _have(p: Path):
+    def _have(self, p: Path):
         try:
             b = p.read_bytes()
             os.utime(p)  # used now: goes last
             return b
-        except OSError:
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            self.log(f"cache: {e}")
             return None
 
     def _save(self, p: Path, b: bytes) -> None:
+        tmp = None
         try:
             fd, tmp = tempfile.mkstemp(dir=self.dir, suffix=".part")
             with os.fdopen(fd, "wb") as f:
                 f.write(b)
             os.replace(tmp, p)
-        except OSError as e:  # a full disk: the preview still shows, it is just not kept
-            if not p.is_file():  # else it was asked for twice and the other one is there already, being read
+        except OSError as e:
+            if not p.is_file():  # it is there when it was asked for twice and the other one is being read
                 self.log(f"cache: {e}")
-            try:
-                os.remove(tmp)
-            except (OSError, NameError):
-                pass
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except FileNotFoundError:
+                    pass
+                except OSError as x:
+                    self.log(f"cache: {x}")
             return
         self.fresh += len(b)
         if self.fresh > self.limit / 20:
@@ -82,8 +88,9 @@ class Media:
                 if OURS.fullmatch(e.name):
                     files.append((st.st_mtime, st.st_size, e.path))
                 elif e.name.endswith(".part") and st.st_mtime < time.time() - 3600:
-                    os.remove(e.path)  # left by a window that was ended in the middle
-        except OSError:
+                    os.remove(e.path)  # half written
+        except OSError as e:
+            self.log(f"cache: not tidied: {e}")
             return
         total = sum(f[1] for f in files)
         if total <= self.limit:
@@ -92,8 +99,8 @@ class Media:
             try:
                 os.remove(path)
                 total -= size
-            except OSError:
-                pass
+            except OSError as e:
+                self.log(f"cache: {e}")
             if total <= self.limit * 0.9:
                 break
 
@@ -110,14 +117,16 @@ class Media:
         p = self._place(r, what, ".webp")
         b = self._have(p)
         if b is not None:
-            return b or None  # empty: could not be read last time either
+            return b or None  # empty: a picture that cannot be read
         from PIL import Image
         Image.MAX_IMAGE_PIXELS = None
         out = b""
         with self.two:
             try:
                 with Image.open(r["path"]) as im:
-                    if im.size[0] * im.size[1] <= PIXELS:
+                    if im.size[0] * im.size[1] > PIXELS:
+                        self.log(f"{r['path']}: too large for a preview")
+                    else:
                         im.draft("RGB", (side * 2, side * 2))
                         im = plain(im)
                         if frame and r["sheet"]:
@@ -131,7 +140,9 @@ class Media:
                         im.save(o, "WEBP", quality=quality, method=3)
                         out = o.getvalue()
             except OSError as e:
-                if e.errno or not os.path.exists(r["path"]):  # not there or not readable just now; damage has no number
+                if e.errno or not os.path.exists(r["path"]):  # not there or not readable: not kept; damage has no number
+                    if not isinstance(e, FileNotFoundError):
+                        self.log(f"{r['path']}: {e}")
                     return None
                 self.log(f"{r['path']}: {e}")
             except Exception as e:
@@ -147,7 +158,8 @@ class Media:
         if r and r["ext"] == ".gif" and r["size"] < 8_000_000:  # as it is, so it moves
             try:
                 return {"src": uri(Path(r["path"]).read_bytes(), "image/gif")}
-            except OSError:
+            except OSError as e:
+                self.log(f"{r['path']}: {e}")
                 return {"src": None}
         return {"src": self._show(r, 1400, False)}
 
@@ -157,7 +169,8 @@ class Media:
         if r["ext"] == ".svg":  # shown by an <img>, where scripts in it never run
             try:
                 return uri(Path(r["path"]).read_bytes(), "image/svg+xml") if r["size"] < 300_000 else None
-            except OSError:
+            except OSError as e:
+                self.log(f"{r['path']}: {e}")
                 return None
         b = self._shrink(r, side, frame)
         return uri(b, "image/webp") if b else None
@@ -191,6 +204,7 @@ class Media:
                     return {"ok": False, "say": "The file is no longer there. Scan again to update the list."}
                 return self._bare(r)
             except OSError as e:
+                self.log(f"{r['path']}: {e}")
                 return {"ok": False, "say": f"The file cannot be read ({e.strerror})."}
 
     def _direct(self, r) -> bool:

@@ -51,7 +51,7 @@ def connect(data: Path) -> sqlite3.Connection:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
-        db.execute("PRAGMA cache_size=-48000")  # 48 MB: the drive is often busy, and most of the index fits
+        db.execute("PRAGMA cache_size=-48000")  # 48 MB
         db.executescript(SCHEMA)
         db.execute("ATTACH ? AS mine", (str(data / "mine.db"),))
         db.executescript(MINE.replace("EXISTS ", "EXISTS mine."))
