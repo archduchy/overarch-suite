@@ -36,17 +36,20 @@ function findNext(ta){const from=ta.selectionEnd||0;let i=ta.value.indexOf(EM,fr
 
 /* ---------- spelling marks ----------
    Words that are not in the English word list (spell.wrong) get a red wavy line. The text lies once more over the textarea,
-   see-through, in the same type and at the same scroll place, and carries the lines; the textarea itself is not touched. */
-const SP={ok:new Set(),bad:new Set(),asked:new Set(),on:new Set(),t:0},SPW=/\p{L}[\p{L}\p{M}'’-]*/gu;
+   see-through, in the same type and at the same scroll place, and carries the lines; the textarea itself is not touched.
+   The novel's own words (its spelling list, the names on its cards) count as right, so the answers belong to one novel. */
+const SP={ok:new Set(),bad:new Set(),asked:new Set(),on:new Set(),t:0,book:null,seq:0},SPW=/\p{L}[\p{L}\p{M}'’-]*/gu;
 const spWord=w=>w.replace(/['’-]+$/,"");
 function spellOn(ta){if(!window.Highlight||!CSS.highlights||ta._sp)return;
  const m=document.createElement("div"),t=document.createTextNode("");m.className="oaspell";m.setAttribute("aria-hidden","true");m.append(t);ta.after(m);
  const place=()=>{const c=getComputedStyle(ta);for(const k of["font","letterSpacing","wordSpacing","tabSize","textIndent","padding"])m.style[k]=c[k];const lh=parseFloat(c.lineHeight)/parseFloat(c.fontSize);
   if(lh)m.style.lineHeight=lh.toFixed(4);   /* as a factor, like the textarea's own: in px each line came out 1/64 px higher */
   m.style.left=ta.offsetLeft+ta.clientLeft+"px";m.style.top=ta.offsetTop+ta.clientTop+"px";m.style.width=ta.clientWidth+"px";m.style.height=ta.clientHeight+"px";m.scrollTop=ta.scrollTop};
+ SP.seq++;SP.asked.clear();SP.bad.clear();const bk=spBook(ta);if(SP.book!==bk){SP.book=bk;SP.ok.clear()}   /* a name can have come since the last time */
  ta._sp={m,t,place};ta.addEventListener("scroll",()=>{m.scrollTop=ta.scrollTop},{passive:true});
  for(const k of["keyup","click","blur"])ta.addEventListener(k,()=>{if(ta._sp.at!=null&&spAt(ta)!==ta._sp.at)spell(ta)});
  new ResizeObserver(place).observe(ta);spell(ta)}
+const spBook=ta=>CE&&CE.ta===ta?CE.book:ED?ED.book:null;
 /* the word being typed is left alone until the caret leaves it */
 const spAt=ta=>document.activeElement===ta&&ta.selectionStart===ta.selectionEnd?ta.selectionEnd:-1;
 function spell(ta){const s=ta._sp;if(!s||!ta.isConnected)return;const v=ta.value,at=spAt(ta),ask=new Set();s.at=null;s.r=[];SP.on.add(ta);
@@ -58,10 +61,26 @@ function spell(ta){const s=ta._sp;if(!s||!ta.isConnected)return;const v=ta.value
  const h=new Highlight();for(const x of SP.on)if(x.isConnected)for(const r of x._sp.r)h.add(r);else SP.on.delete(x);   /* a card can be open over a chapter */
  CSS.highlights.set("oa-spell",h);
  if(ask.size){clearTimeout(SP.t);SP.t=setTimeout(()=>spAsk(ta),250)}}
-async function spAsk(ta){const l=[];for(const x of ta.value.matchAll(SPW)){const w=spWord(x[0]);if(w.length>1&&w.length<=60&&!SP.ok.has(w)&&!SP.bad.has(w)&&!SP.asked.has(w)){SP.asked.add(w);l.push(w)}}
- for(let i=0;i<l.length;i+=4000){const part=l.slice(i,i+4000),r=await OA.call("spell.wrong",{words:part});for(const w of part)SP.asked.delete(w);
+async function spAsk(ta){const l=[],seq=SP.seq;for(const x of ta.value.matchAll(SPW)){const w=spWord(x[0]);if(w.length>1&&w.length<=60&&!SP.ok.has(w)&&!SP.bad.has(w)&&!SP.asked.has(w)){SP.asked.add(w);l.push(w)}}
+ for(let i=0;i<l.length;i+=4000){const part=l.slice(i,i+4000),r=await OA.call("spell.wrong",{words:part,book:SP.book});if(seq!==SP.seq)return;for(const w of part)SP.asked.delete(w);
   if(r.error)return;const bad=new Set(r.wrong);for(const w of part)(bad.has(w)?SP.bad:SP.ok).add(w)}
  spell(ta)}
+/* the novel's words changed: every word known so far is asked about again, and the marks stay until the answer is there */
+async function spFresh(){const seq=++SP.seq,l=[...SP.ok,...SP.bad],bad=new Set();SP.asked.clear();
+ for(let i=0;i<l.length;i+=4000){const r=await OA.call("spell.wrong",{words:l.slice(i,i+4000),book:SP.book});if(seq!==SP.seq)return;if(r.error)return;for(const w of r.wrong)bad.add(w)}
+ SP.bad=bad;SP.ok=new Set(l.filter(w=>!bad.has(w)));for(const ta of[...SP.on])if(ta.isConnected)spell(ta)}
+/* for the text menu (94-textmenu.js): the word at the caret of an editor, and the same marks after a word was added */
+OA.spelling={fresh:spFresh,at(ta){if(!ta._sp||ta.selectionStart!==ta.selectionEnd)return null;const v=ta.value,at=ta.selectionStart,from=Math.max(v.lastIndexOf("\n",at-1)+1,at-200);
+ for(const x of v.slice(from,at+200).matchAll(SPW)){const w=spWord(x[0]),s=from+x.index;if(s<=at&&at<=s+w.length&&w.length>1&&w.length<=60)return{word:w,s,e:s+w.length,book:spBook(ta)}}return null}};
+
+/* where the text of an editor is on screen: how far down a letter's line lies, by the copy that carries the marks */
+function edY(ta,i){const{m,t}=ta._sp,r=new Range(),up=m.scrollTop-m.getBoundingClientRect().top;
+ for(let n=Math.min(i,t.data.length-1);n>=0;n--){r.setStart(t,n);r.setEnd(t,n+1);const q=r.getClientRects(),b=q[q.length-1];if(b)return{top:b.top+up,bottom:b.bottom+up}}return{top:0,bottom:0}}
+/* open at the place that was read, the caret there; and the other way round when the editor is left */
+function edGo(ta,at){if(!at||!ta._sp)return;const l=ta.value.split("\n"),i=OA.sameLine(l.map((_,k)=>k),l,at);if(i<0)return;
+ let p=0;for(let k=0;k<i;k++)p+=l[k].length+1;p+=Math.min(at.off,l[i].length);ta.setSelectionRange(p,p);ta.scrollTop=Math.max(0,edY(ta,p).top-2)}
+function edPlace(ta){if(!ta._sp||ta.scrollTop<4)return null;const v=ta.value,p=OA.firstAt(v.length,ta.scrollTop+4,i=>edY(ta,i)),b=v.lastIndexOf("\n",p-1)+1,e=v.indexOf("\n",p);
+ return{line:v.slice(0,b).split("\n").length-1,text:v.slice(b,e<0?v.length:e),off:p-b}}
 
 /* both versions side by side when the file changed on disk; resolves "mine", "disk" or null */
 function staleChoice(mine,disk,label,old){const m=OA.modal(`<p class="oaq">${esc(label)} ${old?"changed on disk since that text was typed. Nothing was written":"changed on disk while you were editing (another program, or Claude). Nothing was saved"}. Pick which text to keep.</p>
@@ -79,11 +98,11 @@ OA.reader.on("close",()=>{if(NEED){NEED=false;OA.reloadSoon()}}); /* after the c
 
 /* ---------- chapters ---------- */
 function chapterWritten(n){const c=D&&D.chapters&&D.chapters.find(x=>x.n===n);return!!(c&&c.words)}
-async function openEditor(st,quiet){if(OPENING||ED&&ED.n===st.n)return;OPENING=true;let r;try{r=await OA.call("edit.chapter_open",{book:st.book,n:st.n})}finally{OPENING=false}
+async function openEditor(st,quiet){if(OPENING||ED&&ED.n===st.n)return;OPENING=true;const at=OA.readerPop?OA.readerPop.place():null;let r;try{r=await OA.call("edit.chapter_open",{book:st.book,n:st.n})}finally{OPENING=false}
  if(r.error){OA.toast("Can't edit: "+r.error,"error");return}
  if(!OA.reader.isOpen()||!OA.reader.state()||OA.reader.state().n!==st.n)return;
  ED={book:st.book,n:st.n,stamp:r.stamp,base:r.body,version:null,ingested:r.ingested,flag:r.changed_since_ingest};
- const b=$id("rbody");b.className="oaediting";
+ if(OA.readerPop)OA.readerPop.keepLine();const b=$id("rbody");b.className="oaediting";
  b.innerHTML=`<div class="oaed"><div class="oaedbar"><span class="pill" id="oaedW">${OA.fk(r.words)} words</span>${emPill(r.body,"oaedEm")}
   <span class="pill oaedflag" id="oaedFlag" ${r.changed_since_ingest?"":"hidden"} title="The facts for this chapter were made from the old text. Re-ingest it to bring them up to date.">Changed since ingest</span>
   <span class="oaedsp"></span><button class="pbtn" id="oaedUndo" hidden>Undo save</button><button class="pbtn" id="oaedDone">Done</button><button class="pbtn pri" id="oaedSave">Save</button></div>
@@ -95,7 +114,7 @@ async function openEditor(st,quiet){if(OPENING||ED&&ED.n===st.n)return;OPENING=t
  ta.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();saveCh()}});
  $id("oaedSave").onclick=saveCh;$id("oaedDone").onclick=doneCh;$id("oaedUndo").onclick=undoCh;
  b.addEventListener("click",e=>{if(e.target.closest("#oaedEm"))findNext(ta)});
- spellOn(ta);paintCh();ta.focus({preventScroll:true});b.scrollTop=0;if(OA.rests)OA.rests.open(ED);
+ spellOn(ta);paintCh();ta.setSelectionRange(0,0);ta.focus({preventScroll:true});b.scrollTop=0;edGo(ta,at);if(OA.rests)OA.rests.open(ED);
  if(!quiet&&OA.rescue)OA.rescue.offer("chapter",st.book,st.n)}
 function paintCh(){if(!ED)return;spell(ED.ta);const t=ED.ta.value,c=count(t,EM),w=$id("oaedW"),em=$id("oaedEm"),f=$id("oaedFlag"),s=$id("oaedSave");
  if(w)w.textContent=OA.fk(words(t))+" words";if(em){em.hidden=!c;em.textContent=c+" em dash"+(c===1?"":"es")}
@@ -126,13 +145,17 @@ async function undoCh(){if(!ED||!ED.version||ED.busy)return;const ed=ED;
  if(r.stale||r.error){OA.toast(r.error_text||r.error,"error");return}
  ed.ta.value=r.body;ed.base=r.body;ed.stamp=r.stamp;ed.version=null;ed.flag=r.changed_since_ingest;$id("oaedUndo").hidden=true;
  paintCh();syncDirty();keepRescue("chapter");rests(ed);delete FL[ed.book];OA.invalidate();OA.reloadSoon();OA.undoToast("Undone. The text you undid is kept in version history.");if(r.note)OA.toast(r.note,"warn")}
-async function doneCh(){if(!ED)return;if(isDirty()&&!(await discard("chapter "+ED.n)))return;const n=ED.n;ED=null;syncDirty();openChapter(n)}
+async function doneCh(){if(!ED)return;if(isDirty()&&!(await discard("chapter "+ED.n)))return;const{n,book,ta}=ED,at=edPlace(ta);ED=null;syncDirty();if(OA.readerAt&&chapterWritten(n))OA.readerAt(book,n,at?{at}:{scroll:0});else openChapter(n)}
 
 OA.reader.tool({title:"Edit",icon:"Edit",when:s=>s.kind==="chapter"&&chapterWritten(s.n),run:s=>openEditor(s)});
 /* Ctrl+Shift+K "Chapter N", "Continue reading" and anything else that opens the reader over the editor ask first */
 OA.reader.guard(()=>{if(!ED||!isDirty())return null;const what="chapter "+ED.n;
  return discard(what).then(ok=>{if(ok){ED=null;syncDirty()}return ok})});
-OA.reader.on("open",()=>{if(ED){ED=null;syncDirty()}});
+/* E: a single letter, so only while the chapter is read and nothing is being written */
+OA.command({title:"Edit this chapter",keys:"E",when:e=>{const s=OA.reader.state();return!e.defaultPrevented&&!ED&&OA.reader.isOpen()&&!!s&&s.kind==="chapter"&&chapterWritten(s.n)&&!document.querySelector(".rd-pop")&&!DD.sel&&!DP.inp},
+ run:()=>{const s=OA.reader.state();if(OA.reader.isOpen()&&s&&s.kind==="chapter"&&chapterWritten(s.n))openEditor(s);else OA.toast("Open a chapter first","warn")}});
+OA.reader.on("open",()=>{if(ED){ED=null;syncDirty()}else if(WAS)later(300)});
+OA.reader.on("close",()=>{if(WAS)later(300)});
 OA.reader.on("close",()=>{if(ED){ED=null;syncDirty()}});
 
 /* closing or leaving the reader with unsaved edits asks first */
@@ -174,7 +197,7 @@ function cardModal(st){
    if(pick==="mine")return cardRun(r.stamp);if(pick==="disk"){ta.value=r.disk;st.base=r.disk;st.stamp=r.stamp;st.version=null;m.el.querySelector("#oaceUndo").hidden=true;paint();syncDirty();keepRescue("card")}return}
   if(r.error){OA.toast("Not saved: "+r.error,"error");return}
   st.base=t;st.stamp=r.stamp;st.saved=st.saved||!r.unchanged;if(r.version){st.version=r.version;m.el.querySelector("#oaceUndo").hidden=false}
-  paint();syncDirty();keepRescue("card");
+  paint();syncDirty();keepRescue("card");if(!r.unchanged)spFresh();
   if(r.unchanged)OA.toast("No changes to save","");
   else OA.undoToast("Card saved",{book:st.book,files:[{card:st.id,version:r.version,stamp:r.stamp}],run:()=>CE===st&&st.version?st.m.el.querySelector("#oaceUndo").onclick():null})};
  save.onclick=()=>doSave();

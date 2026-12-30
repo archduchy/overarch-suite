@@ -41,7 +41,7 @@ class KitTests(unittest.TestCase):
         kit = next((p / "claude app" / "kit" / "shell" for p in HERE.parents if (p / "claude app" / "kit" / "shell").is_dir()), None)
         if kit is None:
             self.skipTest("the kit is not on this PC")
-        for f in ("shellwin.py", "suitewin.py"):
+        for f in ("shellwin.py", "suitewin.py", "suiteparts.py"):
             self.assertEqual((KIT / f).read_bytes(), (kit / f).read_bytes(), f"{f} differs from the kit's")
 
     def test_no_edge_and_no_pywebview(self):
@@ -104,7 +104,7 @@ class OrderTests(Base):
             self.assertTrue(w.in_order("x", [a, {}]), a)
         self.assertTrue(w.in_order("x", []))
         self.assertTrue(w.in_order("scrape_start", ["quick", None]))
-        for a in ("edit.chapter_open", "safety.rescue_get", "bringin.pick", "workflow.ask", "spell.wrong"):
+        for a in ("edit.chapter_open", "safety.rescue_get", "bringin.pick", "workflow.ask", "spell.wrong", "spell.near"):
             self.assertFalse(w.in_order("x", [a, {}]), a)
         self.assertFalse(w.in_order("load", ["b"]))
 
@@ -344,6 +344,108 @@ class SpellTests(unittest.TestCase):
         for bad in ("text", ["a"] * (spell.MOST + 1)):
             with self.assertRaises(ValueError):
                 spell.wrong(None, bad)
+
+
+class OwnWordTests(unittest.TestCase):
+    """The novel's own words are right in the editors, and the text menu knows them."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="overarch-spell-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.book = self.tmp / "books" / "demo"
+        shutil.copytree(app.DEMO, self.book, ignore=shutil.ignore_patterns(".cache", "briefs", "bible.html"))
+        old = store.configure(appdata=self.tmp / "appdata", backups=self.tmp / "backups", books=self.tmp / "books")
+        self.addCleanup(lambda: store.configure(**old))
+        p = mock.patch.object(app, "list_books", return_value=[self.book])
+        p.start()
+        self.addCleanup(p.stop)
+        self.api = app.Api(dry_scrape=True)
+
+    def x(self, action, **a):
+        r = self.api.x(action, {"book": str(self.book), **a})
+        self.assertNotIn("error", r)
+        return r
+
+    def wrong(self, *words):
+        return self.x("spell.wrong", words=list(words))["wrong"]
+
+    def test_names_on_the_cards_are_right_only_in_this_novel(self):
+        words = ["Feng", "Feng’s", "FENG", "Ling", "Wu", "Fengg", "feng"]
+        self.assertEqual(self.wrong(*words), ["Fengg", "feng"])
+        self.assertIn("Feng", self.api.x("spell.wrong", {"words": words})["wrong"])
+
+    def test_a_listed_word_is_right_until_it_is_taken_off(self):
+        forms = ["zhuvarin", "Zhuvarin", "ZHUVARIN", "zhuvarin’s", "zhuvarin-like", "Sky-zhuvarin"]
+        self.assertEqual(self.wrong(*forms), forms)
+        self.x("revise.spelling_set", add=["zhuvarin", "Old Dremmock"])
+        self.assertEqual(self.wrong(*forms, "Dremmock", "dremmock"), ["dremmock"])
+        self.assertEqual(self.x("spell.near", word="Zhuvarin’s"), {"wrong": False, "near": [], "mine": "zhuvarin"})
+        self.assertIsNone(self.x("spell.near", word="Dremmock")["mine"])  # only a part of an entry
+        self.x("revise.spelling_set", remove=["zhuvarin"])
+        self.assertEqual(self.wrong(*forms), forms)
+
+    def test_what_could_have_been_meant(self):
+        self.x("revise.spelling_set", add=["zhuvarin"])
+        r = self.x("spell.near", word="zhuvarim")
+        self.assertEqual((r["wrong"], r["near"][0], r["mine"]), (True, "zhuvarin", None))
+        self.assertIn("receive", self.x("spell.near", word="recieve")["near"])
+        self.assertLessEqual(len(self.x("spell.near", word="wrogn")["near"]), 5)
+        self.assertEqual(self.x("spell.near", word="walked"), {"wrong": False, "near": [], "mine": None})
+        for bad in ("", "x" * 61, 5):
+            self.assertIn("error", self.api.x("spell.near", {"book": str(self.book), "word": bad}))
+
+    def test_a_damaged_list_takes_no_marks_away_and_is_not_touched(self):
+        f = self.book / "app" / "spelling.json"
+        f.parent.mkdir(exist_ok=True)
+        f.write_text("{broken", encoding="utf-8")
+        self.assertEqual(self.wrong("teh", "Feng", "walked"), ["teh"])
+        self.assertEqual(f.read_text(encoding="utf-8"), "{broken")
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class PageKeyTests(unittest.TestCase):
+    """Parts of the page's own scripts, run by themselves in node."""
+
+    def node(self, js):
+        r = subprocess.run([NODE, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def test_the_same_line_is_found_again(self):
+        src = (KIT / "page" / "20-reading.js").read_text(encoding="utf-8")
+        part = src[src.index("OA.firstAt="):src.index("function frac()")]
+        got = self.node("const OA={};" + part + """
+const s=(t,at,n)=>OA.sameLine(n||t.map((_,i)=>i),t,at);
+console.log(JSON.stringify([s(["a","b","a","c"],{line:3,text:"a"}),s(["a","x","b"],{line:1,text:"gone"}),s([],{line:1,text:"a"}),
+ s(["","new","","b"],{line:2,text:"b"}),s(["a","b"],{line:6,text:"q"},[0,4]),
+ OA.firstAt(100,50,i=>({bottom:(Math.floor(i/10)+1)*10})),OA.firstAt(0,5,()=>({bottom:9})),OA.firstAt(30,999,()=>({bottom:9}))]))""")
+        self.assertEqual(got, [2, 1, -1, 3, 1, 50, 0, 29])
+
+    def test_a_key_belongs_to_a_command_only_when_it_says_so(self):
+        src = (KIT / "page" / "00-core.js").read_text(encoding="utf-8")
+        part = src[src.index("const ARROWS="):src.index("/* ---------- charts", src.index("const ARROWS="))]
+        got = self.node("let OA_CUR='',F;const MODALS=[],CMDS=[],RESERVED=new Set(),V=new Map(),report=(a,e)=>{throw e},document={addEventListener:(n,f)=>{F=f}};\n"
+                        + part + """
+{let on=false,ran=0;command({title:"x",keys:"Alt+1",when:()=>on,run:()=>{ran++}});command({title:"y",keys:"Left",run:()=>{ran+=10}});
+const press=(key,m)=>{let p=0;F(Object.assign({key,target:{tagName:"DIV"},preventDefault(){p=1}},m));return p};
+const a=press("1",{altKey:true}),r0=ran;on=true;const b=press("1",{altKey:true}),r1=ran,c=press("ArrowLeft",{});console.log(JSON.stringify([a,r0,b,r1,c,ran]))}""")
+        self.assertEqual(got, [0, 0, 1, 1, 1, 11])
+
+    def test_every_screen_keeps_its_place(self):
+        src = (KIT / "bible_page.html").read_text(encoding="utf-8")
+        part = src[src.index("const PLC={"):src.index('{const sc=$("scroller");if(sc)sc.addEventListener("scroll"')]
+        got = self.node("""let tab="A",cur="b1",pending=null,now=0;const GLOBAL=new Set(["All"]),q={value:""},performance={now:()=>now};
+const manySize=()=>{},manyCards=()=>[],manyBack=()=>{};let max=900,y=0;const sc={get scrollTop(){return y},set scrollTop(v){y=Math.max(0,Math.min(max,v))}};
+""" + part + """
+const o=[],to=(t,c,m)=>{tab=t;cur=c||cur;max=m??900;y=Math.min(y,max);plcAfter(sc);o.push(y)},read=v=>{y=v;if(!PLC.want&&PLC.key===plcKey()&&!q.value.trim())PLC.m.set(PLC.key,{y})};
+to("A");read(300);to("B");read(120);to("A");to("A","b2");to("A","b1");
+to("B","b1",50);max=900;plcAfter(sc);o.push(y);                       // still loading: comes when the screen is long enough
+to("A","b1",50);PLC.free();max=900;plcAfter(sc);o.push(y);            // something was pressed meanwhile: left alone
+q.value="lin";to("B");q.value="";to("C");to("B");                     // a search starts at the top and changes nothing kept
+pending="x";y=77;to("A");pending=null;
+tab="All";cur="b1";plcAfter(sc);read(40);to("A");to("All","b2");
+console.log(JSON.stringify(o))""")
+        self.assertEqual(got, [0, 0, 300, 0, 300, 50, 120, 50, 50, 0, 0, 120, 77, 300, 40])
 
 
 class StartupPhaseTests(unittest.TestCase):

@@ -2468,12 +2468,12 @@ class _TestWindow(keywin.Window):
             _BOOT["form"] = time.time() * 1000  # the window exists; the page starts after this
             do = self.shell.do
 
-            def tracked(what, timeout=10.0, **kw):
-                if what != "see":
-                    return do(what, timeout, **kw)
+            def tracked(verb, timeout=10.0, **kw):
+                if verb != "see":
+                    return do(verb, timeout, **kw)
                 if not kw["on"]:
                     self.away = True
-                out = do(what, timeout, **kw)
+                out = do(verb, timeout, **kw)
                 if kw["on"]:
                     self.away = False
                 return out

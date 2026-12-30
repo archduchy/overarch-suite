@@ -1,9 +1,9 @@
 """Keystone's real window, hidden (not to be seen, never active, no taskbar button), on copies of the demo book. What it would
 open outside is only recorded, and the clipboard is a stand-in.
-Run: python tools/tests/window_check.py [main|text|look|lost]   one part, or all four (about four minutes)
+Run: python tools/tests/window_check.py [main|text|look|lost|write]   one part, or all five (about five minutes)
   main  opens, calls, links, spelling marks, speech, dialogs, a second start          text  typed text survives closing, signing
   look  theme, place, full screen, morph, minimize                                          out, a crashed page and a killed window
-  lost  the window's program ends by itself
+  lost  the window's program ends by itself      write  the reading keys, notes, places, the menu in text, own words
 One line per check; ends with 1 if one failed. It stops at once when its window takes the focus."""
 from __future__ import annotations
 
@@ -28,6 +28,15 @@ u = window._u
 u.IsWindow.argtypes = u.SendMessageTimeoutW.argtypes = None
 bad: list[str] = []
 last = [""]
+
+
+def read(p: Path) -> str:
+    for _ in range(100):  # the app swaps the file in while it is read here: Windows says no for that moment
+        try:
+            return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+        except PermissionError:
+            time.sleep(0.02)
+    raise PermissionError(f"{p.name} stayed locked for 2 s")
 
 
 def check(name: str, ok, more="") -> bool:
@@ -149,7 +158,7 @@ def main(b: Bench):
         check("the page is Keystone's, with the title bar", js("[document.title,location.origin,APP].join()") == "Keystone,app://keystone,true"
               and wait(lambda: js("document.body.classList.contains('chrome')||getComputedStyle(document.getElementById('wclose')).display!=='none'"), 10))
         check("only the Api's own names are there", set(js("Object.keys(window.pywebview.api)")) == {
-            n for n in dir(app._SelftestApi) if not n.startswith("_") and callable(getattr(app._SelftestApi, n))})
+            n for n in dir(app._SelftestApi) if not n.startswith("_") and callable(getattr(app._SelftestApi, n))} | {"win_edit", "win_parts"})
         check("no way to the program from the page", js("[typeof require,typeof process,typeof module].join()") == "undefined,undefined,undefined")
         check("no error in the page", js("OA.errors().length") == 0, js("JSON.stringify(OA.errors())"))
         check("the app's own start ran once", js("OA.perf().bridge") is not None)
@@ -229,15 +238,8 @@ def main(b: Bench):
 def text(b: Bench):
     """What is typed and not saved survives what it survived before."""
 
-    def text_of(p):
-        for _ in range(100):  # the app swaps the file in while it is read here: Windows says no for that moment
-            try:
-                return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
-            except PermissionError:
-                time.sleep(0.02)
-        raise PermissionError(f"{p.name} stayed locked for 2 s")
-    kept = lambda what: any(what in text_of(p) for p in (b.tmp / "appdata").rglob("*"))
-    chapter = lambda: "".join(p.read_text(encoding="utf-8") for p in sorted((b.books[0] / "chapters").glob("*.md")))
+    kept = lambda what: any(what in read(p) for p in (b.tmp / "appdata").rglob("*"))
+    chapter = lambda: "".join(read(p) for p in sorted((b.books[0] / "chapters").glob("*.md")))
     before = chapter()
 
     def asks(w):
@@ -383,6 +385,258 @@ def lost(b: Bench):
             app._HIDDEN["on"] = True
 
 
+def write(b: Bench):
+    """Reading and writing by key, the places that are kept, the menu in text, the novel's own words."""
+    book = b.books[0]
+    line = "Lin Feng walked along the river and counted every step he took that morning. "
+    (book / "chapters" / "0001.md").write_text("---\ntitle: The Gate\n---\n" + "\n\n".join(f"Paragraph {i}. {line * 7}".strip() for i in range(40)) + "\n", encoding="utf-8")
+    text_of = lambda n: read(book / "chapters" / f"{n:04d}.md")
+
+    was_there = text_of(1)
+
+    def drive(w):
+        js = w.shell.js
+        w.close_now = True
+
+        def key(k, **m):
+            """A key press where the focus is; true when the app took it."""
+            return js(f"(()=>{{const a=document.activeElement||document.body;return !a.dispatchEvent(new KeyboardEvent('keydown',Object.assign({{key:{json.dumps(k)},bubbles:true,cancelable:true}},{json.dumps(m)})))}})()")
+
+        def ask(action, **a):
+            js(f"window.ans=null;OA.call({json.dumps(action)},{json.dumps({'book': str(book), **a})}).then(r=>{{window.ans=r}});1")
+            return wait(lambda: js("window.ans"), 15) or {}
+        shown = lambda n: wait(lambda: js(f"!!(OA.reader.isOpen()&&OA.readerPop.data()&&OA.readerPop.data().n==={n}&&!{TA}&&document.querySelector('#rbody [data-p]'))"), 15)
+        mark = """(()=>{const p=document.querySelector('#rbody [data-p="%d"]'),r=document.createRange(),t=document.createTreeWalker(p,4).nextNode();r.setStart(t,0);r.setEnd(t,9);
+          const s=getSelection();s.removeAllRanges();s.addRange(r);p.scrollIntoView();return s.toString()})()"""
+
+        def mouse(button, at):
+            for kind in ("mouseDown", "mouseUp"):
+                w.shell.do("stand", what="input", event={"type": kind, "button": button, "x": round(at[0]), "y": round(at[1]), "clickCount": 1})
+        press = lambda text: js(f"(()=>{{const x=[...document.querySelectorAll('.oamodal button')].find(b=>b.textContent==={json.dumps(text)});if(x)x.click();return !!x}})()")
+        top = "(()=>{const p=OA.readerPop.place();return p?[p.line,p.off,p.text.slice(0,14)]:null})()"
+        js(f"OA.books&&0;(async()=>{{if(OA.cur()!=={json.dumps(str(book))})await pick({json.dumps(str(book))})}})();1") if js("OA.cur()") != str(book) else None
+        js("openChapter(1);1")
+        if not check("a chapter opens to read", shown(1), js("JSON.stringify([OA.cur(),OA.reader.state()])")):
+            return
+        time.sleep(0.6)
+
+        def edits():
+            # E: edit where it was read, and read on where it was edited
+            js("document.getElementById('rbody').scrollTop=1503;1")
+            time.sleep(0.3)
+            was = js(top)
+            check("the place that is read is known", was and was[0] > 2 and was[2].startswith("Paragraph"), was)
+            check("E opens the editor", key("e") and wait(lambda: js(f"!!{TA}"), 15))
+            time.sleep(0.4)
+            at = js(f"(()=>{{const t={TA},v=t.value.slice(0,t.selectionStart);return [v.split('\\n').length-1,v.length-v.lastIndexOf('\\n')-1,t.scrollTop,document.activeElement===t]}})()")
+            check("at the line that was read, the caret there", at[:2] == was[:2] and at[2] > 200 and at[3], f"{was} {at}")
+            check("in the text E is a letter, and Ctrl+Z the text's own", not key("e") and not key("z", ctrlKey=True) and not key("ArrowRight"))
+            js(f"{TA}.scrollTop+=700;1")
+            time.sleep(0.2)
+            before = text_of(1)
+            js("document.getElementById('oaedDone').click();1")
+            check("Done goes back to reading", shown(1))
+            time.sleep(0.6)
+            now = js(top)
+            check("further down, where the editor was", now and now[0] > was[0], f"{was} {now}")
+            check("and nothing was written", text_of(1) == before)
+            check("the reading place is not the editor's", 0.02 < js("OA.readerPop.data().frac") < 0.98, js("OA.readerPop.data().frac"))
+            js("document.getElementById('rbody').scrollTop=0;1")
+            time.sleep(0.3)
+            key("e")
+            wait(lambda: js(f"!!{TA}"), 15)
+            time.sleep(0.3)
+            check("from the very top it opens at the top", js(f"[{TA}.scrollTop,{TA}.selectionStart]") == [0, 0], js(f"[{TA}.scrollTop,{TA}.selectionStart]"))
+            base = js(TA + ".value")
+            type_in(js, "Typed and not saved.")
+            js("setTimeout(()=>document.getElementById('oaedDone').click(),0);1")
+            check("Done still asks when something is not saved", wait(lambda: js("document.querySelectorAll('.oamodal').length"), 8) and js(TA + ".value") == "Typed and not saved.")
+            press("Keep editing")
+            wait(lambda: not js("document.querySelectorAll('.oamodal').length"), 8)
+            type_in(js, base)
+            js("document.getElementById('oaedDone').click();1")
+            check("back to reading", shown(1), js("[...document.querySelectorAll('.oamodal')].map(m=>m.textContent).join()"))
+
+        def turns():
+            # the line about a chapter, and the arrow keys
+            js("(()=>{const i=document.getElementById('rdRText');i.value='A line nobody saved';i.dispatchEvent(new Event('input',{bubbles:true}));document.activeElement.blur()})();1")
+            check("Right goes to the next chapter", key("ArrowRight") and shown(2), js("JSON.stringify(OA.reader.state())"))
+            check("the typed line is saved by leaving", wait(lambda: (ask("reading.notes")["reactions"].get("1") or {}).get("text") == "A line nobody saved", 10), ask("reading.notes")["reactions"])
+            check("and nothing counts as unsaved", wait(lambda: not w.dirty(), 5))
+            check("Left goes back, the line is there", key("ArrowLeft") and shown(1) and js("document.getElementById('rdRText').value") == "A line nobody saved")
+
+        def notes():
+            # notes by key
+            check("Alt+2 without a selection stays the browser's", not key("2", altKey=True))
+            js(mark % 8)
+            time.sleep(0.2)
+            kind = "(document.querySelector('.rd-pop [data-rd-kind].on')||{dataset:{}}).dataset.rdKind"
+            check("Alt+2 on a selection starts a Love it note", key("2", altKey=True) and js(kind) == "love" and js("document.activeElement.id") == "rdNText", js(kind))
+            js("document.getElementById('rdNText').value='so good';1")
+            check("Alt+4 changes its kind, the text and the focus stay", key("4", altKey=True) and js(kind) == "typo" and js("[document.activeElement.id,document.getElementById('rdNText').value].join()") == "rdNText,so good")
+            check("Enter in another kind is a new line", not key("Enter"))
+            key("2", altKey=True)
+            check("Shift+Enter too", not key("Enter", shiftKey=True))
+            check("Enter saves a Love it note", key("Enter") and wait(lambda: not js("!!document.querySelector('.rd-pop')"), 8))
+            got = ask("reading.notes")["notes"]
+            check("with its kind, its words and its place", [(x["kind"], x["text"], x["ch"]) for x in got] == [("love", "so good", 1)], got)
+            js(mark % 30)
+            key("1", altKey=True)
+            key("Enter", ctrlKey=True)
+            check("a second one", wait(lambda: len(ask("reading.notes")["notes"]) == 2, 8))
+            ask("reading.note_add", n=3, start=0, end=5, kind="fix", text="third")
+            js("getSelection().removeAllRanges();document.activeElement.blur();document.getElementById('rbody').scrollTop=0;1")
+            time.sleep(0.3)
+            flash = "(document.querySelector('.rd-flash')||{textContent:''}).textContent"
+            place = lambda: js("(()=>{const e=document.querySelector('.rd-flash');return e?+e.closest('[data-p]').dataset.p:-1})()")
+            check("N shows the first note", key("n") and wait(lambda: place() == 8, 5), place())
+            time.sleep(1.8)
+            check("N shows the next one", key("n") and wait(lambda: place() == 30, 5), place())
+            time.sleep(1.8)
+            check("Shift+N goes back", key("N", shiftKey=True) and wait(lambda: place() == 8, 5), place())
+            time.sleep(1.8)
+            key("n")
+            time.sleep(1.8)
+            check("past the last one into the next chapter with a note", key("n") and shown(3) and wait(lambda: js(flash) != "", 5), js("JSON.stringify(OA.reader.state())"))
+            time.sleep(1.8)
+            key("n")
+            check("and it says when there is none", wait(lambda: "No open note after" in js("document.getElementById('oatoasts').textContent"), 5))
+            js("openChapter(1);1")
+            shown(1)
+
+        def menus():
+            # the menu in text
+            open_editor(js)
+            items = lambda: js("OA.textMenu.items()")
+            menu = lambda sel, a, z: js(f"(()=>{{const t={sel};t.focus();t.setSelectionRange({a},{z});const r=t.getBoundingClientRect();return !t.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,clientX:r.left+60,clientY:r.top+40}}))}})()") and wait(items, 5)
+            base = js(TA + ".value")
+            type_in(js, "She will recieve the zhuvarin today.\nThe zhuvarin glows.")
+            marks = lambda: js("[...(CSS.highlights.get('oa-spell')||[])].map(r=>r.toString()).sort().join()")
+            check("two wrong words", wait(lambda: marks() == "recieve,zhuvarin,zhuvarin", 15), marks())
+            got = menu(TA, 12, 12)
+            check("a red word gets suggestions and the usual lines", got and "receive" in got and got[-5:] == ["Add to this novel's words", "Cut", "Copy", "Paste", "Select all"], got)
+            check("the focus stays in the text", js(f"document.activeElement==={TA}"))
+            check("the picture of the menu is over everything", js("(()=>{const m=document.getElementById('oatm'),r=m.getBoundingClientRect();return m.contains(document.elementFromPoint(r.left+20,r.top+20))&&r.right<=innerWidth&&r.bottom<=innerHeight})()"))
+            key("ArrowDown")
+            key("ArrowUp")
+            key("Home")
+            first = js("(document.querySelector('#oatm .act')||{textContent:''}).textContent")
+            check("the arrow keys move in it, not in the text", first == got[0] and js(TA + ".selectionStart") == 12, first)
+            key("Escape")
+            check("Esc closes only the menu", not items() and js(f"!!{TA}") and not js("document.querySelectorAll('.oamodal').length"))
+            menu(TA, 12, 12)
+            js("OA.textMenu.pick('receive')")
+            check("the picked word stands in the text", js(TA + ".value").startswith("She will receive the zhuvarin"), js(TA + ".value"))
+            check("it counts as typed and goes into the rescue copy", wait(lambda: w.dirty(), 8) and wait(lambda: any("receive the zhuvarin" in read(p) for p in (b.tmp / "appdata").rglob("*.json")), 10))
+            js(f"{TA}.focus();document.execCommand('undo');1")
+            check("the text's own undo takes it back", js(TA + ".value").startswith("She will recieve"), js(TA + ".value"))
+            listed = lambda: (store.read(book / "app" / "spelling.json", {}) or {}).get("words") or []
+            at = js(TA + ".value.indexOf('zhuvarin')")
+            menu(TA, at + 2, at + 2)
+            js("OA.textMenu.pick(\"Add to this novel's words\")")
+            check("a word of the novel's own is kept in its list", wait(lambda: listed() == ["zhuvarin"], 8), listed())
+            check("its marks go, the others stay", wait(lambda: marks() == "recieve", 8), marks())
+            js("(()=>{const x=document.querySelector('#oatoasts button');x&&x.click()})();1")
+            check("Undo takes it off again", wait(lambda: listed() == [], 8) and wait(lambda: marks() == "recieve,zhuvarin,zhuvarin", 8), f"{listed()} {marks()}")
+            menu(TA, at + 2, at + 2)
+            js("OA.textMenu.pick(\"Add to this novel's words\")")
+            wait(lambda: marks() == "recieve", 8)
+            got = menu(TA, at + 2, at + 2)
+            check("a word of the list can be taken off by its menu", got and got[0] == "Remove from this novel's words", got)
+            js("OA.textMenu.pick(\"Remove from this novel's words\")")
+            check("which does it", wait(lambda: listed() == [], 8), listed())
+            got = menu(TA, 0, 3)
+            check("a selection has no word lines", got == ["Cut", "Copy", "Paste", "Select all"], got)
+            js("OA.textMenu.pick('Cut')")
+            check("Cut (stand-in clipboard)", wait(lambda: js(TA + ".value").startswith(" will"), 5) and w.shell.do("board") == "She", js(TA + ".value")[:20])
+            menu(TA, 0, 0)
+            js("OA.textMenu.pick('Paste')")
+            check("Paste puts it back at the caret", wait(lambda: js(TA + ".value").startswith("She will"), 5), js(TA + ".value")[:20])
+            menu(TA, 0, 8)
+            js("OA.textMenu.pick('Copy')")
+            check("Copy changes nothing in the text", wait(lambda: w.shell.do("board") == "She will", 5) and js(TA + ".value").startswith("She will"), w.shell.do("board"))
+
+            # with the mouse itself
+            where = lambda what: js(f"(()=>{{const r={what}.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]}})()")
+            red = "[...CSS.highlights.get('oa-spell')].find(r=>r.toString()==='recieve')"
+            js(f"document.getElementById('q').focus();{TA}.setSelectionRange(0,0);{TA}.scrollIntoView();1")
+            wait(lambda: "recieve" in marks(), 8)
+            mouse("right", where(red))
+            got = wait(items, 5)
+            check("a right-click on a red word, from another field", got and "receive" in got and js(f"document.activeElement==={TA}"), got)
+            mouse("left", where("[...document.querySelectorAll('#oatm .ddi')].find(x=>x.textContent==='receive')"))
+            check("a click on the right word puts it there", wait(lambda: js(TA + ".value").startswith("She will receive"), 5) and js(f"document.activeElement==={TA}") and not items(), js(TA + ".value")[:30])
+            mouse("right", where(TA))
+            check("a right-click beside the words gives the usual menu", wait(items, 5) == ["Cut", "Copy", "Paste", "Select all"], items())
+            mouse("left", where("document.getElementById('oaedDone')"))
+            check("a click elsewhere closes it", wait(lambda: not items(), 5))
+            wait(lambda: js("document.querySelectorAll('.oamodal').length"), 3)
+            press("Keep editing")
+            got = menu("document.getElementById('q')", 0, 0)
+            check("an empty search field", got == ["Cut", "Copy", "Paste", "Select all"] and js("document.querySelectorAll('#oatm .off').length") == 3, got)
+            js("document.dispatchEvent(new Event('scroll'));1")
+            check("scrolling closes it", not items())
+            check("nothing was written into the chapter", text_of(1) == was_there)
+            type_in(js, base)
+            js("document.getElementById('oaedDone').click();1")
+            shown(1)
+            js(mark % 0)
+            key("1", altKey=True)
+            js("document.getElementById('rdNText').value='half a note';1")
+            mouse("right", where("document.getElementById('rdNText')"))
+            wait(items, 5)
+            mouse("left", where("document.querySelector('#oatm .ddi:last-child')"))
+            time.sleep(0.4)
+            check("in a note the menu leaves the note open, without a question", js("[!!document.querySelector('.rd-pop'),document.querySelectorAll('.oamodal').length,document.getElementById('rdNText').value,document.getElementById('rdNText').selectionEnd].join()") == "true,0,half a note,11")
+            js("document.querySelector('.rd-pop [data-rd-x=cancel]').click();1")
+
+        def undoes():
+            # Ctrl+Z outside a text
+            js("OA.undoToast('made up',{files:[{stamp:'1',created:true}],run:async()=>{window.undone=1}});document.getElementById('q').focus();1")
+            check("Ctrl+Z in a field is the field's", not key("z", ctrlKey=True) and js("window.undone===undefined"))
+            js("document.activeElement.blur();1")
+            check("outside it takes the last change back", key("z", ctrlKey=True) and wait(lambda: js("window.undone") == 1, 5))
+
+        def places():
+            # every screen keeps its place
+            js("document.getElementById('reader').classList.remove('on');1")
+            sc = "document.getElementById('scroller')"
+            go = lambda t: (js(f"tab={json.dumps(t)};render();1"), time.sleep(0.9))
+            go("Overview")
+            room = js(f"{sc}.scrollHeight-{sc}.clientHeight")
+            y = min(260, int(room))
+            check("the Overview is long enough to scroll", y > 40, room)
+            js(f"{sc}.scrollTop={y};1")
+            time.sleep(0.3)
+            go("Notes")
+            check("another screen starts at its top", js(f"{sc}.scrollTop") == 0, js(f"{sc}.scrollTop"))
+            go("Overview")
+            check("and the first one is where it was", abs(js(f"{sc}.scrollTop") - y) <= 2, js(f"{sc}.scrollTop"))
+            js("q.value='lin';render();1")
+            time.sleep(0.3)
+            go("Characters")
+            check("a search starts at the top", js(f"{sc}.scrollTop") == 0)
+            js("q.value='';render();1")
+            go("Overview")
+            check("and leaves the kept place alone", abs(js(f"{sc}.scrollTop") - y) <= 2, js(f"{sc}.scrollTop"))
+
+        for part in (edits, turns, notes, menus, undoes, places):  # one that breaks off doesn't hide the others
+            try:
+                part()
+            except Exception as e:
+                check(f"{part.__name__} ran to its end", False, repr(e))
+                js("location.reload();1")
+                time.sleep(2)
+                wait(lambda: js("!!(window.OA&&OA.cur())"), 30)
+                press("Discard")
+                js("openChapter(1);1")
+                shown(1)
+        check("no error in the page", js("OA.errors().length") == 0, js("JSON.stringify(OA.errors())"))
+    w = b.open(drive)
+    check("ends cleanly", w.code == 0 and w.lost == "", w.lost)
+    check("nothing in the log", b.log == [], "\n".join(b.log)[:2000])
+
+
 def run(part) -> int:
     print(f"== {part.__name__}", flush=True)
     b = Bench()
@@ -395,8 +649,8 @@ def run(part) -> int:
 
 if __name__ == "__main__":
     os.environ.pop("NOVELKIT_WINDOW_DATA", None)
-    want = sys.argv[1:] or ["main", "text", "look", "lost"]
+    want = sys.argv[1:] or ["main", "text", "look", "lost", "write"]
     for name in want:
-        run({"main": main, "text": text, "look": look, "lost": lost}[name])
+        run({"main": main, "text": text, "look": look, "lost": lost, "write": write}[name])
     print(f"{len(bad)} failed" if bad else "all ok")
     sys.exit(1 if bad else 0)

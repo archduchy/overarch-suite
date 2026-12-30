@@ -1131,11 +1131,16 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
     joined group shifts as one (its fanned tiles ride unevenly, and shifting only the riding ones broke the joints and
     the union shell); the shift is found by bisection on the sum (a growing tile's ride stays 0 when it shifts a little,
     a tile of fixed width takes all of it) */
- {const ky=j=>j.grp!=null?"g"+j.grp:j.side&&j.G?j.G:j,lim=TRAVEL-.5;
+ {const ky=j=>j.kg!=null?"g"+j.kg:j.grp!=null?"g"+j.grp:j.side&&j.G?j.G:j,lim=TRAVEL-.5;
   /* drawn shapes: a joined group is one union shell until its tiles take over, then each tile is one shape; the shift
      balances both counts at once (sixteenth pass: with pairs drawn as unions, the per-tile mean left the drawn mean at
      4.4-4.9 px while the unions showed) */
-  let units,NU;const mkUnits=()=>{units=[];const gm=new Map();jobs.forEach((j,i)=>{if(j.grp!=null){let u=gm.get(j.grp);if(!u){u={is:[]};gm.set(j.grp,u);units.push(u)}u.is.push(i)}else units.push({is:[i]})});NU=Math.max(1,units.length)};mkUnits();
+  let units,NU;
+  /* a group whose union cannot be drawn (its tiles' corners or looks differ, unionMiss below) shows its tiles from the
+     first frame, so it counts as tiles here too: counted as one shape, the drawn mean was up to 9.9 px (2026-12-29) */
+  const asTiles=()=>{let n=0;const by=new Map();for(const j of jobs)if(j.grp!=null)(by.get(j.grp)||by.set(j.grp,[]).get(j.grp)).push(j);
+   for(const[k,g]of by){const lk=g[0].n.look;if(SM!=="solo"||g.some(j=>j.n.look.css!==lk.css||j.n.look.rad!==lk.rad)||!unionSamples(g.map(j=>j.S),lk.rad)){n++;(st.unionMiss=st.unionMiss||[]).push("tiles");for(const j of g){j.kg=k;delete j.grp}}}return n>0};asTiles();
+  const mkUnits=()=>{units=[];const gm=new Map();jobs.forEach((j,i)=>{if(j.grp!=null){let u=gm.get(j.grp);if(!u){u={is:[]};gm.set(j.grp,u);units.push(u)}u.is.push(i)}else units.push({is:[i]})});NU=Math.max(1,units.length)};mkUnits();
   const NJ=Math.max(1,jobs.length),moved=(i,s,on)=>{const a=jobs[i].S[0];return on&&on[i]&&s?{left:a.left-s,top:a.top,width:a.width,height:a.height}:a};
   const uRide=(u,s,on)=>{if(u.is.length<2){const i=u.is[0],S=jobs[i].S;return rideOf.raw(moved(i,s,on),S[S.length-1]).dx}
    return rideOf.raw(unionOf(u.is.map(i=>moved(i,s,on))),unionOf(u.is.map(i=>{const S=jobs[i].S;return S[S.length-1]}))).dx};
@@ -1152,14 +1157,19 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
   for(const j of jobs){const a=j.S[0],z=j.S[j.S.length-1],big=1e9,e=rideOf.raw(a,z),h=Math.hypot(e.dx,e.dy);
    if(h>lim){const k=1-lim/h;j.S[0]=sample(0,inCol({left:a.left-e.dx*k,top:a.top-e.dy*k,width:a.width,height:a.height},col),a.r)}}}};
   const worst=()=>Math.max(Math.abs(units.reduce((t,u)=>t+uRide(u,0,null),0)/NU),Math.abs(jobs.reduce((t,j,i)=>t+rideOf.raw(j.S[0],j.S[j.S.length-1]).dx,0)/NJ));
-  balance();
+  /* the shift and its cap can themselves part a group: looked at again after each balance */
+  const settle=()=>{balance();for(let k=0;k<3&&asTiles();k++){mkUnits();balance()}};settle();
   /* when the unions' mean and the tiles' mean cannot both stay inside 3.75 px, the pairs give up their union (their
      tiles still grow from the seam, joined until JOIN) and the shift runs again */
-  if(worst()>3.75&&jobs.some(j=>typeof j.grp==="string"&&j.grp.includes("p"))){for(const j of jobs)if(typeof j.grp==="string"&&j.grp.includes("p"))delete j.grp;mkUnits();balance();st.pairsSplit=1}
+  if(worst()>3.75&&jobs.some(j=>typeof j.grp==="string"&&j.grp.includes("p"))){for(const j of jobs)if(typeof j.grp==="string"&&j.grp.includes("p"))delete j.grp;mkUnits();settle();st.pairsSplit=1}
+  /* still too far: every group shows its tiles from the start (they stay joined until JOIN and still shift as one), so
+     only one count is left to balance */
+  if(worst()>3.75&&jobs.some(j=>j.grp!=null)){for(const j of jobs)if(j.grp!=null){j.kg=j.grp;delete j.grp}mkUnits();settle();st.groupsSplit=1}
+  st.worst=+worst().toFixed(2);
   st.meanShift=+(both(0,null)/2).toFixed(2)}
  /* a joined group starts as one union shell (unionSamples); its tiles take over before JOIN (unionRun) */
  const UJ=new Map();st.unions=0;if(SM==="solo"&&!(window.__selftest&&/nounion/.test(window.__oaVariant||""))){const by=new Map();for(const j of jobs)if(j.grp!=null)(by.get(j.grp)||by.set(j.grp,[]).get(j.grp)).push(j);
-  st.unionMiss=[];for(const g of by.values()){const lk=g[0].n.look;if(g.length<2)continue;if(g.some(j=>j.n.look.css!==lk.css||j.n.look.rad!==lk.rad)){st.unionMiss.push("look");continue}
+  st.unionMiss=st.unionMiss||[];for(const g of by.values()){const lk=g[0].n.look;if(g.length<2)continue;if(g.some(j=>j.n.look.css!==lk.css||j.n.look.rad!==lk.rad)){st.unionMiss.push("look");continue}
    const S=unionSamples(g.map(j=>j.S),lk.rad);if(!S){st.unionMiss.push("samples");continue}const sh=shell(S,lk,"oa-shell oa-union","view-sh",()=>{for(const j of g)if(j.n.el._oaShell===sh){j.n.el._oaShell=null;unbare(j.n.el)}});
    if(!sh.isConnected)continue;sh._grp=g[0].n.gt;sh._pend=g.map(j=>({el:j.n.el,S:j.S}));for(const j of g){if(j.n.el._oaShell&&j.n.el._oaShell.isConnected)release(j.n.el._oaShell);j.n.el._oaShell=sh;j.n.el.classList.add("oa-shelled","oa-bare");UJ.set(j,sh)}
    st.unions++;unionRun(sh,g.map(j=>[j.n,j.S]),tileShell)}}

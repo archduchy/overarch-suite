@@ -52,21 +52,32 @@ function paint(keep){if(!RD)return;const b=rb(),tgt=b.querySelector(".rprose")||
 const proseEl=()=>rb().querySelector(".rd-prose");
 
 /* ---------- opening and closing the reader ---------- */
-OA.reader.on("open",st=>{savePos(true);stopSpeak();closePop();if(st.kind!=="chapter"){clearReaderLook();RD=null;hideListen();return}
+OA.reader.on("open",st=>{savePos(true);keepLine();stopSpeak();closePop();if(st.kind!=="chapter"){clearReaderLook();RD=null;hideListen();return}
  rdr().classList.add("rd-on");prefs().then(applyPrefs);openText(st)});
-OA.reader.on("close",st=>{savePos(true);if(st&&st.book)setTimeout(()=>{if(OA.tab()==="Overview")OA.invalidate("Overview");OA.invalidate("Notes")},0);stopSpeak();hideListen();closePop();clearReaderLook();RD=null;if(st&&st.book)delete CONT[st.book]});
-async function openText(st){const book=OA.cur(),n=st.n;const r=await OA.call("reading.open",{book,n});
+OA.reader.on("close",st=>{savePos(true);keepLine();if(st&&st.book)setTimeout(()=>{if(OA.tab()==="Overview")OA.invalidate("Overview");OA.invalidate("Notes")},0);stopSpeak();hideListen();closePop();clearReaderLook();RD=null;if(st&&st.book)delete CONT[st.book]});
+async function openText(st){const book=OA.cur(),n=st.n;if(KEEPING)await KEEPING;const r=await OA.call("reading.open",{book,n});
  const s=OA.reader.state();if(!s||s.kind!=="chapter"||s.n!==n||OA.cur()!==book||!OA.reader.isOpen()||rb().classList.contains("oaediting"))return;  /* the editor may already be open (85-edit.js) */
  if(r.error){RD=null;if(D&&D.chapters.some(c=>c.n===n&&c.words))OA.toast("Notes and names for this chapter could not be loaded: "+r.error,"error");return}  /* a planned chapter with no file: the plan stays as it is */
  RD=Object.assign(r,{book});paint(false);
- const b=rb();if(JUMP&&JUMP.n===n){const j=JUMP;JUMP=null;PENDING=null;requestAnimationFrame(()=>{if(j.scroll!=null){b.scrollTop=j.scroll;return}
-   if(j.s==null)return;const el=paras().find(p=>+p.dataset.p===RD.body.slice(0,j.s).split("\n").length-1);if(el){el.scrollIntoView({block:"center"});el.classList.add("rd-flash");setTimeout(()=>el.classList.remove("rd-flash"),1600)}});return}if(PENDING){const el=b.querySelector(`[data-rd-n~="${CSS.escape(PENDING)}"]`);PENDING=null;if(el){el.scrollIntoView({block:"center"});el.classList.add("rd-flash");setTimeout(()=>el.classList.remove("rd-flash"),1600);return}}
+ const b=rb();if(JUMP&&JUMP.n===n){const j=JUMP;JUMP=null;PENDING=null;requestAnimationFrame(()=>{if(j.scroll!=null){b.scrollTop=j.scroll;return}if(j.at){toPlace(j.at);return}
+   if(j.s==null)return;const el=paras().find(p=>+p.dataset.p===RD.body.slice(0,j.s).split("\n").length-1);if(el){el.scrollIntoView({block:"center"});el.classList.add("rd-flash");setTimeout(()=>el.classList.remove("rd-flash"),1600)}});return}if(PENDING){const id=PENDING;PENDING=null;if(showNote(id))return}
  const f=+RD.pos||0;if(f>0.02&&f<0.98)requestAnimationFrame(()=>{b.scrollTop=f*(b.scrollHeight-b.clientHeight)})}
+/* the place at the top of the screen as {line, text, off}: the line's number and words, and how far into it. null at the
+   very top or without a text. The editor (85-edit.js) opens there and hands the same back */
+function place(){const b=rb(),pr=proseEl();if(!pr||b.scrollTop<4)return null;const p=paras()[firstVisible()];if(!p)return null;
+ const text=p.textContent,off=OA.firstAt(text.length,b.getBoundingClientRect().top+2,i=>charRect(p,i));return{line:+p.dataset.p,text,off}}
+function charRect(p,i){const w=document.createTreeWalker(p,NodeFilter.SHOW_TEXT),r=document.createRange();let n;while((n=w.nextNode())){if(i<n.length){r.setStart(n,i);r.setEnd(n,i+1);return r.getBoundingClientRect()}i-=n.length}return p.getBoundingClientRect()}
+function toPlace(at){const b=rb(),ps=paras(),i=OA.sameLine(ps.map(p=>+p.dataset.p),ps.map(p=>p.textContent),at);if(i<0)return;const t=ps[i].textContent;
+ b.scrollTop+=charRect(ps[i],Math.min(at.off,Math.max(0,t.length-1))).top-b.getBoundingClientRect().top}
+/* the first of n letters whose line ends below y; lines only ever go down */
+OA.firstAt=(n,y,rect)=>{let a=0,b=Math.max(0,n-1);while(a<b){const m=(a+b)>>1;if(rect(m).bottom>y)b=m;else a=m+1}return a};
+/* which of these lines is the one meant: the same words, the nearest of them; without any, the line nearest by number */
+OA.sameLine=(nums,texts,at)=>{let best=-1,d=Infinity;for(const same of[true,false]){nums.forEach((n,i)=>{if(same&&texts[i]!==at.text)return;const x=Math.abs(n-at.line);if(x<d){d=x;best=i}});if(best>=0)break}return best};
 function frac(){const b=rb(),h=b.scrollHeight-b.clientHeight;return h>0?b.scrollTop/h:1}
 /* the position is measured while the reader is open (a closed reader has no height) and sent when scrolling stops */
 function savePos(now){if(!RD||RD.frac==null)return;const a={book:RD.book,n:RD.n,frac:RD.frac};if(now){if(posT){clearTimeout(posT);posT=0;OA.call("reading.pos",a)}return}
  clearTimeout(posT);posT=setTimeout(()=>{posT=0;OA.call("reading.pos",a)},1200)}
-rb().addEventListener("scroll",()=>{const s=OA.reader.state();if(RD&&OA.reader.isOpen()&&rch===RD.n&&s&&s.n===RD.n){RD.frac=frac();savePos(false);if(POP&&POP.kind==="name")closePop()}},{passive:true});
+rb().addEventListener("scroll",()=>{const s=OA.reader.state();if(RD&&OA.reader.isOpen()&&rch===RD.n&&s&&s.n===RD.n&&!$("oaedTa")){RD.frac=frac();savePos(false);if(POP&&POP.kind==="name")closePop()}},{passive:true});
 
 /* ---------- popovers (new note, edit note, name card, reader settings) ---------- */
 function closePop(){if(POP){POP.el.remove();POP=null}}
@@ -83,26 +94,57 @@ function pop(kind,html,rect){closePop();const el=document.createElement("div");e
 window.addEventListener("keydown",e=>{if(e.key==="Escape"&&POP&&!DD.sel&&!DP.inp){e.preventDefault();e.stopImmediatePropagation();leavePop()}},true);
 document.addEventListener("mousedown",e=>{if(POP&&!POP.el.contains(e.target)&&!(e.target.closest&&e.target.closest(".oamodal")))leavePop()});
 function kindSeg(sel){return`<div class="seg2 rd-kinds">${Object.entries(KIND).map(([k,l])=>`<button data-rd-kind="${k}" class="${k===sel?"on":""}">${l}</button>`).join("")}</div>`}
-function bindKinds(el,st){el.querySelectorAll("[data-rd-kind]").forEach(b=>b.onclick=()=>{st.kind=b.dataset.rdKind;el.querySelectorAll("[data-rd-kind]").forEach(x=>x.classList.toggle("on",x===b))})}
+function bindKinds(el,st,then){el.querySelectorAll("[data-rd-kind]").forEach(b=>b.onclick=()=>{st.kind=b.dataset.rdKind;if(then)then();el.querySelectorAll("[data-rd-kind]").forEach(x=>x.classList.toggle("on",x===b))})}
 function offsetIn(root,node,off){const r=document.createRange();r.setStart(root,0);r.setEnd(node,off);return r.toString().length}
 
-/* select text in the reader: a small popover to add a note */
-document.addEventListener("mouseup",e=>{if(!RD||!OA.reader.isOpen()||POPQ||(POP&&POP.el.contains(e.target)))return;
- if(e.target.closest&&e.target.closest(".rbar,.fd-bar"))return;
- setTimeout(()=>{const sel=getSelection(),pr=proseEl();if(!sel||sel.isCollapsed||!sel.rangeCount||!pr)return;const r=sel.getRangeAt(0);
-  if(!pr.contains(r.startContainer)||!pr.contains(r.endContainer))return;
-  let s=offsetIn(pr,r.startContainer,r.startOffset),en=offsetIn(pr,r.endContainer,r.endOffset);
-  while(s<en&&/\s/.test(RD.body[s]))s++;while(en>s&&/\s/.test(RD.body[en-1]))en--;if(en<=s)return;
-  const quote=RD.body.slice(s,en),st={kind:"fix"};
-  const el=pop("new",`<div class="rd-q">${esc(quote.length>160?quote.slice(0,157)+"…":quote)}</div>${kindSeg("fix")}<textarea id="rdNText" rows="3" placeholder="Your note (optional)"></textarea>
-   <div class="oabtns"><button class="pbtn" data-rd-x="cancel">Cancel</button><button class="pbtn pri" data-rd-x="save">Save note</button></div>`,r.getBoundingClientRect());
-  bindKinds(el,st);el.querySelector("textarea").focus();
+/* the text selected in the chapter, without the blanks at its ends; null when there is none */
+function picked(){const sel=getSelection(),pr=proseEl();if(!RD||!sel||sel.isCollapsed||!sel.rangeCount||!pr)return null;const r=sel.getRangeAt(0);
+ if(!pr.contains(r.startContainer)||!pr.contains(r.endContainer))return null;
+ let s=offsetIn(pr,r.startContainer,r.startOffset),e=offsetIn(pr,r.endContainer,r.endOffset);
+ while(s<e&&/\s/.test(RD.body[s]))s++;while(e>s&&/\s/.test(RD.body[e-1]))e--;return e>s?{s,e,rect:r.getBoundingClientRect()}:null}
+/* the small popover that adds a note to it */
+function newNote(p,kind){const quote=RD.body.slice(p.s,p.e),st={kind};
+  const el=pop("new",`<div class="rd-q">${esc(quote.length>160?quote.slice(0,157)+"…":quote)}</div>${kindSeg(kind)}<textarea id="rdNText" rows="3"></textarea>
+   <div class="oabtns"><button class="pbtn" data-rd-x="cancel">Cancel</button><button class="pbtn pri" data-rd-x="save">Save note</button></div>`,p.rect);
+  const ta=el.querySelector("textarea"),hint=()=>{ta.placeholder=st.kind==="love"?"Your note (optional). Enter saves it, Shift+Enter starts a new line":"Your note (optional)"};
+  bindKinds(el,st,hint);hint();ta.focus();
   el.querySelector('[data-rd-x="cancel"]').onclick=closePop;
-  let busy=false;const save=async()=>{if(busy||!RD)return;busy=true;const book=RD.book,n=RD.n;const x=await OA.call("reading.note_add",{book,n,start:s,end:en,kind:st.kind,text:el.querySelector("textarea").value,quote});
+  let busy=false;const save=async()=>{if(busy||!RD)return;busy=true;const book=RD.book,n=RD.n;const x=await OA.call("reading.note_add",{book,n,start:p.s,end:p.e,kind:st.kind,text:ta.value,quote});
    if(x.error){OA.toast("Note not saved: "+x.error,"error");busy=false;return}closePop();getSelection().removeAllRanges();
    if(RD&&RD.book===book&&RD.n===n){RD.notes.push(x.note);paint(true)}OA.invalidate("Notes");OA.toast("Note saved","ok")};
   el.querySelector('[data-rd-x="save"]').onclick=save;
-  el.querySelector("textarea").addEventListener("keydown",k=>{if(k.key==="Enter"&&(k.ctrlKey||k.metaKey)){k.preventDefault();save()}})},0)});
+  /* "Love it" mostly needs no words: Enter alone saves it */
+  ta.addEventListener("keydown",k=>{if(k.key==="Enter"&&!k.isComposing&&(k.ctrlKey||k.metaKey||st.kind==="love"&&!k.shiftKey&&!k.altKey)){k.preventDefault();save()}})}
+document.addEventListener("mouseup",e=>{if(e.button||!RD||!OA.reader.isOpen()||POPQ||(POP&&POP.el.contains(e.target)))return;
+ if(e.target.closest&&e.target.closest(".rbar,.fd-bar"))return;
+ setTimeout(()=>{const p=picked();if(p)newNote(p,"fix")},0)});
+
+/* ---------- keys while a chapter is open to read ---------- */
+const reading=()=>{const s=OA.reader.state();return!!(OA.reader.isOpen()&&s&&s.kind==="chapter"&&!$("oaedTa")&&!DD.sel&&!DP.inp)};
+const first=()=>OA.toast("Open a chapter first","warn");
+/* a note being written is asked about by the reader's guard, the line about the chapter is saved by keepLine */
+for(const[title,keys,d]of[["Previous chapter","Left",-1],["Next chapter","Right",1]])OA.command({title,keys,when:e=>!e.defaultPrevented&&reading(),run:()=>reading()?rstep(d):first()});
+/* a note's kind: of the note being written, or of a new one on the selected text */
+const noteBox=()=>POP&&(POP.kind==="new"||POP.kind==="edit")?POP.el:null;
+[["fix","Fix"],["love","Love it"],["question","Question"],["typo","Typo"]].forEach(([k,l],i)=>OA.command({title:"Note: "+l,keys:"Alt+"+(i+1),when:()=>!!noteBox()||reading()&&!POP&&!!picked(),run:()=>{
+ const el=noteBox();if(el){el.querySelector(`[data-rd-kind="${k}"]`).click();return}
+ const p=reading()&&!POP&&picked();if(p)newNote(p,k);else OA.toast("Select some text in a chapter first","warn")}}));
+/* N and Shift+N: the open notes of the novel one after the other, from the one shown last while it is on screen, else from
+   the place being read; past the chapter's last one into the next chapter that has any */
+let NV=null,stepping=false;
+const openNotes=l=>l.filter(x=>x.status!=="done"&&x.s!=null);
+function onScreen(id){const el=rb().querySelector(`[data-rd-n~="${CSS.escape(id)}"]`);if(!el)return false;const r=el.getBoundingClientRect(),b=rb().getBoundingClientRect();return r.bottom>b.top&&r.top<b.bottom}
+async function stepNote(d){if(stepping)return;if(!reading()||!RD){first();return}if(RD.n!==OA.reader.state().n)return;if(dirtyPop())return;closePop();stepping=true;
+ try{const rd=RD,l=openNotes(rd.notes).sort((a,b)=>a.s-b.s||a.e-b.e);let i=NV&&NV.rd===rd&&onScreen(NV.id)?l.findIndex(x=>x.id===NV.id):-1;
+  if(i>=0)i+=d;else{const p=paras()[firstVisible()],s=p?RD.body.split("\n").slice(0,+p.dataset.p).join("\n").length:0;i=l.findIndex(x=>x.s>=s);if(i<0)i=l.length;if(d<0)i--}
+  if(l[i]){showNote(l[i].id);return}
+  const r=await OA.call("reading.notes",{book:rd.book});if(RD!==rd||!reading())return;if(r.error){OA.toast(r.error,"error");return}
+  const upto=OA.n()>=maxN()?Infinity:OA.n(),far=openNotes(r.notes).filter(x=>x.ch<=upto&&(d>0?x.ch>rd.n:x.ch<rd.n)).sort((a,b)=>d*(a.ch-b.ch||a.s-b.s))[0];
+  if(!far){OA.toast(d>0?"No open note after this one":"No open note before this one","");return}
+  await openAt(rd.book,far.ch,far.id)}finally{stepping=false}}
+function showNote(id){const el=rb().querySelector(`[data-rd-n~="${CSS.escape(id)}"]`);if(!el)return false;el.scrollIntoView({block:"center"});el.classList.add("rd-flash");setTimeout(()=>el.classList.remove("rd-flash"),1600);NV={rd:RD,id};return true}
+OA.command({title:"Next note",keys:"N",when:e=>!e.defaultPrevented&&reading()&&!dirtyPop(),run:()=>stepNote(1)});
+OA.command({title:"Previous note",keys:"Shift+N",when:e=>!e.defaultPrevented&&reading()&&!dirtyPop(),run:()=>stepNote(-1)});
 
 /* click a highlight: edit the note; click a name: what is known so far */
 rb().addEventListener("click",async e=>{if(!RD)return;const sel=getSelection();if(sel&&!sel.isCollapsed)return;
@@ -136,9 +178,16 @@ function editNote(x,rect,count){if(!x)return;const st={kind:x.kind},rd=RD;/* the
   const r=await OA.call("reading.note_del",{book:rd.book,id:x.id});if(r.error){OA.toast(r.error,"error");return}rd.notes=rd.notes.filter(y=>y.id!==x.id);if(RD===rd)paint(true);OA.invalidate("Notes")}}
 
 /* reactions at the end of the chapter */
+/* the line about the chapter is saved by itself when the chapter is left: a key press may not cost what was typed */
+rb().addEventListener("input",e=>{if(e.target.id==="rdRText"&&RD)RD.line=e.target.value});
+let KEEPING=null;   /* the chapter's own reading waits for this, so it never shows the line from before */
+function keepLine(){const rd=RD;if(!rd||rd.line==null)return;const text=rd.line,was=rd.reaction||{};rd.line=null;if(text===(was.text||""))return;
+ const put=async()=>{const job=OA.call("reading.react",{book:rd.book,n:rd.n,r:was.r||"",text});KEEPING=job;const x=await job;if(KEEPING===job)KEEPING=null;
+  if(!x.error){rd.reaction=x.reaction;OA.invalidate("Notes");OA.toast(`Your line about chapter ${rd.n} is saved`,"ok");return}
+  if(await OA.confirm(`Your line about chapter ${rd.n} could not be saved: ${x.error}. It says: ${text}`,{title:"Not saved yet",ok:"Try again",cancel:"Drop it"}))return put()};put()}
 rb().addEventListener("click",async e=>{const b=e.target.closest("[data-rd-react]"),sv=e.target.closest("#rdRSave");if(!RD||(!b&&!sv))return;
  const rd=RD,cur=rd.reaction||{},r=b?(cur.r===b.dataset.rdReact?"":b.dataset.rdReact):(cur.r||""),text=($("rdRText")||{}).value||"";
- const x=await OA.call("reading.react",{book:rd.book,n:rd.n,r,text});if(x.error){OA.toast(x.error,"error");return}rd.reaction=x.reaction;OA.invalidate("Notes");if(RD!==rd)return;
+ const x=await OA.call("reading.react",{book:rd.book,n:rd.n,r,text});if(x.error){OA.toast(x.error,"error");return}rd.reaction=x.reaction;if(rd.line===text)rd.line=null;OA.invalidate("Notes");if(RD!==rd)return;
  {const i=$("rdRText");if(i)i.defaultValue=(x.reaction||{}).text||""}
  rb().querySelectorAll("[data-rd-react]").forEach(y=>y.classList.toggle("on",!!x.reaction&&y.dataset.rdReact===x.reaction.r));
  const m=$("rdRMsg");if(m)m.textContent=x.reaction?"Saved "+OA.when(x.reaction.at):"Cleared"});
@@ -222,7 +271,7 @@ async function openAt(book,n,noteId){if(book&&book!==cur){await loadBook(book,fa
 async function continueReading(){const book=OA.cur();if(!book)return;const r=await OA.call("reading.continue",{book});if(r.error||!r.n){OA.toast(r.error||r.why||"Nothing to read yet","warn");return}openAt(book,r.n)}
 OA.command({title:"Continue reading",run:continueReading});
 /* for 25-finding.js: the reader's popover, and opening a chapter at a place (an offset in the text, or a scroll) */
-OA.readerPop={open:pop,close:closePop,offsetIn,firstVisible,data:()=>RD};
+OA.readerPop={open:pop,close:closePop,offsetIn,firstVisible,place,keepLine,data:()=>RD};
 OA.readerAt=(book,n,where)=>{JUMP=Object.assign({n},where);return openAt(book,n)};
 OA.command({title:"Export notes for Claude",run:()=>exportNotes()});
 async function exportNotes(){const book=OA.cur();const r=await OA.call("reading.notes_export",{book});if(r.error){OA.toast("Export failed: "+r.error,"error");return}
@@ -317,7 +366,7 @@ async function runSearch(){const my=++SR.seq,q=SR.q.trim();const box=$("rdSRes")
  SR.r=null;if(box)box.innerHTML=results();const r=await OA.call("reading.search",{q,book:OA.cur(),n:OA.n()>=maxN()?null:OA.n()});if(my!==SR.seq)return;SR.r=r;const b2=$("rdSRes");if(b2)b2.innerHTML=results()}
 function renderSearch(n){const at_=OA.cur()+"|"+n;if(SR.at!==at_){SR.at=at_;SR.r=null;SR.seq++}return`<div class="ov"><section class="card span12 m12"><div class="chead"><h3>Find everywhere</h3></div><input type="search" id="rdSQ" class="rd-sq" placeholder="Words to find in every novel" value="${esc(SR.q)}" autocomplete="off">${OA.searchExtra?OA.searchExtra.html():""}<div id="rdSRes">${results()}</div></section></div>`}
 let sT=0;
-function afterSearch(root,n){const i=root.querySelector("#rdSQ");if(!i)return;if(document.activeElement===document.body||!document.activeElement)i.focus();
+function afterSearch(root,n){const i=root.querySelector("#rdSQ");if(!i)return;if(document.activeElement===document.body||!document.activeElement)i.focus({preventScroll:true});
  i.oninput=()=>{SR.q=i.value;clearTimeout(sT);sT=setTimeout(runSearch,220)};
  if(OA.searchExtra)OA.searchExtra.after(root,i);
  OA.q(root,"#rdSRes").onclick=async e=>{const h=e.target.closest("[data-rd-hit]");if(!h||!SR.r)return;const x=SR.r.results[+h.dataset.rdHit];

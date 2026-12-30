@@ -4,7 +4,9 @@
 "use strict";
 const esc=OA.esc,C=OA.chart;
 const CF=OA.comfort={};
-OA.command({title:"Undo the last change",run:()=>OA.undoLast()});
+/* in a text field, and while a chapter is being edited, Ctrl+Z belongs to the text */
+const inText=()=>{const a=document.activeElement;return!!a&&(a.isContentEditable||a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&!/^(checkbox|radio|range|button|submit|color|file)$/.test(a.type))};
+OA.command({title:"Undo the last change",keys:"Ctrl+Z",when:e=>!e.defaultPrevented&&!inText()&&!document.getElementById("oaedTa"),run:()=>OA.undoLast()});
 
 /* ======================================================= CSV and pictures
    One hook on after(): each card (or bare table) with something to export gets one small pair of buttons in its top
