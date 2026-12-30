@@ -73,7 +73,7 @@ function pills(id, choices, now, run, label) {
 const brandPills = (extra = []) => pills('brand', [['all', 'All brands'], ...N.BRANDS.map((b) => [b, b]), ...extra], S.brand, (b) => { S.brand = b; draw(); }, 'Brand');
 const platPills = () => pills('plat', [['all', 'All platforms'], ...PLATS.map((p) => [p, PNAME[p]])], S.platform, (p) => { S.platform = p; draw(); }, 'Platform');
 // the first row of every screen: title, refresh, then what the screen adds
-const title = (text, ...more) => h('div.titlerow', null, h('h1', null, text), h('button.iconbtn', { id: 'refresh', title: 'Read the files again', 'aria-label': 'Read the files again', onclick: () => load() }, icon('refresh')), ...more);
+const title = (text, ...more) => h('div.titlerow', null, h('h1', null, text), h('button.iconbtn', { id: 'refresh', title: 'Read the files again', 'aria-label': 'Read the files again', onclick: loadAll }, icon('refresh')), ...more);
 const more = (label, ...inside) => h('details', null, h('summary', null, icon('next'), label), ...inside);
 // copies a text by the page's own way. box: where the page takes the focus just now (an open dialog keeps it to itself)
 function copyPlain(text, box = document.body) {
@@ -92,6 +92,8 @@ function copyText(n) {
 const copyButton = (n, text, label) => h('button.btn.small', { 'aria-label': label, title: label, onclick: () => copyText(n) }, text);
 async function openPost(id, p) { const a = await call('open_post', id, p); if (!a || !a.ok) Suite.toast('No usable address is stored for this post.', { kind: 'error' }); }
 const openButton = (id, p) => h('button.btn.small', { title: 'Opens the post in your browser', onclick: () => openPost(id, p) }, 'Open');
+const noPlay = () => Suite.toast('This video could not be played.', { kind: 'error' });
+const play = (v, failed = noPlay) => v.play().catch((e) => { if (e.name !== 'AbortError') failed(); }); // AbortError: paused again before it began
 const stopIn = (n) => n.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
 // a dialog of the kit under a fixed id, there only while it is open; its videos stop with it
 function panel(id, o) {

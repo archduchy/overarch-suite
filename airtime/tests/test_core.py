@@ -276,7 +276,7 @@ class Deciding(Decisions):
 
 
 class Truth(Decisions):
-    """A decision counts only for what the question said, and the answer says what is really in the files (review 2026-12-24)."""
+    """A decision counts only for what the question said, and the answer says what is really in the files."""
 
     def test_h1_too_quick_an_answer(self):
         n, q = len(self.lines()), self.q(read=False)
@@ -368,7 +368,7 @@ class Truth(Decisions):
 
 
 class Second(Decisions):
-    """The second look at the review of 2026-12-24."""
+    """What the question says about uploads, damaged files and posts on their way."""
 
     def upload(self, event, platform="tiktok", at="2026-12-24T10:00:00-05:00", **more):
         self.put("posting/ledger.jsonl", {"at": at, "event": event, "video_id": DRAFT, "platform": platform, **more})
@@ -487,7 +487,7 @@ class Second(Decisions):
 
 
 class Saving(Decisions):
-    """What the answer says when the files can't be written, or not both (review 2026-12-24)."""
+    """What the answer says when the files can't be written, or not both."""
 
     def test_h4_log_that_cannot_be_written(self):
         log, q = self.root / "analytics" / "approvals.jsonl", self.q("reject", "why")

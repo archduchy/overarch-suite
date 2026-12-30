@@ -115,7 +115,7 @@ def look(path: Path, name: str, about: str, cols) -> dict:
 def text_of(path: Path):
     try:
         return {"text": path.read_text(encoding="utf-8", errors="replace")[:TEXT_MAX], "changed": when(path)}
-    except OSError:
+    except FileNotFoundError:
         return None
 
 
@@ -196,7 +196,7 @@ def load(code: Path, root: Path) -> dict:
     if ideas:
         out["ideas"] = part("Ideas", lambda: ideas.rank(str(root), out["videos"]))
     out.update(more.load(code, root, P, got[0] if got else [], part))
-    out["texts"] = {k: text_of(a / n) for k, n in (("brief", "trend-brief.md"), ("bank", "idea-bank.md"),
+    out["texts"] = {k: part(n, lambda n=n: text_of(a / n)) for k, n in (("brief", "trend-brief.md"), ("bank", "idea-bank.md"),
                                                     ("viewers", "comment-ideas.md"))}
     return out
 
@@ -218,8 +218,8 @@ def thumbs(root: Path) -> dict:
                 data = buf.getvalue()
             if len(data) < 400_000:
                 out[cover.name[:-len("_cover.jpg")]] = base64.b64encode(data).decode("ascii")
-        except Exception:  # noqa: BLE001  (a cover that can't be read is a video without a picture)
-            continue
+        except Exception as e:  # noqa: BLE001  the other covers still load; stderr goes into app.log
+            print(f"cover {cover.name}: {type(e).__name__}: {e}", file=sys.stderr)
     return out
 
 

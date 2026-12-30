@@ -11,7 +11,7 @@ function groCurve(posts) {
   chart ? [legend(of.map((b) => [b.k, b.name, plural(b.curves.length, 'post')])), chart, few.length ? h('p.note', null, `${few.map((b) => b.name).join(', ')}: fewer than 3 posts were read at the same age, so there is no usual line.`) : null] : resEmpty('Needs at least 3 posts read at the same age.'));
 }
 
-// all dates on purpose: the weeks are counted back from the newest thing stored
+// all dates: the weeks are counted back from the newest thing stored
 function groWeeks() {
   const P = resAll(), w = N.weekly(P, S.M.now, 8), plats = PLATS.filter((p) => P.some((x) => x.platform === p)), pts = (p) => w.plats[p].filter((x) => x.median != null), have = plats.filter((p) => pts(p).length), long = have.filter((p) => pts(p).length > 1);
   const moved = long.map((p) => { const [a, b] = pts(p).slice(-2).map((x) => x.median); return a > 0 ? `${PNAME[p]} ${b >= a ? 'up' : 'down'} ${pct(Math.abs(b / a - 1) * 100)}` : null; }).filter(Boolean);
@@ -47,7 +47,7 @@ function groUneven(posts) {
   c ? resPills([[pct(c.top1 * 100), 'of all views: the top post'], [pct(c.top3 * 100), 'the top 3'], [pct(c.top10pct * 100), 'the top 10%']]) : resEmpty('Needs at least 3 posts with views.'));
 }
 
-// the 14 days that end with the last new video: counted back from today they would all be empty
+// the 14 days that end with the last new video: counted back from today they can all be empty
 function groPace() {
   const P = resAll(), first = {}; for (const p of P) first[p.vid] = Math.min(first[p.vid] || Infinity, p.t);
   const t = Object.values(first), info = `A video counts once, on the day of its first post, and only full days count. The plan was ${N.PLAN_PER_DAY} new videos a day for each brand. All dates, whatever is picked.`;

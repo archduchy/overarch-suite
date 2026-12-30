@@ -131,7 +131,7 @@ function gainCard(posts) {
   none.length ? h('p.note', null, `Nothing was read on ${plural(none.length, 'day')}: ${none.slice(0, 8).map(shortDay).join(', ')}${none.length > 8 ? ' and more' : ''}.`) : null);
 }
 
-// 7 full days against the 7 before, counted back from the newest views figure: from the newest follower figure both weeks would be empty
+// 7 full days against the 7 before, counted back from the newest views figure: follower figures can be newer, and then both weeks are empty
 function resBoard(P) {
   const end = resNow(), title = 'Scoreboard', all = 'All posts of this choice, whatever dates are picked';
   if (!end || !P.length) return figure(title, { id: 'res-board', sub: all }, resEmpty('No views are stored for this choice.'));
@@ -165,7 +165,7 @@ function compareCard(posts) {
       return h('tr', null, h('td', null, r.brand), h('td.left', null, PNAME[r.platform]), h('td', null, num(r.posts)), h('td', { title: `${r.measured} of ${r.posts} posts have a figure two days after posting` }, top('typical', r, num(r.typical))), h('td', null, top('best', r, num(r.best))), h('td', null, top('pct', r, pct(r.pct))), h('td', null, top('likes', r, resOne(r.likes))), h('td', null, top('shares', r, resOne(r.shares))), h('td', null, at.length ? shortDay(Math.max(...at)) : '–')); })))));
 }
 
-// the old tiles in one table: average watch, rates and totals of the picked dates against the same number of days before
+// one table: average watch, rates and totals of the picked dates against the same number of days before
 function resAverages(P) {
   const s = resSpan(), now = N.periodStats(P, s.from, s.to + 1), old = s.days ? N.periodStats(P, s.before, s.from) : null, prev = old && old.rows.length ? old : null, per = (x) => (x == null ? null : x * 1000);
   const typ = (st) => N.median(st.rows.filter((x) => x.is48).map((x) => x.r.m.views)), has = (k) => now.rows.filter((x) => (k === 'pct' ? N.value(x.p, x.r, 'pct') : x.r.m[k]) != null).length;

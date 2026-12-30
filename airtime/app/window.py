@@ -88,7 +88,8 @@ class Shell(suitewin.Window):
         self.notes_shut = False
 
     def own_click(self) -> bool:
-        'Details left out.'
+        """The window is in front and the last input anywhere is at most CLICK_S old (moving the mouse counts). The page
+        takes only trusted clicks, and the question can't be answered in its first second."""
         li = LASTINPUT(ctypes.sizeof(LASTINPUT), 0)
         return (_u.GetForegroundWindow() == self.hwnd and bool(_u.GetLastInputInfo(ctypes.byref(li)))
                 and ((_k.GetTickCount() - li.dwTime) & 0xFFFFFFFF) < CLICK_S * 1000)
@@ -107,8 +108,9 @@ class Shell(suitewin.Window):
                     p.write_text(p.read_text(encoding="utf-8", errors="replace")[-LOG_CAP // 2:], encoding="utf-8")
                 with open(p, "a", encoding="utf-8") as f:
                     f.write(line)
-            except OSError:
-                pass
+            except OSError as e:
+                if sys.stderr:
+                    print(f"app.log can't be written: {e!r}\n{line}", file=sys.stderr)
 
     def _read(self, name: str) -> dict:
         """Only a missing file is empty. OSError: it is there and can't be read just now, so nothing may be saved over it."""
@@ -288,9 +290,9 @@ class Shell(suitewin.Window):
             _u.ShowWindow(h, 4 if self.hidden else 9)
         self.forward()
         try:
-            self.shell.do("state", 2)  # it has come forward by then, if Windows lets it
-        except ShellError:
-            pass
+            self.shell.do("state", 2)  # answers once the window program has had the chance to come forward
+        except ShellError as e:
+            self.log(f"the window could not be asked whether it came forward: {e}")
         if _u.GetForegroundWindow() != h and not (_u.GetWindowLongPtrW(h, -20) or 0) & 8:  # 8: always on top already
             for after in (-1, -2):  # on top, and at once no longer always on top
                 _u.SetWindowPos(h, after, 0, 0, 0, 0, 0x0013)  # no size, no move, no focus
@@ -302,7 +304,7 @@ class Shell(suitewin.Window):
     # ---- one at a time  -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
-        end = time.time() + CALL_LIMIT + END_LIMIT + KILL_LIMIT + 2  # so long the one before may take to end on a full PC; only then is the way free
+        end = time.time() + CALL_LIMIT + END_LIMIT + KILL_LIMIT + 2  # the one before may take this long to end; only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)

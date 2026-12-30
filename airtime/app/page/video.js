@@ -16,7 +16,7 @@ function player(v) {
   const seek = h('input', { type: 'range', min: 0, max: 1, step: 'any', value: 0, 'aria-label': 'Position' }), time = h('span.time', null, '0:00');
   const rate = h('span.time.rate', { 'aria-live': 'polite', title: 'Speed: < slower, > faster', hidden: true });
   const show = () => { const p = el.duration ? el.currentTime / el.duration : 0; if (el.duration) seek.max = el.duration; if (!seek.matches(':active')) seek.value = el.currentTime; seek.style.setProperty('--p', (el.duration ? seek.value / el.duration : p) * 100 + '%'); seek.setAttribute('aria-valuetext', t(el.currentTime) + ' of ' + t(el.duration)); time.textContent = t(el.currentTime) + ' / ' + t(el.duration); };
-  const flip = () => { if (el.paused) el.play().catch(() => {}); else el.pause(); };
+  const flip = () => { if (el.paused) play(el); else el.pause(); };
   go.onclick = flip; el.onclick = () => { if (el.dataset.held) delete el.dataset.held; else flip(); }; // the press that began a drag is no click
   mute.onclick = (e) => { if (!e.isTrusted && !INFO.test) return; el.muted = !el.muted; };
   el.onvolumechange = () => { const x = el.muted ? 'Turn the sound on' : 'Turn the sound off'; mute.replaceChildren(icon(el.muted ? 'mute' : 'sound')); mute.title = x; mute.setAttribute('aria-label', x); };
@@ -55,7 +55,7 @@ function dragButton(v) {
 
 async function showFile(v) { const r = await call('show_file', v.id); if (!r || !r.ok) Suite.toast('The file isn\u2019t there.', { kind: 'error' }); }
 // The watching keys, for the player in Drafts and in the video's sheet; a held key counts once. True: the key was one of them
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], PICTURE = 30; // pictures a second: the stored files don't say
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], PICTURE = 30; // pictures a second, taken for every video
 function watchKey(v, e) {
   const k = e.key.toLowerCase();
   if (!v || !/^([m0,.<>]|arrow(left|right))$/.test(k)) return false;

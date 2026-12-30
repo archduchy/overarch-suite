@@ -100,9 +100,11 @@ def code(edit=()) -> Path:
     return root
 
 
-def drop(root: Path) -> None:
+def drop(root: Path, say=True) -> None:
     if root and Path(root).resolve() != REAL.resolve() and Path(root).name.startswith("airtime-"):
         shutil.rmtree(root, ignore_errors=True)
+        if say and Path(root).exists():
+            print(f"left behind, a file in it is still held: {root}", file=sys.stderr)
 
 
 if __name__ == "__main__":

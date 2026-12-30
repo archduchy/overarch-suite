@@ -129,7 +129,7 @@ function tdLatest(M, posts) {
 // its wording for a person: no statistics terms, no job that runs
 const tdPlain = (t) => String(t).replace(/: the learner logs it as a breakout|: rules come only from the learner's stricter tests|Spearman -?[\d.]+, /g, '').replace(/\bMedian\b/g, 'The middle post got');
 
-// the old dashboard's findings, minus the "live" ones and the sentences about jobs that no longer run
+// the findings, without the "live" ones and the sentences about jobs
 function tdSays(M) {
   const list = N.insights(M, { brand: S.brand, platform: 'all' }).filter((x) => !x.live).slice(0, 3);
   const open = (x) => () => (String(x.go).startsWith('video/') ? sheet(x.go.slice(6)) : go('results'));

@@ -300,7 +300,9 @@ def main():
             sh = now[0] = Kit(data, hidden=True, content=root)
             check(f"{steps[-1].__name__}: the window ends cleanly", sh.run(drive_with(steps)) == 0 and not sh.lost)
         log = data / "app.log"
-        rest = [x for x in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []) if x.strip() and not re.match(r"---|saved: |not dragged out: ", x)]
+        asked = (DRAFT, str(root / "exports" / f"{DRAFT}.mp4"), "../analytics/posting.json", "2026-10-31_brand2_v99_made-up")  # what dragging() is refused
+        refusals = {f"not dragged out, the app knows no such file: {i[:80]!r}" for i in asked}
+        rest = [x for x in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []) if x.strip() and not re.match(r"---|saved: ", x) and x not in refusals]
         check("nothing else in the log", not rest, "\n".join(rest[-12:]))
     finally:
         done.set()
