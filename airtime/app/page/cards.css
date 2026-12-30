@@ -1,4 +1,4 @@
-/* charts and figure cards. Colours checked for colour-blind viewers on both cards (2026-12-24): platforms c1-c3, brands c4-c5 */
+/* charts and figure cards. Colours that stay apart for colour-blind viewers on both cards: platforms c1-c3, brands c4-c5 */
 :root{--c1:#4b76ff;--c2:#d95926;--c3:#1fa37a;--c4:#9a8cf2;--c5:#c98500;--pos:#4b76ff;--neg:#d95926}
 :root.light{--c1:#2f5bff;--c2:#d9541e;--c3:#12906a;--c4:#6a4ce2;--c5:#b07400;--pos:#2f5bff;--neg:#d9541e}
 .fig .means{margin:14px 0 0;color:var(--ink2);max-width:95ch}.fig .means b{font-weight:600;color:var(--ink)}

@@ -1,4 +1,4 @@
-"""What the reader adds for the old dashboard's screens, on a temporary copy. The real folder is only read.
+"""What the reader adds beyond videos and results, on a temporary copy. The real folder is only read.
 Run: python -B tests/test_more.py"""
 import csv
 import ctypes
@@ -6,7 +6,9 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -31,6 +33,24 @@ WATCHED = ("posting/ledger.jsonl", "comments/store.json", "feedback/hold.json", 
 
 def real_marks():
     return {n: hashlib.sha256((sandbox.REAL / "analytics" / n).read_bytes()).hexdigest() for n in WATCHED if (sandbox.REAL / "analytics" / n).is_file()}
+
+
+class Summary(unittest.TestCase):
+    def test_a_folder_left_behind_shows_in_a_green_run(self):
+        """tests/run.py and tests/all.sh themselves, with stand-ins for the checks."""
+        d = Path(tempfile.mkdtemp(prefix="airtime-"))
+        self.addCleanup(shutil.rmtree, d)
+        for n in ("run.py", "all.sh"):
+            shutil.copy2(HERE / n, d)
+        line, tests = "left behind, a file in it is still held: X:/", "".join(f"    def test_{i}(self): pass\n" for i in range(4))
+        for f, names in (("core", ("Second", "Truth")), ("page", ("Drafts",)), ("more", ())):
+            (d / f"test_{f}.py").write_text("import sys, unittest\n" + "".join(f"class {n}(unittest.TestCase):\n{tests}" for n in names)
+                                            + f"if __name__ == '__main__':\n    sys.stderr.write('...{line}{f}\\nRan 1 test\\n')\n", encoding="utf-8")
+        for w in ("close", "check", "screens", "kit"):
+            (d / f"window_{w}.py").write_text(f"print('ok    a check\\n{line}{w}')\n", encoding="utf-8")
+        r = subprocess.run([shutil.which("sh") or r"C:\Program Files\Git\bin\sh.exe", (d / "all.sh").as_posix()], capture_output=True, text=True, timeout=120, creationflags=0x08000000)
+        self.assertEqual((r.returncode, r.stdout.count("FAILED")), (0, 0), r.stdout + r.stderr)
+        self.assertEqual({x.rsplit("/", 1)[1] for x in r.stdout.splitlines() if x.startswith(line)}, {"core", "page", "more", "close", "check", "screens", "kit"}, r.stdout)
 
 
 class More(Base):

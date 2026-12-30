@@ -97,7 +97,7 @@ body.append(part('header', 'chrome', '', part('div', 'tbar', '', part('span', 'w
 // ---- the way to the app: what the page calls goes to test_page.py, which asks the real Bridge
 const open = new Map(); let count = 0;
 const send = (name, args) => new Promise((r) => { open.set(++count, r); say({ id: count, name, args }); });
-const g = { document, Node, Element: El, Text, innerWidth: 1200, innerHeight: 800, console: { log: (...a) => say({ log: a.map(String).join(' ') }) }, setTimeout, clearTimeout, setInterval() {}, requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame() {}, queueMicrotask, performance,
+const g = { document, Node, Element: El, Text, innerWidth: 1200, innerHeight: 800, console: { log: (...a) => say({ log: a.map(String).join(' ') }), warn: (...a) => say({ log: a.map(String).join(' ') }) }, setTimeout, clearTimeout, setInterval() {}, requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame() {}, queueMicrotask, performance,
   on: {}, addEventListener(k, f, o) { hear(g.on, k, f, o); }, removeEventListener(k, f, o) { drop(g.on, k, f, o); }, matchMedia: () => ({ matches: true, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), structuredClone, encodeURIComponent, MouseEvent: class {},
   ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} }, pywebview: { api: new Proxy({}, { get: (_, n) => (...a) => send(n, a) }) } };
 g.window = g; g.globalThis = g; g.getSelection = () => ({ isCollapsed: true, rangeCount: 0, removeAllRanges() {}, toString: () => '' });

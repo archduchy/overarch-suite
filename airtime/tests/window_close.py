@@ -22,7 +22,6 @@ NOTE = "The ending is too fast,\nand the title is cut off."
 CLOSE, SYSCOMMAND, SC_CLOSE = 0x0010, 0x0112, 0xF060
 u.GetWindow.restype, u.GetWindow.argtypes = W.HWND, [W.HWND, W.UINT]
 u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-BROKEN = ["Traceback", "  ", "app.shellwin.ShellError", "During"]  # what an error over the question leaves in the log
 QUESTION = "[...document.querySelectorAll('.veil:not(.leaving) .dialog')].filter(d=>d.getAttribute('aria-label')==='Unsaved note')"
 
 
@@ -323,6 +322,14 @@ PARTS = {f.__name__: f for f in (asked, nothing, early, stuck, crashed, broken, 
 gone = None
 
 
+def only_the_made_error(lines):
+    """Only tracebacks, each from asking the page and each ending in the script error that `broken` provokes."""
+    head, *blocks = "\n".join(lines).split("Traceback (most recent call last):")
+    ends = [[x for x in b.splitlines() if x and not x.startswith(" ")] for b in blocks]
+    return bool(blocks) and not head and all("in page_asks" in b for b in blocks) and \
+        all(len(e) == 1 and e[0].startswith("app.shellwin.ShellError: Script failed to execute") for e in ends)
+
+
 def one(name, root):
     data = Path(tempfile.mkdtemp(prefix="airtime-w-"))
     if name == "moved":
@@ -369,10 +376,13 @@ def one(name, root):
         check("the same files afterwards", {n: json.loads((data / n).read_text(encoding="utf-8")) for n in OLD} == OLD, [(data / n).read_text(encoding="utf-8") for n in OLD])
     f = data / "app.log"
     rest = [x for x in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []) if x.strip() and not x.startswith("---") and not x.startswith("saved: ")]
-    if name == "lost":  # the helpers of a killed window program are stopped after a second: that is the kit's way, and it says so
+    if name == "lost":  # a killed window program is stopped after a second, and the log says so
         rest = [x for x in rest if x != "window: its program had not ended after 1 s and was stopped"]
-    want = {"stuck": ["closed without asking about the unsaved note"], "crashed": ["window: {'ev': 'page-gone'"], "broken": BROKEN, "lost": ["the window is gone"]}.get(name, [])
-    check("the log says only that", len(rest) >= len(want) and all(any(x.startswith(w) for w in want) for x in rest) and (not want or bool(rest)), "\n".join(rest[-12:]))
+    if name == "broken":
+        check("the log says only that", only_the_made_error(rest), "\n".join(rest[-12:]))
+    else:
+        want = {"stuck": "closed without asking about the unsaved note", "crashed": "window: {'ev': 'page-gone'", "lost": "the window is gone"}.get(name)
+        check("the log says only that", bool(rest) and all(x.startswith(want) for x in rest) if want else not rest, "\n".join(rest[-12:]))
     sandbox.drop(data)
     sys.stdout.flush()
     os._exit(1 if bad else 0)
@@ -384,7 +394,9 @@ def left_nothing(name, said):
         return True
     at = [x.split()[1:] for x in said.splitlines() if x.startswith("window ")]
     check("the window goes with its program", len(at) == 1 and wait(lambda: not u.IsWindow(W.HWND(int(at[0][0]))), 10), at)
-    wait(lambda: sandbox.drop(Path(at[0][1])) or not Path(at[0][1]).exists(), 45)  # its helpers let go of the profile a little later
+    data = Path(at[0][1])
+    wait(lambda: sandbox.drop(data, say=False) or not data.exists(), 45)  # its helpers let go of the profile a little later
+    sandbox.drop(data)
     return not bad
 
 

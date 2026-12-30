@@ -1,4 +1,4 @@
-"""The screens the old dashboard had beyond videos and results: health of the sources, what needs attention, posting
+"""What the screens beyond videos and results show: health of the sources, what needs attention, posting
 status, replies, sounds, voices, budgets. Used only by reader.py, after its lock is on.
 
 The project's own modules work it out wherever they only read. What they would need a sign-in, another program or the

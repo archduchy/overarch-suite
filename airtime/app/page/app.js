@@ -46,7 +46,7 @@ function paused() {
 let kept = '';
 function keepView() { // brand, platform, range and what videos are compared on stay for the next start
   const v = [N.BRANDS.includes(S.brand) ? S.brand : 'all', S.platform, String(res.range || 'all'), wkS.metric], k = v.join();
-  if (kept && kept !== k) call('app_view', ...v); kept = k;
+  if (kept && kept !== k) call('app_view', ...v).then((r) => { if (!r || !r.ok) Suite.toast('These choices could not be kept for the next start.', { kind: 'error' }); }); kept = k;
 }
 let leftNow = '';
 function keepLeft() { // the screen, and month, week or day, for the next start
@@ -94,6 +94,8 @@ function load() {
 // the parts that say when they were put together differ at every reading, also when nothing else does
 const STAMPS = [['live', 'generated'], ['health', 'at'], ['posting', 'at'], ['going_on', 'at']];
 const still = (d) => JSON.stringify({ ...d, read_at: 0, took: 0, ...Object.fromEntries(STAMPS.map(([k, t]) => [k, d[k] && { ...d[k], [t]: 0 }])) });
+let afresh = false;
+const loadAll = () => { afresh = true; return load(); };
 async function readAll() {
   let r;
   do { again = false; r = await call('app_load'); } while (again);
@@ -101,20 +103,24 @@ async function readAll() {
   if (!r || !r.ok) {
     const why = (r && r.why) || '';
     if (S.d) Suite.toast((why || 'The content project could not be read.') + ' What you see is from the last time.', { kind: 'error' });
-    else fill($('view'), title(tabName()), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: load }, 'Try again'))));
+    else fill($('view'), title(tabName()), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: loadAll }, 'Try again'))));
     return;
   }
   const busy = playing(), same = S.d && still(S.d) === still(r.data);
-  if (same) { S.d.read_at = r.data.read_at; for (const [k, t] of STAMPS) if (S.d[k]) S.d[k][t] = r.data[k][t]; return; } // nothing new: leave the page, a playing video and the note alone
+  if (afresh || !same) S.noThumbs = false; afresh = false;
+  if (same) { S.d.read_at = r.data.read_at; for (const [k, t] of STAMPS) if (S.d[k]) S.d[k][t] = r.data[k][t]; covers(); return; } // nothing new: leave the page, a playing video and the note alone
   S.d = r.data; S.M = N.build({ analytics: S.d.analytics, videos: S.d.videos });
   tabs(); paused(); sources(); keptBar();
   if (busy && document.hasFocus() && $('sheet')) return;
   draw(); covers();
 }
+let coversSaid = false; // said once, until they could be read again
 async function covers() {
   if (S.d.videos.some((v) => v.cover && !S.thumbs[v.id]) && !S.noThumbs) {
     const t = await call('app_thumbs');
-    if (t && t.ok) { S.thumbs = t.thumbs; S.noThumbs = S.d.videos.some((v) => v.cover && !S.thumbs[v.id]); if (!playing() && !$('ask')) draw(); }
+    if (!t || !t.ok) { if (!coversSaid) Suite.toast('The covers could not be read.', { kind: 'error' }); coversSaid = true; return; }
+    const had = S.thumbs, now = t.thumbs, other = [...new Set([...Object.keys(had), ...Object.keys(now)])].some((i) => had[i] !== now[i]);
+    coversSaid = false; S.thumbs = now; S.noThumbs = S.d.videos.some((v) => v.cover && !now[v.id]); if (other && !playing() && !$('ask')) draw();
   }
 }
 $('sources').onclick = showSources;
@@ -125,7 +131,7 @@ document.addEventListener('keydown', (e) => {
   if (read) e.preventDefault(); // never the browser's own reload
   if (e.isComposing || Suite.busy()) return; // a menu, a dialog or Settings is open
   if (e.key === 'Escape' && (document.activeElement || {}).tagName === 'TEXTAREA') { e.preventDefault(); document.activeElement.blur(); return; } // out of the note, which keeps its words
-  if (read) load();
+  if (read) loadAll();
   else if (ctrl && key === 'k') { e.preventDefault(); if (!e.repeat) jumpShow(); }
   else if ((ctrl || (!typing && plain)) && /^[1-7]$/.test(e.key)) { e.preventDefault(); if (!e.repeat && TABS[+e.key - 1][0] !== S.tab) go(TABS[+e.key - 1][0]); }
   else if (e.key === '?' && !typing && !e.repeat) { e.preventDefault(); keysShow(); }

@@ -12,12 +12,13 @@ try:
     from app.window import main
     main()
 except Exception:
+    why = traceback.format_exc()
     try:
         (HERE / "data").mkdir(exist_ok=True)
         with open(HERE / "data" / "app.log", "a", encoding="utf-8") as f:
-            f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} [launcher]\n{traceback.format_exc()}")
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None, f"This app could not start.\n\nDetails: {HERE / 'data' / 'app.log'}",
-                                         Path(__file__).stem, 0x10010)
-    except Exception:
-        pass
+            f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} [launcher]\n{why}")
+        details = f"Details: {HERE / 'data' / 'app.log'}"
+    except OSError:
+        details = why[-800:]
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, f"This app could not start.\n\n{details}", Path(__file__).stem, 0x10010)

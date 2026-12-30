@@ -17,7 +17,7 @@ function gonAge(s) { // whole days between then and the day the files were read
   return n <= 0 ? 'same day as this reading' : plural(n, 'day') + ' old';
 }
 
-// who would deal with an item. The old dashboard promised runs; the work is paused, so no run is coming
+// who would deal with an item; no run is promised while the work is paused
 function gonWho(text) {
   if (!text) return null;
   const i = text.indexOf(':'), head = i < 0 ? text : text.slice(0, i), note = i < 0 ? '' : text.slice(i + 1).trim();

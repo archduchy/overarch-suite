@@ -25,7 +25,7 @@ def halves(name, file="core", home=test_core, n=2):
 PARTS = [*halves("Drafts", "page", test_page, 3), *halves("Second"), *halves("Truth"), ["core", "Deciding"], ["core", "Dragging"], ["more"], ["core", "Saving"], ["core", "Reading.test_missing_sources"],
          ["core", "Reading.test_damaged_sources"],
          ["core", "Lock", "Window", "ZLast", "Reading.test_all_there_and_nothing_written", "Reading.test_no_project_at_all"]]
-AT_ONCE = 6  # more than this starves the helpers on a busy PC
+AT_ONCE = 6  # every part starts helper programs of its own
 
 
 def one(p):
@@ -42,6 +42,7 @@ with ThreadPoolExecutor(AT_ONCE) as pool:
         ok = r.returncode == 0 and ran and int(ran[1]) > 0
         bad += not ok
         print(("ok    " if ok else "FAIL  ") + f"{took:4.0f} s  {ran[1] if ran else 0:>2} tests  " + " ".join(p))
+        print("".join(x + "\n" for x in re.findall(r"left behind, a file in it is still held: .*", r.stdout)), end="")
         if not ok:
             print(r.stdout[-3000:])
 print(f"{time.time() - t:.0f} s, " + (f"{bad} parts failed" if bad else "all ok"))

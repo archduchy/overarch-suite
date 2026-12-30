@@ -28,7 +28,7 @@ function draftKey(e) {
   if (n && dr.list.length) { draftStep(n); return true; }
   if (watchKey(v, e)) return true;
   if (e.key !== ' ' || !v || e.repeat || /^(BUTTON|SUMMARY|A)$/.test((e.target || {}).tagName)) return false;
-  if (v.paused) v.play().catch(() => {}); else v.pause();
+  if (v.paused) play(v); else v.pause();
   return true;
 }
 // the next one that waits for his OK: further down the list first, then from the top
@@ -101,11 +101,17 @@ let noteTold = false, leave = false;
 const unsaved = () => Object.entries(S.notes).some(([i, t]) => t && t.trim() && !S.kept.has(i));
 function noteTell(on) { if (on !== noteTold) { noteTold = on; call('app_unsaved', on); } }
 function noteKeep(id, text) { leave = false; S.kept.delete(id); if (text) S.notes[id] = text; else delete S.notes[id]; noteTell(unsaved()); noteWrite(id); keptBar(); }
-const toWrite = new Set(); let writing = false;
+const toWrite = new Set(), noteSaid = new Set(); let writing = false; // noteSaid: what was said about failed writes since the last one that worked
 async function noteWrite(id) { // one at a time, and always what the note says by then: fast typing writes less often, never something old
   toWrite.add(id); if (writing) return;
   writing = true;
-  for (const i of toWrite) { toWrite.delete(i); await call('app_note', i, S.notes[i] || ''); }
+  for (const i of toWrite) {
+    toWrite.delete(i);
+    const text = S.notes[i] || '', r = await call('app_note', i, text);
+    if (r && r.ok) { noteSaid.clear(); continue; }
+    const say = text.trim() ? 'Your note could not be kept for the next start. Save it before you close.' : 'The saved note could not be taken out of the list of unsaved notes; it may be offered again at the next start.';
+    if (!noteSaid.has(say)) { noteSaid.add(say); Suite.toast(say, { kind: 'error' }); }
+  }
   writing = false;
 }
 function keptBar() {

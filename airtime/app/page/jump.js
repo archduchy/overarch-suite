@@ -42,10 +42,10 @@ function sheetKey(e) {
   if (e.key === 'ArrowLeft' && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) sheetClose(); return; } // back to the list it came from
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat || (/^(INPUT|TEXTAREA|SUMMARY)$/.test(e.target.tagName) && e.target.type !== 'range')) return;
   const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key], p = e.currentTarget, v = p.querySelector('video');
-  if (d) { const to = sheetStep(p.dataset.id, d); e.preventDefault(); if (to) sheet(to); } else if (watchKey(v, e)) e.preventDefault(); else if (e.key === ' ' && v && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
+  if (d) { const to = sheetStep(p.dataset.id, d); e.preventDefault(); if (to) sheet(to); } else if (watchKey(v, e)) e.preventDefault(); else if (e.key === ' ' && v && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (v.paused) play(v); else v.pause(); }
 }
 // resting on a cover plays the finished video beside it, always without sound
-const pre = { t: 0, box: null };
+const pre = { t: 0, box: null, bad: new Set() }; // bad: the files whose preview was already said to fail
 function previewOff() { // back into the cover on its last picture; the file is let go when the box is gone
   clearTimeout(pre.t); const box = pre.box, v = box && box.firstChild; if (!box) return;
   pre.box = null; v.onplaying = v.onerror = null; v.pause();
@@ -56,7 +56,8 @@ function previewOn(img) {
   const v = S.d && video(img.dataset.vid); if (!v || !v.file || !img.isConnected || Suite.still()) return;
   const el = h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'auto', src: mediaUrl(v.id + '.mp4', v.export_stamp) }); el.muted = true;
   const r = img.getBoundingClientRect(), W = 150, H = 267, box = pre.box = h('div.preview', { 'aria-hidden': 'true', style: `left:${r.right + 10 + W > innerWidth ? Math.max(8, r.left - W - 10) : r.right + 10}px;top:${Math.max(8, Math.min(innerHeight - H - 8, r.top + r.height / 2 - H / 2))}px` }, el);
-  pre.from = r; el.onplaying = () => { if (!box.classList.contains('on')) { box.classList.add('on'); Suite.outline(box, r); } }; el.onerror = previewOff; document.body.append(box); el.play().catch(() => {});
+  pre.from = r; el.onplaying = () => { if (!box.classList.contains('on')) { box.classList.add('on'); Suite.outline(box, r); } }; el.onerror = previewOff; document.body.append(box);
+  const file = v.id + v.export_stamp; play(el, () => { if (!pre.bad.has(file)) { pre.bad.add(file); noPlay(); } });
 }
 document.addEventListener('mouseover', (e) => { const img = e.target.closest && e.target.closest('img.pic[data-vid]'); if (!img) { if (pre.t || pre.box) previewOff(); return; } if (img === pre.img && pre.box) return; previewOff(); pre.img = img; pre.t = setTimeout(previewOn, 260, img); });
 for (const n of ['wheel', 'mousedown', 'keydown']) document.addEventListener(n, previewOff, { passive: true, capture: true });

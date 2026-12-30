@@ -28,6 +28,9 @@ await until(() => S.d, 'the data'); go('drafts');
 """
 
 
+SAID = "const said = []; { const toast = Suite.toast; Suite.toast = (t, o) => { said.push(t); return toast(t, o); }; }"  # every message from here on
+
+
 class Drafts(Decisions):
     def setUp(self):
         super().setUp()
@@ -39,6 +42,7 @@ class Drafts(Decisions):
         for i in (A, B, C):
             v = self.b.video(i)
             self.assertEqual((v["status"], "approve" in v["may"]), ("ready", True), v["blockers"])
+        self.fails = lambda name, args: False  # True: Python answers this message with a failure
         self.start, self.calls, self.before, self.after = len(self.lines()), [], lambda name, args: None, lambda name, answer: answer
 
     def page(self, steps, notes=None, left=None):
@@ -80,7 +84,7 @@ class Drafts(Decisions):
                     self.assertTrue((parts if name in parts.names else shell).allowed(name, args), (name, args))
                     self.calls.append((name, *args))
                     self.before(name, args)
-                    tell({"id": m["id"], "answer": self.after(name, answers[name](*args))})
+                    tell({"id": m["id"], "answer": {"ok": False} if self.fails(name, args) else self.after(name, answers[name](*args))})
                 else:
                     said.append(str(m))
             self.fail("the page ended without an answer: " + "".join(said)[-1500:])
@@ -189,6 +193,91 @@ class Drafts(Decisions):
     def test_4d_a_reading_with_nothing_new_leaves_the_page(self):
         r = self.page("await until(() => S.noThumbs, 'the covers'); await wait(50); const was = S.d, node = $('view').children[0]; await load(); return [S.d === was, $('view').children[0] === node];")
         self.assertEqual(r, [True, True])
+
+    def test_4k_a_note_that_could_not_be_written(self):
+        """notes.json is held: said once, and again only after a write that worked. Taking a note out has its own words."""
+        held = [True]
+        self.fails = lambda name, args: name == "app_note" and held[0]
+
+        def before(name, args):
+            if name == "show_file":  # the page's sign that the file is free, or held again
+                held[0] = not held[0]
+        self.before = before
+        r = self.page("""
+            const type = async (s) => { const n = document.querySelector('.decide textarea'); n.value = s; n.fire('input'); await until(() => !writing, 'written'); }, out = [], turn = () => call('show_file', S.pick);
+            """ + SAID + """
+            for (const t of ['a', 'ab', 'abc', 'abcd', 'abcde']) await type(t);
+            out.push(said.splice(0));
+            await turn(); await type('free'); out.push(said.splice(0)); await turn();
+            await type('held'); out.push(said.splice(0));
+            await type(''); out.push(said.splice(0)); await type('x'); await type(''); out.push(said.splice(0));
+            return out;""")
+        keep = "Your note could not be kept for the next start. Save it before you close."
+        out = "The saved note could not be taken out of the list of unsaved notes; it may be offered again at the next start."
+        self.assertEqual(r, [[keep], [], [keep], [out], []])
+        self.assertEqual(len([c for c in self.calls if c[0] == "app_note"]), 10)
+
+    def test_4l_a_saved_decision_whose_note_stays_behind(self):
+        self.fails = lambda name, args: name == "app_note" and args[1] == ""
+        r = self.page("""
+            """ + SAID + """
+            const n = document.querySelector('.decide textarea'); n.value = 'too fast'; n.fire('input'); await until(() => !writing, 'written');
+            act('changes'); await yes(); await until(() => said.length > 1 && !reading && !writing, 'saved and read again'); return said.filter((s) => /note/i.test(s));""")
+        self.assertEqual(r, ["The saved note could not be taken out of the list of unsaved notes; it may be offered again at the next start."])
+
+    def test_4m_choices_that_could_not_be_kept(self):
+        self.fails = lambda name, args: name == "app_view"
+        r = self.page("""
+            """ + SAID + """
+            S.brand = 'brand1'; draw(); await wait(750); draw(); await wait(750); S.brand = 'brand2'; draw(); await wait(750); return said;""")
+        self.assertEqual(r, ["These choices could not be kept for the next start."] * 2)
+
+    def covers(self, answer):
+        """What app_thumbs answers: answer(how many times it was asked before)."""
+        n = []
+        self.after = lambda name, a: a if name != "app_thumbs" else (n.append(1), answer(len(n) - 1))[1]
+        return n
+
+    def test_4n_covers_that_could_not_be_read_are_asked_for_again(self):
+        """At every reading, also when nothing else is new. Said once."""
+        for again in ("load();", "key('F5');"):
+            with self.subTest(again=again):
+                asked = self.covers(lambda n: {"ok": False} if n < 3 else {"ok": True, "thumbs": {A: "QQ=="}})
+                r = self.page(SAID + f"""
+                    const was = S.d, pics = () => $('view').querySelectorAll('img.pic').length, out = [];
+                    if (toasts()) said.push(toasts()); await until(() => said.length, 'the first failure');
+                    for (let i = 0; i < 2; i++) {{ {again} await until(() => reading, 'it reads'); await until(() => !reading, 'read'); await wait(750); }}
+                    out.push(pics()); {again} await until(() => pics(), 'the cover is there'); return [said.length, said[0], ...out, S.d === was];""")
+                self.assertEqual((r, len(asked)), ([1, "The covers could not be read.", 0, True], 4))
+
+    def test_4o_one_missing_cover_is_asked_for_again(self):
+        """By F5 and when the data has changed, not at every reading. An answer with nothing new leaves the page as it is."""
+        asked = self.covers(lambda n: {"ok": True, "thumbs": {A: "QQ=="}})
+        r = self.page("""
+            await until(() => S.noThumbs && $('view').querySelector('img.pic'), 'the covers'); const node = $('view').children[0], out = [];
+            const done = async () => { await until(() => reading, 'it reads'); await until(() => !reading, 'read'); await wait(300); };
+            load(); await done(); await call('show_file', S.pick); key('F5'); await done(); await call('show_file', S.pick); out.push($('view').children[0] === node);
+            press($('refresh')); await done(); await call('show_file', S.pick); S.d.videos[0].title += ' x'; load(); await done(); await call('show_file', S.pick); return out;""")
+        self.assertEqual(r, [True])
+        self.assertEqual([c[0] for c in self.calls if c[0] in ("app_thumbs", "show_file")],
+                         ["app_thumbs", "show_file"] * 4)
+        self.assertEqual(len(asked), 4)
+
+    def test_4p_a_video_that_does_not_play(self):
+        """Resting on its cover says so once per file; a press on Play answers every time."""
+        self.covers(lambda n: {"ok": True, "thumbs": {A: "QQ==", B: "QQ=="}})
+        r = self.page("""
+            Element.prototype.play = function () { return Promise.reject(Object.assign(new Error('no'), { name: 'NotSupportedError' })); };
+            Suite.still = () => false;
+            """ + SAID + """
+            await until(() => $('view').querySelectorAll('img.pic').length > 1, 'the covers');
+            const ids = [...new Set($('view').querySelectorAll('img.pic').map((n) => n.dataset.vid))], out = [ids.length];
+            const rest = async (id) => { $('view').querySelector(`img.pic[data-vid="${id}"]`).fire('mouseover'); await until(() => pre.box, 'the preview'); await wait(20); document.body.fire('mouseover'); };
+            for (let i = 0; i < 3; i++) await rest(ids[0]);
+            out.push(said.splice(0).length); await rest(ids[1]); await rest(ids[1]); out.push(said.splice(0).length);
+            const button = document.querySelector('.player').parentNode.querySelector('button[aria-label=Play]');
+            for (let i = 0; i < 3; i++) { press(button); await wait(20); } out.push(said.length, said[0]); return out;""")
+        self.assertEqual(r, [2, 1, 1, 3, "This video could not be played."])
 
     def test_4e_a_brand_chosen_elsewhere_does_not_hide_the_video(self):
         r = self.page("go('today'); const v = dr.list.find((x) => x.brand === 'brand1'); S.brand = 'brand2'; toDraft(v.id); return [S.pick === v.id, S.brand];")
