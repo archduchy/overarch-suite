@@ -12,7 +12,7 @@ import re
 import time
 from pathlib import Path
 
-VERSION = 5                 # raise when the reading itself changes: old cached readings are then dropped
+VERSION = 6                 # raise when the reading itself changes: old cached readings are then dropped
 CAP = 2_000_000             # bytes read of one notes file
 HEAD = 2_000
 ITEMS, LONG = 10, 700       # items per list, characters per item
@@ -26,7 +26,7 @@ OPEN_HEAD = re.compile(r"(open problems|known open items|open questions|open poi
 STANDS_HEAD = re.compile(r"current (direction|milestone)\b", re.I)
 INLINE_NEXT = re.compile(r"(?<![\w`])\**Next(?: \([^)]{0,40}\))?\**:\**\s")
 MARK = re.compile(r"(?:\*\*|^#+ )[^*\n]{0,24}?\b(PAUSED|DROPPED|RETIRED|CANCELLED|ARCHIVED)\b")
-PUBLISHED = re.compile(r"\*\*Published (20\d\d-\d\d-\d\d) by the (?:owner|user)")
+PUBLISHED = re.compile(r"\*\*(?:Published 20\d\d-\d\d-\d\d by the (?:owner|user)|LIVE\b[^*\n]{0,60}? since 20\d\d-\d\d-\d\d[^*\n]{0,20}\(published by the (?:owner|user)\b)")
 UNPUBLISHED = re.compile(r"\b(never published|not (?:saved or |yet )?published|nothing [^.\n]{0,40}\bis published)\b", re.I)
 
 

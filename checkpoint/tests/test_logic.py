@@ -82,6 +82,12 @@ class Reading(Base):
         self.b.note("gamma/CLAUDE.md", "# Gamma\nJust a game.\n**Published 2026-11-30 by the owner**\n")
         self.assertEqual(self.card(self.look(c), "gamma")["status"]["is"], "live")
 
+    def test_live_since(self):
+        self.b.games[2]["status"] = {"is": "in progress", "file": "CLAUDE.md", "quote": "Just a game"}
+        c = self.look()
+        self.b.note("gamma/CLAUDE.md", "# Gamma\nJust a game.\nLast updated: 2026-12-30. **LIVE in all five places since 2026-12-29 08:48 (published by the user): Lobby 1077.**\n")
+        self.assertEqual(self.card(self.look(c), "gamma")["status"]["is"], "live")
+
     def test_shared_folder_marker_counts_for_nobody(self):
         self.b.note("beta/CLAUDE.md", "# Two games\n**PAUSED**: the second one.\nOne is live here.\n")
         self.b.games = [game("one", "beta", status={"is": "live", "file": "CLAUDE.md", "quote": "One is live here"}), game("two", "beta")]
