@@ -8,8 +8,38 @@ import {
   type NoteLeftOut,
   type ZipRoom
 } from '@open-pencil/fig'
+import { nameImagesForFigma, unnamedPictures } from '@open-pencil/fig/node-change'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { isImageOfOthers } from '@open-pencil/scene-graph/images'
+import {
+  copyImageStore,
+  isImageOfOthers,
+  isLazyImage,
+  isPaintedPicture,
+  UnreadableImageError
+} from '@open-pencil/scene-graph/images'
+import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
+
+import type { KiwiNodeChange } from './setup'
+
+/**
+ * Names the images `records` show as Figma reads them, with the copy of the images of `graph` those
+ * names were taken from. The pixels of a painted picture may be away when undo showed it again
+ * while the file was being made: then this throws, as `source` still has them, rather than leave
+ * a layer without its picture. Painted pictures nothing in the document uses are not in the copy.
+ */
+export function namedImages(
+  source: SceneGraph,
+  graph: SceneGraph,
+  records: readonly KiwiNodeChange[]
+): { images: Map<string, Uint8Array>; imageNames: Map<string, string> } {
+  const images = copyImageStore(graph.images)
+  const imageNames = nameImagesForFigma(records, images)
+  for (const name of unnamedPictures(records)) {
+    if (isLazyImage(source.images, name)) throw new UnreadableImageError()
+  }
+  dropUnusedPainted(graph, images, imageNames)
+  return { images, imageNames }
+}
 
 /** What the layers of a document may take in an archive that was not written yet. */
 const LAYERS_BYTES = 1024 * 1024 * 1024
@@ -23,6 +53,26 @@ function namesInPluginData(graph: SceneGraph): Set<string> {
     for (const { value } of pluginData)
       for (const [name] of String(value).matchAll(HASH)) names.add(name)
   return names
+}
+
+/**
+ * Leaves out painted pictures that neither a record nor a layer uses, such as strokes undone on a
+ * board, which stay in memory for a redo there. A file that kept them would show others what was
+ * taken back. Pictures that came as files stay, used or not.
+ */
+function dropUnusedPainted(
+  graph: SceneGraph,
+  images: Map<string, Uint8Array>,
+  named: ReadonlyMap<string, string>
+): void {
+  const unnamed = [...images].flatMap(([name, bytes]) =>
+    !named.has(name) && isPaintedPicture(bytes) ? [name] : []
+  )
+  if (unnamed.length === 0) return
+  // A save that writes only what changed has not all records, so the layers are asked as well.
+  const used = namesInPluginData(graph)
+  for (const node of graph.nodes.values()) for (const name of layerMediaHashes(node)) used.add(name)
+  for (const name of unnamed) if (!used.has(name)) images.delete(name)
 }
 
 /** Whether pictures and videos are more than a `.fig` file has room for beside its other parts. */

@@ -37,13 +37,17 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { useAnnotationNames } from '@/app/editor/annotations/names'
 import { useCanvasCollaborationAwareness } from '@/app/editor/canvas/collaboration-awareness'
 import { createCanvasContextSelection } from '@/app/editor/canvas/context-selection'
+import { useKeyboardCanvasMenu } from '@/app/editor/canvas/keyboard-menu'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
+import { openOnDoubleClick } from '@/app/editor/picture-mode/entry'
+import { pictureMode } from '@/app/editor/picture-mode/state'
 import { canPrototype } from '@/app/editor/prototype/open'
 import { useSpelling } from '@/app/editor/spelling/use'
 import { requestTextLink } from '@/app/editor/text-link'
 import { useFollowView } from '@/app/presence/follow-view'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { lazyComponent } from '@/app/shell/lazy-component'
 import AnnotationEditor from '@/components/annotations/AnnotationEditor.vue'
 import CanvasEyedropperLoupe from '@/components/canvas/CanvasEyedropperLoupe.vue'
 import CanvasMinimap from '@/components/canvas/minimap/CanvasMinimap.vue'
@@ -72,6 +76,10 @@ import SpellingMenuItems from './canvas/SpellingMenuItems.vue'
 import NumberField from './inputs/NumberField.vue'
 import SpecInsertMenu from './spec/SpecInsertMenu.vue'
 
+const PictureModeLayer = lazyComponent(
+  () => import('@/components/picture-mode/PictureModeLayer.vue')
+)
+
 const { paneId } = defineProps<{
   paneId?: string
 }>()
@@ -82,6 +90,9 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 
 const isActivePane = computed(() => !paneId || store.activePaneId.value === paneId)
 const area = useTemplateRef<HTMLElement>('area')
+const picture = pictureMode(store)
+/** While a picture is open, its own layer takes the pointer and the keys here. */
+const pictureOpen = computed(() => isActivePane.value && picture.session !== null)
 const followView = useFollowView(area)
 
 function activatePane() {
@@ -199,7 +210,8 @@ const {
   updatePaneCursor,
   activatePane,
   () => isActivePane.value,
-  () => appPreferences.value.navigation.zoomSpeed
+  () => appPreferences.value.navigation.zoomSpeed,
+  (node) => openOnDoubleClick(store, node)
 )
 
 watch(isActivePane, (active) => {
@@ -263,7 +275,7 @@ const { detailMarker: hoveredIssueMarker, cursor: issueMarkerCursor } = useCanva
 )
 
 const textEdit = useTextEdit(canvasRef, store, {
-  isEnabled: () => isActivePane.value,
+  isEnabled: () => isActivePane.value && !pictureOpen.value,
   addLink: requestTextLink
 })
 const { misspelledWord, selectMisspelledAt } = useSpelling(
@@ -272,7 +284,22 @@ const { misspelledWord, selectMisspelledAt } = useSpelling(
   () => isActivePane.value
 )
 
+const keyboardMenu = useKeyboardCanvasMenu(
+  canvasRef,
+  store,
+  () => paneView.value,
+  () => isActivePane.value && !pictureOpen.value
+)
+
 function openContextMenuAt(event: MouseEvent) {
+  // The right button belongs to the tools of an open picture, and the menu is about layers.
+  if (pictureOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  // Opened by key, the menu is for what is selected, wherever it opens.
+  if (keyboardMenu.openedByKey(event)) return
   selectAtContextPoint(event)
   selectMisspelledAt(event)
 }
@@ -362,8 +389,10 @@ const valueEditorIcon = computed(() => {
 
 const { isMobile } = useViewportKind()
 // An overview of the page, as editing chrome: hidden with the interface and where nothing is edited.
+// While a picture is open the painting tools take its place; the person's setting stays as it is.
 const minimapShown = computed(
   () =>
+    picture.session === null &&
     appRuntimeConfig.showMinimap &&
     appPreferences.value.navigation.showMinimap &&
     store.state.showUI &&
@@ -391,7 +420,11 @@ const cursor = computed(() =>
 
 <template>
   <AppContextMenuRoot :modal="false" @update:open="(open) => open || textEdit.resumeTyping()">
-    <AppContextMenuTrigger as-child @contextmenu.capture="openContextMenuAt">
+    <AppContextMenuTrigger
+      as-child
+      :disabled="pictureOpen"
+      @contextmenu.capture="openContextMenuAt"
+    >
       <div
         ref="area"
         dir="ltr"
@@ -417,7 +450,8 @@ const cursor = computed(() =>
           data-test-id="canvas-element"
           tabindex="-1"
           :style="{ cursor }"
-          class="absolute inset-0 block size-full touch-none outline-none"
+          :data-picture-open="pictureOpen || undefined"
+          class="absolute inset-0 block size-full touch-none outline-none data-picture-open:invisible"
         />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
         <AppDropOverlay :visible="isDraggingOver" />
@@ -511,6 +545,7 @@ const cursor = computed(() =>
           :drawn="drawnView"
         />
         <CanvasMinimap v-if="minimapShown" :view="paneView" :area="area" />
+        <PictureModeLayer v-if="pictureOpen" :view="overlayView" />
         <PreparationOverlay
           v-if="store.state.preparation && store.state.preparation.kind !== 'font-retry'"
           :preparation="store.state.preparation"

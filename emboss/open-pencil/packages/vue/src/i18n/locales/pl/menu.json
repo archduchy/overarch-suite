@@ -109,5 +109,11 @@
   "keyboardShortcuts": "Skróty klawiszowe",
   "newBoard": "Nowa tablica",
   "toggleAIChat": "Przełącz czat AI",
-  "playSelectedFrame": "Odtwórz zaznaczoną ramkę"
+  "playSelectedFrame": "Odtwórz zaznaczoną ramkę",
+  "textAlignLeft": "Wyrównaj tekst do lewej",
+  "textAlignCenter": "Wyśrodkuj tekst",
+  "textAlignRight": "Wyrównaj tekst do prawej",
+  "textAlignJustified": "Wyjustuj tekst",
+  "shortcutDrawMove": "Przesuwaj kształt podczas rysowania (przytrzymaj przy przeciąganiu)",
+  "shortcutContextMenu": "Otwórz menu zaznaczenia"
 }

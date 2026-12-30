@@ -13,6 +13,7 @@ function closer({ unsaved }: { unsaved: boolean }) {
       questions.push(question)
       return question.promise
     },
+    release: async () => undefined,
     failed: (error) => failures.push(error),
     tell: ({ ask }) => told.push(ask)
   })
@@ -25,6 +26,22 @@ describe('closing the window', () => {
     await close()
     expect(told).toEqual(['leave'])
     expect(questions).toHaveLength(0)
+  })
+
+  test('asks after all when something was done while it tidied up', async () => {
+    const told: string[] = []
+    let unsaved = false
+    const close = createWindowCloser({
+      asks: () => unsaved,
+      release: async () => {
+        unsaved = true
+      },
+      confirm: async () => false,
+      failed: () => undefined,
+      tell: ({ ask }) => told.push(ask)
+    })
+    await close()
+    expect(told).toEqual(['wait', 'stay'])
   })
 
   test.each([

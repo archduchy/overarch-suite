@@ -427,9 +427,13 @@ export class SkiaRenderer {
     )
   }
 
+  /** The context the surface draws on, or null on one without a GPU. */
+  readonly gl: WebGL2RenderingContext | null
+
   constructor(ck: CanvasKit, surface: Surface, gl?: WebGL2RenderingContext | null) {
     this.ck = ck
     this.surface = surface
+    this.gl = gl ?? null
     this.profiler = new RenderProfiler(ck, gl ?? null)
     initializeRendererPaints(this)
   }

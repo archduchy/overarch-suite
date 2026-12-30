@@ -9,6 +9,7 @@ import type {
 } from '@open-pencil/vue/primitives/CommandPalette'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { editsPicture } from '@/app/editor/picture-mode/painting'
 import { afterPaletteCloses } from '@/app/shell/commands/ask/after-close'
 
 import { removeBackgrounds } from './background/remove'
@@ -57,7 +58,16 @@ export function withPictureCommands(
 ): CommandPaletteGroup[] {
   return groups.map((group) =>
     group.items.some(({ id }) => id === OBJECT_COMMAND)
-      ? { ...group, items: [...group.items, ...pictureCommands(store, messages)] }
+      ? {
+          ...group,
+          items: [
+            ...group.items,
+            // They swap the picture for another one, which the one open for painting cannot follow.
+            ...pictureCommands(store, messages).map((command) =>
+              editsPicture(store) ? { ...command, disabled: true } : command
+            )
+          ]
+        }
       : group
   )
 }

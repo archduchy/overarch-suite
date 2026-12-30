@@ -46,8 +46,8 @@ export function useTextEdit(
     finishComposition,
     deleteText
   } = createTextEditActions(store)
-  const { toggleBold, toggleItalic, toggleUnderline, toggleStrikethrough } =
-    createTextFormattingActions(store)
+  const formatting = createTextFormattingActions(store)
+  const { toggleBold, toggleItalic, toggleUnderline, toggleStrikethrough } = formatting
   const { toggleListType, changeIndentation } = createTextListActions(store)
 
   const { handleCopy, handleCut, handlePaste, handlePastePlain } = createTextClipboardActions({
@@ -103,6 +103,7 @@ export function useTextEdit(
     toggleItalic,
     toggleUnderline,
     toggleStrikethrough,
+    setAlignment: (alignment, node) => formatting.setAlignment(alignment, node),
     stepping: createTextSteppingActions(store),
     toggleListType,
     changeIndentation,

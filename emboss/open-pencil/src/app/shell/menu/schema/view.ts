@@ -82,6 +82,13 @@ export const VIEW_MENU: AppMenuGroupSchema = {
       shortcut: 'Shift+R'
     },
     {
+      id: 'view.hideOthers',
+      feature: 'document',
+      label: 'Hide the others',
+      checkbox: true,
+      command: 'view.hideOthers'
+    },
+    {
       id: 'view.toggleGuides',
       feature: 'document',
       label: 'Layout Guides',

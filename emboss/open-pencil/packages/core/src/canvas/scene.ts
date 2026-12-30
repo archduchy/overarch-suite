@@ -360,6 +360,7 @@ function drawsNode(graph: SceneGraph, node: SceneNode, overlays: RenderOverlays)
   return (
     overlays.nodeEditState?.nodeId !== node.id &&
     !overlays.playIslands?.has(node.id) &&
+    !overlays.viewHidden?.has(node.id) &&
     !heldBackByMotion(node, overlays)
   )
 }

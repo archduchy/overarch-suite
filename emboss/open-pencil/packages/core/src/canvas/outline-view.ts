@@ -6,6 +6,7 @@
 import type { Canvas, Paint } from '@open-pencil/canvaskit'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Mat3 } from '@open-pencil/scene-graph/matrix'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import { withNodeOutline, drawOutline } from '#core/canvas/shapes'
 import { vectorStrokePaths } from '#core/canvas/strokes/dispatch'
@@ -97,6 +98,7 @@ export function drawOutlinePage(
   const draw = (id: string, parentX: number, parentY: number, frame: Mat3 | null) => {
     const node = graph.getNode(id)
     if (!node || node.internalOnly || (!node.visible && !options.showHidden)) return
+    if (isViewHidden(graph, node.id)) return
     const x = parentX + node.x
     const y = parentY + node.y
     const own = cache.bounds.ownAxes(graph, node, preview)

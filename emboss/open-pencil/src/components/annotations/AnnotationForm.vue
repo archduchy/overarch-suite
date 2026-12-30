@@ -12,6 +12,7 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { useAnnotationNames } from '@/app/editor/annotations/names'
+import { useFormCommit } from '@/app/shell/commit-field'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppTextarea from '@/components/ui/input/AppTextarea.vue'
@@ -81,16 +82,17 @@ function unpin(property: AnnotationProperty) {
   properties.value = properties.value.filter((pin) => pin !== property)
 }
 
-let discarded = false
+let settled = false
 
 function remove() {
-  discarded = true
+  settled = true
   if (index !== null) store.removeAnnotation(nodeId, index)
   emit('close')
 }
 
 function save() {
-  if (discarded || disabled) return
+  if (settled || disabled) return
+  settled = true
   const values = {
     text: text.value,
     properties: [...properties.value],
@@ -100,6 +102,10 @@ function save() {
   else store.updateAnnotation(nodeId, index, values)
 }
 onBeforeUnmount(save)
+useFormCommit(() => {
+  save()
+  emit('close')
+})
 </script>
 
 <template>

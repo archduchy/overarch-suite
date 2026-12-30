@@ -13,7 +13,7 @@ export const KEPT_ASIDE: readonly (readonly [said: string, answer: string])[] = 
   ['ALL CAPS', 'show.text-case'],
   ['make things move', 'show.motion'],
   ['draw a circel', 'tool.ELLIPSE'],
-  ['arrow', 'tool.LINE'],
+  ['arrow', 'tool.ARROW'],
   ['scribble with my hand', 'tool.PENCIL'],
   ['grab same color from photo', 'tool.EYEDROPPER'],
   ['add photo of my shop', 'place'],

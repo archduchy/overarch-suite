@@ -11,6 +11,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 import { CommandPaletteRoot } from '@open-pencil/vue/primitives/CommandPalette'
 
 import { usePagePaletteGroup } from '@/app/editor/pages/palette'
+import { isPainting } from '@/app/editor/picture-mode/painting'
 import { useAsk } from '@/app/shell/commands/ask/use-ask'
 import { useAppMenu } from '@/app/shell/menu/app-menu'
 import { COMMAND_PALETTE_SHORTCUTS } from '@/app/shell/shortcuts/keys'
@@ -78,7 +79,7 @@ if (IS_BROWSER) {
     window,
     'keydown',
     (event) => {
-      if (!opensPalette(event)) return
+      if (!opensPalette(event) || isPainting()) return
       // A number field keeps its keys to itself, and has no link to add.
       const typing = isInputElement(document.activeElement)
       if (!typing || document.activeElement?.closest('[role=spinbutton]')) openOnShortcut(event)

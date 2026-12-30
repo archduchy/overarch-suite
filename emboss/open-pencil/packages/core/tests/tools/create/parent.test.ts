@@ -11,12 +11,29 @@ import {
 import { SceneGraph } from '@open-pencil/scene-graph'
 
 import { graphOf } from '#core/figma-api/graph'
+import { createIconifyAPIClient } from '#core/icons/api'
+import { createIconifyProvider } from '#core/icons/provider'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
 /** Mutating tools that build or move layers under a `parent_id`. */
 const parentTools = ALL_TOOLS.filter(
   (def) => def.mutates && 'parent_id' in (def.input as { entries: object }).entries
+)
+
+/** Icons as Iconify serves them, without the network. */
+const iconFetcher = async (input: RequestInfo | URL) => {
+  const url = new URL(input instanceof Request ? input.url : input)
+  if (url.pathname !== '/lucide.json') return new Response('', { status: 404 })
+  return Response.json({
+    prefix: 'lucide',
+    width: 24,
+    height: 24,
+    icons: { heart: { body: '<path fill="currentColor" d="M2 2h20v20H2z"/>' } }
+  })
+}
+const icons = createIconifyProvider(
+  createIconifyAPIClient(iconFetcher as typeof fetch, 'https://icons.test')
 )
 
 interface Fixture {
@@ -44,6 +61,7 @@ const ARGS: Partial<Record<string, ArgsFor>> = {
   create_vector: (parent) => ({ x: 0, y: 0, path: 'M0 0 L10 10', parent_id: parent }),
   create_slice: (parent) => ({ x: 0, y: 0, width: 10, height: 10, parent_id: parent }),
   reparent_node: (parent, f) => ({ id: f.loose, parent_id: parent }),
+  edit_picture: (parent) => ({ action: 'new', width: 10, height: 10, parent_id: parent }),
   render: (parent) => ({ jsx: '<Frame w={20} h={20} bg="#f00" />', parent_id: parent }),
   import_svg: (parent) => ({
     svg: '<svg width="10" height="10"><rect width="10" height="10"/></svg>',
@@ -70,6 +88,7 @@ const cases = parentTools.flatMap((def) => {
 
 function build(): Fixture {
   const figma = new FigmaAPI(new SceneGraph())
+  figma.icons = icons
   const component = figma.createComponent()
   const body = figma.createFrame()
   component.appendChild(body)

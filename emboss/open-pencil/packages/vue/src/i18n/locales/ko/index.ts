@@ -25,6 +25,7 @@ import look from './look.json'
 import media from './media.json'
 import menu from './menu.json'
 import pages from './pages.json'
+import painting from './painting.json'
 import panels from './panels.json'
 import panelsBehaviours from './panels/behaviours.json'
 import panelsLibraries from './panels/libraries.json'
@@ -90,6 +91,7 @@ export default {
   'panels/versions': panelsVersions,
   permission,
   picture,
+  painting,
   prototype,
   recovery,
   rename,

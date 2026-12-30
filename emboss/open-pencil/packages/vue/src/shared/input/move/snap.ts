@@ -2,6 +2,7 @@ import type { Editor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { computeSelectionBounds } from '@open-pencil/scene-graph/snap'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import { explicitSnapTargets } from '#vue/shared/input/snap/explicit-targets'
 import {
@@ -44,7 +45,7 @@ function moveParentId(drag: DragMove, editor: Editor): string {
 function parentTargets(parentId: string, editor: Editor): SceneNode[] {
   return editor.graph
     .getChildren(parentId)
-    .filter((node) => node.visible)
+    .filter((node) => node.visible && !isViewHidden(editor.graph, node.id))
     .map((node) => worldBoundsNode(node, editor))
 }
 

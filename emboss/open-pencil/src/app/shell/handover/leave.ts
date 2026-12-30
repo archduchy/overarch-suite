@@ -8,6 +8,7 @@ import { isDiskPath } from '@/app/document/io/served'
 import { recoveryEnabled } from '@/app/document/recovery/preferences'
 import { endRecoverySession, startRecoverySession } from '@/app/document/recovery/session'
 import type { EditorStore } from '@/app/editor/session'
+import { commitFocusedField } from '@/app/shell/commit-field'
 import { activeTab, getTabsSnapshot, type Tab } from '@/app/tabs'
 import { isUntouchedDocument } from '@/app/tabs/open/show'
 
@@ -101,6 +102,7 @@ export async function leave(
         'see what it did, then call it again.'
     )
   )
+  commitFocusedField()
   const list = await listOpenDocuments(idle)
   // The copies are the next page's to open, not a running session's or a crashed one's.
   endRecoverySession()

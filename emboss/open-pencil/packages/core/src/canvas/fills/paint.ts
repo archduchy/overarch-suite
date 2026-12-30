@@ -11,6 +11,7 @@ import { makeDitheredGradient } from '#core/canvas/dither/render'
 import { hasImageAdjustments, makeAdjustedImageShader } from '#core/canvas/images/adjustments'
 import { withAdjustedImageForExport } from '#core/canvas/images/exporting'
 import { magnifiedImageShader } from '#core/canvas/images/magnified'
+import { paintedImage, type PaintedImage } from '#core/canvas/images/painted'
 import { previewEdge } from '#core/canvas/images/previews'
 import { imageSampling, makeImageShader } from '#core/canvas/images/sampling'
 import { applyMeshFill, drawnMeshOf } from '#core/canvas/mesh/fill'
@@ -284,7 +285,7 @@ function placedImageShader(
   node: SceneNode,
   graph: SceneGraph,
   img: Image,
-  preview?: { originalWidth: number; originalHeight: number }
+  preview?: Pick<PaintedImage, 'originalWidth' | 'originalHeight' | 'withoutMipmaps'>
 ): Shader {
   const imgW = img.width()
   const imgH = img.height()
@@ -298,7 +299,9 @@ function placedImageShader(
   const drawsOriginalPixels =
     !preview || (imgW >= preview.originalWidth && imgH >= preview.originalHeight)
   const sampling = imageSampling(r, node, graph, localMatrix, drawsOriginalPixels)
-  const image = makeImageShader(r, img, fill.imageScaleMode ?? 'FILL', localMatrix, sampling)
+  const scaleMode = fill.imageScaleMode ?? 'FILL'
+  const { withoutMipmaps } = preview ?? {}
+  const image = makeImageShader(r, img, scaleMode, localMatrix, sampling, withoutMipmaps)
   if (sampling !== 'magnified') {
     return image
   }
@@ -323,7 +326,7 @@ function setImageShader(
   graph: SceneGraph,
   img: Image,
   paint: Paint,
-  preview?: { originalWidth: number; originalHeight: number }
+  preview?: Pick<PaintedImage, 'originalWidth' | 'originalHeight' | 'withoutMipmaps'>
 ): boolean {
   const image = placedImageShader(r, fill, node, graph, img, preview)
   let shader = image
@@ -411,6 +414,8 @@ function applyStoredImage(
   if (live) return setImageShader(r, fill, node, graph, live, paint)
   const hash = drawnImageHash(fill)
   if (!hash) return false
+  const painted = paintedImage(r, node, graph, fill)
+  if (painted) return setImageShader(r, fill, node, graph, painted.image, paint, painted)
   if (r.viewportImageRendering) {
     r.noteImageFillUser(hash, node.id)
     r.images.previewsDrawn = true

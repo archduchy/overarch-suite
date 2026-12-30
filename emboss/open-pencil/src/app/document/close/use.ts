@@ -4,7 +4,12 @@ import { onMounted, onScopeDispose } from 'vue'
 
 import { errorMessage } from '@open-pencil/std/errors'
 
-import { confirmAppExit, isExitApproved, pageAsksBeforeLeaving } from '@/app/document/close/exit'
+import {
+  confirmAppExit,
+  isExitApproved,
+  pageAsksBeforeLeaving,
+  releaseSavedPictures
+} from '@/app/document/close/exit'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { createWindowCloser } from '@/app/shell/own-window/close'
@@ -53,6 +58,7 @@ export function useDocumentCloseProtection() {
     const close = createWindowCloser({
       asks: pageAsksBeforeLeaving,
       confirm: confirmWindowClose,
+      release: () => releaseSavedPictures(),
       failed: reportFailure,
       tell: askWindow
     })

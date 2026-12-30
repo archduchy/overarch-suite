@@ -151,6 +151,10 @@ async function openClaimedCopy(snapshot: RecoverySnapshot): Promise<EditorStore>
       },
       load
     )
+    // Strokes painted after the copy was made; without them the document is as the copy has it.
+    await store.pictures.recover().catch((error: unknown) => {
+      console.warn('[Recovery] Could not bring back painted strokes:', error)
+    })
     if (!source) {
       // The document is open by now, whatever keeps its history from being read.
       await restoreVersionDocument(store, snapshot).catch((error: unknown) => {

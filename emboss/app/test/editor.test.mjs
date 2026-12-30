@@ -267,6 +267,37 @@ test('one page is the editor: another gets in only once that one is gone', async
   assert.equal(editor.keeps('window'), false)
 })
 
+test("the line of a window that ended does not keep Emboss's own next window out", async () => {
+  const { editor } = setup()
+  editor.admit('first', true)
+  assert.equal(editor.claim('window', 'first', false), true)
+  const stream = new EventEmitter()
+  editor.hold(stream, false, 'window', true)
+  editor.admit('browser')
+  assert.equal(editor.claim('beside', 'browser', false), false, 'a browser can have two')
+  editor.admit('next', true)
+  assert.deepEqual([editor.shown(), editor.hasLine(stream), editor.moving()], [0, false, 'window'])
+  assert.equal(editor.claim('restored', 'first', true), false)
+  assert.equal(editor.claim('next', 'next', false), true)
+  const line = new EventEmitter()
+  editor.hold(line, false, 'next', true)
+  editor.settled(false, 'session')
+  stream.emit('close')
+  assert.deepEqual([editor.shown(), editor.moving(), editor.keeps('next'), editor.keeps('window')], [1, null, true, false])
+})
+
+test("a page in a browser is not put aside for Emboss's own window", async () => {
+  const { editor } = setup()
+  editor.admit('browser')
+  assert.equal(editor.claim('beside', 'browser', false), true)
+  const line = new EventEmitter()
+  editor.hold(line, false, 'beside')
+  editor.admit('window', true)
+  assert.deepEqual([editor.shown(), editor.hasLine(line)], [1, true])
+  assert.equal(editor.claim('own', 'window', false), false)
+  assert.equal(editor.keeps('beside'), true)
+})
+
 test('a window that could not open is made ready again, and calls wait for the one that opens', async () => {
   let made = 0
   const { editor, page, said } = setup({ getReady: async () => { made++; await sleep(20) } })

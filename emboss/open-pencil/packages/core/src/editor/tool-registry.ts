@@ -14,7 +14,7 @@ export const EDITOR_TOOLS: EditorToolDef[] = [
     key: 'RECTANGLE',
     label: 'Rectangle',
     shortcut: 'R',
-    flyout: ['RECTANGLE', 'LINE', 'ELLIPSE', 'POLYGON', 'STAR']
+    flyout: ['RECTANGLE', 'LINE', 'ARROW', 'ELLIPSE', 'POLYGON', 'STAR']
   },
   { key: 'PEN', label: 'Pen', shortcut: 'P', flyout: ['PEN', 'PENCIL', 'SHAPE_BUILDER'] },
   { key: 'TEXT', label: 'Text', shortcut: 'T' },
@@ -39,6 +39,7 @@ export const TOOL_SHORTCUTS: Partial<Record<string, Tool>> = {
   R: 'RECTANGLE',
   O: 'ELLIPSE',
   L: 'LINE',
+  'Shift+L': 'ARROW',
   T: 'TEXT',
   D: 'SPEC',
   P: 'PEN',

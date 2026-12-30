@@ -5,6 +5,7 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
+import { isViewHidden, viewHiddenLayers } from '@open-pencil/scene-graph/view-hidden'
 
 import {
   deleteLayoutGridPaths,
@@ -35,7 +36,7 @@ function gridOwners(graph: SceneGraph, pageId: string | null): GridOwner[] {
     const childClips = clipsChildren(parent) ? [...clips, parent] : clips
     for (const id of paintOrder(parent)) {
       const child = graph.getNode(id)
-      if (!child?.visible || child.internalOnly) continue
+      if (!child?.visible || child.internalOnly || isViewHidden(graph, child.id)) continue
       if (hasVisibleLayoutGrid(child)) owners.push({ node: child, clips: childClips })
       // A boolean operation draws its result, not its operands.
       if (child.childIds.length > 0 && child.type !== 'BOOLEAN_OPERATION') visit(child, childClips)
@@ -66,6 +67,8 @@ export class LayoutGridOverlay {
   private readonly paths = new Map<string, LayoutGridPaths>()
   /** The document the paths were built from, whose layer ids they are keyed by. */
   private pathsGraph: SceneGraph | null = null
+  /** The layers out of view when the owners were found. */
+  private hidden: ReadonlySet<string> | undefined
 
   /** Lets go of the paths, as when the renderer is destroyed. */
   release(): void {
@@ -83,6 +86,12 @@ export class LayoutGridOverlay {
   }
 
   draw(r: SkiaRenderer, canvas: Canvas, page: PageKey, overlays: RenderOverlays): void {
+    const hidden = viewHiddenLayers(page.graph)
+    if (hidden !== this.hidden) {
+      this.hidden = hidden
+      this.owners = null
+      this.stage = null
+    }
     const { x, y, w, h } = r.worldViewport
     const visible = this.placed(r, page, overlays)
       .search({ minX: x, minY: y, maxX: x + w, maxY: y + h })

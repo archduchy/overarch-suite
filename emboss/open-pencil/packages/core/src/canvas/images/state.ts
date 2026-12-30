@@ -6,6 +6,7 @@ import type { ResourceCache } from '#core/cache/resource'
 
 import type { SourceScan } from './baked'
 import { createImageCache } from './cache'
+import type { PaintedTextures } from './painted'
 import { ImagePreviewCache } from './previews'
 import { EVERY_DETAIL, type SamplingDetailRange } from './sampling'
 
@@ -48,6 +49,10 @@ export interface RendererImages {
     string,
     { readonly image: Image; surface: Surface; nodeIds: ReadonlySet<string> }
   >
+  /** Textures of painted pictures, once one was drawn. */
+  painted: PaintedTextures | null
+  /** Whether a frame of the canvas is being drawn, rather than an export or another surface. */
+  onScreen: boolean
   /** The document and page whose images the cache and previews hold. */
   memoryGraph: SceneGraph | null
   memoryPage: string | null
@@ -81,6 +86,8 @@ export function createRendererImages(): RendererImages {
   const images: RendererImages = {
     cache: createImageCache(),
     live: new Map(),
+    painted: null,
+    onScreen: false,
     memoryGraph: null,
     memoryPage: null,
     onPreviewReady: null,

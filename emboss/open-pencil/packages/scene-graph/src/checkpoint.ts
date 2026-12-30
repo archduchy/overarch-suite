@@ -1,6 +1,7 @@
 import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph } from './graph'
+import { storedImages } from './images'
 import { createSceneMutationImpact, recordSceneMutations } from './mutation-impact'
 import type { SceneNode, Variable, VariableCollection } from './types'
 
@@ -45,7 +46,7 @@ export function captureGraphCheckpoint(graph: SceneGraph) {
     documentColorSpace: graph.documentColorSpace
   })
   // Atomic property tools cannot edit assets. Retain existing buffers, not copies of every bitmap.
-  const images = new Map(graph.images)
+  const images = new Map(storedImages(graph.images))
 
   function assertPropertiesOnly() {
     if (
@@ -76,7 +77,7 @@ export function captureGraphCheckpoint(graph: SceneGraph) {
       !isEqual(snapshot.variableCollections, graph.variableCollections) ||
       !isEqual(snapshot.instanceIndex, graph.instanceIndex) ||
       !isEqual(snapshot.enabledLibraries, graph.enabledLibraries) ||
-      images.size !== graph.images.size ||
+      images.size !== storedImages(graph.images).size ||
       [...images].some(([id, bytes]) => graph.images.get(id) !== bytes) ||
       graph.rootId !== snapshot.rootId ||
       graph.documentColorSpace !== snapshot.documentColorSpace ||
@@ -94,7 +95,7 @@ export function captureGraphCheckpoint(graph: SceneGraph) {
     restoreObjects(graph.variableCollections, snapshot.variableCollections, collectionRefs)
     restoreMap(graph.instanceIndex, structuredClone(snapshot.instanceIndex))
     restoreMap(graph.enabledLibraries, structuredClone(snapshot.enabledLibraries))
-    restoreMap(graph.images, images)
+    restoreMap(storedImages(graph.images), images)
     graph.connectorIds.clear()
     for (const node of graph.nodes.values())
       if (node.type === 'CONNECTOR') graph.connectorIds.add(node.id)
@@ -217,7 +218,7 @@ export function captureTouchedCheckpoint(graph: SceneGraph): TouchedCheckpoint {
   const variables = new Map<string, Variable | null>()
   const variableCollections = new Map<string, VariableCollection | null>()
   // Property edits cannot edit assets. Retain existing buffers, not copies of every bitmap.
-  const images = new Map(graph.images)
+  const images = new Map(storedImages(graph.images))
   const { rootId, figKiwiVersion, figSchemaDeflated, documentColorSpace } = graph
   const nodes = new Map<string, SceneNode>()
   const reported = new Set<string>()
@@ -329,7 +330,7 @@ export function captureTouchedCheckpoint(graph: SceneGraph): TouchedCheckpoint {
       ) ||
       !isEqual(instanceIndex, graph.instanceIndex) ||
       !isEqual(saved.enabledLibraries, graph.enabledLibraries) ||
-      images.size !== graph.images.size ||
+      images.size !== storedImages(graph.images).size ||
       [...images].some(([id, bytes]) => graph.images.get(id) !== bytes) ||
       graph.rootId !== rootId ||
       graph.documentColorSpace !== documentColorSpace ||
@@ -385,7 +386,7 @@ export function captureTouchedCheckpoint(graph: SceneGraph): TouchedCheckpoint {
       new Map([...instanceIndex].map(([id, instances]) => [id, new Set(instances)]))
     )
     restoreMap(graph.enabledLibraries, structuredClone(saved.enabledLibraries))
-    restoreMap(graph.images, images)
+    restoreMap(storedImages(graph.images), images)
     graph.rootId = rootId
     graph.figKiwiVersion = figKiwiVersion
     graph.figSchemaDeflated = figSchemaDeflated

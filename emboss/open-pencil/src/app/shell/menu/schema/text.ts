@@ -1,4 +1,4 @@
-import { TEXT_STEP_SHORTCUTS } from '@open-pencil/vue/editor/commands'
+import { TEXT_ALIGN_SHORTCUTS, TEXT_STEP_SHORTCUTS } from '@open-pencil/vue/editor/commands'
 
 import type { AppMenuGroupSchema } from './types'
 
@@ -13,6 +13,11 @@ export const TEXT_MENU: AppMenuGroupSchema = {
     { id: 'text.underline', label: 'Underline', shortcut: 'Mod+U' },
     { id: 'text.strikethrough', label: 'Strikethrough', shortcut: 'Mod+Shift+X' },
     { id: 'text.link', label: 'Add link' },
+    { type: 'separator' },
+    { id: 'text.align-left', label: 'Align text left', shortcut: TEXT_ALIGN_SHORTCUTS.LEFT },
+    { id: 'text.align-center', label: 'Align text center', shortcut: TEXT_ALIGN_SHORTCUTS.CENTER },
+    { id: 'text.align-right', label: 'Align text right', shortcut: TEXT_ALIGN_SHORTCUTS.RIGHT },
+    { id: 'text.align-justified', label: 'Justify text', shortcut: TEXT_ALIGN_SHORTCUTS.JUSTIFIED },
     { type: 'separator' },
     {
       id: 'text.adjust',

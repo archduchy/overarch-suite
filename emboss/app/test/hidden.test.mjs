@@ -56,6 +56,17 @@ const status = () => JSON.parse(run('lib/open.mjs', '--status').stdout)
 const opened = () => JSON.parse(readFileSync(join(data, 'run', 'open-documents.json'), 'utf8'))
 const log = () => readFileSync(join(data, 'logs', 'server.log'), 'utf8')
 
+/**
+ * How many windows are open. The server ends itself soon after the last one went, on a busy PC
+ * before anyone can ask; that is no window too, but only when it left for that reason.
+ */
+function windowsOpen() {
+  const { stdout } = run('lib/open.mjs', '--status')
+  if (stdout.trim() !== 'Not running') return JSON.parse(stdout).windows
+  assert.match(log(), /Stopping: no window open and Claude is idle\n$/)
+  return 0
+}
+
 function connect() {
   const child = spawn(process.execPath, [join(APP, 'mcp.mjs')], { env, windowsHide: true })
   const lines = []
@@ -230,7 +241,7 @@ test('a window that was killed is not opened again beside the one Claude gets', 
   await sleep(3_000)
   const kill = `Get-CimInstance Win32_Process -Filter "Name='${basename(browser.exe)}'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Force -Id $_.ProcessId -ErrorAction SilentlyContinue }`
   spawnSync('powershell', ['-NoProfile', '-Command', kill], { windowsHide: true })
-  for (let i = 0; i < 100 && status().windows > 0; i++) await sleep(50)
+  for (let i = 0; i < 100 && windowsOpen() > 0; i++) await sleep(50)
   const asked = log().split('A page that is not the editor').length
   await client.ask('tools/call', { name: 'after' })
   await sleep(2_000)
@@ -250,7 +261,7 @@ test('--quit ends the editor without a window, but nothing while a window is ope
   assert.deepEqual([refused.status, /still open/.test(refused.stderr)], [1, true], refused.stderr)
   assert.ok((await client.ask('tools/call', { name: 'two' })).result, 'the connector still runs')
   window.close()
-  for (let i = 0; i < 100 && status().windows > 0; i++) await sleep(50)
+  for (let i = 0; i < 100 && windowsOpen() > 0; i++) await sleep(50)
   await client.ask('tools/call', { name: 'three' })
   assert.equal(status().hidden, true)
   const done = run('mcp.mjs', '--quit')

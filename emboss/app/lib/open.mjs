@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 import { APP_DIR, config, currentBuild, DATA_DIR, ensureDataDir, ORIGIN, paths } from './config.mjs'
 import { NeedsWindow, StartError, WindowFailed } from './errors.mjs'
-import { helloProof, secretsMatch } from './guard.mjs'
+import { helloProof, helloSeal, launcherKey, PROOF_HEADER, secretsMatch, signAnswer, signAsk, windowKey } from './guard.mjs'
 import { BAD_LINK, isJoinLink } from './link.mjs'
 import { findGiven } from './given.mjs'
 import { findOtherCopy, quitCommand } from './other-copy.mjs'
@@ -45,38 +45,89 @@ function savedToken() {
 }
 
 /**
- * 'ours', 'other' when another program answers on the port, 'none', or 'unclear' when nothing came
- * in time or the answer broke off, as on a busy PC. No secret is sent to find out.
+ * Says hello on a port of ours: `{ who, run, error }`, with `who` as below and the `run` that a request
+ * is signed for. A server from before an update has none, and answers on the page's port alone.
  */
-export async function whoAnswers() {
+async function greet(port, signal = AbortSignal.timeout(3_000)) {
   const nonce = randomBytes(16).toString('hex')
   let response
   try {
-    response = await fetch(`${APP_API}hello?n=${nonce}`, {
+    response = await fetch(`http://127.0.0.1:${port}/__openpencil/app/hello?n=${nonce}`, {
       redirect: 'error',
-      signal: AbortSignal.timeout(3_000)
+      signal
     })
   } catch (error) {
-    return error?.cause?.code === 'ECONNREFUSED' ? 'none' : 'unclear'
+    return { who: error?.cause?.code === 'ECONNREFUSED' ? 'none' : 'unclear', error }
   }
   const token = savedToken()
-  const answer = await response.json().catch(() => null)
-  if (!token || typeof answer?.proof !== 'string') return 'other'
-  return secretsMatch(answer.proof, helloProof(token, nonce)) ? 'ours' : 'other'
+  const { run, seal, proof } = (await response.json().catch(() => null)) ?? {}
+  if (!token) return { who: 'other' }
+  if (typeof run === 'string' && typeof seal === 'string') {
+    return secretsMatch(seal, helloSeal(windowKey(token), port, nonce, run)) ? { who: 'ours', run } : { who: 'other' }
+  }
+  const isOlder = port === config.appPort && typeof proof === 'string' && secretsMatch(proof, helloProof(token, nonce))
+  return { who: isOlder ? 'ours' : 'other' }
 }
 
-/** Asks our own server something; call only after `whoAnswers()` said 'ours'. */
-async function ask(action, method = 'GET', body, patience = 5_000) {
-  const response = await fetch(`${APP_API}${action}`, {
+/**
+ * 'ours', 'other' when another program answers on the port, 'none', or 'unclear' when nothing came
+ * in time or the answer broke off, as on a busy PC. No secret is sent to find out.
+ */
+export const whoAnswers = async () => (await greet(config.appPort)).who
+
+/** What `fetch` throws when nobody is there. */
+const gone = (cause) => new TypeError('fetch failed', { cause })
+
+/** Sends a request, signed for the run that just proved to be ours, and takes no other's answer to it. */
+async function askSigned(port, run, path, { method = 'GET', headers, ...rest }) {
+  const key = launcherKey(savedToken())
+  const asked = { port, run, nonce: randomBytes(16).toString('hex'), method, path }
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    ...rest,
     method,
-    headers: { authorization: `Bearer ${savedToken()}`, 'content-type': 'application/json' },
+    redirect: 'error',
+    headers: { ...headers, [PROOF_HEADER]: signAsk(key, asked) }
+  })
+  if (secretsMatch(response.headers.get(PROOF_HEADER), signAnswer(key, asked))) return response
+  await response.body?.cancel().catch(() => {})
+  throw gone()
+}
+
+/** Asks our own server something. It proves to be ours first, each time, and is not sent the token. */
+async function ask(action, method = 'GET', body, patience = 5_000) {
+  const { who, run, error } = await greet(config.appPort, AbortSignal.timeout(patience))
+  if (error) throw error
+  if (who !== 'ours') throw portTaken()
+  const init = {
+    method,
+    headers: { 'content-type': 'application/json' },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(patience)
-  })
+  }
+  const path = `/__openpencil/app/${action}`
+  // A server from before an update knows the token alone.
+  if (!run) init.headers.authorization = `Bearer ${savedToken()}`
+  const response = run ? await askSigned(config.appPort, run, path, init) : await fetch(`${ORIGIN}${path}`, init)
   return { ok: response.ok, code: response.status, ...(await response.json().catch(() => ({}))) }
 }
 
 export const serverStatus = () => ask('status')
+
+/** Asks our MCP server something the same way (`mcp.mjs`), or throws what `fetch` throws. */
+export async function askMCP(path, init) {
+  // It may be busy with a large document.
+  const { who, run, error } = await greet(config.mcpPort, init.signal ?? AbortSignal.timeout(60_000))
+  if (who === 'ours') return askSigned(config.mcpPort, run, path, init)
+  if (error) throw gone(error)
+  // One from before an update proves itself on the page's port alone.
+  const older = await greet(config.appPort)
+  if (older.who !== 'ours' || older.run) throw gone()
+  const { clientToken } = JSON.parse(readFileSync(paths.discovery, 'utf8'))
+  return fetch(`http://127.0.0.1:${config.mcpPort}${path}`, {
+    ...init,
+    headers: { ...init.headers, authorization: `Bearer ${clientToken}` }
+  })
+}
 
 /** Whether the window is open, or just opening. */
 export async function windowOpen() {
@@ -193,15 +244,17 @@ export async function openWindow({ byPerson = false } = {}) {
   // An editor without a window hands its documents over first, and when Emboss opens in something
   // new, everything is brought along to it.
   let url = await ticketFor({ byPerson })
+  const { run } = await greet(config.appPort)
+  const key = run ? windowKey(savedToken()) : null
   const renew = () => ticketFor({ byPerson, again: true, late: true })
   let opened
   try {
-    opened = await spawnWindow(url, renew)
+    opened = await spawnWindow(url, renew, key)
   } catch (error) {
     if (!(error instanceof WindowFailed)) throw error
     // The server chooses a browser now, if there is one.
     url = await ticketFor({ byPerson, again: true })
-    opened = await spawnWindow(url, renew)
+    opened = await spawnWindow(url, renew, key)
   }
   if (opened || (await serverStatus()).windows > 0) return
   throw new StartError('A window of Emboss is still open but does not answer. Close it, then open Emboss again.')

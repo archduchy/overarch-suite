@@ -17,6 +17,7 @@ export function useToolLabels() {
     RECTANGLE: tools.value.rectangle,
     ELLIPSE: tools.value.ellipse,
     LINE: tools.value.line,
+    ARROW: tools.value.arrow,
     POLYGON: tools.value.polygon,
     STAR: tools.value.star,
     PEN: tools.value.pen,

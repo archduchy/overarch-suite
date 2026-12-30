@@ -109,5 +109,11 @@
   "keyboardShortcuts": "Atajos de teclado",
   "newBoard": "Nuevo tablero",
   "toggleAIChat": "Alternar chat de IA",
-  "playSelectedFrame": "Reproducir marco seleccionado"
+  "playSelectedFrame": "Reproducir marco seleccionado",
+  "textAlignLeft": "Alinear texto a la izquierda",
+  "textAlignCenter": "Centrar texto",
+  "textAlignRight": "Alinear texto a la derecha",
+  "textAlignJustified": "Justificar texto",
+  "shortcutDrawMove": "Mover la forma mientras se dibuja (mantener al arrastrar)",
+  "shortcutContextMenu": "Abrir el menú de la selección"
 }

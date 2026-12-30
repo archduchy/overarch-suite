@@ -1,6 +1,7 @@
 import { uniq } from 'es-toolkit/array'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { copyImageStore } from '@open-pencil/scene-graph/images'
 
 import { type DocumentChange } from '#core/editor/history/document-change'
 import { applyDocumentChange } from '#core/editor/history/restore'
@@ -10,7 +11,7 @@ import type { PageSnapshot } from './page'
 
 function pageContext(source: SceneGraph, pageId: string, nodeIds: string[]): SceneGraph {
   const graph = extractPageContext(source, pageId, nodeIds)
-  graph.images = new Map(source.images)
+  graph.images = copyImageStore(source.images)
   graph.variables = structuredClone(source.variables)
   graph.variableCollections = structuredClone(source.variableCollections)
   return graph

@@ -27,7 +27,14 @@ type Formatting = ReturnType<typeof createTextFormattingActions>
 type ShownStyle = Pick<SceneNode, 'fontWeight' | 'italic' | 'textDecoration'>
 
 const FORMATS: Readonly<
-  Record<string, { toggle: keyof Formatting; label: string; has: (style: ShownStyle) => boolean }>
+  Record<
+    string,
+    {
+      toggle: Exclude<keyof Formatting, 'setAlignment'>
+      label: string
+      has: (style: ShownStyle) => boolean
+    }
+  >
 > = {
   'text.bold': { toggle: 'toggleBold', label: 'Bold', has: (style) => style.fontWeight >= 700 },
   'text.italic': { toggle: 'toggleItalic', label: 'Italic', has: (style) => style.italic },

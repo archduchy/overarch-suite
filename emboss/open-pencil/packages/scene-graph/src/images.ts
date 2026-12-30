@@ -8,6 +8,19 @@ import MatrixMath, { type Mat3 } from './matrix'
 import type { Matrix, Size } from './primitives'
 import type { Fill, SceneNode } from './types'
 
+export {
+  copyImageStore,
+  isLazyImage,
+  UnreadableImageError,
+  isLazyImageName,
+  LAZY_IMAGE_PREFIX,
+  mapTexts,
+  prepareImages,
+  storedImages,
+  type LazyImages
+} from './lazy-images'
+export { asPaintedPicture, isPaintedPicture } from './painted-pictures'
+
 /** Hashes already computed, by the bytes hashed: a save would otherwise hash every image again. */
 const imageHashes = new WeakMap<Uint8Array, string>()
 

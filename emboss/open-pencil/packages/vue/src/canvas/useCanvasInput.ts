@@ -5,6 +5,7 @@ import { resolveEditorProfile, type Editor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { createAutoLayoutValueEdit } from '#vue/canvas/auto-layout/value-edit'
+import { useMoveDrawnShape } from '#vue/canvas/draw-space'
 import { createGuideInput, GUIDE_BLIND_TOOLS } from '#vue/canvas/guides/input'
 import { createCanvasLabelEdit } from '#vue/canvas/labels/edit'
 import { finishPencilDrag } from '#vue/canvas/pencil/input'
@@ -58,7 +59,9 @@ export function useCanvasInput(
   onActivate?: () => void,
   isEnabled: () => boolean = () => true,
   /** How far wheel and pinch zoom move per event; 1 is the default rate. */
-  zoomSpeed: () => number = () => 1
+  zoomSpeed: () => number = () => 1,
+  /** A double-click on the layer already selected, where nothing of the editor's own answers it. */
+  onOpenLayer?: (node: SceneNode) => void
 ) {
   const drag: Ref<DragState | null> = ref(null) // The type `ref` infers is too long to declare.
   const profile = () => resolveEditorProfile(editor.state)
@@ -199,6 +202,7 @@ export function useCanvasInput(
     hitTestFrameTitle,
     getClickCount,
     onEditCanvasLabel: canvasLabelEdit.start,
+    onOpenLayer,
     setDrag
   })
 
@@ -458,6 +462,7 @@ export function useCanvasInput(
     isEnabled,
     cancel: cancelPointerInteraction
   })
+  useMoveDrawnShape(activeWindow, drag, isEnabled)
   // Space during a move keeps layers in their parents, as in Figma, instead of switching to the hand.
   function holdParentsDuringMove(event: KeyboardEvent, held: boolean) {
     if (event.code !== 'Space' || drag.value?.type !== 'move' || !isEnabled()) return

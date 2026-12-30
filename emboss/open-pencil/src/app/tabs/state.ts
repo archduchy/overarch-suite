@@ -20,6 +20,7 @@ import { closePictureWork } from '@/app/editor/picture/state'
 import { createEditorStore } from '@/app/editor/session'
 import type { EditorStore } from '@/app/editor/session'
 import { rememberDocumentView } from '@/app/recent-files'
+import { commitFocusedField } from '@/app/shell/commit-field'
 import { resolvedAppTheme } from '@/app/shell/theme'
 import { generateTabId } from '@/app/tabs/id'
 import { forgetOpenedFigCover } from '@/app/tabs/open/cover'
@@ -54,8 +55,12 @@ function closesUnasked(store: ClosableDocument): boolean {
   return store.state.practice === true || closesWithoutSaving(store)
 }
 
-/** Whether closing the document would lose edits: a board's host has those of its guests. */
-function losesEdits(store: EditorStore): boolean {
+/**
+ * Whether closing the document would lose edits: a board's host has those of its guests. A stroke
+ * that is not a step yet counts, but changes no reactive value, so what is computed from this can
+ * miss one: whoever decides about closing asks anew.
+ */
+export function losesEdits(store: EditorStore): boolean {
   return holdsUnkeptEdits(store) && !closesUnasked(store)
 }
 
@@ -260,6 +265,14 @@ function disposeTabStore(store: EditorStore): void {
 }
 
 /**
+ * Commits what is being typed in a field of this tab's document. A field in use belongs to the tab in
+ * front, so it stays as it is while an agent closes another one.
+ */
+function commitTyping(tab: Tab): void {
+  if (tab.id === activeTabId.value) commitFocusedField()
+}
+
+/**
  * Close a tab, asking before it cuts off guests of its board and whether to save unsaved changes.
  * Pass `unsaved` to decide without asking, as automation must: nobody may be there to answer.
  */
@@ -274,6 +287,8 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     removeTab(closingTab)
     return
   }
+  // Before anything asks or looks for unsaved changes: Mod+W leaves the focus in the field.
+  if (unsaved !== 'discard') commitTyping(closingTab)
   if (!unsaved && !(await confirmEndHosting([closingTab.store], 'close'))) return
   if (closesUnasked(closingTab.store)) unsaved = 'discard'
   const choice = unsaved
@@ -285,7 +300,10 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     await closingTab.store.discardRecovery()
   else await closingTab.store.persistRecoveryNow()
   if (!tabsRef.value.includes(closingTab)) return
-  if (choice !== 'discard' && holdsUnkeptEdits(closingTab.store)) return
+  if (choice !== 'discard') {
+    commitTyping(closingTab)
+    if (holdsUnkeptEdits(closingTab.store)) return
+  }
   rememberDocumentView(closingTab.store)
   removeTab(closingTab)
 }
@@ -325,6 +343,7 @@ export function documentStores(): EditorStore[] {
 }
 
 export async function prepareForClose(): Promise<boolean> {
+  commitFocusedField()
   if (!(await confirmEndHosting(documentStores(), 'close'))) return false
   const closing = await confirmAllDocuments(documentStores, (store, name) =>
     closesUnasked(store) ? Promise.resolve('discard') : requestDocumentClose(store, name)

@@ -27,6 +27,7 @@ import {
   encodeNodeForYjs,
   syncEncodedNodeToYMap
 } from './node/codec'
+import { createUnreadPictures, withRoomNames } from './node/painted'
 import { PAINTED_FIELDS, writePictures, type PictureOptions } from './node/pictures'
 import type { YImages } from './remote-changes'
 import { fieldsByLayer, readRoomChanges, subtreesOf } from './room/changes'
@@ -108,6 +109,13 @@ export function createYjsGraphSync({
   const isPagePending = (pageId: string | undefined) =>
     pageId !== undefined && getEditor().isPagePending?.(pageId) === true
 
+  const sendOnceRead = createUnreadPictures((graph, only) => {
+    if (getEditor().graph !== graph) return
+    const edit = createLocalEdit()
+    for (const id of only.keys()) edit.changed.add(id)
+    syncLocalEdit(edit, { cause: OWN_EDIT, only })
+  })
+
   function sharedTreeOf(ydoc: Y.Doc): SharedTree {
     if (shared?.ydoc !== ydoc) {
       shared = createSharedTree(ydoc, () => getEditor().graph, getYnodes)
@@ -134,13 +142,16 @@ export function createYjsGraphSync({
     )
     const named = isNew || !only ? undefined : (only.get(nodeId) ?? NO_FIELDS)
     const untold = isNew ? undefined : except?.(nodeId)
-    const isMeant = (field: string) =>
+    const isAsked = (field: string) =>
       !omitted.has(field) && !untold?.has(field) && (!named || named.has(field))
-    syncEncodedNodeToYMap(asRoomHasIt(graph, node, ynode), ynode, isMeant)
+    const { node: shown, unread } = withRoomNames(graph, asRoomHasIt(graph, node, ynode), isAsked)
+    const isMeant = (field: string) => isAsked(field) && !unread.has(field)
+    sendOnceRead(graph, nodeId, unread)
+    syncEncodedNodeToYMap(shown, ynode, isMeant)
     // What an edit leaves out goes on differing.
-    if (isNew || !except) settle?.(nodeId, named)
+    if ((isNew || !except) && unread.size === 0) settle?.(nodeId, named)
     if (PAINTED_FIELDS.some(isMeant))
-      writePictures(getYimages(), graph, node, cause, { shareImage, bringsPicture })
+      writePictures(getYimages(), graph, shown, cause, { shareImage, bringsPicture })
   }
 
   /** What this peer and the room have in a field of a layer, as the room would keep it. */
@@ -150,7 +161,8 @@ export function createYjsGraphSync({
     const ynode = getYnodes()?.get(nodeId)
     // Outlines are kept apart, and each app has them from the text.
     if (!node || !ynode || field === 'derivedTextGlyphs') return null
-    const now = encodeNodeForYjs(asRoomHasIt(graph, node, ynode), undefined, (name) => name === field)
+    const { node: shown } = withRoomNames(graph, asRoomHasIt(graph, node, ynode))
+    const now = encodeNodeForYjs(shown, undefined, (name) => name === field)
     return { now: now[field], held: ynode.get(field) }
   }
 

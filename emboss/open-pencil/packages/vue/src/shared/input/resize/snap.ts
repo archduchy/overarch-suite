@@ -4,6 +4,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
+import { isViewHidden } from '@open-pencil/scene-graph/view-hidden'
 
 import {
   aroundMiddle,
@@ -270,6 +271,7 @@ export function snapResizedEdges(
   const targets = editor.graph
     .getChildren(source.parentId)
     .filter((candidate) => candidate.visible && !source.movingIds.has(candidate.id))
+    .filter((candidate) => !isViewHidden(editor.graph, candidate.id))
     .map((candidate) => worldBoundsNode(candidate, editor))
   const snap = resolveObjectPixelSnap(
     new Set(source.movingIds),

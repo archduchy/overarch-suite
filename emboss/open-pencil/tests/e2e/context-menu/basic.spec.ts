@@ -243,7 +243,7 @@ test('Copy/Paste as submenu exists', async () => {
   const submenuTrigger = contextItem('context-copy-paste-as')
   await expect(submenuTrigger).toBeVisible()
 
-  await submenuTrigger.click({ force: true })
+  await submenuTrigger.click()
 
   await expect(contextItem('context-copy-as-svg')).toBeVisible()
   await expect(contextItem('context-copy-as-jsx')).toBeVisible()

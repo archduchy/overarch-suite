@@ -385,7 +385,7 @@ test('the whole way: it opens, and when it cannot, the same start opens a browse
     assert.equal(bad.status, 0, bad.stderr)
     const orders = own.starts().filter(({ mode }) => mode === 'fail')
     assert.equal(orders.length, 2)
-    for (let i = 0; i < 100 && !existsSync(join(dirname(chrome), 'starts')); i++) await sleep(50)
+    for (let i = 0; i < 100 && !browser.hasStarted(); i++) await sleep(50)
     const [{ args }] = browser.starts()
     const ticket = /--app=\S+enter\?ticket=([\w-]+)/.exec(args.join(' '))?.[1]
     assert.ok(ticket && !orders[0].order.url.includes(ticket), 'with a ticket of its own')

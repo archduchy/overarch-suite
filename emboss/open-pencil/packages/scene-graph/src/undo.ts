@@ -447,6 +447,25 @@ export class UndoManager<C = unknown> {
   }
 
   /**
+   * Puts what `rewrite` gives in place of each kept step, applied and undone, or drops the step
+   * for null, without changing the document: the caller sees to it that the steps left still
+   * follow each other. A step keeps its id. Nothing changes while a step is being replayed.
+   */
+  rewriteSteps(rewrite: (step: UndoStep<C>) => UndoEntry<C> | null): void {
+    if (this.isReplaying) return
+    let dropped: UndoStep<C> | undefined
+    const rewritten = (steps: readonly UndoStep<C>[]) =>
+      steps.flatMap((step) => {
+        const next = rewrite(step)
+        if (!next) dropped = step
+        return next ? { ...next, id: step.id } : []
+      })
+    this.undoStack = rewritten(this.undoStack)
+    this.redoStack = rewritten(this.redoStack)
+    if (dropped) this.onChange?.('drop', dropped)
+  }
+
+  /**
    * Whether the step `id` is applied (on the undo stack) or undone (on the redo stack); null once
    * it left the history, trimmed or dropped when an edit cleared Redo.
    */

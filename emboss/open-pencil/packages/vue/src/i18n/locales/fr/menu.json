@@ -109,5 +109,11 @@
   "keyboardShortcuts": "Raccourcis clavier",
   "newBoard": "Nouveau tableau blanc",
   "toggleAIChat": "Basculer le chat IA",
-  "playSelectedFrame": "Lire le cadre sélectionné"
+  "playSelectedFrame": "Lire le cadre sélectionné",
+  "textAlignLeft": "Aligner le texte à gauche",
+  "textAlignCenter": "Centrer le texte",
+  "textAlignRight": "Aligner le texte à droite",
+  "textAlignJustified": "Justifier le texte",
+  "shortcutDrawMove": "Déplacer la forme en la dessinant (maintenir pendant le glissement)",
+  "shortcutContextMenu": "Ouvrir le menu de la sélection"
 }

@@ -6,7 +6,7 @@ import type { ToolbarEntry } from '@/app/editor/toolbar/layout'
 const SHORT: ToolbarEntry[][] = [
   ['SELECT'],
   ['FRAME'],
-  ['RECTANGLE', 'ELLIPSE', 'LINE', 'POLYGON', 'STAR'],
+  ['RECTANGLE', 'ELLIPSE', 'LINE', 'ARROW', 'POLYGON', 'STAR'],
   ['TEXT']
 ]
 

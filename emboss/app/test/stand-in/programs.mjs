@@ -1,7 +1,7 @@
 // Programs that a test only pretends are there: Node runs a script in their place, so nothing is
 // compiled and no window can open. Imported by a test, or with NODE_OPTIONS by the processes it starts.
 import childProcess from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,16 +32,18 @@ export function pretend(program, script, content = '') {
   writeFileSync(program, content)
   process.env.TEST_PROGRAMS = JSON.stringify({ ...scripts(), [program]: fileURLToPath(new URL(script, import.meta.url)) })
   const at = (name) => join(dirname(program), name)
+  const notes = () => (existsSync(at('starts')) ? readdirSync(at('starts')).filter((name) => name.endsWith('.json')).sort() : [])
   return {
     exe: program,
     write: (name, text) => writeFileSync(at(name), text),
     remove: (name) => rmSync(at(name), { force: true }),
-    /** What each start since the last call wrote down, one JSON a line. */
-    starts() {
-      if (!existsSync(at('starts'))) return []
-      const lines = readFileSync(at('starts'), 'utf8').trim().split('\n')
-      rmSync(at('starts'))
-      return lines.map((line) => JSON.parse(line))
-    }
+    hasStarted: () => notes().length > 0,
+    /** What each start since the last call wrote down, in order. */
+    starts: () =>
+      notes().map((name) => {
+        const said = JSON.parse(readFileSync(join(at('starts'), name), 'utf8'))
+        rmSync(join(at('starts'), name))
+        return said
+      })
   }
 }

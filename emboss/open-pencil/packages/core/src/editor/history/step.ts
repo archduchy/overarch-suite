@@ -76,6 +76,17 @@ export interface SlideViewUndoChange {
 }
 
 /**
+ * The selected part of a picture being edited, by the names its session keeps the masks under;
+ * null is all of it. It means something only while that session is open, and goes with it.
+ */
+export interface PictureSelectionUndoChange {
+  kind: 'picture-selection'
+  nodeId: string
+  before: string | null
+  after: string | null
+}
+
+/**
  * Every kind of change an undo step holds. Each is plain data that `structuredClone` copies and
  * no closure, live layer, or graph is held by, so a history can be stored and replayed into a
  * document rebuilt from a copy. Only the editor replays them, as it owns the document and view.
@@ -84,6 +95,7 @@ export type UndoChange =
   | DocumentUndoChange
   | PathSessionUndoChange
   | PenPathUndoChange
+  | PictureSelectionUndoChange
   | SlideViewUndoChange
   | TextReachUndoChange
 
@@ -126,6 +138,9 @@ export function createUndoReplay(getContext: () => EditorContext) {
         return
       case 'pen-path':
         handlers['pen-path']?.(change, side)
+        return
+      case 'picture-selection':
+        handlers['picture-selection']?.(change, side)
         return
       case 'slide-view':
         handlers['slide-view']?.(change, side)

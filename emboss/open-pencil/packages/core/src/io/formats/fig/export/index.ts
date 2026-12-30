@@ -15,7 +15,6 @@ import {
 } from '@open-pencil/fig'
 import {
   isUnusedDeletedComponent,
-  nameImagesForFigma,
   placeKeyframeTracks,
   placeSlotContent,
   type FigBlobTable,
@@ -26,6 +25,7 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { readComments } from '@open-pencil/scene-graph/comments'
+import { prepareImages, UnreadableImageError } from '@open-pencil/scene-graph/images'
 import { fractionalPosition } from '@open-pencil/scene-graph/order-keys'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 import { appendAll } from '@open-pencil/std/arrays'
@@ -39,7 +39,7 @@ import { hasPendingReaderPages, readerCheckpoint } from '#core/kiwi/fig/session/
 import { originalFigArchive } from '#core/kiwi/fig/session/original-archive'
 
 import { compressFigCanvas } from './compress'
-import { imagesThatFit } from './images'
+import { imagesThatFit, namedImages } from './images'
 import { tellLeftOut } from './left-out'
 import { archiveImagesNamedForFigma, writePatchedFigFile } from './patch'
 import {
@@ -159,7 +159,7 @@ function appendInternalResources(context: InternalResourceContext): void {
  * images then pass through as views, so the archive is never held whole. A written archive that
  * turns out incomplete fails at the stream's end, before its reader puts it in place of a file. A
  * write that runs out of memory fails: nothing in the document is at fault, and one without some
- * of it is no save.
+ * of it is no save. So does one without the pixels of a picture painted here.
  */
 export async function exportFigFileStream(
   sourceGraph: SceneGraph,
@@ -168,13 +168,32 @@ export async function exportFigFileStream(
   try {
     return await exportDocument(sourceGraph, options)
   } catch (error) {
-    if (isMemoryShortage(error)) throw error
+    if (isMemoryShortage(error) || error instanceof UnreadableImageError) throw error
     // Checking every layer costs as much as writing it, so only a save that failed does.
     return exportRepairedFigFile(sourceGraph, options, error)
   }
 }
 
+/** How often a file is begun again when undo showed other pictures while it was being made. */
+const PICTURE_TRIES = 3
+
 async function exportDocument(
+  sourceGraph: SceneGraph,
+  options: FigFileExtrasOptions
+): Promise<ReadableStream<Uint8Array>> {
+  for (let left = PICTURE_TRIES - 1; ; left--) {
+    // oxlint-disable-next-line no-await-in-loop -- each try begins once the one before it failed
+    await prepareImages(sourceGraph.images)
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      return await exportPrepared(sourceGraph, options)
+    } catch (error) {
+      if (left === 0 || !(error instanceof UnreadableImageError)) throw error
+    }
+  }
+}
+
+async function exportPrepared(
   sourceGraph: SceneGraph,
   options: FigFileExtrasOptions
 ): Promise<ReadableStream<Uint8Array>> {
@@ -219,6 +238,7 @@ async function exportRepairedFigFile(
   failure: unknown
 ): Promise<ReadableStream<Uint8Array>> {
   await initCodec()
+  await prepareImages(sourceGraph.images)
   const leftOut: FigLeftOutValue[] = []
   const noteLeftOut: NoteLeftOut = (value) => leftOut.push(value)
   const replaced = replaceMissingParts(sourceGraph, noteLeftOut)
@@ -235,7 +255,7 @@ async function exportRepairedFigFile(
     async (runtime) => writeFigFile(sourceGraph, runtime, options, repairs),
     options.withoutGlyphs
   ).catch((error: unknown) => {
-    if (isMemoryShortage(error)) throw error
+    if (isMemoryShortage(error) || error instanceof UnreadableImageError) throw error
     console.error('[.fig] Could not save the document without the values at fault:', error)
     throw failure
   })
@@ -462,8 +482,7 @@ async function writeFigFile(
     msg.blobs = blobs.blobs.map((bytes) => ({ bytes }))
   }
 
-  const images = new Map(graph.images)
-  const imageNames = nameImagesForFigma(nodeChanges, images)
+  const { images, imageNames } = namedImages(sourceGraph, graph, nodeChanges)
   const kiwiData = encodeWholeMessage(compiled, msg, leftOut)
   assertRecordCount(compiled, kiwiData, nodeChanges.length)
   const extras = await figFileExtras(graph, images, imageNames, options)

@@ -3,6 +3,7 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { transformedRectBounds, visualBoundsToRect } from '@open-pencil/scene-graph/geometry'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
+import { isViewHidden, viewHiddenLayers } from '@open-pencil/scene-graph/view-hidden'
 
 import type { RotationPreview } from '#core/geometry'
 
@@ -117,6 +118,8 @@ function catalogHitTest(kind: 'section' | 'component' | 'frame') {
       const candidate = candidates[i]
       const node = graph.getNode(candidate.nodeId)
       if (!node?.visible || (node.locked && !options.locked)) continue
+      if (viewHiddenLayers(graph) && graph.closest(node.id, (l) => isViewHidden(graph, l.id)))
+        continue
       const hit = hitLabel(
         node,
         graph,

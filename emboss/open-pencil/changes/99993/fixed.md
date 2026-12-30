@@ -1,0 +1,1 @@
+- Closing the window or a tab while a name, a number, or a note is still being typed asks to save it instead of losing it.

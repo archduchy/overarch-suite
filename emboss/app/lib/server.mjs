@@ -18,17 +18,24 @@ import {
   editorCookie,
   fetchSiteAllowed,
   helloProof,
+  helloSeal,
   holdsPass,
   hostAllowed,
   isHiddenEditor,
   isPageId,
+  launcherKey,
+  newRun,
   openToOtherOrigins,
   ownPageOnly,
   parseMCPSettings,
   pagePass,
   passCookie,
   passedPage,
-  secretsMatch
+  PROOF_HEADER,
+  readAsk,
+  secretsMatch,
+  TOKEN_LEFT_OUT,
+  windowKey
 } from './guard.mjs'
 import { startHidden } from './hidden.mjs'
 import { createLinkBox } from './link.mjs'
@@ -81,6 +88,11 @@ if (!build) {
   process.exit(4)
 }
 const token = readToken()
+const keys = { window: windowKey(token), launcher: launcherKey(token) }
+/** Tells this start of the server from others, so that nothing signed for one is good for another. */
+const thisRun = newRun()
+/** Who signed which request (`readAsk`). */
+const signers = new WeakMap()
 const tickets = createTickets()
 const links = createLinkBox()
 const givenFiles = createGivenFiles(paths.givenFiles)
@@ -97,7 +109,9 @@ const use = {
   calls: 0,
   claudeUntil: 0,
   emptySince: Date.now(),
-  graceMs: config.startGraceMs
+  graceMs: config.startGraceMs,
+  /** Until when a window that got its ticket may still be on its way. */
+  windowUntil: 0
 }
 
 const APP_ROUTE = '/__openpencil/app/'
@@ -110,7 +124,7 @@ const logFailure = () => log(`Emboss's own window could not open: ${lastFailure(
 async function startEditor(makeUrl, stillNeeded) {
   const browser = await carryOver.ready()
   closesItself = browser.engine === 'firefox'
-  return startHidden(browser, makeUrl, { stillNeeded, sayGoodbye: () => farewell.sayGoodbye('editor') })
+  return startHidden(browser, makeUrl, { stillNeeded, sayGoodbye: () => farewell.sayGoodbye('editor'), key: keys.window })
 }
 const editor = createEditor({
   ticketUrl: () => `${ORIGIN}${APP_ROUTE}enter?ticket=${tickets.issue('hidden')}`,
@@ -137,13 +151,56 @@ let mcpFailed = false
 let settings = readSettings()
 let mcpQueue = Promise.resolve()
 
+const HELLO = /^hello\?n=[0-9a-f]{32}$/
+/** Proves that this port is ours. What it answers is for this port alone, so no other program can pass it on. */
+function sealFor(action, port, run) {
+  const nonce = action.slice('hello?n='.length)
+  return { run, seal: helloSeal(keys.window, port, nonce, run) }
+}
+
+/** Signs what the project's server answers to a page that opens a line to it. */
+function signUpgrade(socket, answer) {
+  socket.write = (data, ...rest) => {
+    delete socket.write
+    const isHead = typeof data === 'string' && data.startsWith('HTTP/1.1 101 ')
+    return socket.write(isHead ? data.replace('\r\n', `\r\n${PROOF_HEADER}: ${answer}\r\n`) : data, ...rest)
+  }
+}
+
+/** The token a signed request stands for, which the project's server wants to see. */
+function tokenOf({ by }, headers) {
+  if (by === 'window') return headers.authorization === TOKEN_LEFT_OUT ? token : null
+  try {
+    return JSON.parse(readFileSync(paths.discovery, 'utf8')).clientToken
+  } catch {
+    return null
+  }
+}
+
+function putToken(request, value) {
+  const authorization = `Bearer ${value}`
+  request.headers.authorization = authorization
+  const { rawHeaders } = request
+  const at = rawHeaders.findIndex((name, index) => index % 2 === 0 && name.toLowerCase() === 'authorization')
+  if (at === -1) rawHeaders.push('Authorization', authorization)
+  else rawHeaders[at + 1] = authorization
+}
+
 /** Checks every MCP request's address before the project's server sees it, and notes its use. */
 function guardMCP(server) {
+  const run = newRun()
   for (const event of ['request', 'upgrade']) {
     const listeners = server.listeners(event)
     server.removeAllListeners(event)
     server.on(event, (request, ...rest) => {
       const { headers } = request
+      const signer = readAsk(keys, request, config.mcpPort, run)
+      // As if nobody were here, so that it is asked again, for this run.
+      if (signer?.isOld) return request.socket.destroy()
+      if (signer) {
+        if (event === 'request') rest[0].setHeader(PROOF_HEADER, signer.answer)
+        else signUpgrade(rest[0], signer.answer)
+      }
       if (
         !hostAllowed(headers.host, config.mcpPort) ||
         (headers.origin !== undefined && headers.origin !== ORIGIN)
@@ -152,6 +209,12 @@ function guardMCP(server) {
         else rest[0].destroy()
         return
       }
+      const action = request.url.startsWith(APP_ROUTE) ? request.url.slice(APP_ROUTE.length) : ''
+      if (event === 'request' && request.method === 'GET' && HELLO.test(action)) {
+        return json(rest[0], 200, { app: 'emboss', ...sealFor(action, config.mcpPort, run) })
+      }
+      const its = signer && tokenOf(signer, headers)
+      if (its) putToken(request, its)
       const pass = () => {
         if (event === 'request' && !request.url.startsWith('/health')) trackMCP(request, rest[0])
         for (const listener of listeners) listener.call(server, request, ...rest)
@@ -296,19 +359,21 @@ function expectWindow() {
   use.graceMs = config.startGraceMs
 }
 
-function holdPage(response, isHidden, page) {
+function holdPage(response, isHidden, page, isOwn) {
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
   response.write('retry: 1500\n\n')
-  editor.hold(response, isHidden, page)
-  if (!isHidden && links.waiting()) response.write(LINK_NEWS)
-  if (!isHidden && givenFiles.waiting()) response.write(FILES_NEWS)
   const ping = setInterval(() => response.write(':\n\n'), PRESENCE_PING_MS)
   response.once('close', () => {
     clearInterval(ping)
-    if (isHidden) return
+    if (isHidden || !editor.hasLine(response)) return
     use.emptySince = Date.now()
-    use.graceMs = config.lingerMs
+    // The line of an ended window can close only once the next one is on its way.
+    use.graceMs = Math.max(config.lingerMs, use.windowUntil - Date.now())
   })
+  if (!isHidden) use.windowUntil = 0
+  editor.hold(response, isHidden, page, isOwn)
+  if (!isHidden && links.waiting()) response.write(LINK_NEWS)
+  if (!isHidden && givenFiles.waiting()) response.write(FILES_NEWS)
 }
 
 const status = () => ({
@@ -328,22 +393,28 @@ const status = () => ({
   mcpFailed
 })
 
+/** Whether a window of ours asks: Emboss's own signs what it asks, a browser shows its pass. */
+const isInOwnWindow = (request) => signers.get(request)?.by === 'window'
+const isLetIn = (request) => isInOwnWindow(request) || holdsPass(request.headers, token)
+
 /** Trades the ticket of a page that just opened for its pass, and goes on to the editor. */
-function letWindowIn(headers, response, ticket) {
+function letWindowIn(request, response, ticket) {
+  const { headers } = request
   if (headers['sec-fetch-site'] !== 'none') return plain(response, 403, 'Forbidden')
   const kind = tickets.redeem(ticket)
   const isNew = kind !== null
   // The browser may open its last address again by itself; the window still has its pass then.
-  if (!isNew && !holdsPass(headers, token)) {
+  if (!isNew && !isLetIn(request)) {
     return plain(response, 403, 'Close this window and open Emboss again with its icon.')
   }
-  const cookies = isNew ? [passCookie(token, APP_ROUTE)] : []
+  // One that signs needs none.
+  const cookies = isNew && !signers.has(request) ? [passCookie(token, APP_ROUTE)] : []
   cookies.push(editorCookie(kind === 'hidden'))
   // Read by the editor (`isAISetupSkipped`); it says nothing secret.
   if (isNew && existsSync(paths.aiSetupOff)) cookies.push('emboss_ai_setup=off; Path=/; SameSite=Strict')
   // By this the page is known from others that the browser opens; one from before has another.
   const key = isNew ? randomBytes(16).toString('hex') : null
-  if (key) editor.admit(key)
+  if (key) editor.admit(key, kind === 'window' && isInOwnWindow(request))
   const Location = key ? `/?emboss_page=${key}` : '/'
   response.writeHead(303, { Location, 'Cache-Control': 'no-store', 'Set-Cookie': cookies }).end()
 }
@@ -370,7 +441,7 @@ function isTheEditor(pass, isHidden) {
 /** What a page asks with a POST beside its session: only the editor's own, which holds a pass. */
 async function answerPage(request, response, action) {
   const { headers } = request
-  if (!ownPageOnly(headers, ORIGIN) || !holdsPass(headers, token)) return plain(response, 403, 'Forbidden')
+  if (!ownPageOnly(headers, ORIGIN) || !isLetIn(request)) return plain(response, 403, 'Forbidden')
   const isHidden = isHiddenEditor(headers)
   if (action === 'claim') {
     const { page, key } = (await readBody(request)) ?? {}
@@ -429,7 +500,7 @@ const PAGE_ACTIONS = ['claim', 'link', 'files', 'arrive', 'settled', 'open', 'cl
 async function answerApp(request, response, action) {
   const { headers, method } = request
   if (method === 'GET' && /^enter\?ticket=[0-9a-f]{64}$/.test(action)) {
-    return letWindowIn(headers, response, action.slice('enter?ticket='.length))
+    return letWindowIn(request, response, action.slice('enter?ticket='.length))
   }
   if (method === 'GET' && action.startsWith('carry?key=')) {
     const page = headers['sec-fetch-site'] === 'none' ? carryOver.page(action.slice('carry?key='.length)) : null
@@ -445,7 +516,7 @@ async function answerApp(request, response, action) {
     return who ? farewell.hold(who, response) : plain(response, 403, 'Forbidden')
   }
   if (method === 'POST' && action === 'session') {
-    if (!ownPageOnly(headers, ORIGIN) || !holdsPass(headers, token)) {
+    if (!ownPageOnly(headers, ORIGIN) || !isLetIn(request)) {
       return plain(response, 403, 'Forbidden')
     }
     if (!isTheEditor(headers['x-emboss-page'], isHiddenEditor(headers))) return plain(response, 409, NOT_THE_EDITOR)
@@ -462,17 +533,19 @@ async function answerApp(request, response, action) {
     return answerPage(request, response, action)
   }
   if (method === 'GET' && /^presence(\?page=[\w.-]+)?$/.test(action)) {
-    if (headers['sec-fetch-site'] !== 'same-origin' || !holdsPass(headers, token)) {
+    if (headers['sec-fetch-site'] !== 'same-origin' || !isLetIn(request)) {
       return plain(response, 403, 'Forbidden')
     }
     const [pass, isHidden] = [action.split('=')[1], isHiddenEditor(headers)]
     if (!isTheEditor(pass, isHidden)) return plain(response, 409, NOT_THE_EDITOR)
-    return holdPage(response, isHidden, passedPage(token, pass) ?? undefined)
+    return holdPage(response, isHidden, passedPage(token, pass) ?? undefined, isInOwnWindow(request))
   }
-  if (method === 'GET' && /^hello\?n=[0-9a-f]{32}$/.test(action)) {
-    return json(response, 200, { app: 'emboss', proof: helloProof(token, action.slice(8)) })
+  if (method === 'GET' && HELLO.test(action)) {
+    // `proof` is for launchers and connectors from before an update, which also send the token itself.
+    const proof = helloProof(token, action.slice('hello?n='.length))
+    return json(response, 200, { app: 'emboss', proof, ...sealFor(action, config.appPort, thisRun) })
   }
-  const isOurs = secretsMatch(headers.authorization ?? '', `Bearer ${token}`)
+  const isOurs = signers.get(request)?.by === 'launcher' || secretsMatch(headers.authorization ?? '', `Bearer ${token}`)
   if (method === 'GET' && action === 'status') {
     return isOurs ? json(response, 200, status()) : plain(response, 401, 'Unauthorized')
   }
@@ -491,6 +564,7 @@ async function answerApp(request, response, action) {
       throw error
     }
     expectWindow()
+    use.windowUntil = Date.now() + config.startGraceMs
     return json(response, 200, { ticket: tickets.issue('window') })
   }
   if (method === 'POST' && action === 'editor') {
@@ -526,6 +600,13 @@ async function answerApp(request, response, action) {
 const server = createServer((request, response) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value)
   const { headers, method, url = '/' } = request
+  const signer = readAsk(keys, request, config.appPort, thisRun)
+  // As if nobody were here, so that it is asked again, for this run.
+  if (signer?.isOld) return request.socket.destroy()
+  if (signer) {
+    signers.set(request, signer)
+    response.setHeader(PROOF_HEADER, signer.answer)
+  }
   const isGet = method === 'GET' || method === 'HEAD'
   const isOpen = isGet && openToOtherOrigins(url, headers)
   if (

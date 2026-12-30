@@ -62,6 +62,8 @@ const forgetOpenDocuments = () => rmSync(paths.openDocuments, { force: true })
 export function createEditor({ ticketUrl, running, log, leaveMs = 30_000, quietMs = QUIET_MS, needsWindow = false, start, getReady = async () => {} }) {
   /** The open pages' event streams, and whether each is the one without a window. */
   const pages = new Map()
+  /** Those of them in Emboss's own window, of which one can run on the profile. */
+  const own = new WeakSet()
   let hidden = null
   let launching = null
   /** Set while an editor starts or gives way to another. */
@@ -307,9 +309,24 @@ export function createEditor({ ticketUrl, running, log, leaveMs = 30_000, quietM
       const mine = begin('end')
       return endHidden({ save: true, idle: true }).finally(() => mine.finish())
     },
-    /** Has the page that shows `key` be the next editor. */
-    admit(key) {
+    /**
+     * Has the page that shows `key` be the next editor. When it is in Emboss's own window, the one
+     * before has ended, though its line can outlast its program. A page in a browser stays.
+     */
+    admit(key, isOwn = false) {
       admitted = key
+      const ended = isOwn ? [...pages].filter(([stream, isHidden]) => !isHidden && own.has(stream)) : []
+      if (ended.length > 0) {
+        for (const [stream] of ended) pages.delete(stream)
+        if (holder?.stream && !pages.has(holder.stream)) holder = null
+        // It was not made way for, as a window seemed to be there; calls wait for it like for any other.
+        if (!change && shown() === 0) {
+          const mine = begin('window')
+          mine.isReady = Promise.resolve()
+          mine.awaits = true
+          mine.expect()
+        }
+      }
       hear('its address')
       // One that asked and then went, before it had its line to the server, is not waited for.
       if (holder && !holder.stream) holder = null
@@ -341,8 +358,9 @@ export function createEditor({ ticketUrl, running, log, leaveMs = 30_000, quietM
       if (change?.to === 'window') change.finish()
       return true
     },
-    hold(stream, isHidden, page) {
+    hold(stream, isHidden, page, isOwn = false) {
       pages.set(stream, isHidden)
+      if (isOwn) own.add(stream)
       if (holder && holder.page === page) holder.stream = stream
       if (needsWindow) change?.finish()
       stream.once('close', () => {
@@ -350,6 +368,8 @@ export function createEditor({ ticketUrl, running, log, leaveMs = 30_000, quietM
         if (holder?.stream === stream) holder = { page, stream: null, until: 0 }
       })
     },
+    /** Whether the line of a page still counts. */
+    hasLine: (stream) => pages.has(stream),
     tellShown(news) {
       for (const [page, isHidden] of pages) if (!isHidden) page.write(news)
     },

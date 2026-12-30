@@ -1,3 +1,5 @@
+import { commitFocusedField } from '@/app/shell/commit-field'
+
 import { holdsUnkeptEdits, type ClosableDocument } from './controller'
 import { requestDocumentClose } from './prompt'
 
@@ -14,6 +16,8 @@ export async function confirmAllDocuments(
   const documents = getDocuments()
   const discarded = new Set<OpenDocument>()
   function canClose() {
+    // Typed while an answer or a save was waited for.
+    commitFocusedField()
     const current = getDocuments()
     return (
       current.length === documents.length &&

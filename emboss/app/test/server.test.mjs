@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-import { helloProof } from '../lib/guard.mjs'
+import { helloProof, helloSeal, windowKey } from '../lib/guard.mjs'
 import { makeLink } from './hostile.mjs'
 import { standInBrowser } from './stand-in.mjs'
 
@@ -370,7 +370,9 @@ test('the launcher\'s calls need the token, and hello gives none away', async ()
   }
   const nonce = 'ab'.repeat(16)
   const hello = JSON.parse((await send(`/__openpencil/app/hello?n=${nonce}`)).text)
-  assert.deepEqual(hello, { app: 'emboss', proof: helloProof(token, nonce) })
+  const { run } = hello
+  assert.match(run, /^[0-9a-f]{32}$/)
+  assert.deepEqual(hello, { app: 'emboss', proof: helloProof(token, nonce), run, seal: helloSeal(windowKey(token), port, nonce, run) })
   assert.equal((await send('/__openpencil/app/hello?n=x')).status, 404)
 })
 
@@ -528,6 +530,17 @@ test('one page is the editor: the token and what is open are for no other', asyn
   assert.equal((await ask('claim', { page: 'my-page-2' })).status, 409)
   await send('/__openpencil/app/stop', { method: 'POST', headers: { authorization: `Bearer ${token}` } })
   assert.equal(await next.ended, 0)
+})
+
+test('it waits for a window that got its ticket when the line of the one before closes only then', async () => {
+  const again = await start()
+  const before = await openPage()
+  await ticket()
+  before.close()
+  assert.equal(await Promise.race([again.ended, sleep(4_000, 'waits')]), 'waits')
+  const next = await openPage()
+  next.close()
+  assert.equal(await Promise.race([again.ended, sleep(10_000, 'waits')]), 0, 'and no longer than usual after that one')
 })
 
 test('the token is in no log, and stays the same for a window that waits', async () => {

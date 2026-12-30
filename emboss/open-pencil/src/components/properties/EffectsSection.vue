@@ -24,14 +24,12 @@ import {
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { useSimpleSection, useVariableButton } from '@/app/editor/simple'
+import { useBlendModeGroups } from '@/components/blend-mode/groups'
 import ColorPicker from '@/components/ColorPicker/ColorPicker.vue'
 import NumberField from '@/components/inputs/NumberField.vue'
 import PaintField from '@/components/inputs/PaintField.vue'
 import VariableBindingPicker from '@/components/properties/binding/VariableBindingPicker.vue'
-import {
-  commitDiscretePropertyListChange,
-  useBlendModeGroups
-} from '@/components/properties/blend-mode/use'
+import { commitDiscretePropertyListChange } from '@/components/properties/blend-mode/use'
 import { useBlurRampEditing } from '@/components/properties/effects/blur-ramp'
 import NoiseSettings from '@/components/properties/effects/NoiseSettings.vue'
 import ShaderEffectRows from '@/components/properties/effects/ShaderEffectRows.vue'

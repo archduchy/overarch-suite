@@ -208,7 +208,8 @@ export function makeImageShader(
   img: Image,
   scaleMode: NonNullable<Fill['imageScaleMode']>,
   localMatrix: number[],
-  sampling: ImageSampling
+  sampling: ImageSampling,
+  withoutMipmaps = false
 ): Shader {
   const { FilterMode, MipmapMode } = r.ck
   const tileMode = imageTileMode(r, scaleMode)
@@ -224,7 +225,7 @@ export function makeImageShader(
     tileMode,
     tileMode,
     FilterMode.Linear,
-    MipmapMode.Linear,
+    withoutMipmaps ? MipmapMode.None : MipmapMode.Linear,
     localMatrix
   )
 }

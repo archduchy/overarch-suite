@@ -109,5 +109,11 @@
   "removeGuide": "Remover guia",
   "newBoard": "Novo quadro",
   "toggleAIChat": "Alternar chat de IA",
-  "playSelectedFrame": "Reproduzir frame selecionado"
+  "playSelectedFrame": "Reproduzir frame selecionado",
+  "textAlignLeft": "Alinhar texto à esquerda",
+  "textAlignCenter": "Centralizar texto",
+  "textAlignRight": "Alinhar texto à direita",
+  "textAlignJustified": "Justificar texto",
+  "shortcutDrawMove": "Mover a forma enquanto desenha (segure ao arrastar)",
+  "shortcutContextMenu": "Abrir o menu da seleção"
 }

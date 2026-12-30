@@ -109,5 +109,11 @@
   "keyboardShortcuts": "キーボードショートカット",
   "newBoard": "新規ボード",
   "toggleAIChat": "AIチャットの切り替え",
-  "playSelectedFrame": "選択したフレームを再生"
+  "playSelectedFrame": "選択したフレームを再生",
+  "textAlignLeft": "テキストを左揃え",
+  "textAlignCenter": "テキストを中央揃え",
+  "textAlignRight": "テキストを右揃え",
+  "textAlignJustified": "テキストを両端揃え",
+  "shortcutDrawMove": "描画中に図形を移動（ドラッグ中に押し続ける）",
+  "shortcutContextMenu": "選択範囲のメニューを開く"
 }

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { resolveEditorProfile } from '@open-pencil/core'
 
 import type { EditorCommandMapOptions } from './context'
+import { isHidingOthers, toggleHideOthers } from './layer-batch'
 import type { EditorCommand, EditorCommandId } from './types'
 
 export function createViewCommands({
@@ -72,6 +73,14 @@ export function createViewCommands({
       },
       enabled: computed(() => true),
       run: () => editor.collapseAllLayers()
+    },
+    'view.hideOthers': {
+      id: 'view.hideOthers',
+      get label() {
+        return t.value.hideOthers
+      },
+      enabled: computed(() => isHidingOthers(editor) || editor.state.selectedIds.size > 0),
+      run: () => toggleHideOthers(editor)
     },
     'view.zoom100': {
       id: 'view.zoom100',

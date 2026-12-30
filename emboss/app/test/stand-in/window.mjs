@@ -3,16 +3,17 @@
 // `ready`, `fail`, `die`, `busy` (profile in use), `hang` or `linger` (lets go of the profile,
 // then of its database, and is gone some seconds later); the last word goes on. With a window it
 // stays until there is a file `close`.
-import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+
+import { note } from './note.mjs'
 
 const { EXIT, check, readLine, say, whenServerIsGone } = createRequire(import.meta.url)('../../launcher/window/order.cjs')
 /** Of libuv: nobody else may open it, and Windows deletes it with the program. */
 const [ALONE, TEMPORARY] = [0x10000000, 0x40]
 const at = (name) => join(dirname(process.env.STAND_IN_FOR), name)
 const args = process.argv.slice(2)
-const note = (said) => appendFileSync(at('starts'), `${JSON.stringify(said)}\n`)
 
 const [mode, ...later] = readFileSync(at('mode'), 'utf8').split(' ')
 if (later.length > 0) writeFileSync(at('mode'), later.join(' '))

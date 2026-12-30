@@ -5,6 +5,7 @@ import { fontManager } from '@open-pencil/core/text'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { detachEditedFace } from '#vue/controls/typography/detach'
+import type { TextAlignment } from '#vue/editor/commands/text-align'
 
 type ShownStyle = Pick<SceneNode, 'fontFamily' | 'fontWeight' | 'italic' | 'textDecoration'>
 
@@ -74,7 +75,14 @@ export function createTextFormattingActions(store: Editor) {
     apply(nodes, { textDecoration: on ? 'NONE' : decoration }, label)
   }
 
+  /** Aligns the paragraphs of every text that isn't already aligned so, as one step. */
+  function setAlignment(alignment: TextAlignment, ...nodes: SceneNode[]) {
+    const others = nodes.filter((node) => node.textAlignHorizontal !== alignment)
+    apply(others, { textAlignHorizontal: alignment }, 'Change text alignment')
+  }
+
   return {
+    setAlignment,
     toggleBold,
     toggleItalic,
     toggleUnderline: (...nodes: SceneNode[]) =>

@@ -2,7 +2,7 @@ import { omit, sortBy, uniqBy } from 'es-toolkit'
 
 import { SceneGraph, type SceneNode, type VariableCollection } from '@open-pencil/scene-graph'
 import { standardStyleName } from '@open-pencil/scene-graph/font-style'
-import { copyImages } from '@open-pencil/scene-graph/images'
+import { copyImages, isLazyImage, UnreadableImageError } from '@open-pencil/scene-graph/images'
 import {
   findInstanceAncestor,
   instanceLayerId,
@@ -15,9 +15,12 @@ import { ownsSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
 import {
   copyVariableTables,
   layerDependencies,
+  layerMediaHashes,
   remapCopiedReferences,
   variableDependencies
 } from '@open-pencil/scene-graph/transfer'
+
+import { namedByBytes } from '#core/pixels/names'
 
 import {
   existingAssetKey,
@@ -115,6 +118,27 @@ function layerIdentities(source: SceneGraph, keepCarried: boolean): (node: Scene
 }
 
 /**
+ * Copies the pictures `hashes` name into `snapshot`, with the painted ones named by their bytes:
+ * the name they have in `source` ends with its session, and a revision outlives that. Throws when
+ * the pixels of one are not at hand, rather than publish a layer without its picture.
+ */
+function copyPictures(source: SceneGraph, snapshot: SceneGraph, hashes: ReadonlySet<string>): void {
+  copyImages(source.images, snapshot.images, hashes)
+  for (const hash of hashes) {
+    if (isLazyImage(source.images, hash) && !snapshot.images.has(hash)) {
+      const layer = [...snapshot.getAllNodes()].find((node) =>
+        layerMediaHashes(node).includes(hash)
+      )
+      throw new UnreadableImageError(layer?.name, 'publish')
+    }
+  }
+  for (const [id, named] of namedByBytes(snapshot.images, snapshot.nodes)) {
+    const node = snapshot.nodes.get(id)
+    if (node && node !== named) Object.assign(node, named)
+  }
+}
+
+/**
  * A revision's graph: the published components with the components they use, the published
  * styles and the styles those use, and the variables, collections, and images all of them need.
  * `assetIds` limits what is published, in its order; every publishable component, style, and
@@ -190,7 +214,7 @@ export function extractLibrarySnapshot(
     ]),
     () => [source]
   )
-  copyImages(source.images, snapshot.images, dependencies.images)
+  copyPictures(source, snapshot, dependencies.images)
   const mapped = (node: SceneNode): SceneNode[] => {
     const id = mappedIds.get(node.id)
     const copy = id ? snapshot.getNode(id) : undefined

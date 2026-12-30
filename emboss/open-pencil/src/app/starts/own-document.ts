@@ -1,4 +1,5 @@
 import { parseFigBuffer, patchFigArchive, readStreamBytes } from '@open-pencil/fig'
+import { loadFigDataDecompressor } from '@open-pencil/kiwi/fig/container'
 import { generateId } from '@open-pencil/scene-graph'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
@@ -15,6 +16,8 @@ const { documentId } = OPEN_PENCIL_PLUGIN_DATA
  * unedited save, which writes the opened file back, keeps it too.
  */
 export async function asOwnDocument(start: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
+  // A start can be the first file this window reads.
+  await loadFigDataDecompressor()
   const { nodeChanges, thumbnailPNG, metaJSON } = parseFigBuffer(start)
   const record = nodeChanges.find(({ type }) => type === 'DOCUMENT')
   if (!record?.guid || !thumbnailPNG || !metaJSON) throw new Error('The start is not a whole file')

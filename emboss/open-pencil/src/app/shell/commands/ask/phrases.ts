@@ -51,7 +51,8 @@ const SAID: Record<string, Said> = {
     says: `circle, oval, ellipse, ball, dot, draw a circle, round shape, draw a round shape, turn
       into a circle`
   },
-  'tool.LINE': { says: 'line, draw a line, arrow, draw an arrow, straight line, divider' },
+  'tool.LINE': { says: 'line, draw a line, straight line, divider' },
+  'tool.ARROW': { says: 'arrow, draw an arrow, pointing arrow, point at something' },
   'tool.POLYGON': {
     says: `triangle, polygon, hexagon, pentagon, draw a triangle, three sides, shape with three
       sides`
@@ -404,6 +405,17 @@ const SAID: Record<string, Said> = {
   'open-tour': { says: 'example, example file, sample, sample file, demo, show me an example' },
 
   // Pictures
+  'picture.edit': {
+    needs: 'picture',
+    says: 'edit picture, edit the pixels, paint on the picture, brush, eraser, retouch, magic wand, lasso'
+  },
+  'picture.new-empty': {
+    says: 'new empty picture, blank picture, new drawing, start a picture to paint on'
+  },
+  'picture.turn-into': {
+    needs: 'layer',
+    says: 'turn into pixels, turn layers into one picture, rasterize, merge into a picture'
+  },
   'picture.crop': { needs: 'picture', says: 'crop, cut off the edges, trim picture' },
   'picture.remove-background': {
     needs: 'picture',

@@ -185,6 +185,7 @@ export const CANVAS_TOOLS: Readonly<Record<Tool, CanvasTool>> = {
   RECTANGLE: shape,
   ELLIPSE: shape,
   LINE: shape,
+  ARROW: shape,
   POLYGON: shape,
   STAR: shape,
   SHAPE_WITH_TEXT: shape

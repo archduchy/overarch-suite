@@ -14,6 +14,7 @@ import type { CommandPaletteItem } from '@open-pencil/vue/primitives/CommandPale
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { COPY_AS_PNG_SHORTCUT } from '@/app/editor/canvas/menu/registry'
+import { usePictureShortcutRows } from '@/app/editor/picture-mode/shortcut-rows'
 import { useAppMenu } from '@/app/shell/menu/app-menu'
 import { COMMAND_PALETTE_SHORTCUTS, SHORTCUTS_DIALOG_SHORTCUT } from '@/app/shell/shortcuts/keys'
 
@@ -44,6 +45,8 @@ export function useShortcutGroups(toolLabels: Ref<Record<Tool, string>>) {
   const { commands } = useEditorCommands()
   const { commandGroups } = useAppMenu()
   const menu = useMessages('menu')
+  const picture = useMessages('painting')
+  const pictureRows = usePictureShortcutRows()
 
   return computed<ShortcutGroup[]>(() => {
     const listed = new Set<string>()
@@ -103,6 +106,8 @@ export function useShortcutGroups(toolLabels: Ref<Record<Tool, string>>) {
       { id: 'open-all', label: t.shortcutOpenAll, keys: [altKey()] },
       { id: 'rename-next', label: t.shortcutRenameNext, keys: chords('Tab', 'Shift+Tab') },
       { id: 'pan', label: t.shortcutPan, keys: chords('Space') },
+      { id: 'draw-move', label: t.shortcutDrawMove, keys: chords('Space') },
+      { id: 'context-menu', label: t.shortcutContextMenu, keys: chords('Shift+F10') },
       { id: 'opacity', label: t.shortcutOpacity, keys: chords('1', '0') },
       { id: 'escape', label: t.shortcutCancel, keys: chords('Escape') },
       { id: 'copy-as-png', label: t.copyAsPNG, keys: chords(COPY_AS_PNG_SHORTCUT) },
@@ -113,7 +118,8 @@ export function useShortcutGroups(toolLabels: Ref<Record<Tool, string>>) {
     return [
       { id: 'tools', label: t.shortcutsTools, rows: tools },
       ...menuGroups,
-      { id: 'canvas', label: t.shortcutsCanvas, rows: canvas }
+      { id: 'canvas', label: t.shortcutsCanvas, rows: canvas },
+      { id: 'picture-mode', label: picture.value.keys, rows: pictureRows.value }
     ].filter((group) => group.rows.length > 0)
   })
 }

@@ -1,0 +1,5 @@
+export { editPicture } from './edit-picture'
+export { editPixels } from './edit-pixels'
+export { paint } from './paint'
+export { readPixels } from './read-pixels'
+export { selectPixels } from './select-pixels'

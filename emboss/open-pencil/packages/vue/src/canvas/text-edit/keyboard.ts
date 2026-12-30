@@ -4,6 +4,7 @@ import type { Editor, SpecBlockDirection } from '@open-pencil/core'
 import type { SceneNode, TextListType } from '@open-pencil/scene-graph'
 
 import { editorCommandShortcuts } from '#vue/editor/commands/registry'
+import { typingAlignKey, type TextAlignment } from '#vue/editor/commands/text-align'
 import { TEXT_STEP_SHORTCUTS, type TextStep } from '#vue/editor/commands/text-steps'
 
 import { extendSelectionForDeletion, handleNavigationKey } from './navigation'
@@ -25,6 +26,7 @@ type TextKeyboardOptions = {
   toggleItalic: (node: SceneNode) => void
   toggleUnderline: (node: SceneNode) => void
   toggleStrikethrough: (node: SceneNode) => void
+  setAlignment: (alignment: TextAlignment, node: SceneNode) => void
   /** The keys that step the size, weight, line height, and letter spacing. */
   stepping: TextSteppingActions
   toggleListType: (node: SceneNode, listType: Exclude<TextListType, 'NONE'>) => void
@@ -164,6 +166,15 @@ export function createTextKeyDownHandler(options: TextKeyboardOptions) {
     return true
   }
 
+  function alignTakes(e: KeyboardEvent, node: SceneNode): boolean {
+    const alignment = typingAlignKey(e)
+    if (!alignment) return false
+    options.setAlignment(alignment, node)
+    options.resetBlink()
+    e.preventDefault()
+    return true
+  }
+
   function specInsertTakes(e: KeyboardEvent): boolean {
     if (!options.specInsertTakes(e)) return false
     options.resetBlink()
@@ -173,7 +184,7 @@ export function createTextKeyDownHandler(options: TextKeyboardOptions) {
 
   /** Whether a key is one of those taken before any that edits the text. */
   function shortcutTakes(e: KeyboardEvent, node: SceneNode): boolean {
-    return historyTakes(e) || steppingTakes(e, node) || specInsertTakes(e)
+    return historyTakes(e) || steppingTakes(e, node) || alignTakes(e, node) || specInsertTakes(e)
   }
 
   return function onKeyDown(e: KeyboardEvent) {

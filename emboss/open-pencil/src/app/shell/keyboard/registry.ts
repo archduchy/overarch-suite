@@ -4,6 +4,7 @@ import { useEditorKeyboard, type EditorShortcut } from '@open-pencil/vue/editor/
 
 import { useComments } from '@/app/comments/use'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
+import { TEXT_ALIGN_MENU_IDS, TEXT_ALIGNMENTS } from '@/app/editor/align-text'
 import { copyLayersAsPNG } from '@/app/editor/canvas/menu/copy-png'
 import { COPY_AS_PNG_SHORTCUT } from '@/app/editor/canvas/menu/registry'
 import {
@@ -15,6 +16,8 @@ import {
   pasteClipboardProperties
 } from '@/app/editor/clipboard/properties'
 import { openFindFromKey } from '@/app/editor/find/open'
+import { pictureShortcuts, restsForPicture } from '@/app/editor/picture-mode/keys'
+import { isPainting } from '@/app/editor/picture-mode/painting'
 import { playPrototype, togglePrototypeTab } from '@/app/editor/prototype/open'
 import { requestRenameSelection } from '@/app/editor/selection/rename-dialog'
 import { createSelectedTextSteps, TEXT_STEP_MENU_IDS } from '@/app/editor/text-steps'
@@ -70,8 +73,21 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
     keys: menuKeys(id),
     run: () => toggle(...store.selectedNodes.value.filter((node) => node.type === 'TEXT'))
   }))
+  const textAligns = TEXT_ALIGNMENTS.map((alignment) => {
+    const id = TEXT_ALIGN_MENU_IDS[alignment]
+    return {
+      id,
+      keys: menuKeys(id),
+      run: () =>
+        formatting.setAlignment(
+          alignment,
+          ...store.selectedNodes.value.filter((node) => node.type === 'TEXT')
+        )
+    }
+  })
   return [
     ...textSteps,
+    ...textAligns,
     ...aligns,
     ...textStyles,
     {
@@ -245,5 +261,10 @@ export function appShortcuts(options: KeyboardShortcutOptions): EditorShortcut[]
 
 /** The editor's keyboard from the SDK, with the app's own keys added. */
 export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
-  useEditorKeyboard({ shortcuts: appShortcuts(options) })
+  useEditorKeyboard({
+    // Those of an open picture go first, and decline their keys while there is none.
+    shortcuts: [...appShortcuts(options), ...pictureShortcuts()],
+    ignore: restsForPicture,
+    active: () => !isPainting()
+  })
 }

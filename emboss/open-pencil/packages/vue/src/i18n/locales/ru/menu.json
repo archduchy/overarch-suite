@@ -109,5 +109,11 @@
   "keyboardShortcuts": "Сочетания клавиш",
   "newBoard": "Новая доска",
   "toggleAIChat": "Переключить чат AI",
-  "playSelectedFrame": "Воспроизвести выбранный фрейм"
+  "playSelectedFrame": "Воспроизвести выбранный фрейм",
+  "textAlignLeft": "Текст по левому краю",
+  "textAlignCenter": "Текст по центру",
+  "textAlignRight": "Текст по правому краю",
+  "textAlignJustified": "Текст по ширине",
+  "shortcutDrawMove": "Двигать фигуру при рисовании (удерживать при перетаскивании)",
+  "shortcutContextMenu": "Открыть меню выделения"
 }

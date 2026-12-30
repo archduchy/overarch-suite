@@ -61,7 +61,7 @@ A build that another copy made and tried (the trial copy, or `beta\`) goes in us
 
 ## Version number
 
-`version.json` holds the only one. Raise it once for each finished version: the last number for fixes, the middle one for new features, the first for a big new release. Overarch reads it. `build.mjs` puts it into the editor (Settings > General > About) and into what Claude is told, and records it in the build's `build.json`. The friends' copy gets the number of the build it is made from. `build.mjs --back` writes the number of the build it returns to into `version.json`, and the newer one when you go forward again; a build from before 2026-12-23 counts as 0.19.0. So after going back, look at the number before you raise it for the next build. The versions in the code's own `package.json` files are OpenPencil's and stay.
+`version.json` holds the only one. Raise it once for each finished version: the last number for fixes, the middle one for new features, the first for a new generation of the app. It is raised with every release. Overarch reads it. `build.mjs` puts it into the editor (Settings > General > About) and into what Claude is told, and records it in the build's `build.json`. The friends' copy gets the number of the build it is made from. `build.mjs --back` writes the number of the build it returns to into `version.json`, and the newer one when you go forward again; a build from before 2026-12-23 counts as 0.19.0. So after going back, look at the number before you raise it for the next build. The versions in the code's own `package.json` files are OpenPencil's and stay.
 
 ## Change the logo
 
@@ -138,6 +138,7 @@ Who can use Claude's connection to your files:
 
 - Only a window opened with the icon, a link, or by Claude, and the editor without a window, get the key. The launcher reads it from `data\` and gives the window a code that works once. Opening `http://127.0.0.1:1490` in a normal browser shows the editor, but without Claude and without your files.
 - Another Windows account on this PC cannot get the key through the port. Programs you run under your own account can read your files anyway, and the key too.
-- One limit stays: if the helper is ended by force while a window is open, a program of another account could take its port, and the window would send it its pass. Close the window if the helper was ended that way.
+- If the helper is ended by force while a window is open, a program of another account could take its port. Emboss's own window, the launcher and Claude's connector therefore have the helper prove itself before each request, and they never send the pass itself: they sign each request, and that signature is worth nothing for another request or after the helper's next start. Such a program sees only the question who is there. The window goes on by itself once the helper is back.
+- What stays: such a program can keep the port, and Emboss cannot go on until it ends. When Emboss runs in Chrome, Brave or Firefox instead of its own window, the browser cannot check who answers and would send its pass; close it if the helper was ended by force. A window or a Claude session from before this update works the old way until it is closed. After going back to an older build (`build.mjs --back`), close the window and open it again.
 
 Tests: `node --test test/*.test.mjs`.

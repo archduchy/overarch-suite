@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import IconArrowUpRight from '~icons/lucide/arrow-up-right'
 import IconComponentSet from '~icons/lucide/blocks'
 import IconCircle from '~icons/lucide/circle'
 import IconColumns from '~icons/lucide/columns-3'
@@ -60,6 +61,7 @@ export const toolIcons: Record<Tool, Component> = {
   RECTANGLE: IconSquare,
   ELLIPSE: IconCircle,
   LINE: IconMinus,
+  ARROW: IconArrowUpRight,
   POLYGON: IconTriangle,
   STAR: IconStar,
   PEN: IconPenTool,

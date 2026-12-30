@@ -18,7 +18,7 @@ const ABOUT_APP: ReadonlySet<string> = new Set([
 
 /** Answers that only ever add something, so never what "remove the star" asks for. */
 const MAKES =
-  /^(?:ask\.button|insert-icon|place|tool\.(?:TEXT|RECTANGLE|ELLIPSE|LINE|POLYGON|STAR|PEN|PENCIL|FRAME|SECTION|STICKY|CONNECTOR|SHAPE_WITH_TEXT))$/
+  /^(?:ask\.button|insert-icon|place|tool\.(?:TEXT|RECTANGLE|ELLIPSE|LINE|ARROW|POLYGON|STAR|PEN|PENCIL|FRAME|SECTION|STICKY|CONNECTOR|SHAPE_WITH_TEXT))$/
 
 export const isAboutApp = (id: string): boolean => ABOUT_APP.has(id)
 export const onlyMakes = (id: string): boolean => MAKES.test(id)

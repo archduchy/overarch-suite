@@ -20,14 +20,12 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { useSimpleSection } from '@/app/editor/simple'
 import { paintKind, usePaintKindNames } from '@/app/editor/simple/kinds'
 import { drawnOpacity, withDrawnOpacity } from '@/app/editor/simple/paint'
+import { useBlendModeGroups } from '@/components/blend-mode/groups'
 import FillPicker from '@/components/fill-picker/FillPicker.vue'
 import { useShaderHandlePress } from '@/components/fill-picker/shader/shader-edit'
 import PaintField from '@/components/inputs/PaintField.vue'
 import VariableBindingPicker from '@/components/properties/binding/VariableBindingPicker.vue'
-import {
-  commitDiscretePropertyListChange,
-  useBlendModeGroups
-} from '@/components/properties/blend-mode/use'
+import { commitDiscretePropertyListChange } from '@/components/properties/blend-mode/use'
 import { fillLabel } from '@/components/properties/fill-label'
 import PropertyItemRow from '@/components/properties/item-list/PropertyItemRow.vue'
 import {

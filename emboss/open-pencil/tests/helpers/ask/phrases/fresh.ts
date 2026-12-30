@@ -14,7 +14,7 @@ export const FRESH: readonly (readonly [said: string, answers: readonly string[]
   ['round the corners', ['show.corners']],
   ['draw a circle', ['tool.ELLIPSE']],
   ['add a square', ['tool.RECTANGLE']],
-  ['draw an arrow', ['tool.LINE', 'tool.CONNECTOR']],
+  ['draw an arrow', ['tool.ARROW', 'tool.CONNECTOR']],
   ['add a picture', ['place']],
   ['crop image', ['picture.crop']],
   ['line things up', ['selection.tidyUp', 'arrange.align-left']],

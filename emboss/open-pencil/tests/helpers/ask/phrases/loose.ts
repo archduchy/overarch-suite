@@ -47,7 +47,7 @@ export const LOOSELY_SAID: readonly (readonly [said: string, answer: string])[] 
   ['where do i write stuff', 'tool.TEXT'],
   ['i just want a plain sqaure', 'tool.RECTANGLE'],
   ['how to draw a round shape', 'tool.ELLIPSE'],
-  ['i need an arrow pointing at the cat', 'tool.LINE'],
+  ['i need an arrow pointing at the cat', 'tool.ARROW'],
   ['a shape with three sides', 'tool.POLYGON'],
   ['one of those five pointy twinkly shapes', 'tool.STAR'],
   ['let me scribble with my mouse like crayons', 'tool.PENCIL'],

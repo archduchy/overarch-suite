@@ -15,8 +15,8 @@ export interface ShortcutGuardOptions {
   overlays: OpenOverlays | undefined
   /** Whether a text field, a text area, or editable content on the page has focus. */
   inputFocused: ComputedRef<boolean>
-  /** The host's own reasons to hold the editor's keys back. */
-  ignore?: (event: KeyboardEvent) => boolean
+  /** The host's own reasons to hold the editor's keys back, or only this shortcut. */
+  ignore?: (event: KeyboardEvent, shortcut?: EditorShortcut) => boolean
 }
 
 /**
@@ -54,7 +54,7 @@ export function createShortcutGuard({
       overlayHoldsKeys(event, overlays, history) ||
       fieldTakes(event, shortcut) ||
       textEditTakes(history) ||
-      !!ignore?.(event)
+      !!ignore?.(event, shortcut)
     )
   }
 
@@ -63,7 +63,7 @@ export function createShortcutGuard({
     // Escape stops a frame played in place from a text field in it too, unless the field or an
     // overlay has a use for it.
     if (shortcut.id === 'escape' && focusedPlayingFrame(editor) !== null)
-      return !event.isComposing && !overlayHoldsKeys(event, overlays) && !ignore?.(event)
+      return !event.isComposing && !overlayHoldsKeys(event, overlays) && !ignore?.(event, shortcut)
     if (heldBack(event, shortcut)) return false
     if (shortcut.view) return true
     // A control that has focus in a frame played in place keeps its keys, as in preview.

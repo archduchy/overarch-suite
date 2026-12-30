@@ -27,6 +27,7 @@ import { lookMessageDefaults } from '#vue/i18n/messages/look'
 import { mediaMessageDefaults } from '#vue/i18n/messages/media'
 import { menuMessageDefaults } from '#vue/i18n/messages/menu'
 import { pageMessageDefaults } from '#vue/i18n/messages/pages'
+import { paintingMessageDefaults } from '#vue/i18n/messages/painting'
 import { panelMessageDefaults } from '#vue/i18n/messages/panels'
 import { behaviourPanelMessageDefaults } from '#vue/i18n/messages/panels/behaviours'
 import { libraryPanelMessageDefaults } from '#vue/i18n/messages/panels/libraries'
@@ -96,6 +97,7 @@ export const messageDefaults = {
   'panels/versions': versionPanelMessageDefaults,
   permission: permissionMessageDefaults,
   picture: pictureMessageDefaults,
+  painting: paintingMessageDefaults,
   prototype: prototypeMessageDefaults,
   recovery: recoveryMessageDefaults,
   rename: renameMessageDefaults,
