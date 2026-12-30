@@ -87,6 +87,26 @@ class Config(unittest.TestCase):
             self.assertEqual(script_of(winapi.split_command_line(line)), want)
 
 
+class Told(unittest.TestCase):
+    def test_what_cannot_be_read_is_said_once(self):
+        b = Bench()
+        self.addCleanup(b.clean)
+        d = b.app("one", {"version": {"file": "v.json", "key": "version"}, "icon": "i.ico", "wordmark": {"dark": "d.svg", "light": "l.svg", "baseline": 1},
+                          "edge_profile": "p/edge-profile", "browser_file": "b.json", "updated": {"record": "m.json", "time": "at"}})
+        lines = []
+        a = Registry(b.write(), log=lines.append).get("one")
+
+        def look():
+            return [a.version.read(), a.wordmark.read(), a.profile.folder(), a.last_update(), a.icon_uri()]
+        nothing = look()
+        self.assertEqual(lines, [])  # no file yet is no fault
+        for n in ("v.json", "d.svg", "l.svg", "b.json", "m.json", "i.ico"):
+            (d / n).write_text("{")
+        self.assertEqual((look(), look()), (nothing, nothing))
+        self.assertEqual(sorted(next(n for n in ("v.json", "d.svg", "b.json", "last update", "i.ico") if n in x) for x in lines),
+                         ["b.json", "d.svg", "i.ico", "last update", "v.json"])
+
+
 class Versions(unittest.TestCase):
     """The number each app (and the hub) keeps for itself, read from the file apps.json points to."""
     SPOT = {"file": "v.json", "key": "version"}

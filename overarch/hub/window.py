@@ -24,6 +24,7 @@ from . import suitewin, winapi
 from .control import BREAKAWAY, Control
 from .linking import WORDS, Linking
 from .registry import Registry
+from .taste import Taste
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
@@ -56,7 +57,7 @@ class Hub(suitewin.Window):
         self.data, self.hidden = Path(data), hidden
         self.data.mkdir(parents=True, exist_ok=True)
         self.log_lock = threading.Lock()
-        self.reg = Registry(config)
+        self.reg = Registry(config, log=self.log)
         h = self.reg.hub
         self.title = h.get("window_title") or h.get("name") or "Overarch"
         self.app_id = (h.get("app_id") or "OverarchHub.Desktop.1") + (f".Test{os.getpid()}" if hidden else "")
@@ -67,6 +68,7 @@ class Hub(suitewin.Window):
         self.again_command = None if hidden else launch_command()
         self.control = Control(self.reg, log=self.log, **{"focus": self.bring_forward, **(control_kw or {})})
         self.linking = Linking(self, link or (None if hidden else Linking.real))
+        self.taste = Taste(self.data / "taste", log=self.log)
         self.mutex = self.profile_lock = None
         self.blocked: list[str] = []
         self.refused = 0
@@ -107,7 +109,7 @@ class Hub(suitewin.Window):
                 self.log(f"{name} was damaged and is kept as {name}.damaged: {e}")
                 return {}
 
-    def _write(self, name: str, d: dict) -> None:
+    def _write(self, name: str, d: dict) -> bool:
         try:
             tmp = self.data / (name + ".tmp")
             tmp.write_text(json.dumps(d), encoding="utf-8")
@@ -115,12 +117,14 @@ class Hub(suitewin.Window):
                 try:
                     os.replace(tmp, self.data / name)
                     break
-                except PermissionError:  # somebody reads the file just now (a virus scanner): once more in a moment
+                except PermissionError:  # somebody reads the file just now: once more in a moment
                     if not left:
                         raise
                     time.sleep(0.05)
+            return True
         except OSError:
             self.log(traceback.format_exc())
+            return False
 
     # ---- what the page may call --------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
@@ -133,6 +137,8 @@ class Hub(suitewin.Window):
             return not args
         if name == "hub_link":
             return len(args) == 1 and type(args[0]) is str and args[0] in WORDS
+        if name == "hub_taste":
+            return self.taste.allowed(args)
         if name == "hub_do":
             return (len(args) == 2 and all(type(a) is str for a in args) and args[0] in ACTIONS
                     and (args[1] == "" or re.fullmatch(r"[a-z][a-z0-9-]{0,30}", args[1]) is not None))
@@ -140,6 +146,10 @@ class Hub(suitewin.Window):
 
     def in_order(self, name, args) -> bool:
         """What changes something runs one after another, as the page sent it. These two only show something."""
+        if type(args) is not list or not args or type(args[0]) is not str:
+            return False  # odd arguments: the call itself refuses them
+        if name == "hub_taste":
+            return self.taste.changes(args)
         return name == "hub_do" and args[0] not in ("folder", "settings")  # hub_link has its own lock and may take a while
 
     def refresh(self) -> dict:
@@ -165,7 +175,8 @@ class Hub(suitewin.Window):
             kw = dict(cwd=str(ROOT), env=winapi.user_environment(), close_fds=True)
             try:
                 p = subprocess.Popen(self.again_command, creationflags=BREAKAWAY, **kw)
-            except PermissionError:
+            except PermissionError:  # no breakaway allowed here
+                self.log("the new hub: started without breakaway, so it can end together with what started this one")
                 p = subprocess.Popen(self.again_command, creationflags=0x200, **kw)
             end = time.monotonic() + 40
             while time.monotonic() < end:
@@ -189,7 +200,7 @@ class Hub(suitewin.Window):
             message_box("The new version of Overarch did not start, so this one stays open.")
 
     def bring_forward(self, h: int) -> bool:
-        """Another program's window. The window program that is asked may be an older one without this: then nothing happens."""
+        """Another program's window."""
         shell = self.shell
         return winapi.bring_forward(h, self.hwnd, shell and (lambda until: shell.post("blur", until=int(until * 1000))))
 
@@ -199,7 +210,7 @@ class Hub(suitewin.Window):
     # ---- one hub at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first hub. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 45  # longer than the kit's 30 + 10 s for the window's program to end (measured: up to 23 s on a full PC); only then is the way free
+        end = time.time() + 45  # longer than the kit's 30 + 10 s for the window's program to end; only then is the way free
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
@@ -228,7 +239,8 @@ class Hub(suitewin.Window):
             return 0
         try:
             self.show_window(Api(self), html=self.page(), origin=ORIGIN, profile=self._profile(), icon=self.icon,
-                             relaunch=subprocess.list2cmdline(launch_command()), then=then, size=(1060, 760))
+                             relaunch=subprocess.list2cmdline(launch_command()), then=then, size=(1060, 760),
+                             media={"taste": str(self.taste.root)})  # its pictures: media://taste/<board>/<picture>, from this folder only
         finally:
             for h in (self.profile_lock, self.mutex):
                 if h:
@@ -304,6 +316,9 @@ class Api(suitewin.WinApi):
     def hub_link(self, word):
         return self._safe(self._win.linking.do, word)
 
+    def hub_taste(self, word, args):
+        return self._safe(self._win.taste.do, word, args)
+
     def hub_do(self, action, app_id):
         if action == "refresh":
             return self._safe(self._win.refresh)
@@ -329,7 +344,7 @@ def build_page(look: str, info: dict, extra: str = "") -> str:
         return (PAGE / name).read_text(encoding="utf-8")
     data = json.dumps(info).replace("<", "\\u003c")
     parts = {"/*CSS*/": read("app.css"), "/*DATA*/null": data, "/*EXTRA*/": extra, "/*JS*/": read("app.js"),
-             "THEME": look, **suitewin.page_parts()}
+             "/*TASTE_CSS*/": read("taste.css"), "/*TASTE_JS*/": read("taste.js"), "THEME": look, **suitewin.page_parts()}
     return re.sub("|".join(re.escape(k) for k in parts), lambda m: parts[m.group()], read("index.html"))
 
 

@@ -82,7 +82,7 @@ def ending(name, end, code, must=(), may=()):
         t0 = time.monotonic()
         check(f"{name}: it is ended", end(p, at) is True)
         check(f"{name}: its window goes", wait(lambda: not u.IsWindow(W.HWND(at["hwnd"])), 25))
-        # measured 2026-12-29 on a full PC: page and storage are done in 0.5 s, then Windows took up to 23 s to clear the program away
+        # page and storage are done in 0.5 s; Windows can take over 20 s more to clear the program away
         check(f"{name}: its window program too", wait(lambda: not winapi.process(at["window"]), 45))
         check(f"{name}: and the hub's own program", wait(lambda: p.poll() is not None, 45) and (code is None or p.returncode == code), p.poll())
         print(f"      {name}: all gone after {time.monotonic() - t0:.1f} s")
@@ -150,6 +150,8 @@ def told():
         check("noticed at once", len(noticed) == 1 and noticed[0] - t0[0] < 4, noticed and noticed[0] - t0[0])
         check("said once, when a new start gets its turn", said == [(None, None, True, True)], said)
     finally:
+        if other.mutex:
+            hw._k.CloseHandle(other.mutex)  # the next part starts a hub in this process
         focus.done.set()
         b.clean()
 
@@ -175,10 +177,11 @@ def front():
     real, asked, at = {n: getattr(winapi._u, n) for n in ("SetForegroundWindow", "GetForegroundWindow", "FlashWindow", "GetLastActivePopup")}, [], [0]
     winapi._u.SetForegroundWindow = lambda h: asked.append(int(h)) or 0
     winapi._u.GetForegroundWindow = lambda: at[0]
-    flashed = []
+    flashed, ran = [], []
     winapi._u.FlashWindow = lambda h, on: flashed.append(int(h))
 
     def drive(hub):
+        ran.append(1)
         try:
             check("window opens", hub.ready.wait(60))
             opened = {}
@@ -246,7 +249,7 @@ def front():
             hub.shell.post("close")
     focus = Focus(lambda: hub.hwnd, b.clean)
     try:
-        check("ends", hub.run(drive) == 0)
+        check("ends", hub.run(drive) == 0 and ran == [1], ran)
         check("nothing in the log", not log_of(b.root / "_data"), log_of(b.root / "_data"))
     finally:
         for n, f in real.items():

@@ -144,12 +144,14 @@
     const l = shown(); $('empty').hidden = !!l.length || !info.apps.length;
     mark(words.length && l.length ? [...l].sort((x, y) => rank(x) - rank(y))[0].id : '');
   }
+  const taste = () => !!window.Taste && Taste.on(); // the other view (taste.js) has its own keys and its own search
   const filter = () => Suite.list($('grid'), sift);
-  q.addEventListener('input', () => { Suite.settings(false); filter(); });
+  q.addEventListener('input', () => { Suite.settings(false); if (!taste()) filter(); });
   document.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
     const at = document.activeElement, inQ = at === q, onBtn = at && at.tagName === 'BUTTON', ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
     if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); Suite.settings(false); q.focus(); q.select(); return; }
+    if (taste()) return;
     if (ctrl && /^[1-9]$/.test(e.key)) { const a = info.apps[+e.key - 1]; if (a && !e.repeat) { e.preventDefault(); act('open', a.id); } return; }
     if (Suite.busy()) return;
     if (e.key === 'Escape') { // clears the search, then the mark; what is left over leaves full screen
@@ -169,6 +171,7 @@
     if (!inQ && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ') q.focus();
   });
   $('all').onclick = () => act('open_all');
+  // refresh: a second press while it reads does nothing. No words.
   const again = $('refresh'); let reading = false;
   again.onclick = async () => { if (reading) return; reading = true; again.setAttribute('aria-busy', 'true'); await act('refresh'); reading = false; again.removeAttribute('aria-busy'); };
   addEventListener('focus', poll);
@@ -185,50 +188,80 @@
   };
   // ---- Claude: asked the first time Overarch opens and never again; after that only the box in Settings. Python keeps count.
   const YOURS = 'Claude can then open and close your apps, look things up in them, and change designs or answer notes in some of them when you ask it to. Anything Claude reads in your apps becomes part of your chat with it.';
-  async function linkClaude(word, b) { // the button waits while Claude's own program answers
-    const was = b.textContent; b.disabled = true; b.textContent = word === 'link' ? 'Linking\u2026' : 'Unlinking\u2026';
-    const r = await Suite.callLong('hub_link', word) || { ok: false, text: 'That did not work. Try again in a moment.' };
-    b.disabled = false; b.textContent = was;
-    return r;
+  const HOW = { starting: 'Getting ready\u2026', closing: 'Closing Claude\u2026', linking: 'Linking your apps with Claude\u2026', opening: 'Opening Claude again\u2026', waiting: 'Testing: waiting for Claude to open the link\u2026' };
+  const restart = (s) => 'Claude only sees the link after a restart, so it closes and opens again by itself. '
+    + (s.sessions ? `This ends ${s.sessions === 1 ? 'the Code session' : `the ${s.sessions} Code sessions`} open in it, and` : 'This stops') + ' anything Claude is working on right now' + (s.sessions ? ' stops' : '') + ': let it finish first, or link without a restart.';
+  const NO_ANSWER = { ok: false, text: 'That did not work. Try again in a moment.' };
+  async function linkClaude(word, say) { // a program of its own does it; the page asks how far it is
+    const r = await Suite.callLong('hub_link', word); if (word === 'unlink') return r || NO_ANSWER;
+    if (!r || !r.busy) return NO_ANSWER;
+    return follow(say);
   }
+  const hearing = new Set(); let run = null; // the result comes once, so the question and the Settings box share one asker
+  function follow(say) { hearing.add(say); run = run || howFar((t) => hearing.forEach((f) => f(t))).finally(() => { run = null; hearing.clear(); }); return run; }
+  async function howFar(say) {
+    for (let none = 0; none < 20;) {
+      const h = await Suite.callLong('hub_link', 'how');
+      if (h && h.step === 'done') return h.result;
+      if (h && h.step) { none = 0; say(HOW[h.step] || HOW.starting); } else none++;
+      await new Promise((go) => setTimeout(go, 500));
+    }
+    return NO_ANSWER;
+  }
+  const promptButton = () => Suite.btn('Copy setup prompt', '', async () => {
+    const r = await Suite.callLong('hub_link', 'prompt');
+    try { await navigator.clipboard.writeText(r.prompt); Suite.toast('Copied. Paste it into a Code session in Claude.', { kind: 'ok', ms: 9000 }); }
+    catch (e) { Suite.toast('It could not be copied. Try again.', { kind: 'error' }); }
+  });
   async function askClaude() {
     const s = await Suite.callLong('hub_link', 'ask'); if (!s || !s.ask) return;
     const title = 'Link your apps with your Claude?', h = el('h3', 'asktitle', title), said = el('p', 'ask'), row = el('div', 'btns');
-    said.textContent = s.claude ? YOURS + '\n\nThis adds one entry to Claude\u2019s settings and keeps a copy of them. You can undo it in Settings.'
+    said.textContent = s.claude ? YOURS + (s.open ? '\n\n' + restart(s) : '') + '\n\nThis adds one entry to Claude\u2019s settings and keeps a copy of them. You can undo it in Settings.'
       : s.note + '\n\nIf you get Claude later, you can link them in Settings.';
     let busy = false;
-    const no = Suite.btn(s.claude ? 'Not now' : 'OK', '', () => d.close()), yes = Suite.btn('Link', 'primary', async () => {
-      busy = true; no.disabled = true;
-      said.textContent = 'Linking your apps with Claude. This can take a minute.'; said.setAttribute('role', 'status');
-      const r = await linkClaude('link', yes); busy = false; no.disabled = false;
-      if (r.ok) { d.close(); Suite.toast(r.text, r.part ? { kind: 'warn', ms: 20000 } : { kind: 'ok', ms: 9000 }); return; }
-      h.textContent = 'Not linked'; d.el.setAttribute('aria-label', 'Not linked');
-      said.textContent = r.text + '\n\nYou can also link later, in Settings.'; said.setAttribute('role', 'alert'); yes.remove(); no.textContent = 'Close'; no.focus();
-    });
-    row.append(no); if (s.claude) row.append(yes);
-    const d = Suite.dialog({ quick: true, mayClose: () => !busy, body: [h, said, row] });
+    const no = Suite.btn(s.claude ? 'Not now' : 'OK', '', () => d.close());
+    const go = async (word) => {
+      busy = true; for (const b of row.children) b.disabled = true;
+      h.textContent = 'Linking'; d.el.setAttribute('aria-label', 'Linking'); said.setAttribute('role', 'status'); said.textContent = HOW.starting;
+      const r = await linkClaude(word, (t) => { if (said.textContent !== t) said.textContent = t; }); busy = false;
+      if (r.ok && r.tested) { d.close(); Suite.toast(r.text, { kind: 'ok', ms: 12000 }); return; }
+      h.textContent = r.ok ? 'Linked, not fully tested yet' : 'Not linked'; d.el.setAttribute('aria-label', h.textContent);
+      said.textContent = r.text + '\n\nYou can try again in Settings, or copy the setup prompt and let Claude look at it.'; said.setAttribute('role', 'alert');
+      no.textContent = 'Close'; no.disabled = false; row.replaceChildren(no, promptButton()); no.focus();
+    };
+    row.append(no);
+    if (s.claude && s.open) row.append(Suite.btn('Link without a restart', '', () => go('stay')));
+    if (s.claude) row.append(Suite.btn(s.open ? 'Link and restart Claude' : 'Link', 'primary', () => go(s.open ? 'link' : 'stay')));
+    const d = Suite.dialog({ quick: true, wide: !!(s.claude && s.open), mayClose: () => !busy, body: [h, said, row] });
     d.el.setAttribute('aria-label', title);
   }
   const claude = () => { // always there; built anew each time Settings opens, so it says what is true now
     const ctl = el('div', 'linkctl'), hint = el('span', '', 'Looking\u2026'), c = Suite.card('Claude', [Suite.row('Your Claude', ctl, '')]);
     c.querySelector('.lab').after(el('div', 'hint')); c.querySelector('.hint').append(hint); hint.setAttribute('role', 'status');
+    const say = (t) => { if (hint.textContent !== t) hint.textContent = t; };
     const show = (s, text) => {
       ctl.textContent = '';
       if (!s || !('claude' in s)) { hint.textContent = 'The link is not available here.'; return; }
-      if (s.linked && !s.part) ctl.append(el('span', 'badge linked', 'Connected'));
-      hint.textContent = text || [s.linked && !s.part ? 'Claude can use your apps when you ask it to.' : '', s.note].filter(Boolean).join(' ') || YOURS;
-      const words = [...(s.claude && (!s.linked || s.part) ? ['link'] : []), ...(s.linked ? ['unlink'] : [])]; // partly: both, so it can be put right or taken away
-      for (const word of words) {
-        const b = Suite.btn(word === 'link' ? 'Link' : 'Unlink', '', async () => {
-          for (const x of ctl.querySelectorAll('button')) x.disabled = true;
-          const r = await linkClaude(word, b); show('claude' in r ? r : s, r.text); const n = ctl.querySelector('button'); if (n) n.focus({ preventScroll: true });
-        });
-        ctl.append(b);
-      }
+      const whole = s.linked && !s.part, again = s.claude && s.open && !(whole && s.tested);
+      if (whole) ctl.append(el('span', 'badge linked', s.tested ? 'Connected' : 'Not tested yet'));
+      say((text || [s.said, s.note].filter(Boolean).join(' ') || YOURS) + (again ? ' ' + restart(s) : ''));
+      const act = (word, name) => ctl.append(Suite.btn(name, '', async () => {
+        for (const x of ctl.querySelectorAll('button')) x.disabled = true;
+        const r = await linkClaude(word, say); show('claude' in r ? r : s, r.text); const n = ctl.querySelector('button'); if (n) n.focus({ preventScroll: true });
+      }));
+      if (s.claude && whole) act('stay', 'Test');
+      if (again) act('link', whole ? 'Restart Claude and test' : 'Link and restart Claude');
+      if (s.claude && !whole) act('stay', s.open ? 'Link without a restart' : 'Link');
+      if (s.claude && !(whole && s.tested)) ctl.append(promptButton());
+      if (s.linked) act('unlink', 'Unlink');
     };
-    Suite.callLong('hub_link', 'state').then((s) => show(s));
+    Suite.callLong('hub_link', 'state').then((s) => {
+      show(s); if (!s || !s.busy) return;
+      for (const x of ctl.querySelectorAll('button')) x.disabled = true;
+      follow(say).then((r) => show('claude' in r ? r : s, r.text));
+    });
     return c;
   };
-  Suite.init({ cards: [claude, apps, keys] });
+  Suite.init({ cards: [claude, apps, keys, () => Taste.keys()] });
   build(); Suite.ready(() => { poll(); askClaude(); });
 })();

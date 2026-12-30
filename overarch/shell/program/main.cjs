@@ -3,7 +3,7 @@
 // show, and answers what the page asks. No pipe: no window. One page address is allowed, nothing else loads; an app with a
 // web address of its own also has one local page (LOCAL), for the time when that address does not answer.
 const { app, BrowserWindow, ipcMain, protocol, session, Menu, dialog, nativeImage, screen } = require('electron');
-const net = require('node:net'), path = require('node:path'), fs = require('node:fs');
+const net = require('node:net'), path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const PIPE = process.env.OVERARCH_SHELL_PIPE || '', born = Number(process.env.OVERARCH_SHELL_T0) || Date.now();
 for (const k of ['OVERARCH_SHELL_PIPE', 'OVERARCH_SHELL_T0']) delete process.env[k];
 if (!/^\\\\\.\\pipe\\overarch-shell-[0-9a-f]{32}$/.test(PIPE)) app.exit(2);
@@ -28,6 +28,8 @@ const say = (o) => { if (pipe && !pipe.destroyed) pipe.write(JSON.stringify(o) +
 const lap = (name) => say({ ev: 'lap', name, ms: Date.now() - born });
 const end = () => { // the last lines still go out
   if (over) return; over = true; if (parts) parts.end();
+  // The last thread to go clears the whole program away, and that is one of Chromium's background threads: below class high it gets no turn while the PC is full.
+  try { os.setPriority(os.constants.priority.PRIORITY_HIGH); } catch (e) { say({ ev: 'end-class', text: String((e && e.message) || e) }); }
   if (pipe.destroyed) return app.exit(0);
   setTimeout(() => app.exit(0), 1000); pipe.end(() => app.exit(0));
 };

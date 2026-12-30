@@ -16,7 +16,6 @@ import json
 import threading
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +32,12 @@ class Server:
         self.tools, self.out, self.version = tools, out, version
         self.lock = threading.Lock()
         self.calls: dict = {}  # id -> its cancel flag
+        self.has_roots, self.asked, self.open = False, 0, ""  # Claude can name the session's folders; our questions so far, and the one still open
+        self.rooted = threading.Event()
+        self.rooted.set()
+        from concurrent.futures import ThreadPoolExecutor  # here, because the command line needs this file without it
         self.pool = ThreadPoolExecutor(6, thread_name_prefix="call")
+        self.client, self.noted = "", None  # who is on the other side, and the data folder where that is noted
 
     def send(self, m: dict) -> None:
         raw = json.dumps({"jsonrpc": "2.0", **m}, ensure_ascii=False).encode("utf-8", "replace") + b"\n"
@@ -55,19 +59,30 @@ class Server:
         if not isinstance(m, dict) or m.get("jsonrpc") != "2.0" or not isinstance(m.get("method", ""), str):
             return self.fail(None, -32600, "That is not a request.")
         if "method" not in m:
-            return  # an answer; this server asks nothing
+            return self.answered(m)
         i, method, p = m.get("id"), m["method"], m.get("params")
         p = p if isinstance(p, dict) else {}
         if "id" not in m:
+            if method == "notifications/initialized" and self.noted:
+                self.note()  # not in a thread: Claude Code's own test ends this program right after its hello
             if method == "notifications/cancelled" and isinstance(p.get("requestId"), (str, int)):
                 flag = self.calls.get(p["requestId"])
                 if flag:
                     flag.set()
+            elif self.has_roots and method in ("notifications/initialized", "notifications/roots/list_changed"):
+                self.asked += 1
+                self.rooted.clear()
+                self.open = f"roots-{self.asked}"
+                self.send({"id": self.open, "method": "roots/list"})
             return
         if not isinstance(i, (str, int)) or isinstance(i, bool):
             return self.fail(None, -32600, "A request needs an id.")
         if method == "initialize":
+            info = p.get("clientInfo")
+            self.client = str(info.get("name", ""))[:100] if isinstance(info, dict) else ""
             asked = p.get("protocolVersion")
+            can = p.get("capabilities")
+            self.has_roots = isinstance(can, dict) and isinstance(can.get("roots"), dict)
             return self.send({"id": i, "result": {
                 "protocolVersion": asked if asked in VERSIONS else NEWEST, "capabilities": {"tools": {}},
                 "serverInfo": {"name": "overarch", "title": "Overarch", "version": self.version}, "instructions": self.tools.instructions}})
@@ -85,9 +100,30 @@ class Server:
         flag = self.calls[i] = threading.Event()
         self.pool.submit(self.call, i, name, dict(args), flag)
 
+    def answered(self, m: dict) -> None:
+        """The one thing this server asks: which folders the session works in. An older answer, or one to nothing, is dropped."""
+        if not self.open or m.get("id") != self.open:
+            return
+        self.open = ""
+        r = m.get("result")
+        every = r.get("roots") if isinstance(r, dict) else None
+        if isinstance(every, list):
+            self.tools.roots([x.get("uri") for x in every if isinstance(x, dict)])
+        self.rooted.set()
+
+    def note(self) -> None:
+        """Claude has taken our answer: that is what Overarch shows as "Connected and tested". The link works without it."""
+        from link import seen
+        try:
+            seen.note(self.noted, self.client)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+
     def call(self, i, name: str, args: dict, flag) -> None:
         from link.safe import Refused
         try:
+            if not self.rooted.wait(3):
+                self.rooted.set()  # no answer: the calls wait for it once only, and a late one still counts
             if flag.is_set():
                 return
             content, bad = self.tools.call(name, args, flag)
@@ -158,7 +194,9 @@ def main() -> int:
         out.flush()
         return 0 if n else 1
     threading.Thread(target=watch, daemon=True).start()
-    Server(tools, out, version).run(source)
+    server = Server(tools, out, version)
+    server.noted = ROOT / "data"
+    server.run(source)
     return 0
 
 

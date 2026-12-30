@@ -73,6 +73,11 @@ _sig(_adv, "OpenProcessToken", [W.HANDLE, W.DWORD, ctypes.POINTER(W.HANDLE)], W.
 # ---- processes -------------------------------------------------------------------------------------------------------
 def process_names() -> dict[int, str]:
     """{pid: exe file name in lower case} of every process."""
+    return {pid: name for pid, (name, _) in processes().items()}
+
+
+def processes() -> dict[int, tuple[str, int]]:
+    """{pid: (exe file name in lower case, the pid of what started it)} of every process. That one may be gone and its number used again."""
     snap = _k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
     if not snap or snap == W.HANDLE(-1).value:
         raise OSError("the process list could not be read")
@@ -82,7 +87,7 @@ def process_names() -> dict[int, str]:
         e.dwSize = ctypes.sizeof(e)
         ok = _k.Process32FirstW(snap, ctypes.byref(e))
         while ok:
-            out[e.th32ProcessID] = e.szExeFile.lower()
+            out[e.th32ProcessID] = e.szExeFile.lower(), e.th32ParentProcessID
             ok = _k.Process32NextW(snap, ctypes.byref(e))
     finally:
         _k.CloseHandle(snap)
