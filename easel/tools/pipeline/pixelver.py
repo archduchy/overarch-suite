@@ -1,5 +1,34 @@
 #!/usr/bin/env python3
-'pixelver.py - earlier versions of the hub app (pixelhub.py and its launcher), kept so a bad change can be undone.'
+"""pixelver.py - earlier versions of the hub app (pixelhub.py and its launcher), kept so a bad change can be undone.
+
+    python pixelver.py <project-root> list                      every saved version, newest first
+    python pixelver.py <project-root> save ["label"] [--good]   save the app's code as it is now
+    python pixelver.py <project-root> restore [id]              put a saved version back (default: the newest one
+                                                                that opened fine and differs from the code now)
+    python pixelver.py <project-root> good <id>                 mark a version as one that opened fine
+    python pixelver.py <project-root> diff <id>                 what changed from a version to the code now
+    python pixelver.py <project-root> backup [--list]           zip the project's own work now (or list the zips)
+    python pixelver.py <project-root> beta ["note"] [--from DIR --take FILE ...]   make the beta build: the app's code
+                                                                copied to <root>/beta/, then FILEs from DIR on top
+    python pixelver.py <project-root> beta --remove | --promote  delete the beta, or make its code the app's code
+
+A version is a copy of the app's code files in <root>/.pixelhub/versions/<YYYYMMDD-HHMMSS>-<hash8>/ with a meta.json
+(id, time, date, hash, label, good, runnable, files). The hub saves one by itself at every start whose code is new, and
+marks it good once its page has drawn; the launcher starts the newest good one when the current code fails to start.
+restore() first saves the code it is about to replace, so going back can itself be undone. Only the app's code is
+kept: never drawings, exports or prompts. Standard library only, and no import of the hub, so it works when the hub
+does not.
+
+The rest works as in Overarch (features/history.py and features/beta.py).
+- diff(): "Show changes", a unified diff from a version to the code now (at most 5000 lines).
+- backup(): the project's own work (drawings, prompts, scripts; never renders) zipped into <root>/backups/auto/, once a
+  day at the app's start (project-YYYY-MM-DD.zip) and on "Back up now" (project-YYYY-MM-DD-HHMMSS.zip). Every zip of the
+  last 14 days that have one stays, plus the 5 newest made by hand; zips it did not make are never deleted, and nothing
+  is deleted when a new zip is under half the size of the largest earlier one.
+- the beta build: a copy of the app's code in <root>/beta/ with beta-build.json (built, note). It runs on the real
+  project but saves no versions and makes no backups; a lock file (beta.lock) keeps it to one window. Settings opens
+  it; "beta --promote" saves a version and makes its code the app's code (Overarch does this step by hand).
+"""
 import difflib
 import hashlib
 import json
@@ -15,12 +44,27 @@ from pathlib import Path
 VDIR = (".pixelhub", "versions")
 DEFAULT = ("tools/pipeline/pixelhub.py", "tools/pipeline/pixelver.py",
            "tools/pipeline/pixelmore.py", "tools/pipeline/pixelreview.py", "tools/pipeline/pixelextra.py",
-           *(f"tools/pipeline/easelwin/{n}.py" for n in ("__init__", "window", "kept", "oldchoices", "suitewin", "shellwin", "winmotion", "morphtest")))
+           *(f"tools/pipeline/easelwin/{n}.py" for n in ("__init__", "window", "kept", "oldchoices", "suitewin", "suiteparts", "shellwin", "winmotion", "morphtest")))
 KEEP = 30                                            # the newest this many versions stay
-WINDOW = "tools/pipeline/easelwin/shellwin.py"       # the window since 1.3.0; versions without it opened in WebView2
+WINDOW = "tools/pipeline/easelwin/shellwin.py"       # the window's file; a version without it can't open
 TOO_OLD = "Made before 1.3.0. It can't open any more: its window needs a part of Microsoft Edge, which Easel no longer uses."
 ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 ROOT_MARK = "PIXELHUB_ROOT"                          # a launcher with this can run from a version folder (fallback)
+
+
+def LOG(text):
+    """Where faults are written down; pixelhub puts its own log (.pixelhub/app.log) here."""
+    print(text, file=sys.stderr, flush=True)
+
+
+def _drop(d):
+    """Delete a folder of a version; what can't be deleted now is tried again at a later save."""
+    try:
+        shutil.rmtree(d)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        LOG(f"{d} could not be deleted: {e!r}")
 
 
 def vdir(root):
@@ -31,18 +75,24 @@ def _rel(root, p):
     return Path(p).resolve().relative_to(Path(root).resolve()).as_posix()
 
 
-def versions(root):
-    """Every readable version, newest first."""
+def versions(root, damaged=None):
+    """Every readable version, newest first. The ids of the others go into the list `damaged`."""
     out = []
     d = vdir(root)
     if d.is_dir():
         for m in d.glob("*/meta.json"):
             try:
                 info = json.loads(m.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                if not (isinstance(info, dict) and info.get("id") == m.parent.name and ID_RE.fullmatch(info["id"])):
+                    raise ValueError("not this version's")
+            except FileNotFoundError:
                 continue
-            if isinstance(info, dict) and info.get("id") == m.parent.name and ID_RE.fullmatch(info["id"]):
-                out.append(info)
+            except (OSError, ValueError) as e:
+                LOG(f"the saved version {m.parent.name} can't be read: {e!r}")
+                if damaged is not None:
+                    damaged.append(m.parent.name)
+                continue
+            out.append(info)
     out.sort(key=lambda v: (v.get("time", 0), v["id"]), reverse=True)
     return out
 
@@ -50,6 +100,21 @@ def versions(root):
 def startable(v):
     """Can this version still open? The ones before 1.3.0 can't: they stay in the list, are never started, put back or deleted."""
     return WINDOW in (v.get("files") or [])
+
+
+_ASKS = re.compile(r"(?m)^[ \t]*from \.(\w*) import \(?([\w ,]+)")
+
+
+def lacks(root, v):
+    """The window files that this version's own window files ask for and that were not saved with it, though the app has them.
+    Such a version can't be put back: its files would run beside a file of the version there now."""
+    at, held, out = Path(WINDOW).parent, set(v.get("files") or []), set()
+    for n in held:
+        p = vdir(root) / v["id"] / n
+        if Path(n).parent == at and n.endswith(".py") and p.is_file():
+            for mod, names in _ASKS.findall(p.read_text(encoding="utf-8", errors="replace")):
+                out |= {(at / f"{x.split()[0]}.py").as_posix() for x in ([mod] if mod else names.split(",")) if x.strip()}
+    return sorted(n for n in out - held if n in DEFAULT or (Path(root) / n).is_file())
 
 
 def app_files(root, extra=()):
@@ -160,14 +225,14 @@ def _put(todo):
 
 def restore(root, vid=None, extra=()):
     """Put a saved version's files back over the app's code. The code being replaced is saved first.
-    Returns {"restored": meta, "replaced": meta of what was there}. Raises ValueError for an unknown id and for a
-    version from before 1.3.0 (startable)."""
+    Returns {"restored": meta, "replaced": meta of what was there}. Raises ValueError, before anything is changed, for an
+    unknown id, for a version from before 1.3.0 (startable) and for one saved without a part of its window (lacks)."""
     root = Path(root).resolve()
     vs = versions(root)
     now = app_files(root, extra)
     if vid is None:
         hsh = code_hash(root, now)
-        pick = next((v for v in vs if v.get("good") and startable(v) and v.get("hash") != hsh), None)
+        pick = next((v for v in vs if v.get("good") and startable(v) and v.get("hash") != hsh and not lacks(root, v)), None)
         if pick is None:
             raise ValueError("no earlier version that opened fine")
     else:
@@ -178,6 +243,10 @@ def restore(root, vid=None, extra=()):
             raise ValueError("unknown version")
         if not startable(pick):
             raise ValueError(TOO_OLD)
+        missing = lacks(root, pick)
+        if missing:
+            raise ValueError(f"This version was saved without {', '.join(Path(n).name for n in missing)}, which its window needs, "
+                             "so it can't be put back. Nothing was changed.")
     before = save(root, now, spare=pick["id"])       # what is there now, kept so this can be undone
     src = vdir(root) / pick["id"]
     todo = []
@@ -197,13 +266,13 @@ def prune(root, keep=KEEP, spare=None):
     good = next((v["id"] for v in vs if v.get("good") and v.get("runnable")), None)
     for v in vs[keep:]:
         if v["id"] not in (good, spare):
-            shutil.rmtree(vdir(root) / v["id"], ignore_errors=True)
+            _drop(vdir(root) / v["id"])
     for d in vdir(root).iterdir() if vdir(root).is_dir() else ():      # a save that was cut off
         try:
             if (re.fullmatch(r"\.\d{8}-\d{6}-[0-9a-f]{8}\.\d+\.tmp", d.name) and d.is_dir()
                     and time.time() - d.stat().st_mtime > 3600):
-                shutil.rmtree(d, ignore_errors=True)
-        except OSError:
+                _drop(d)
+        except FileNotFoundError:
             pass
 
 
@@ -223,7 +292,7 @@ DIFF_CAP = 5000
 def _lines(p):
     try:
         return Path(p).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return []
 
 
@@ -270,7 +339,7 @@ def bdir(root):
 
 def _tree(d):
     """The files under d, without SKIP_DIRS and Python environments (a folder with a pyvenv.cfg: installed packages,
-    made again with pip; one in tools/lab/ made a day's backup 900 MB instead of 33)."""
+    made again with pip)."""
     for at, dirs, files in os.walk(d):
         dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS and not os.path.isfile(os.path.join(at, x, "pyvenv.cfg")))
         for f in sorted(files):
@@ -294,7 +363,7 @@ def backups(root):
         for z in d.glob("*.zip"):
             try:
                 st = z.stat()
-            except OSError:
+            except FileNotFoundError:
                 continue
             m = _ZIP.fullmatch(z.name)
             out.append({"name": z.name, "path": str(z), "size": st.st_size, "mtime": st.st_mtime,
@@ -316,15 +385,16 @@ def _prune_backups(d, made):
                     "backup was removed. Check that the project still holds everything.")
     days = sorted({day for _, day, _ in own}, reverse=True)[:KEEP_BACKUPS]
     manual = sorted((z for z, _, m in own if m), key=lambda z: z.name, reverse=True)[:KEEP_MANUAL]
-    removed = []
+    removed, left = [], []
     for z, day, _ in own:
         if day not in days and z not in manual and z != made:
             try:
                 z.unlink()
                 removed.append(z.name)
-            except OSError:
-                pass
-    return removed, ""
+            except OSError as e:
+                LOG(f"the old backup {z.name} could not be removed: {e!r}")
+                left.append(z.name)
+    return removed, f"Old backups that could not be removed: {', '.join(left)}." if left else ""
 
 
 def backup(root, items=BACKUP_ITEMS, force=False):
@@ -344,8 +414,10 @@ def backup(root, items=BACKUP_ITEMS, force=False):
             try:
                 if time.time() - old.stat().st_mtime > 3600:
                     old.unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as e:
+                LOG(f"{old} could not be removed: {e!r}")
         tmp, skipped = d / f".{name}.tmp", []
         try:
             with zipfile.ZipFile(tmp, "w") as z:
@@ -354,7 +426,8 @@ def backup(root, items=BACKUP_ITEMS, force=False):
                     try:
                         z.write(p, rel, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED,
                                 compresslevel=None if stored else 6)
-                    except OSError:
+                    except OSError as e:
+                        LOG(f"not in the backup: {rel}: {e!r}")
                         skipped.append(rel)
             os.replace(tmp, d / name)
         finally:
@@ -367,16 +440,18 @@ def backup(root, items=BACKUP_ITEMS, force=False):
                 "skipped_count": len(skipped), "removed": removed, "note": note}
 
 
-def backup_async(root, items=BACKUP_ITEMS, log=None):
-    """The daily backup on a thread of its own, so the window never waits for it."""
+def backup_async(root, items=BACKUP_ITEMS, log=LOG, tell=lambda title, text: None):
+    """The daily backup on a thread of its own, so the window never waits for it. tell: what the person has to know."""
     def run():
         try:
             r = backup(root, items)
-            if log and r.get("made"):
+            if r.get("made"):
                 log(f"backed up {r['files']} files to {r['made']}" + (f" ({r['note']})" if r.get("note") else ""))
+                if r.get("note"):
+                    tell("Today's backup", r["note"])
         except Exception as e:
-            if log:
-                log(f"backup failed: {e}")
+            log(f"backup failed: {e!r}")
+            tell("Today's backup failed", "Details are in .pixelhub/app.log.")
     t = threading.Thread(target=run, name="backup", daemon=True)
     t.start()
     return t
@@ -390,12 +465,16 @@ _HELD = []                                           # the open lock file of a r
 
 
 def build(folder):
-    """The beta's marker ({"built", "note", ...}) when this folder is a beta build, else None."""
+    """The beta's marker ({"built", "note", ...}) when this folder is a beta build, else None. ValueError: it is damaged."""
     try:
         info = json.loads((Path(folder) / BETA_MARK).read_text(encoding="utf-8"))
-        return info if isinstance(info, dict) else None
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
+    except ValueError as e:
+        raise ValueError(f"{Path(folder) / BETA_MARK} is damaged: {e}") from None
+    if not isinstance(info, dict) or not info:
+        raise ValueError(f"{Path(folder) / BETA_MARK} is damaged: not a beta's marker")
+    return info
 
 
 def beta_dir(root):
@@ -407,37 +486,35 @@ def running(folder):
     p = Path(folder) / BETA_LOCK
     if not p.is_file():
         return False
-    try:
-        import msvcrt
-        with open(p, "r+b") as f:
-            try:
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                return True
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-            return False
-    except (ImportError, OSError):
+    import msvcrt
+    with open(p, "r+b") as f:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except PermissionError:
+            return True
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
         return False
 
 
 def hold(folder):
-    """Called by the beta at start: lock beta.lock while it runs. False when another beta window has it."""
+    """Called by the beta at start: lock beta.lock while it runs. False when another beta window has it. Any other error goes
+    up: a beta that can't tell whether it is the only one doesn't start."""
+    import msvcrt
+    p = Path(folder) / BETA_LOCK
+    if not p.is_file():
+        p.write_bytes(b"\0")
+    f = open(p, "r+b")
     try:
-        import msvcrt
-        p = Path(folder) / BETA_LOCK
-        if not p.is_file():
-            p.write_bytes(b"\0")
-        f = open(p, "r+b")
-        try:
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            f.close()
-            return False
-        _HELD.append(f)
-        return True
-    except (ImportError, OSError):
-        return True
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except PermissionError:
+        f.close()
+        return False
+    except BaseException:
+        f.close()
+        raise
+    _HELD.append(f)
+    return True
 
 
 def beta_info(root, here=None):

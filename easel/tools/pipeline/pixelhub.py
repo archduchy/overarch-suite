@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-'pixelhub.py - "Easel" (until 2026-12-23 "Art Hub", before that "Pixel Art Hub"), the desktop app of a pixel-art animation project.'
+'pixelhub.py - Easel, the desktop app of a pixel-art animation project.'
 import argparse
 import fnmatch
 import hashlib
@@ -29,10 +29,10 @@ MIME = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg
 VIDEO_EXT = {".mp4", ".webm"}                        # <name>.mp4 (flat background) and <name>_alpha.webm (transparent), by mkvideo.py
 LOCK = threading.Lock()
 STATE = {"files": {}, "prompts": {}, "images": {}, "watch": []}   # id -> Path / prompt text / [Path, ...]; attach paths
-PING = {"last": time.time(), "bye": 0.0, "ok": 0, "said": False}    # said: the page works but shows an error answer; ok: pings from a page that has drawn its first state
+PING = {"last": time.time(), "bye": 0.0, "ok": 0, "said": False, "sigbad": 0}    # said: the page works but shows an error answer; ok: pings from a page that has drawn its first state
 VERSION_FILES = []                                   # extra project-relative code files a launcher adds to a version
 VER = {"on": False, "id": None, "fallback": ""}      # on: versions are kept; id: this start's; fallback: date, if one runs
-SECOND_WAIT = 60                                     # app mode: seconds a second start waits for the first one's window (its end can take 51: shellwin's limits)
+SECOND_WAIT = 120                                    # app mode: seconds a second start waits for the first one's window (its end can take 111: shellwin's limits)
 PASS = {"now": ""}                                 # app mode: this start's random pass; the window's page and a second start have it
 DRAW_WAIT = 0                                        # app mode: seconds for the page to draw before the window closes
 BETA = None                                          # the beta build's marker (beta-build.json); the launcher sets it
@@ -56,10 +56,34 @@ def data_dir(root):
 
 def log(root, text):
     try:
-        with open(data_dir(root) / "app.log", "a", encoding="utf-8") as f:
+        with open(data_dir(root) / "app.log", "a", encoding="utf-8", errors="replace") as f:     # half an emoji has no UTF-8
             f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
-    except OSError:
-        pass
+    except OSError as e:
+        print(f"app.log can't be written ({e!r}): {text}", file=sys.stderr, flush=True)
+
+
+HOME = {"root": None}                                # the project served (main, scan): for faults met where no root is at hand
+_FAULTS = set()
+SAY = []                                             # [title, text] for the person, until a ping has taken them to the page
+_SAYLOCK = threading.Lock()
+
+
+def fault(text, root=None):
+    """log, once per text: a file that stays unreadable is met again by every scan."""
+    if text in _FAULTS:
+        return
+    _FAULTS.add(text)
+    root = root or HOME["root"]
+    if root:
+        log(root, text)
+    else:
+        print(text, file=sys.stderr, flush=True)
+
+
+def tell(title, text="Details are in .pixelhub/app.log."):
+    with _SAYLOCK:
+        if [title, text] not in SAY:
+            SAY.append([title, text])
 
 
 # ---------------------------------------------------------------- icon (pixel art, 16 x 16 native)
@@ -126,8 +150,10 @@ def use_logo(root):
         d = Path(root) / "logo" / "icons"
         info = json.loads((d / "current.json").read_text(encoding="utf-8"))
         ico, svg, title = d / info["ico"], info["inline_svg"], info.get("title_svg", "")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except FileNotFoundError:
         return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return fault(f"logo/icons/current.json can't be read, the built-in icon is in use: {e!r}", root)
     if ico.is_file() and isinstance(svg, str) and svg.startswith("<svg"):
         make_icon, icon_svg = (lambda _root: ico), (lambda: svg)
     if isinstance(title, str) and title.startswith("<svg"):
@@ -284,6 +310,12 @@ def _file_scale(stem):
     return int(m.group(1)) if m else None
 
 
+# Tests: the exports of output/
+# folders matching TESTING (the launcher sets it, or --testing), and any export whose canvas is part-sized (narrower or
+# lower than PART_SHARE of the largest canvas among its character's other animations), go to the Testing tab, never to
+# Animations. A test folder's PART_OF file ("walk", or lines "export=animation") lists its exports in that
+# animation's Part menu too. An animation's old versions are its output/<folder>/prev*/ exports of the same name; its
+# solo parts are output/<folder>/parts/<part>.webp|.gif|.mp4 (same canvas, frames and timing as the whole).
 TESTING = ["lab-*"]
 PART_SHARE = 0.75
 ANIM_EXT = (".gif", ".webp")
@@ -297,18 +329,34 @@ _ST = {}                                             # str(path) -> stat, from t
 _LISTED = set()                                      # the folders listed: a file of one that is not in _ST is not there
 _SHEETS = {}                                         # str(path) -> (size, mtime_ns, dict): the parsed _sheet.json files
 BROKEN = []                                          # exports the last scan could not read ("folder/name")
+LOST = []                                            # folders that could not be listed since the last scan began
+BADPIC = []                                          # pictures of requests the last scan could not read
+LEFT = []                                            # files left out since the last scan began: Windows would not say what they are
 _SCANLOCK = threading.Lock()                         # one scan at a time
 
 
 def _ls(d):
-    """A folder's entries by name ([] when it cannot be read). Their is_file / is_dir / stat come with the listing:
-    asking Windows again for each of the project's 3,000 files made the once-a-second fingerprint take over half a
-    second."""
+    """A folder's entries by name ([] when it is not there, or in LOST). Their is_file / is_dir / stat come with the listing,
+    so the once-a-second fingerprint does not ask Windows again for each file."""
     try:
         with os.scandir(d) as it:
             return sorted(it, key=lambda e: e.name)
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as e:
+        fault(f"folder can't be read: {e!r}")
+        if str(d) not in LOST:
+            LOST.append(str(d))
+        return []
+
+
+def _left(p, e):
+    """One file that can't be read: written down, named to the person at the end of the scan, and left out alone."""
+    p, root = Path(p), HOME["root"]
+    name = p.relative_to(root).as_posix() if root and Path(root) in p.parents else str(p)
+    fault(f"{name} can't be read: {e!r}")
+    if name not in LEFT:
+        LEFT.append(name)
 
 
 def _entries(d):
@@ -319,19 +367,24 @@ def _entries(d):
             if e.is_file():
                 _ST[e.path] = e.stat()
                 out.append(e)
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError as err:
+            _left(e.path, err)
     _LISTED.add(str(d))
     return out
 
 
 def _stat(p):
-    """A file's stat: from the listing of this scan, else asked now; None when it is not there."""
+    """A file's stat: from the listing of this scan, else asked now; None when it is not there or can't be read (_left)."""
     hit = _ST.get(str(p))
     if hit is None and str(p.parent) not in _LISTED:
         try:
             hit = p.stat()
-        except OSError:
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            _left(p, e)
             return None
     return hit
 
@@ -341,8 +394,8 @@ def _info_file(root):
 
 
 def load_info(root):
-    """What earlier starts read from the exports (sizes, frame delays), so a start decodes only what is new: decoding
-    every WebP again took about 18 s before the window opened. An entry counts only for the same size and date."""
+    """What earlier starts read from the exports (sizes, frame delays), so a start decodes only what is new.
+    An entry counts only for the same size and date."""
     try:
         raw = json.loads(_info_file(root).read_text(encoding="utf-8"))
         with _INFO_LOCK:
@@ -350,10 +403,12 @@ def load_info(root):
                 size, mt, info = v
                 if isinstance(size, int) and isinstance(mt, int) and isinstance(info, dict):
                     if Path(k).suffix.lower() in VIDEO_EXT and not info.get("size"):
-                        continue                     # a failed ffprobe kept by an earlier version: read again
+                        continue                     # no size: read again
                     _INFO.setdefault(str(root / k), (size, mt, info))
-    except (OSError, ValueError, TypeError, AttributeError):
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        log(root, f"media-info.json can't be read, the exports are read again: {e!r}")
 
 
 def save_info(root):
@@ -377,10 +432,11 @@ def save_info(root):
 
 
 def _probe(p):
-    """An mp4's size, frame count and rate (ffprobe; {} without it)."""
+    """An mp4's size, frame count and rate (ffprobe). {"bad": True} when it can't be read, {} without ffprobe."""
     import shutil
     ff = shutil.which("ffprobe")
     if not ff:
+        fault("ffprobe is not installed: the size, frames and rate of videos are unknown")
         return {}
     try:
         r = subprocess.run([ff, "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -396,14 +452,17 @@ def _probe(p):
             out["frames"] = int(s["nb_frames"])
         if s.get("duration"):
             out["ms"] = float(s["duration"]) * 1000
+        if not out.get("size"):
+            raise ValueError((r.stderr or b"").decode("utf-8", "replace").strip()[-300:] or "no picture in it")
         return out
-    except Exception:
-        return {}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as e:
+        fault(f"video can't be read: {p}: {e!r}")
+        return {"bad": True}
 
 
 def _media_info(p, durs=False):
     """Size (and with durs the frame count and each frame's delay) of a GIF or WebP, or an mp4's numbers; read once per
-    path, size and date, so the re-scans stay fast."""
+    path, size and date, so the re-scans stay fast. "bad": it could not be read; that is not kept, the next scan tries again."""
     st = _stat(p)
     if st is None:
         return {}
@@ -418,7 +477,7 @@ def _media_info(p, durs=False):
         got = _probe(p)
         info.update(got)
         info["durs"] = None
-        if not got:                                  # no ffprobe, or it timed out on a busy PC: not kept, the next scan asks again
+        if not got.get("size"):
             return info
     else:
         try:
@@ -438,8 +497,10 @@ def _media_info(p, durs=False):
                             break
                         ds.append(d)
                     info["frames"], info["durs"] = n, ds
-        except Exception:                            # broken, or a build has it open: not kept, the next scan reads it again
+        except Exception as e:                       # Pillow raises many kinds for a broken file
+            fault(f"picture can't be read: {p}: {e!r}")
             info.setdefault("durs", None)
+            info["bad"] = True
             return info
     with _INFO_LOCK:
         _INFO[key] = (st.st_size, st.st_mtime_ns, info)
@@ -464,8 +525,8 @@ def _keep_strip(f, data):
         old = sorted((e for e in _ls(f.parent) if e.is_file()), key=lambda e: -e.stat().st_mtime)
         for e in old[STRIPS_KEPT:]:
             os.unlink(e.path)
-    except OSError:
-        pass
+    except OSError as e:
+        fault(f"a player strip was not kept: {e!r}")
 
 
 def strip_png(p, w, h, cols=8, store=None):
@@ -481,12 +542,14 @@ def strip_png(p, w, h, cols=8, store=None):
         return hit
     f = store / (hashlib.sha1(repr((STRIP_V, *key, cols)).encode("utf-8", "replace")).hexdigest()[:24] + ".png") if store else None
     if f:
-        try:                                         # made at an earlier start: reading it takes a millisecond, making it half a second
+        try:                                         # kept at an earlier start
             data = f.read_bytes()
             os.utime(f)
             return data
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as e:
+            fault(f"a kept player strip can't be read: {e!r}")
     with Image.open(p) as im:
         n = getattr(im, "n_frames", 1)
         c = min(n, cols)
@@ -535,7 +598,7 @@ def _timing(durs):
 
 def _tag(st):
     """A file's version in its address: size and exact date. The browser keeps a file for an hour under its address, so
-    whole seconds were not enough: an export written twice in one second kept showing the first."""
+    the date is in nanoseconds: an export can be written twice within a second."""
     return f"{st.st_size}-{st.st_mtime_ns}"
 
 
@@ -549,11 +612,15 @@ def _sheet(d, name):
         return hit[2]
     try:
         info = json.loads(p.read_text(encoding="utf-8"))
-        info = info if isinstance(info, dict) else {}
-    except Exception:
-        return {}
-    for k in ("scale", "frame_w", "frame_h", "frames"):      # one bad number costs that number, never the whole scan
+        if not isinstance(info, dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError) as e:
+        fault(f"{p} can't be read: {e!r}")
+        return {"bad": True}
+    for k in ("scale", "frame_w", "frame_h", "frames"):
         if k in info and not (type(info[k]) is int and info[k] > 0):
+            fault(f"{p}: {k} is {info[k]!r}, not a whole number above 0")
+            info["bad"] = True
             del info[k]
     if not ("frame_w" in info and "frame_h" in info):
         info.pop("frame_w", None)
@@ -577,8 +644,14 @@ def _entry(root, d, name, fs, files, base=None, deep=True):
         return _read_entry(root, d, name, fs, files, base, deep)
     except Exception:
         log(root, f"export not readable: {d / name}\n" + traceback.format_exc())
-        BROKEN.append(d.relative_to(root / "output").as_posix() + "/" + name)
+        _broken(root, d, name)
         return None
+
+
+def _broken(root, d, name):
+    key = d.relative_to(root / "output").as_posix() + "/" + name
+    if key not in BROKEN:
+        BROKEN.append(key)
 
 
 def _read_entry(root, d, name, fs, files, base=None, deep=True):
@@ -586,6 +659,12 @@ def _read_entry(root, d, name, fs, files, base=None, deep=True):
     fs: its GIF and WebP files (none for an mp4-only part, which takes base's canvas). None when nothing is known."""
     fs = sorted(fs, key=_rank)
     vids = {}
+
+    def media(p, durs=False):
+        got = _media_info(p, durs)
+        if got.get("bad"):
+            _broken(root, d, name)
+        return got
     for kind, vn in (("mp4", f"{name}.mp4"), ("webm", f"{name}_alpha.webm")):
         vf = d / vn
         vst = _stat(vf)
@@ -597,10 +676,12 @@ def _read_entry(root, d, name, fs, files, base=None, deep=True):
         return None
     show = fs[0] if fs else d / (vids.get("mp4") or vids["webm"])["name"]
     info = _sheet(d, name)
-    mi = _media_info(show)
+    if info.get("bad"):
+        _broken(root, d, f"{name}_sheet.json")
+    mi = media(show)
     sc = _file_scale(show.stem)
     if sc is None:
-        sc = int(info.get("scale", 4)) if info and fs else 1
+        sc = int(info.get("scale", 4)) if fs and any(k != "bad" for k in info) else 1
     fw, fh = info.get("frame_w"), info.get("frame_h")
     if not fw and fs and mi.get("size"):
         fw, fh = mi["size"][0] // sc, mi["size"][1] // sc
@@ -619,7 +700,7 @@ def _read_entry(root, d, name, fs, files, base=None, deep=True):
     # A WebP (libwebp) stores one frame for identical neighbours and gives it the delay of all of them: its stored frames are
     # fewer than the animation's. Frames, fps and seconds then come from the delays' total and the animation's frame time
     # (the sheet's delay, else the whole animation's, else the shortest delay), never from the stored count.
-    sd = _media_info(show, True).get("durs") if fs and deep else None      # old versions: the sheet's delays only (a cold scan stays fast)
+    sd = media(show, True).get("durs") if fs and deep else None      # old versions: the sheet's delays only (a cold scan stays fast)
     mg = None
     known = bool(durs) or bool(base and base.get("frames") and base.get("ms"))
     if sd and (show.suffix.lower() == ".webp" or known):
@@ -636,16 +717,16 @@ def _read_entry(root, d, name, fs, files, base=None, deep=True):
     elif isinstance(sfps, (int, float)) and sfps > 0:
         fps = _rate(sfps)
         if not frames:
-            frames = _media_info(show, True).get("frames")
+            frames = media(show, True).get("frames")
         ms = frames * 1000 / sfps if frames else None
     else:
-        md = _media_info(show, True)
+        md = media(show, True)
         if md.get("durs"):
             n, ms, fps = _timing(md["durs"])
             frames = frames or n
         else:
             vf = d / (vids.get("mp4") or vids.get("webm") or {"name": ""})["name"] if vids else None
-            pv = _media_info(vf) if vf else md
+            pv = media(vf) if vf else md
             frames = frames or pv.get("frames") or md.get("frames")
             if pv.get("fps"):
                 fps = _rate(pv["fps"])
@@ -697,7 +778,7 @@ def _versions(root, d, name, files):
     out = []
     for p in [Path(e.path) for e in _ls(d) if e.is_dir() and e.name.lower().startswith("prev")]:
         fs = _exports(p).get(name)
-        e = _entry(root, p, name, fs or [], files, deep=False) if fs or (p / f"{name}.mp4").is_file() else None
+        e = _entry(root, p, name, fs or [], files, deep=False) if fs or _stat(p / f"{name}.mp4") else None
         if e:
             e["key"] = p.name
             e["parts"] = _parts(root, p, files, e)
@@ -710,7 +791,11 @@ def _part_of(d):
     """A test folder's PART_OF: one line naming the animation for all its exports, or lines export=animation."""
     try:
         lines = [x.strip() for x in (d / "PART_OF").read_text(encoding="utf-8-sig").splitlines()]
-    except OSError:
+    except FileNotFoundError:
+        return "", {}
+    except (OSError, ValueError) as e:
+        fault(f"{d / 'PART_OF'} can't be read: {e!r}")
+        BROKEN.append(f"{d.name}/PART_OF")
         return "", {}
     every, each = "", {}
     for x in lines:
@@ -749,8 +834,8 @@ def scan_animations(root, ignore, files):
         ents = {}
         for name, fs in _exports(d).items():
             a = _entry(root, d, name, fs, files)
-            if not a and f"{d.name}/{name}" not in BROKEN:
-                BROKEN.append(f"{d.name}/{name}")
+            if not a:
+                _broken(root, d, name)
             if a:
                 a["test"], a["testdir"] = test, test
                 ents[name] = a
@@ -801,22 +886,24 @@ def _head_line(text, label, default):
     return _line(head, label).strip("` ") or default
 
 
-def _stems(folder):
-    if not folder.is_dir():
-        return set()
-    return {f.stem.lower() for f in folder.iterdir() if f.is_file() and f.suffix.lower() in IMG_EXT | VIDEO_EXT}
-
-
 def _stem_times(folder):
+    """{name without its ending: date} of the pictures and videos in a folder."""
     out = {}
-    if folder.is_dir():
-        for f in folder.iterdir():
-            if f.is_file() and f.suffix.lower() in IMG_EXT | VIDEO_EXT:
-                try:
-                    out[f.stem.lower()] = f.stat().st_mtime
-                except OSError:
-                    pass
+    for e in _ls(folder):
+        f = Path(e.name)
+        if f.suffix.lower() in IMG_EXT | VIDEO_EXT:
+            try:
+                if e.is_file():
+                    out[f.stem.lower()] = e.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            except OSError as err:
+                _left(e.path, err)
     return out
+
+
+def _stems(folder):
+    return set(_stem_times(folder))
 
 
 FIX_FILE = "fix-requests.md"                         # prompts/<this> is shown under Fixes, not under Gemini requests
@@ -846,19 +933,20 @@ def _now(p):
     try:
         st = p.stat()
         return st.st_mtime_ns, st.st_size
-    except OSError:
+    except OSError:                                  # not there, or no possible path: its card says that it is missing
         return None
 
 
 def scan_requests(root, files, prompts, images, watch=None):
     UNREAD.clear()
+    BADPIC.clear()
     _SEEN.clear()
     watch = [] if watch is None else watch           # every attach path, present or not: fingerprint() watches them
     pdir = root / "prompts"
     if not pdir.is_dir():
         return []
-    saved, rejected = _stems(root / "source"), _stems(root / "source" / "rejected")
     t_saved, t_rej = _stem_times(root / "source"), _stem_times(root / "source" / "rejected")
+    saved, rejected = set(t_saved), set(t_rej)
     rroot = root.resolve()
     seen = {}                                        # the same few pictures are attached to most requests
 
@@ -866,15 +954,23 @@ def scan_requests(root, files, prompts, images, watch=None):
         if a not in seen:
             q = (root / a.replace("\\", "/")).resolve()
             _SEEN[q] = _now(q)
-            ok = q.suffix.lower() in IMG_EXT and (rroot == q or rroot in q.parents) and q.is_file()
+            try:
+                ok = q.suffix.lower() in IMG_EXT and (rroot == q or rroot in q.parents) and q.is_file()
+            except OSError as e:
+                _left(q, e)
+                ok = False
             seen[a] = (q, _stat(q) if ok else None)
         return seen[a]
     groups = []
     for md in sorted(pdir.glob("*.md"), key=lambda p: (p.name != "all-cutouts.md", p.name)):
         try:
             text = md.read_text(encoding="utf-8-sig", errors="replace")
-        except OSError:
-            continue                                  # a request file removed while scanning
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            fault(f"{md} can't be read: {e!r}")
+            UNREAD.append(md.name)
+            continue
         if re.search(r"(?m)^>\s*Replaced by", text):
             continue
         cards = []
@@ -894,8 +990,11 @@ def scan_requests(root, files, prompts, images, watch=None):
                 if p not in watch:
                     watch.append(p)
                 ok = bool(st)
+                pic = _media_info(p) if ok else {}
+                if pic.get("bad") and a not in BADPIC:
+                    BADPIC.append(a)
                 attach.append({"name": Path(a.replace("\\", "/")).name, "ok": ok, "path": p if ok else None,
-                               "v": _tag(st) if ok else 0, "size": _media_info(p).get("size") if ok else None})
+                               "v": _tag(st) if ok else 0, "size": pic.get("size")})
             sl = _line(sec, "Save as")
             names = [Path(s.strip().replace("\\", "/")).name
                      for s in (re.findall(r"`([^`]+)`", sl) or sl.replace("`", "").split(",")) if s.strip()]
@@ -938,8 +1037,8 @@ _WATCH = threading.local()                           # .list: other attachments 
 
 
 def _fingerprint(root, ignore, watch):
-    """fingerprint() with this attachment list. It goes round the outside, not as a third argument: launchers, saved
-    older ones too, put a wrapper with exactly (root, ignore) in fingerprint's place, and what it adds must count."""
+    """fingerprint() with this attachment list. It goes round the outside, not as a third argument: launchers
+    put a wrapper with exactly (root, ignore) in fingerprint's place, and what it adds must count."""
     _WATCH.list = watch
     try:
         return fingerprint(root, ignore)
@@ -957,7 +1056,7 @@ def fingerprint(root, ignore):
         p = getattr(e, "path", e)
         try:
             st = e.stat()
-        except OSError:
+        except OSError:                              # not there, or no possible path
             h.update(f"{p}|-\n".encode("utf-8", "replace"))
             return
         h.update((f"{p}\n" if name_only else f"{p}|{st.st_mtime_ns}|{st.st_size}\n").encode("utf-8", "replace"))
@@ -988,10 +1087,7 @@ def fingerprint(root, ignore):
         for e in _ls(root / sub):
             if e.is_file() and ext(e) in IMG_EXT | VIDEO_EXT:      # a reference video saved as a result counts too
                 add(e)
-    try:
-        h.update(_more().stamp(root).encode("utf-8", "replace"))   # the sessions' answers and build status
-    except Exception:
-        pass
+    h.update(_more().stamp(root).encode("utf-8", "replace"))   # the sessions' answers and build status
     add(root / "beta" / "beta-build.json")           # Settings shows both
     for e in _ls(root / "backups" / "auto"):
         if e.name.endswith(".zip"):
@@ -1009,12 +1105,10 @@ def fingerprint(root, ignore):
 
 
 def _ver():
-    """pixelver (the earlier versions of this app), or None when it is not there."""
-    try:
-        import pixelver
-        return pixelver
-    except Exception:
-        return None
+    """pixelver.py: the earlier versions of this app, its backups and the beta build."""
+    import pixelver
+    pixelver.LOG = fault
+    return pixelver
 
 
 # ---------------------------------------------------------------- settings (Overarch's features/settings.py)
@@ -1044,18 +1138,51 @@ def _clean(key, v):
     raise ValueError(f"unknown setting: {key}")
 
 
+def _stored(root):
+    """What settings.json holds. A damaged file is moved aside, never written over; one that can't be read raises OSError."""
+    p = settings_file(root)
+    for i in range(20):
+        try:
+            text = p.read_bytes()
+            break
+        except FileNotFoundError:
+            return {}
+        except PermissionError:                      # the app or its beta is putting a new one there
+            if i == 19:
+                raise
+            time.sleep(0.05)
+    try:
+        raw = json.loads(text.decode("utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("not an object")
+        return raw
+    except ValueError as e:
+        at, k = f"settings.damaged-{time.strftime('%Y%m%d-%H%M%S')}", 1
+        q = p.with_name(at + ".json")
+        while q.exists():
+            k += 1
+            q = p.with_name(f"{at}-{k}.json")
+        os.rename(p, q)
+        log(root, f"settings.json was damaged and is kept as {q.name}: {e!r}")
+        tell("Your settings file was damaged", f"The settings start again from their defaults. The damaged file is kept as .pixelhub/{q.name}.")
+        return {}
+
+
 def load_settings(root):
     """The stored settings over the defaults; a stored value that is not valid is left out (its default stays)."""
     out = dict(SETTINGS)
     try:
-        raw = json.loads(settings_file(root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with _SETLOCK:
+            raw = _stored(root)
+    except OSError as e:
+        fault(f"settings.json can't be read, the defaults are in use: {e!r}", root)
+        tell("Your settings could not be read", "The defaults are in use for now. Details are in .pixelhub/app.log.")
         raw = {}
-    for k, v in (raw.items() if isinstance(raw, dict) else ()):
+    for k, v in raw.items():
         try:
             out[k] = _clean(k, v)
-        except ValueError:
-            pass
+        except ValueError as e:
+            fault(f"settings.json: {k} is not in use: {e}", root)
     return out
 
 
@@ -1065,12 +1192,7 @@ def save_settings(root, values):
         raise ValueError("nothing to save")
     clean = {k: _clean(k, v) for k, v in values.items()}
     with _SETLOCK:
-        p = settings_file(root)
-        try:
-            raw = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = {}
-        raw = raw if isinstance(raw, dict) else {}
+        p, raw = settings_file(root), _stored(root)
         raw.update(clean)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(raw, indent=1), encoding="utf-8")
@@ -1110,8 +1232,8 @@ def open_beta(root):
     pv = _ver()
     if BETA:
         return {"error": "This is the beta build already."}
-    base = pv.beta_dir(root) if pv else None
-    if not base or not pv.build(base):
+    base = pv.beta_dir(root)
+    if not pv.build(base):
         return {"error": "There is no beta build right now."}
     if pv.running(base):
         return {"error": "The beta is already open. Look for it in the taskbar."}
@@ -1131,8 +1253,9 @@ def open_beta(root):
 
 
 def _more():
-    """pixelmore.py: notes, marks and the other features of 2026-12-22."""
+    """pixelmore.py: notes, marks and feedback."""
     import pixelmore
+    pixelmore.LOG, pixelmore.TELL = log, tell
     return pixelmore
 
 
@@ -1145,6 +1268,7 @@ def scan(root, ignore, join=False):
     try:
         if waited and join and scan.last and scan.last[0] == str(root):
             return scan.last[1]
+        HOME["root"] = root
         s = _scan(root, ignore)
         scan.last = (str(root), s)
         save_info(root)
@@ -1157,14 +1281,26 @@ scan.last = None
 
 
 def _scan(root, ignore):
+    LOST.clear()
+    LEFT.clear()
+
+    def failed(what):
+        log(root, f"{what}\n" + traceback.format_exc())
+        tell(what[0].upper() + what[1:])
+
+    def busy(e):
+        fault(f"notes and marks not read: {e}", root)
+        tell("Notes and marks not read", f"{e} Press Refresh to read them again.")
     with LOCK:
         was = list(STATE.get("watch") or [])
     before = _fingerprint(root, ignore, was)
     files, prompts, images, watch = {}, {}, {}, []
     try:
         _more().setup(root, sys.modules[__name__])
+    except _more().Busy as e:
+        busy(e)
     except Exception:
-        log(root, "characters not read\n" + traceback.format_exc())
+        failed("characters not read")
     every = scan_animations(root, ignore, files)
     anims, tests = [a for a in every if not a.get("test")], [a for a in every if a.get("test")]   # Animations / Testing
     groups = scan_requests(root, files, prompts, images, watch)
@@ -1173,7 +1309,7 @@ def _scan(root, ignore):
     with LOCK:
         STATE["files"], STATE["prompts"], STATE["images"], STATE["watch"] = files, prompts, images, watch
     # In this order: a file written after `after` was taken is not in it, so the page sees a difference and asks again;
-    # one written before it is found by `same`. The other way round, a file written between the two was never shown.
+    # one written before it is found by `same`. The other way round would miss a file written between the two.
     after = _fingerprint(root, ignore, watch)
     same = _fingerprint(root, ignore, was) == before  # (with the old attachment list: a new attachment is no change)
     same = same and all(_now(q) == st for q, st in _SEEN.items() if q not in was)      # but one that changed since it was read is
@@ -1181,20 +1317,25 @@ def _scan(root, ignore):
     pv = _ver() if VER["on"] else None
     if pv:
         try:
+            damaged = []
+            pv.versions(root, damaged)
+            if damaged:
+                tell("Saved versions that can't be read", ", ".join(damaged) + ". They are missing from Version history.")
             versions = pv.listing(root, VERSION_FILES)
             run = VER["id"] or os.environ.get("PIXELHUB_FALLBACK", "")
             for v in versions:                       # the code this window runs, which an edit on disk does not change
                 v["running"] = v["id"] == run
         except Exception:
-            log(root, "versions not listed\n" + traceback.format_exc())
+            failed("versions not listed")
     beta = bk = None
-    pv = _ver()
-    if pv and hasattr(pv, "beta_info"):
-        try:
-            beta = pv.beta_info(root, BETA)
-            bk = None if BETA else pv.backups(root)
-        except Exception:
-            log(root, "beta or backups not listed\n" + traceback.format_exc())
+    try:
+        beta = _ver().beta_info(root, BETA)
+    except Exception:
+        failed("the beta build can't be read")
+    try:
+        bk = None if BETA else _ver().backups(root)
+    except Exception:
+        failed("backups not listed")
     chars = []                                       # the launcher's order first, then whoever else turns up
     for c in [n for n, _ in CHARACTERS] + ([CHARACTER] if CHARACTER else []):
         if c not in chars:
@@ -1207,8 +1348,16 @@ def _scan(root, ignore):
             "broken": BROKEN[:20], "nbroken": len(BROKEN), "unread": UNREAD[:20]}
     try:
         out["more"] = _more().state(root, out, files, sys.modules[__name__])
+    except _more().Busy as e:
+        busy(e)
     except Exception:
-        log(root, "notes and marks not read\n" + traceback.format_exc())
+        failed("notes and marks not read")
+    if LOST:
+        tell("Folders that can't be read", ", ".join(sorted(LOST)))
+    if LEFT:
+        tell("Files that can't be read", ", ".join(LEFT[:10]) + (f" and {len(LEFT) - 10} more" if len(LEFT) > 10 else "") + ". They are left out. Press Refresh to read them again.")
+    if BADPIC:
+        tell("Pictures of requests that can't be read", ", ".join(BADPIC[:10]) + (f" and {len(BADPIC) - 10} more" if len(BADPIC) > 10 else ""))
     return out
 
 
@@ -1272,7 +1421,8 @@ def _clipboard(*items):
 def copy_text(text):
     try:
         _clipboard((13, text.encode("utf-16-le", "surrogatepass") + b"\0\0"))               # CF_UNICODETEXT
-    except Exception:
+    except OSError as e:
+        fault(f"clipboard: the direct way failed, PowerShell takes it: {e!r}")
         _powershell(PS_TEXT, text)
 
 
@@ -1303,7 +1453,8 @@ def copy_files(paths):
     names = "".join(str(p) + "\0" for p in paths) + "\0"
     try:
         _clipboard((15, struct.pack("<IiiII", 20, 0, 0, 0, 1) + names.encode("utf-16-le")))  # CF_HDROP, a DROPFILES
-    except Exception:
+    except OSError as e:
+        fault(f"clipboard: the direct way failed, PowerShell takes it: {e!r}")
         _powershell(PS_FILES, "\n".join(str(p) for p in paths))
 
 
@@ -1322,8 +1473,8 @@ def _powershell(script, payload):
     finally:
         try:
             os.unlink(tmp)
-        except OSError:
-            pass
+        except OSError as e:
+            fault(f"{tmp} could not be removed: {e!r}")
 
 
 # ---------------------------------------------------------------- page (Overarch's look and motion)
@@ -1592,7 +1743,15 @@ html[data-beta] :is(#wtitle,.brand)>span::after{content:"Beta";margin-left:8px;p
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /*__MORE_CSS__*/
 </style></head><body>
-<script>window.__errs=[];addEventListener('error',e=>{__errs.push(String(e.message||e))});addEventListener('unhandledrejection',e=>{__errs.push(String(e.reason&&e.reason.message||e.reason))});
+<script>window.__errs=[];
+/* what goes wrong in the page is written into .pixelhub/app.log, each thing once */
+const oaNoted=new Set();
+function oaNote(what,e){const t=what+': '+(e&&e.name?e.name+': '+e.message:String(e))+(e&&e.stack?' | '+e.stack.split('\n').slice(1,4).join(' ').replace(/https?:\/\/[^\/]+/g,''):'');console.error(t);
+ if(oaNoted.has(t)||oaNoted.size>=60)return;oaNoted.add(t);
+ fetch('/api/note',{method:'POST',headers:{'X-Hub':'1','Content-Type':'application/json'},body:JSON.stringify({text:t.slice(0,1500)})}).catch(x=>console.error(x))}
+/* a video that is paused or taken away while it starts ends its play() with an AbortError */
+function oaPlay(v){v.play().catch(e=>{if(e.name!=='AbortError')oaNote('video '+v.currentSrc.replace(/^.*\/f\//,''),e)})}
+addEventListener('error',e=>{const m=String(e.message||e);__errs.push(m);oaNote('page error',e.error||m)});addEventListener('unhandledrejection',e=>{const m=String(e.reason&&e.reason.message||e.reason);__errs.push(m);oaNote('page error',e.reason)});
 if(window.pywebview||/[?&]chrome=1/.test(location.search))document.body.classList.add('chrome')</script>
 <div class="chromebar" id="chromebar">
  <div class="tbar" id="tbar"><button id="wfull" class="iconbtn fsbtn" title="Full screen (F11)" aria-label="Full screen" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="ex" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/><path class="co" d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m8 0v-3a2 2 0 0 1 2-2h3"/></svg></button><div class="lights">
@@ -1689,7 +1848,7 @@ const ICONS={play:["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458
 /* a button's icon as a node: before its text, if it has one */
 const icon=n=>{const t=document.createElement('template');t.innerHTML=ic(n);return t.content.firstChild};
 /* the page's own choices: in the app's window kept by the app (easelwin/kept.py, .pixelhub/page.json), in a browser by the browser */
-const store=window.EaselStore||{get:(k,d)=>{try{const v=localStorage.getItem('pah-'+k);return v==null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem('pah-'+k,v)}catch(e){}}};
+const store=window.EaselStore||{get:(k,d)=>{try{const v=localStorage.getItem('pah-'+k);return v==null?d:v}catch(e){oaNote('choices not read',e);return d}},set:(k,v)=>{try{localStorage.setItem('pah-'+k,v)}catch(e){oaNote('choices not kept',e)}}};
 /* Overarch's applySettings: theme and reduce motion as classes on <html> (the server sets them too, before the first paint) */
 function applySettings(st){if(!st)return;SET.theme=st.theme;SET.auto=!!st.auto_update;SET.note=!!st.change_notes;SET.reduce=!!st.reduce_motion;
  document.documentElement.classList.toggle('light',(ENV||st.theme)==='light');document.documentElement.classList.toggle('oa-reduced',SET.reduce);syncVideos()}
@@ -1768,7 +1927,7 @@ const ov=(a,b)=>Math.max(0,Math.min(a.left+a.width,b.left+b.width)-Math.max(a.le
 const grow=(r,d)=>({left:r.left-d,top:r.top-d,width:r.width+2*d,height:r.height+2*d});
 const sameR=(a,b)=>Math.abs(a.left-b.left)<.5&&Math.abs(a.top-b.top)<.5&&Math.abs(a.width-b.width)<.5&&Math.abs(a.height-b.height)<.5;
 let MO=null;
-function stopMorph(){const m=MO;if(!m)return;MO=null;clearTimeout(m.wd);m.clean.forEach(f=>{try{f()}catch(e){}});m.anims.forEach(a=>{try{a.cancel()}catch(e){}})}
+function stopMorph(){const m=MO;if(!m)return;MO=null;clearTimeout(m.wd);m.clean.forEach(f=>{try{f()}catch(e){oaNote('end of a morph',e)}});m.anims.forEach(a=>a.cancel())}
 /* where a card is drawn now: its shape while a change runs (a new change continues from there) */
 const drawn=el=>{const s=MO&&MO.shellOf.get(el);return R((s||el).getBoundingClientRect())};
 function pieces(){const S=$('#scroller').getBoundingClientRect(),out=[];
@@ -1959,7 +2118,7 @@ function foldDialog(wrap,panel,src){if(off())return;try{
  c.scrollTop=wrap.scrollTop;for(const[x,l,t]of st){x.scrollLeft=l;x.scrollTop=t}
  run(v,[{opacity:o},{opacity:0}],T.exit,'both');const last=[{opacity:1},{opacity:1,offset:.8},{opacity:0}];
  run(rim,[boxOf(P,small(P,r)),boxOf(F,small(F,r))],T.exit,'both');run(rim,last,T.exit,'both');run(p,last,T.exit,'both');
- goneAfter(host,run(p,[{clipPath:inset(P,G,small(P,r))},{clipPath:inset(F,G,small(F,r))}],T.exit,'both'))}catch(e){}}
+ goneAfter(host,run(p,[{clipPath:inset(P,G,small(P,r))},{clipPath:inset(F,G,small(F,r))}],T.exit,'both'))}catch(e){oaNote('closing of a window',e)}}
 /* dialogs, Keystone's modal(html,{title,wide,sticky}) and confirm(text,{ok,cancel,danger}): Escape, a click beside it and Close
    close them. Escape and the click ask first when something typed would be lost (quick: never ask) */
 const MODALS=[];
@@ -2031,7 +2190,7 @@ function sw(id,key,after){const b=$(id);const paint=()=>{b.classList.toggle('on'
  b.onclick=async()=>{b.disabled=true;const st=await saveSet({[SKEY[key]]:!SET[key]},key==='reduce');b.disabled=false;if(!st)return;paint();
   if(key==='reduce')toast(SET.reduce?'Less motion':'Full motion','','ok');if(after)after()}}
 sw('#sAuto','auto',()=>{if(SET.auto)triedSig=''});sw('#sNote','note');sw('#sMotion','reduce',()=>{if(SET.reduce)stopMorph()});
-/* settings kept in the window's profile before 2026-12-21 move to the server once */
+/* settings from the page's own storage move to the server once */
 if(BOOT&&!BOOT.stored){const old={};for(const[k,n]of Object.entries(SKEY)){const v=store.get(k,null);if(v==='1'||v==='0')old[n]=v==='1'}
  if(Object.keys(old).length)saveSet(old,true).then(()=>document.querySelectorAll('.gsw2').forEach(b=>b._paint&&b._paint()))}
 const thm=$('#sTheme');function paintTheme(glide){lens(thm,thm.querySelector(`[data-t="${SET.theme}"]`),glide);
@@ -2122,7 +2281,7 @@ function vidSrc(a){const v=a.video||{},w=v.webm&&document.documentElement.classL
 const PST=new Map(),PLAYERS=new Set();let RAF=0;
 const pst=id=>{let t=PST.get(id);if(!t)PST.set(id,t={sp:1,held:false,fr:0});return t};
 const IO=window.IntersectionObserver?new IntersectionObserver(es=>{for(const x of es){x.target.__vis=x.isIntersecting;applyVis(x.target)}},{rootMargin:'120px'}):null;
-function applyVis(e){if(e.tagName==='VIDEO'){const run=e.__vis!==false&&!e.dataset.held;if(run&&e.paused)e.play().catch(()=>{});else if(!run&&!e.paused)e.pause()}
+function applyVis(e){if(e.tagName==='VIDEO'){const run=e.__vis!==false&&!e.dataset.held;if(run&&e.paused)oaPlay(e);else if(!run&&!e.paused)e.pause()}
  else if(e.tagName==='IMG'&&e.__vis&&e.__want)e.__want();kick()}
 let NAP=0;
 const kick=()=>{if(NAP){clearTimeout(NAP);NAP=0}if(!RAF)RAF=requestAnimationFrame(tick)};
@@ -2132,17 +2291,15 @@ function lgOf(p){if(!p.lf)return p.fr;const f=p.fr,span=(f+1<p.lf.length?p.lf[f+
 function frameOf(p){if(p.kind==='video'){const d=p.el.duration;return d>0?Math.min(p.n-1,Math.floor(p.el.currentTime/d*p.n)):0}return lgOf(p)}
 function readout(p){if(p.rd){const s=p.n&&p.live?`${frameOf(p)+1} / ${p.n}`:'';if(p.rt!==s){p.rt=s;p.rd.textContent=s}}   /* asked every screen frame: written only when it changed */
  if(p.kind==='canvas')pst(p.id).fr=p.fr}
-/* the first and the last frame of a strip, cut out off the main thread (reading them from the <img> decoded the whole strip there, 60-150 ms a card
-   in which nothing moved) */
-async function endsOf(u,a,n){if(n<3)return null;try{const b=await(await fetch(u)).blob(),c=Math.min(n,8);return await Promise.all([0,n-1].map(f=>createImageBitmap(b,(f%c)*a.w,Math.floor(f/c)*a.h,a.w,a.h)))}catch(e){return null}}
+/* the first and the last frame of a strip, cut out off the main thread: reading them from the <img> decodes the whole strip on it, and nothing moves meanwhile */
+async function endsOf(u,a,n){if(n<3)return null;try{const b=await(await fetch(u)).blob(),c=Math.min(n,8);return await Promise.all([0,n-1].map(f=>createImageBitmap(b,(f%c)*a.w,Math.floor(f/c)*a.h,a.w,a.h)))}catch(e){oaNote('first and last frame of '+a.name,e);return null}}
 function sameEnds(ends,a){if(!ends)return false;try{const k=document.createElement('canvas');k.width=a.w;k.height=a.h;const x=k.getContext('2d',{willReadFrequently:true});
  const rd=b=>{x.clearRect(0,0,a.w,a.h);x.drawImage(b,0,0);b.close();return x.getImageData(0,0,a.w,a.h).data},[A,B]=ends.map(rd);
- for(let i=0;i<A.length;i++)if(A[i]!==B[i])return false;return true}catch(e){return false}}
-/* cards whose strip has come get their player one at a time, and none while shapes move: work in the middle of a morph held its shapes still, and
-   they then jumped to their end */
+ for(let i=0;i<A.length;i++)if(A[i]!==B[i])return false;return true}catch(e){oaNote('first and last frame of '+a.name,e);return false}}
+/* cards whose strip has come get their player one at a time, and none while shapes move: work in the middle of a morph holds its shapes still */
 const SWAPS=[];let SWT=0;
 function swapSoon(f){SWAPS.push(f);if(!SWT)SWT=setTimeout(swapNext,0)}
-function swapNext(){SWT=0;if(MO&&!HOLD){SWT=setTimeout(swapNext,40);return}const f=SWAPS.shift();if(f)try{f()}catch(e){console.error(e)}if(SWAPS.length)SWT=setTimeout(swapNext,20)}
+function swapNext(){SWT=0;if(MO&&!HOLD){SWT=setTimeout(swapNext,40);return}const f=SWAPS.shift();if(f)try{f()}catch(e){oaNote('a card\'s player',e)}if(SWAPS.length)SWT=setTimeout(swapNext,20)}
 const nextF=(p,f)=>{const n=(f+1)%p.ns;return p.skip&&n===p.ns-1?0:n}   /* a last frame equal to the first is not shown twice at the wrap */
 function draw(p,f){if(window.__dl)window.__dl.push([p.m.name,f]);p.fr=f;const c=p.cx,w=p.el.width,h=p.el.height,cols=Math.min(p.ns,8);c.drawImage(p.strip,(f%cols)*w,Math.floor(f/cols)*h,w,h,0,0,w,h);readout(p)}
 /* ms until a canvas player has something new to show (its next frame, or the next number of its readout) */
@@ -2156,7 +2313,7 @@ function tick(ts){RAF=0;let live=false,due=1e9;
  /* art at 12 fps needs no 60 looks a second: rest until shortly before the next frame is due (at most 150 ms: time over 250 ms is dropped above),
     then follow the screen's own frames again, so a frame changes on the same screen frame as before */
  if(live){if(due>50)NAP=setTimeout(()=>{NAP=0;kick()},Math.min(150,due-26));else RAF=requestAnimationFrame(tick)}}
-function hold(p,on){const e=p.el,t=pst(p.id);t.held=on;if(on){e.dataset.held='1';if(p.kind==='video')e.pause()}else{delete e.dataset.held;p.last=0;if(p.kind==='video'&&e.__vis!==false)e.play().catch(()=>{})}
+function hold(p,on){const e=p.el,t=pst(p.id);t.held=on;if(on){e.dataset.held='1';if(p.kind==='video')e.pause()}else{delete e.dataset.held;p.last=0;if(p.kind==='video'&&e.__vis!==false)oaPlay(e)}
  p.card.classList.toggle('held',on);syncCtl(p);kick()}
 function setSpeed(p,sp){if(p.kind==='canvas'&&p.last&&!p.el.dataset.held){const now=performance.now();p.acc+=Math.min(Math.max(0,now-p.last),250)*pst(p.id).sp;p.last=now}   /* the time until now ran at the old speed */
  pst(p.id).sp=sp;if(p.kind==='video')p.el.playbackRate=sp;syncCtl(p);kick()}
@@ -2194,14 +2351,14 @@ function animMedia(a,card){const sz=`width:calc(${a.w}px * var(--zp));height:cal
   if(d&&d.length>1&&window.Image){let go=false;e.__want=async()=>{if(go)return;go=true;const st=new Image(),
    fail=()=>{bare();if(t.held&&card._pl===p&&!p.live){t.held=false;delete e.dataset.held;card.classList.remove('held');syncCtl(p)}},bare=()=>{e.style.opacity='';const k=e.parentNode&&e.parentNode.querySelector('canvas.still');if(k)k.remove()};
    /* an old version's sheet counts every frame, its file keeps one for identical neighbours: the file's own delays are asked for when it is shown */
-   if(a.lazy){try{d=(await api('/durs/'+a.id)).durs}catch(x){d=[]}if(d.length<2){fail();return}if(a.frames&&a.ms&&d.length<a.frames)pu=a.ms/a.frames}
+   if(a.lazy){try{d=(await api('/durs/'+a.id)).durs}catch(x){oaNote('the times of '+a.name,x);d=[]}if(d.length<2){fail();return}if(a.frames&&a.ms&&d.length<a.frames)pu=a.ms/a.frames}
    const swap=ends=>{if(!e.isConnected||card._pl.m!==a)return;const c=Math.min(d.length,8);
     if(st.naturalWidth!==c*a.w||st.naturalHeight!==Math.ceil(d.length/8)*a.h){fail();return}bare();   /* a strip of another length: the plain image is right */
     const cv=h('canvas',{width:a.w,height:a.h,style:sz,'aria-label':a.name,'data-nw':a.w,'data-nh':a.h});Object.assign(p,{kind:'canvas',el:cv,cx:cv.getContext('2d'),strip:st,durs:d,ns:d.length,n:d.length,live:true,fr:Math.min(pst(id).fr||0,d.length-1),acc:0});
     if(pu){let c=0;p.unit=pu;p.lf=d.map(x=>{const r=Math.round(c/pu);c+=x;return r});p.n=Math.round(c/pu)}
     p.skip=d[d.length-1]<=1.5*(p.unit||Math.min(...d))&&sameEnds(ends,a);   /* decided once; a last frame held longer than one frame is a pause: it plays in full */
     p.cx.imageSmoothingEnabled=false;p.cx.globalCompositeOperation='copy';if(IO)IO.unobserve(e);e.replaceWith(cv);cv.__vis=e.__vis;if(IO)IO.observe(cv);if(pst(id).held)cv.dataset.held='1';draw(p,p.fr);syncCtl(p);kick()};
-    const u=`/strip/${a.id}?w=${a.w}&h=${a.h}&v=${a.v}`;st.onload=()=>Promise.all([endsOf(u,a,d.length),st.decode().catch(()=>{})]).then(([ends])=>swapSoon(()=>swap(ends)));st.onerror=fail;st.src=u};if(!IO)e.__want()}
+    const u=`/strip/${a.id}?w=${a.w}&h=${a.h}&v=${a.v}`;st.onload=()=>Promise.all([endsOf(u,a,d.length),st.decode().catch(e=>oaNote('the frames of '+a.name,e))]).then(([ends])=>swapSoon(()=>swap(ends)));st.onerror=fail;st.src=u};if(!IO)e.__want()}
   return e};
  if(useCanvas(a)||!src)return wire(img());
  const v=a.video||{},e=h('video',{loop:'',muted:'',playsinline:'',preload:'auto','data-vid':a.id,style:sz,'aria-label':a.name,src,'data-nw':a.w,'data-nh':a.h});
@@ -2209,21 +2366,21 @@ function animMedia(a,card){const sz=`width:calc(${a.w}px * var(--zp));height:cal
  /* a still of frame 0 under the video (same box, drawn once): a frame the decoder drops at the loop seek shows the pose, not the stage colour */
  e.addEventListener('loadeddata',()=>{if(!e.isConnected||!e.videoWidth||(v.webm&&e.getAttribute('src')===e.dataset.s2))return;let k=e.parentNode&&e.parentNode.querySelector('canvas.still');
   if(!k&&e.parentNode){k=h('canvas',{class:'still',width:e.videoWidth,height:e.videoHeight,style:sz,'data-nw':a.w,'data-nh':a.h,'aria-hidden':'true'});e.after(k)}
-  if(k)try{k.getContext('2d').drawImage(e,0,0)}catch(x){}},{once:true});
+  if(k)try{k.getContext('2d').drawImage(e,0,0)}catch(x){oaNote('the still of '+a.name,x)}},{once:true});
  if(v.mp4&&v.webm){e.dataset.s1=`/f/${v.mp4.id}?v=${v.mp4.v}`;e.dataset.s2=`/f/${v.webm.id}?v=${v.webm.v}`}
  e.addEventListener('error',()=>{if(e.isConnected){p.kind='img';p.live=false;const only=[v.mp4,v.webm].some(x=>x&&x.id===a.id);
   e.replaceWith(wire(only?h('div',{class:'mute',style:sz+';display:grid;place-items:center'},'not playable'):img()))}},{once:true});
  e.addEventListener('loadedmetadata',()=>{e.playbackRate=t.sp;if(t.fr&&e.duration)e.currentTime=Math.min(e.duration-.001,(t.fr+.5)/(p.n||1)*e.duration);readout(p)},{once:true});
- Object.assign(p,{kind:'video',live:true});if(!t.held){e.autoplay=true;e.play&&e.play().catch(()=>{})}return wire(e)}
+ Object.assign(p,{kind:'video',live:true});if(!t.held){e.autoplay=true;oaPlay(e)}return wire(e)}
 /* morph's copies of the old cards are stills: a cloned <video> would load its file again (a blank flash and a decoder each);
    it and a player <canvas> become a <canvas> of the frame the source shows now, at the same size */
 function stillify(src,c){const sv=[...src.querySelectorAll('video,canvas')],cv=[...c.querySelectorAll('video,canvas')];
- cv.forEach((x,i)=>{const o=sv[i];if(!o)return;if(x.tagName==='VIDEO'){x.removeAttribute('src');x.removeAttribute('autoplay');try{x.load()}catch(e){}}
+ cv.forEach((x,i)=>{const o=sv[i];if(!o)return;if(x.tagName==='VIDEO'){x.removeAttribute('src');x.removeAttribute('autoplay');x.load()}
   const k=document.createElement('canvas');k.width=+o.dataset.nw||o.width||1;k.height=+o.dataset.nh||o.height||1;k.className=o.className;k.style.cssText=o.style.cssText;
-  try{k.getContext('2d').drawImage(o,0,0,k.width,k.height)}catch(e){}x.replaceWith(k)})}
+  try{k.getContext('2d').drawImage(o,0,0,k.width,k.height)}catch(e){oaNote('the still of a closing card',e)}x.replaceWith(k)})}
 function syncVideos(){for(const e of document.querySelectorAll('video[data-vid]')){const s=e.dataset.s2;if(!s)continue;const want=document.documentElement.classList.contains('light')?e.dataset.s2:e.dataset.s1;
   if(!want||e.getAttribute('src')===want)continue;if(want===e.dataset.s2)e.parentNode.querySelectorAll('canvas.still').forEach(x=>x.remove());const t=e.currentTime,was=!e.paused&&!e.dataset.held,rate=e.playbackRate;e.setAttribute('src',want);
-  e.addEventListener('loadedmetadata',()=>{try{e.currentTime=t}catch(x){}e.playbackRate=rate;if(was&&e.__vis!==false)e.play().catch(()=>{})},{once:true})}}
+  e.addEventListener('loadedmetadata',()=>{e.currentTime=t;e.playbackRate=rate;if(was&&e.__vis!==false)oaPlay(e)},{once:true})}}
 document.addEventListener('visibilitychange',()=>{for(const p of PLAYERS)p.last=0;kick()});
 /* A card's Version menu (Current, then each export of the same name in a prev folder of its own, newest first) and Part menu
    (Whole, each solo part of the version shown, then the tests a PART_OF file attaches). Choices are per card and per
@@ -2426,8 +2583,8 @@ refresh(true);
 /* the heartbeat also carries the folders' fingerprint: when it differs from the state on screen and has stayed the same
    for two pings (so nothing is still being written), the page re-scans by itself. One try per fingerprint, up to five
    more when the scan failed or a file changed under it. */
-let said=false,failSig='',fails=0,pinging=false,lost=0,retryAt=Date.now()+5000;
-async function ping(){if(pinging)return;pinging=true;try{const r=await fetch('/api/ping'+(drew?'?ok=1':said?'?said=1':''),{method:'POST'}),j=await r.json();const sig=j.sig||'';if(lost>2){toast('Connected again','','ok');triedSig='';if(last)$('#upd').textContent='Updated '+ampm(last.time)}lost=0;if(!last&&!busy&&Date.now()>retryAt){retryAt=Date.now()+5000;refresh(true,true)}
+let said=false,failSig='',fails=0,pinging=false,lost=0,retryAt=Date.now()+5000;const told=new Set();   /* told: what the server had to say (SAY); each scan says again what still holds, and this page shows it once */
+async function ping(){if(pinging)return;pinging=true;try{const r=await fetch('/api/ping'+(drew?'?ok=1':said?'?said=1':''),{method:'POST'}),j=await r.json();const sig=j.sig||'';for(const[t,x]of j.say||[])if(!told.has(t+x)){told.add(t+x);toast(t,[x],'error')}if(lost>2){toast('Connected again','','ok');triedSig='';if(last)$('#upd').textContent='Updated '+ampm(last.time)}lost=0;if(!last&&!busy&&Date.now()>retryAt){retryAt=Date.now()+5000;refresh(true,true)}
   if(SET.auto&&sig&&last&&sig!==last.sig&&sig===seenSig&&sig!==triedSig&&!busy){triedSig=sig;if(sig!==failSig){failSig=sig;fails=0}refresh(false,true).then(ok=>{if((ok===false||ok&&!last.sig)&&++fails<=5)setTimeout(()=>{triedSig=''},5000)})}seenSig=sig}
  catch(e){if(++lost===3){$('#upd').textContent='Not connected';toast('Easel has stopped',['The page shows its last state. Open Easel again.'],'error')}}finally{pinging=false}}
 let pingAt=0,unseenEvery=5;setInterval(()=>{const now=Date.now();if(!document.hidden||now-pingAt>=unseenEvery*1000-500){pingAt=now;ping()}},1000);ping();document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping()});   /* unseen: every 5 s by the clock (a browser slows the timer of a hidden tab to once a minute, and the hub stops after 90 s) */
@@ -2436,9 +2593,9 @@ addEventListener('pagehide',()=>navigator.sendBeacon('/api/bye'));
 /* full screen (F11, the button at the right of the title bar, Alt and the green light; Escape leaves it), as Keystone's */
 let fsWant=null,fsT=0;
 function fsPaint(on){document.body.classList.toggle('fs',on);const b=$('#wfull');b.title=on?'Exit full screen (F11)':'Full screen (F11)';b.setAttribute('aria-pressed',on)}
-async function refreshFs(){try{const s=await pywebview.api.win_state();$('#wfull').style.display=s.canFull?'':'none';fsPaint(!!s.fullscreen)}catch(e){}}
+async function refreshFs(){try{const s=await pywebview.api.win_state();$('#wfull').style.display=s.canFull?'':'none';fsPaint(!!s.fullscreen)}catch(e){oaNote('full screen state',e)}}
 async function toggleFs(){if(fsWant!=null||!document.body.classList.contains('chrome'))return;fsWant=!document.body.classList.contains('fs');
- try{const r=await pywebview.api.win_fullscreen();window.easelFrame&&easelFrame();if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){}
+ try{const r=await pywebview.api.win_fullscreen();window.easelFrame&&easelFrame();if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){toast('Full screen did not work',e.message,'error')}
  fsWant=null;refreshFs()}
 function fsKeys(){addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefault();if(!e.repeat)toggleFs();return}
   if(e.key!=='Escape'||e.repeat||e.defaultPrevented||!document.body.classList.contains('fs')||MODALS.length||$('#pickmenu,#charmenu,#rvpick,#rv:not([hidden]),#st:not([hidden])'))return;
@@ -2447,7 +2604,7 @@ function fsKeys(){addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefa
  /* the bar changes its look in the first frame at the new size, so the picture of the morph already has it */
  addEventListener('resize',()=>{if(fsWant!=null)fsPaint(fsWant);clearTimeout(fsT);fsT=setTimeout(()=>{if(fsWant==null)refreshFs()},250)},true);refreshFs()}
 /* the page-drawn title bar (only when the app replaced the native caption: win_state().chrome) */
-async function initChrome(){let s=null;try{s=await pywebview.api.win_state()}catch(e){}
+async function initChrome(){let s=null;try{s=await pywebview.api.win_state()}catch(e){toast('The window did not answer',e.message,'error')}
  if(!s||!s.chrome){document.body.classList.remove('chrome');hdr();return}
  document.body.classList.add('chrome');hdr();let down=null;const bar=$('#chromebar'),free=t=>!t.closest('button,select,input,a,label,.tabs');
  bar.addEventListener('mousedown',e=>{if(e.button===0&&free(e.target))down=[e.screenX,e.screenY]});
@@ -2466,17 +2623,10 @@ def page():
     import base64
     svg = icon_svg()
     fav = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
-    try:                                             # the features of 2026-12-22; without them the page works as before
-        css, js = _more().page_parts()
-    except Exception:
-        css, js = "", "const MORE=null;"
+    from easelwin.window import FRAME_JS
+    css, js = _more().page_parts()
     out = PAGE.replace("__TITLE__", TITLE_SVG).replace("__FAVICON__", fav).replace("/*__MORE_CSS__*/", css).replace("/*__MORE_JS__*/", js)
-    try:                                             # the window morph's page side: it reports each drawn size
-        from easelwin.window import FRAME_JS
-        out = out.replace("</body>", "<script>" + FRAME_JS + "</script></body>", 1)
-    except Exception:
-        pass
-    return out
+    return out.replace("</body>", "<script>" + FRAME_JS + "</script></body>", 1)      # the window morph's page side: it reports each drawn size
 
 
 # ---------------------------------------------------------------- the pass
@@ -2493,15 +2643,18 @@ def pass_new(port):
     try:
         pass_file(port).parent.mkdir(exist_ok=True)
         pass_file(port).write_text(PASS["now"], encoding="ascii")
-    except OSError:                                  # then a second start opens its own window
-        pass
+    except OSError as e:
+        fault(f"the pass can't be kept, so a second start opens its own window: {e!r}")
     return PASS["now"]
 
 
 def pass_read(port):
     try:
         return pass_file(port).read_text(encoding="ascii").strip()
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        fault(f"the pass of the open window can't be read, so this start opens its own: {e!r}")
         return ""
 
 
@@ -2510,8 +2663,8 @@ def pass_gone(port):
     if PASS["now"] and same(pass_read(port), PASS["now"]):
         try:
             pass_file(port).unlink()
-        except OSError:
-            pass
+        except OSError as e:
+            fault(f"the pass file could not be removed: {e!r}")
 
 
 def same(a, b):
@@ -2548,6 +2701,13 @@ class Server(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):       # the page went away
+            log(self.ctx["root"], "an answer failed\n" + traceback.format_exc())
+
+
+NOTE_MAX = 16384                                     # bytes of a note of the page: 1500 characters, each at most 6 bytes in JSON
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "pixelhub"
@@ -2557,6 +2717,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, code, body, ctype="application/json", extra=None):
+        """Send one answer. False: the page went away before it was out."""
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode("utf-8")
         elif isinstance(body, str):
@@ -2564,7 +2725,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._answer(code, body, ctype, extra)
         except ConnectionError:                      # the page went away mid-answer (its goodbye beacon on close)
-            pass
+            return False
+        return True
 
     def _answer(self, code, body, ctype, extra):
         self.send_response(code)
@@ -2582,7 +2744,7 @@ class Handler(BaseHTTPRequestHandler):
         """A video file, with HTTP Range (206, Content-Range, Accept-Ranges): without it a <video> cannot seek or loop."""
         try:
             size = p.stat().st_size
-        except OSError:
+        except FileNotFoundError:
             return self._send(404, {"error": "not found"})
         a, b, code = 0, size - 1, 200
         rng = self.headers.get("Range")
@@ -2602,7 +2764,9 @@ class Handler(BaseHTTPRequestHandler):
             with open(p, "rb") as fh:
                 fh.seek(a)
                 body = fh.read(b - a + 1)
-        except OSError:
+        except OSError as e:
+            if not isinstance(e, FileNotFoundError):
+                fault(f"file not shown: {e!r}")
             return self._send(404, {"error": "not found"})
         extra = {"Cache-Control": "max-age=3600", "Accept-Ranges": "bytes"}
         if code == 206:
@@ -2613,7 +2777,7 @@ class Handler(BaseHTTPRequestHandler):
         ctx = self.server.ctx
         try:
             return self._send(200, scan(ctx["root"], ctx["ignore"], join))
-        except Exception as e:                       # say it: without an answer the page only knew "Failed to fetch"
+        except Exception as e:                       # say it: without an answer the page only knows "Failed to fetch"
             log(ctx["root"], "scan failed\n" + traceback.format_exc())
             # folder: the disk refused, this code is fine. Any other error is the code's, and must_draw may go back a version
             return self._send(500, {"error": "The folders could not be read. Details are in .pixelhub/app.log.",
@@ -2670,7 +2834,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             if ctx.get("in"):
                 ctx["in"].set()
-            return self._send(200, dress(page(), ctx["root"]), "text/html; charset=utf-8")
+            try:
+                return self._send(200, dress(page(), ctx["root"]), "text/html; charset=utf-8")
+            except Exception:                        # the window closes after DRAW_WAIT, and the launcher starts an earlier version
+                log(ctx["root"], "the page could not be made\n" + traceback.format_exc())
+                return self._send(500, "Easel could not make its page. Details are in .pixelhub/app.log.", "text/plain; charset=utf-8")
         if path == "/api/hello":
             return self._send(200, {"hub": "pixelhub", "root": str(ctx["root"]), "window": bool(ctx.get("focus") or ctx.get("app")),
                                     "beta": bool(BETA)})
@@ -2685,11 +2853,16 @@ class Handler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(self.path.partition("?")[2])
             try:
                 w, h = int(q["w"][0]), int(q["h"][0])
-                if not p or not p.is_file() or p.suffix.lower() not in ANIM_EXT or not (0 < w <= 4096 and 0 < h <= 4096):
-                    raise ValueError
-                return self._send(200, strip_png(p, w, h, store=data_dir(ctx["root"]) / "strips"), "image/png", {"Cache-Control": "max-age=3600"})
-            except Exception:
+            except (KeyError, ValueError):
                 return self._send(404, {"error": "no strip"})
+            if not p or not p.is_file() or p.suffix.lower() not in ANIM_EXT or not (0 < w <= 4096 and 0 < h <= 4096):
+                return self._send(404, {"error": "no strip"})
+            try:
+                strip = strip_png(p, w, h, store=data_dir(ctx["root"]) / "strips")
+            except Exception as e:                   # Pillow raises many kinds for a broken file; the page shows the file itself
+                fault(f"the frames of {p} can't be read: {e!r}")
+                return self._send(404, {"error": "no strip"})
+            return self._send(200, strip, "image/png", {"Cache-Control": "max-age=3600"})
         m = re.fullmatch(r"/durs/([0-9a-f]{12})", path)
         if m:                                        # an old version's own frame delays, read when it is first shown
             with LOCK:
@@ -2700,7 +2873,7 @@ class Handler(BaseHTTPRequestHandler):
                 st = p.stat()
                 with _INFO_LOCK:
                     _ST[str(p)] = st
-            except OSError:
+            except FileNotFoundError:
                 return self._send(404, {"error": "not found"})
             return self._send(200, {"durs": [int(x) for x in _media_info(p, True).get("durs") or []]})
         m = re.fullmatch(r"/f/([0-9a-f]{12})", path)
@@ -2714,7 +2887,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_range(p, ctype)
             try:
                 body = p.read_bytes()
-            except OSError:                          # a build is replacing it right now
+            except OSError as e:
+                if not isinstance(e, FileNotFoundError):
+                    fault(f"file not shown: {e!r}")
                 return self._send(404, {"error": "not found"})
             return self._send(200, body, ctype, {"Cache-Control": "max-age=3600"})
         return self._send(404, {"error": "not found"})
@@ -2732,10 +2907,11 @@ class Handler(BaseHTTPRequestHandler):
             if 0 < n <= 4096:
                 self.rfile.read(n)
             return self._send(403, {"error": "no pass"})
+        more = path.startswith("/api/more/")         # notes, and pictures the page made (one frame, a contact sheet)
+        most = 48 << 20 if more and self.headers.get("X-Hub") == "1" else NOTE_MAX if path == "/api/note" else 4096
+        raw = self.rfile.read(min(n, most)) if n else b""
         if path == "/api/enter":                     # the window's page has shown the pass: from here on its cookie does
             return self._send(200, {"ok": True}, extra={"Set-Cookie": f"easel={ctx.get('pass') or ''}; Path=/; HttpOnly; SameSite=Strict"})
-        more = path.startswith("/api/more/")         # notes, and pictures the page made (one frame, a contact sheet)
-        raw = self.rfile.read(min(n, 48 << 20 if more and self.headers.get("X-Hub") == "1" else 4096)) if n else b""
         if path == "/api/ping":
             PING["last"] = time.time()
             if "said=1" in self.path:                # the disk refused a folder: not a broken version, not a good one either
@@ -2749,9 +2925,20 @@ class Handler(BaseHTTPRequestHandler):
                         log(ctx["root"], "version not marked good\n" + traceback.format_exc())
             try:
                 sig = fingerprint(ctx["root"], ctx["ignore"])
-            except Exception:
+                PING["sigbad"] = 0
+            except Exception as e:
                 sig = ""
-            return self._send(200, {"ok": True, "sig": sig})
+                fault(f"changes can't be seen: {e!r}\n" + traceback.format_exc(), ctx["root"])
+                PING["sigbad"] += 1
+                if PING["sigbad"] >= 3:              # three in a row: not a file that was just being written
+                    tell("Easel does not see changes any more", "Press Refresh to look again. Details are in .pixelhub/app.log.")
+            with _SAYLOCK:
+                say = SAY[:]
+                SAY.clear()
+            if not self._send(200, {"ok": True, "sig": sig, "say": say}):
+                with _SAYLOCK:                       # for the next ping
+                    SAY[:0] = say
+            return
         if path == "/api/bye":
             PING["bye"] = time.time()
             return self._send(200, {"ok": True})
@@ -2764,6 +2951,12 @@ class Handler(BaseHTTPRequestHandler):
         PING["last"] = time.time()
         if path == "/api/scan":
             return self._scan(False)
+        if path == "/api/note":                      # what went wrong in the page
+            t = body.get("text") if isinstance(body, dict) else None
+            if not isinstance(t, str) or not t.strip():
+                return self._send(400, {"error": "nothing to note"})
+            log(ctx["root"], "page: " + " ".join(t.split())[:1500])
+            return self._send(200, {"ok": True})
         if path == "/api/focus":
             f = ctx.get("focus")
             if f:
@@ -2795,8 +2988,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "settings": st})
         if path in ("/api/beta.info", "/api/beta.open", "/api/backup.list", "/api/backup.now", "/api/history.diff"):
             pv = _ver()
-            if not pv:
-                return self._send(404, {"error": "pixelver.py is missing"})
             try:
                 if path == "/api/beta.info":
                     return self._send(200, pv.beta_info(ctx["root"], BETA))
@@ -2863,13 +3054,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def _get(port, path, post=False):
+    import http.client
     import urllib.request
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=b"{}" if post else None,
                                  headers={"X-Hub": "1", "Content-Type": "application/json", "X-Hub-Pass": pass_read(port)})
     try:
         with urllib.request.urlopen(req, timeout=3) as r:
             return json.loads(r.read().decode("utf-8"))
-    except Exception:
+    except (OSError, ValueError, http.client.HTTPException):       # nobody there, or somebody else
         return None
 
 
@@ -2997,10 +3189,40 @@ def _selftest_controls(win):
     return res
 
 
+def _until(f, t=12.0):
+    """True once f() is true. What f raises on the way (the page is just being drawn anew) is printed if it never gets there."""
+    end, err = time.time() + t, ""
+    while time.time() < end:
+        try:
+            if f():
+                return True
+            err = ""
+        except Exception:
+            err = traceback.format_exc()
+        time.sleep(0.2)
+    if err:
+        print(err, file=sys.stderr, flush=True)
+    return False
+
+
+def _gone(*paths):
+    """Delete a self-test's own files and folders; what stays is printed."""
+    import shutil
+    for p in map(Path, paths):
+        try:
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+
+
 def _selftest_store():
     """pixelver's Overarch parts on a temp folder: Show changes, the beta build (make, lock, promote) and backups
     (a zip of the chosen items, pruned to 14 days + 5 made by hand, other zips kept, once a day)."""
-    import shutil
     import zipfile
     pv, out = _ver(), {}
     tmp = Path(tempfile.mkdtemp(prefix="arthub-store-"))
@@ -3092,7 +3314,7 @@ def _selftest_store():
     except Exception as e:
         out["error"] = repr(e)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        _gone(tmp)
     out["ok"] = bool(out.get("diff") == [2, 1] and out.get("beta") and out.get("held") and out.get("released")
                      and out.get("promoted") and out.get("atomic") and out.get("restored")
                      and out.get("before13") == [True, True, True, 4] and out.get("backup") == [1, 20, True, False, False, True]
@@ -3107,18 +3329,9 @@ def _selftest_auto(win, root):
     once; Show changes opens a dialog that Escape closes; Restore asks first (Cancel restores nothing); Back up now
     makes a zip that the list shows; a tab leads back. Plus pixelver's parts on a temp folder (_selftest_store)."""
     def num(i):
-        try:
-            return int(win.evaluate_js("document.getElementById('%s').textContent" % i) or 0)
-        except Exception:
-            return -1
+        return int(win.evaluate_js("document.getElementById('%s').textContent" % i) or 0)
 
-    def until(f, t=10.0):
-        end = time.time() + t
-        while time.time() < end:
-            if f():
-                return True
-            time.sleep(0.2)
-        return False
+    until = _until
 
     def js(code):
         return win.evaluate_js(code)
@@ -3134,23 +3347,24 @@ def _selftest_auto(win, root):
     # The requests' animation tabs and the character menu: a request file of another character's animation brings a
     # tab in the row under the header and the menu left of the tabs; the menu shows that character alone and all
     # again; the tab goes when the request's result is saved (To do is picked), the menu when the file goes.
-    others = n0 > 0 or num("na") > 0
+    if not (n0 > 0 or num("na") > 0):
+        md.unlink(missing_ok=True)
+        res["error"] = "this project shows nothing, so the character menu can't be checked"
+        return res
+    js("""document.querySelector('#tabs button[data-v="reqs"]').click()""")
     has = "[...document.querySelectorAll('#subtabs button')].some(b=>b.dataset.a==='a:Zz wave')"
     md.write_text("# Self-test\n\n**Animation:** Zz wave\n**Character:** Zz tester\n\n## 1. Self-test request\n\n"
                   "**Attach:** none\n\n```\nself-test\n```\n\n**Save as:** `zz-selftest.png`\n", encoding="utf-8")
     t = {"tab": until(lambda: js(has))}
-    t["row"] = bool(js("(document.querySelector('.view.on')||{}).id!=='v-reqs'||!document.getElementById('subtabs').hidden"))
-    t["menuShown"] = bool(js("!document.getElementById('charbtn').hidden")) == others
-    if others:
-        # opened, read and picked in one call: the menu closes when the window loses the focus, which may come in between
-        t["items"] = js("""(()=>{document.getElementById('charbtn').click();const b=[...document.querySelectorAll('#charmenu button')],
+    t["row"] = bool(js("(document.querySelector('.view.on')||{}).id==='v-reqs'&&!document.getElementById('subtabs').hidden"))
+    t["menuShown"] = bool(js("!document.getElementById('charbtn').hidden"))
+    # opened, read and picked in one call: the menu closes when the window loses the focus, which may come in between
+    t["items"] = js("""(()=>{document.getElementById('charbtn').click();const b=[...document.querySelectorAll('#charmenu button')],
           r=b.map(x=>x.dataset.c),z=b.find(x=>x.dataset.c==='Zz tester');if(z)z.click();return r})()""") or []
-        t["one"] = until(lambda: num("nr") == 1 and num("na") == 0
-                         and js("document.getElementById('charlab').textContent") == "Zz tester", 5)
-        js("""document.getElementById('charbtn').click();document.querySelector('#charmenu button[data-c=""]').click()""")
-        t["all"] = until(lambda: num("nr") == n0 + 1 and not js("!!document.getElementById('charmenu')"), 5)
-    else:
-        t["items"], t["one"], t["all"] = ["", "Zz tester"], True, True
+    t["one"] = until(lambda: num("nr") == 1 and num("na") == 0
+                     and js("document.getElementById('charlab').textContent") == "Zz tester", 5)
+    js("""document.getElementById('charbtn').click();document.querySelector('#charmenu button[data-c=""]').click()""")
+    t["all"] = until(lambda: num("nr") == n0 + 1 and not js("!!document.getElementById('charmenu')"), 5)
     (root / "source").mkdir(exist_ok=True)
     done = root / "source" / "zz-selftest.png"
     done.touch()
@@ -3209,9 +3423,7 @@ def _selftest_auto(win, root):
     until(lambda: js("window.__old"), 5)
     v["tooOldAnswer"] = js("window.__old")
     v["tooOldStays"] = (pv.vdir(root) / gone["id"]).is_dir() and not tmpf.exists()
-    import shutil
-    for x in (old, gone):
-        shutil.rmtree(pv.vdir(root) / x["id"], ignore_errors=True)
+    _gone(*(pv.vdir(root) / x["id"] for x in (old, gone)))
     js("document.getElementById('sBackup').click()")
     v["backup"] = until(lambda: (js("document.querySelectorAll('#krows .oasbk').length") or 0) >= 1, 15)
     v["zip"] = len(list(pv.bdir(root).glob("project-*.zip")))
@@ -3242,23 +3454,13 @@ def _selftest_cards(win, root):
     (and Current puts it back), also through a re-scan of another card; parts/head.webp gives the Part button, which
     swaps the src too, and lists the PART_OF test; every card has frames, fps and seconds pills, 12 fps for an 80-80-90
     sheet, 25 fps for a GIF with 40 ms delays and no sheet, 12-25 fps for a mixed GIF."""
-    import shutil
     from PIL import Image
     js = win.evaluate_js
     o = root / "output"
     made = [o / n for n in ("zz-anim", "zz-gif", "zz-mixed", "zz-small", "lab-zz")]
     res = {"ok": False}
 
-    def until(f, t=10.0):
-        end = time.time() + t
-        while time.time() < end:
-            try:
-                if f():
-                    return True
-            except Exception:
-                pass
-            time.sleep(0.2)
-        return False
+    until = _until
 
     def anim(p, size, durs, base=0):
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -3359,8 +3561,7 @@ def _selftest_cards(win, root):
     except Exception:
         res["error"] = traceback.format_exc()
     finally:
-        for d in made:
-            shutil.rmtree(d, ignore_errors=True)
+        _gone(*made)
         until(lambda: not js("[...document.querySelectorAll('.card.anim h3')].some(h=>h.textContent.startsWith('zz-'))"), 8)
     return res
 
@@ -3377,16 +3578,7 @@ def _selftest_video(win, root):
     md, ref = root / "prompts" / "zz-vidreq.md", root / "source" / "zz-ref.mp4"
     js = win.evaluate_js
 
-    def until(f, t=12.0):
-        end = time.time() + t
-        while time.time() < end:
-            try:
-                if f():
-                    return True
-            except Exception:
-                pass
-            time.sleep(0.25)
-        return False
+    until = _until
 
     def get(port, path, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
@@ -3403,7 +3595,7 @@ def _selftest_video(win, root):
     try:
         from PIL import Image
         port = js("location.port")
-        js("unseenEvery=1;SET.auto=false;0")         # no re-scan of the half-made folders: ffmpeg takes seconds on a busy PC
+        js("unseenEvery=1;SET.auto=false;0")         # no re-scan of the half-made folders
         d.mkdir(parents=True, exist_ok=True)
         fr = [Image.new("RGB", (8, 8), (70 * i, 20, 90)) for i in range(3)]       # frames that differ: identical neighbours would be merged
         fr[0].save(d / "zz-video.gif", save_all=True, append_images=fr[1:], duration=[80, 80, 90], loop=0)
@@ -3444,7 +3636,7 @@ def _selftest_video(win, root):
         until(lambda: (js(cw("zz-plain")) or [0])[0] > 0 and (js(cw("zz-video")) or [0, 0, 0, 0, 0])[4] >= 6 and js(cw("zz-video"))[0] > 0, 8)
         res["wide"] = [js(cw("zz-video")), js(cw("zz-plain"))]
         w6, wp = res["wide"]
-        res["widthOk"] = bool(js("document.hidden") or w6 and wp and abs(w6[0] - wp[0]) <= 40 and w6[0] <= 260 and w6[4] >= 6 and w6[2] <= w6[3] and wp[2] <= wp[3])   # an 8 px clip: both cards are only as wide as their longest chip
+        res["widthOk"] = bool(w6 and wp and abs(w6[0] - wp[0]) <= 40 and w6[0] <= 260 and w6[4] >= 6 and w6[2] <= w6[3] and wp[2] <= wp[3])   # an 8 px clip: both cards are only as wide as their longest chip
         js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was_view)
         # the part menu: head = mp4 only, the one card that plays on a <video>
         res["partMenu"] = until(lambda: js("!!(" + whole + ").querySelector('.vbtn[data-k=part]')"), 8)
@@ -3455,36 +3647,33 @@ def _selftest_video(win, root):
         if not res["card"]:
             return res
         js(sel + ".__keep=1")
-        # the playback row of a video card: the speed buttons set playbackRate, the toggle pauses and plays (a shown page only)
-        res["vctl"] = True
-        if not js("document.hidden"):
-            cq = "([...document.querySelectorAll('.card.anim:not(.oa-old)')].find(c=>c.querySelector('h3').textContent==='zz-video'))"
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % want_view)
-            js(cq + ".scrollIntoView({block:'center'})")
-            time.sleep(1.0)
-            vid = cq + ".querySelector('video')"
-            c1 = lambda q: js(cq + ".querySelector(%s).click()" % json.dumps(q))
-            c1("[data-sp='0.5']")
-            v1 = js(vid + ".playbackRate")
-            c1("[data-act=play]")
-            time.sleep(0.3)
-            v2 = js(vid + ".paused")
-            c1("[data-act=play]")
-            until(lambda: not js(vid + ".paused"), 4)
-            v3 = js(vid + ".paused")
-            c1("[data-sp='2']")
-            v4 = js(vid + ".playbackRate")
-            c1("[data-sp='1']")
-            res["vctl"] = bool(v1 == 0.5 and v2 is True and v3 is False and v4 == 2)
+        # the playback row of a video card: the speed buttons set playbackRate, the toggle pauses and plays
+        cq = "([...document.querySelectorAll('.card.anim:not(.oa-old)')].find(c=>c.querySelector('h3').textContent==='zz-video'))"
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % want_view)
+        js(cq + ".scrollIntoView({block:'center'})")
+        time.sleep(1.0)
+        vid = cq + ".querySelector('video')"
+        c1 = lambda q: js(cq + ".querySelector(%s).click()" % json.dumps(q))
+        c1("[data-sp='0.5']")
+        v1 = js(vid + ".playbackRate")
+        c1("[data-act=play]")
+        time.sleep(0.3)
+        v2 = js(vid + ".paused")
+        c1("[data-act=play]")
+        until(lambda: not js(vid + ".paused"), 4)
+        v3 = js(vid + ".paused")
+        c1("[data-sp='2']")
+        v4 = js(vid + ".playbackRate")
+        c1("[data-sp='1']")
+        res["vctl"] = bool(v1 == 0.5 and v2 is True and v3 is False and v4 == 2)
         t0 = js("(%s).currentTime" % sel) or 0
-        # A hidden page loads no media (the plain --selftest window is hidden): playing is then checked in --selftest motion.
         res["hidden"] = bool(js("document.hidden"))
-        res["plays"] = True if res["hidden"] else until(lambda: (js("(%s).currentTime" % sel) or 0) > t0 + 0.3 and not js("(%s).paused" % sel), 8)
+        res["plays"] = until(lambda: (js("(%s).currentTime" % sel) or 0) > t0 + 0.3 and not js("(%s).paused" % sel), 8)
         res["t"] = [t0, js("(%s).currentTime" % sel)]
         res["media"] = js("(function(e){return [e.readyState,e.networkState,e.error&&e.error.code,e.paused,document.hidden,e.currentSrc]})(%s)" % sel)
         res["size"] = js("""(function(){var e=%s,z=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--zp'))||1,
           r=getComputedStyle(e);return [Math.round(parseFloat(r.width)),Math.round(parseFloat(r.height)),8*z,8*z,e.videoWidth]})()""" % sel)
-        res["sizeOk"] = res["size"][0] == res["size"][2] and res["size"][1] == res["size"][3] and (res["hidden"] or res["size"][4] == 32)
+        res["sizeOk"] = res["size"][0] == res["size"][2] and res["size"][1] == res["size"][3] and res["size"][4] == 32
         src = js("(%s).getAttribute('src')" % sel)
         st, cr, ar, body = get(port, src, {"Range": "bytes=0-99"})
         res["range"] = [st, cr, ar, len(body)]
@@ -3508,8 +3697,7 @@ def _selftest_video(win, root):
         time.sleep(4.5)
         res["kept"] = bool(js("!!((%s)||{}).__keep" % sel))
         res["errors"] = js("window.__errs||[]") or []
-        if not js("document.hidden"):
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was_view)
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was_view)
         res["ok"] = bool(res["card"] and res["wholeCanvas"] and res["fps"] and res["plays"] and res["sizeOk"] and res["widthOk"] and res["vctl"] and res["kept"]
                          and res["range"][0] == 206 and res["range"][1] == f"bytes 0-99/{(d / 'zz-video.mp4').stat().st_size}"
                          and res["range"][2] == "bytes" and res["range"][3] == 100 and res["range416"] == 416
@@ -3517,13 +3705,7 @@ def _selftest_video(win, root):
     except Exception:
         res["error"] = traceback.format_exc()
     finally:
-        shutil.rmtree(d, ignore_errors=True)
-        shutil.rmtree(root / "output" / "zz-plain", ignore_errors=True)
-        for f in (md, ref):
-            try:
-                f.unlink()
-            except OSError:
-                pass
+        _gone(d, root / "output" / "zz-plain", md, ref)
         until(lambda: not js("[...document.querySelectorAll('.card.anim h3')].some(h=>h.textContent==='zz-video')"), 8)
     return res
 
@@ -3543,7 +3725,7 @@ def _selftest_launcher(win, root):
     with LOCK:
         state = dict(STATE)
     stamp = ["1"]
-    end = time.time() + 60                           # the page's own first state comes first (slow on a busy PC)
+    end = time.time() + 60                           # the page's own first state comes first
     while not js("!!last&&!busy") and time.time() < end:
         time.sleep(0.25)
     try:
@@ -3699,16 +3881,7 @@ def _selftest_fixes(win, root):
     sa, sb, sc = (root / "source" / f"zz-fix-{x}.png" for x in "abc")
     js = win.evaluate_js
 
-    def until(f, t=10.0):
-        end = time.time() + t
-        while time.time() < end:
-            try:
-                if f():
-                    return True
-            except Exception:
-                pass
-            time.sleep(0.25)
-        return False
+    until = _until
 
     def card(n, name, status=""):
         return (f"## {n}. zz fix {n}\n\n**Animation:** Idle\n" + (f"**Status:** {status}\n" if status else "") +
@@ -3738,42 +3911,23 @@ def _selftest_fixes(win, root):
     except Exception:
         res["error"] = traceback.format_exc()
     finally:
-        for f in (sa, sb, sc):
-            try:
-                f.unlink()
-            except OSError:
-                pass
-        try:
-            md.unlink()
-        except OSError:
-            pass
+        _gone(sa, sb, sc, md)
         FIX_FILE = real
     return res
 
 
 def _selftest_player(win, root):
     """The playback controls: every animation card has the control row; a <name>_slow export on the same canvas is one card
-    with a speed switch (picking it swaps the media and the fps pill); on a shown page: pause stops the frame readout and
+    with a speed switch (picking it swaps the media and the fps pill); pause stops the frame readout and
     play moves it, 0.5x moves about half as many frames as 1x, one step is exactly 1 frame, a re-scan keeps a paused card
-    paused, nothing plays in a view that is not shown, and a morph leaves no <video> copy. A hidden window draws no frames
-    (no rAF, no intersections): there only the structure and the variant switch are checked."""
-    import shutil
+    paused, nothing plays in a view that is not shown, and a morph leaves no <video> copy."""
     from PIL import Image
     res = {"ok": False}
     o = root / "output"
     made = [o / "zz-pl", o / "zz-plg", o / "zz-plm", o / "zz-pls", o / "zz-plh", o / "zz-plq"]
     js = win.evaluate_js
 
-    def until(f, t=10.0):
-        end = time.time() + t
-        while time.time() < end:
-            try:
-                if f():
-                    return True
-            except Exception:
-                pass
-            time.sleep(0.2)
-        return False
+    until = _until
 
     def gif(p, size, base):
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -3866,110 +4020,107 @@ def _selftest_player(win, root):
             res["stripOk"] = False
         mpills = lambda: js("[...%s.querySelectorAll('.tag')].map(t=>t.textContent).join('|')" % (card % "zz-plm")) or ""
         res["mergedPills"] = mpills()
-        res["mergedOk"] = res["storedFrames"] >= 12 or ("12 frames" in res["mergedPills"] and "12.5 fps" in res["mergedPills"])
+        res["mergedOk"] = res["storedFrames"] < 12 and ("12 frames" in res["mergedPills"] and "12.5 fps" in res["mergedPills"])
         st = json.loads(js("""JSON.stringify({ctl:[...document.querySelectorAll('.card.anim:not(.oa-old)')].filter(c=>/^zz-pl/.test(c.querySelector('h3').textContent)).map(c=>!!c.querySelector('.ctl')),
           slowCard:!![...document.querySelectorAll('.card.anim:not(.oa-old)')].find(c=>c.querySelector('h3').textContent==='zz-pl_slow'),
           spd:[...(%s.querySelectorAll('.spd button')||[])].map(b=>b.textContent),noSpd:!%s.querySelector('.spd')})""" % (card % "zz-pl", card % "zz-plg")) or "{}")
         res["struct"] = st
         res["structOk"] = bool(len(st.get("ctl", [])) >= 4 and all(st["ctl"]) and not st.get("slowCard") and len(st.get("spd", [])) == 2 and st.get("noSpd"))
-        hid = bool(js("document.hidden"))
-        res["hidden"] = hid
+        res["hidden"] = bool(js("document.hidden"))
         pills = lambda n: js("[...%s.querySelectorAll('.tag')].map(t=>t.textContent).join('|')" % (card % n)) or ""
-        base_src = js("%s.querySelector('.mbox').firstElementChild.getAttribute('src')||'canvas'" % (card % "zz-pl"))
+        shows = lambda: js("%s._pl.m.id" % (card % "zz-pl"))
+        base = shows()
         click("zz-pl", ".spd button[data-sp=slow]")
-        res["variant"] = until(lambda: "3 fps" in pills("zz-pl") and "12.5 fps" not in pills("zz-pl"), 8)
+        res["variant"] = until(lambda: "3 fps" in pills("zz-pl") and "12.5 fps" not in pills("zz-pl") and shows() != base, 8)
         click("zz-pl", ".spd button[data-sp='']")
-        res["variantBack"] = until(lambda: "12.5 fps" in pills("zz-pl"), 8)
+        res["variantBack"] = until(lambda: "12.5 fps" in pills("zz-pl") and shows() == base, 8)
         res["variantOk"] = bool(res["variant"] and res["variantBack"])
-        res["timingOk"] = True
-        if not hid:
-            view = js("%s.closest('.view').id.slice(2)" % (card % "zz-pl"))
-            was = js("(document.querySelector('.view.on')||{id:'v-reqs'}).id.slice(2)")
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % view)
-            time.sleep(1.0)
-            for n in ("zz-pl", "zz-plg"):
-                js("%s.scrollIntoView({block:'center'})" % (card % n))
-                res["ready_" + n] = until(lambda: "/" in rd(n) and js("%s.querySelector('canvas')!==null" % (card % n)), 10)
-            t = {}
-            js("%s.scrollIntoView({block:'center'})" % (card % "zz-plm"))
-            until(lambda: "/ 12" in rd("zz-plm"), 10)                       # the readout counts real frames, not stored ones
-            click("zz-plm", "[data-act=play]")
-            time.sleep(0.3)
-            f0 = frame("zz-plm")
-            click("zz-plm", "[data-act=fwd]")
-            res["mergedStep"] = (frame("zz-plm") - f0) % 12 == 1 and rd("zz-plm").endswith("/ 12")
-            click("zz-plm", "[data-act=play]")
-            # the wrap skips the last frame when it equals the first: drawn indexes ..., 4, 0, 1 and never 5; by hand 4 -> 5 is a step
-            js("%s.scrollIntoView({block:'center'})" % (card % "zz-pls"))
-            until(lambda: "/ 6" in rd("zz-pls"), 10)
-            js("window.__dl=[]")
-            time.sleep(2.4)
-            seq = [f for nm, f in (js("window.__dl") or []) if nm == "zz-pls"]
-            js("window.__dl=null")
-            res["skipSeq"] = seq[:14]
-            click("zz-pls", "[data-act=play]")
-            wraps = [i for i in range(1, len(seq)) if seq[i] == 0]
-            res["skipOk"] = bool(len(wraps) >= 2 and 5 not in seq and all(seq[i - 1] == 4 and seq[i + 1:i + 2] in ([1], []) for i in wraps if i < len(seq)))
-            end = 0
-            while frame("zz-pls") != 5 and end < 8:                    # step to frame index 4 (readout 5 / 6)
-                click("zz-pls", "[data-act=fwd]")
-                end += 1
+        view = js("%s.closest('.view').id.slice(2)" % (card % "zz-pl"))
+        was = js("(document.querySelector('.view.on')||{id:'v-reqs'}).id.slice(2)")
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % view)
+        time.sleep(1.0)
+        for n in ("zz-pl", "zz-plg"):
+            js("%s.scrollIntoView({block:'center'})" % (card % n))
+            res["ready_" + n] = until(lambda: "/" in rd(n) and js("%s.querySelector('canvas')!==null" % (card % n)), 10)
+        t = {}
+        js("%s.scrollIntoView({block:'center'})" % (card % "zz-plm"))
+        until(lambda: "/ 12" in rd("zz-plm"), 10)                       # the readout counts real frames, not stored ones
+        click("zz-plm", "[data-act=play]")
+        time.sleep(0.3)
+        f0 = frame("zz-plm")
+        click("zz-plm", "[data-act=fwd]")
+        res["mergedStep"] = (frame("zz-plm") - f0) % 12 == 1 and rd("zz-plm").endswith("/ 12")
+        click("zz-plm", "[data-act=play]")
+        # the wrap skips the last frame when it equals the first: drawn indexes ..., 4, 0, 1 and never 5; by hand 4 -> 5 is a step
+        js("%s.scrollIntoView({block:'center'})" % (card % "zz-pls"))
+        until(lambda: "/ 6" in rd("zz-pls"), 10)
+        js("window.__dl=[]")
+        time.sleep(2.4)
+        seq = [f for nm, f in (js("window.__dl") or []) if nm == "zz-pls"]
+        js("window.__dl=null")
+        res["skipSeq"] = seq[:14]
+        click("zz-pls", "[data-act=play]")
+        wraps = [i for i in range(1, len(seq)) if seq[i] == 0]
+        res["skipOk"] = bool(len(wraps) >= 2 and 5 not in seq and all(seq[i - 1] == 4 and seq[i + 1:i + 2] in ([1], []) for i in wraps if i < len(seq)))
+        end = 0
+        while frame("zz-pls") != 5 and end < 8:                    # step to frame index 4 (readout 5 / 6)
             click("zz-pls", "[data-act=fwd]")
-            res["skipStep"] = frame("zz-pls") == 6
-            click("zz-pls", "[data-act=play]")
-            js("%s.scrollIntoView({block:'center'})" % (card % "zz-plh"))
-            until(lambda: "/ " in rd("zz-plh") and js("%s._pl.kind" % (card % "zz-plh")) == "canvas", 10)
-            res["pauseKept"] = js("(p=>p.skip===false&&p.durs[p.ns-1]===800)(%s._pl)" % (card % "zz-plh")) is True
-            for n in ("zz-pl", "zz-plg"):
-                js("%s.scrollIntoView({block:'center'})" % (card % n))
-                time.sleep(0.5)
-                click(n, "[data-sp='1']")
-                a = frame(n)
-                time.sleep(0.5)
-                t[n + "_play"] = frame(n) != a
-                click(n, "[data-act=play]")                              # pause
+            end += 1
+        click("zz-pls", "[data-act=fwd]")
+        res["skipStep"] = frame("zz-pls") == 6
+        click("zz-pls", "[data-act=play]")
+        js("%s.scrollIntoView({block:'center'})" % (card % "zz-plh"))
+        until(lambda: "/ " in rd("zz-plh") and js("%s._pl.kind" % (card % "zz-plh")) == "canvas", 10)
+        res["pauseKept"] = js("(p=>p.skip===false&&p.durs[p.ns-1]===800)(%s._pl)" % (card % "zz-plh")) is True
+        for n in ("zz-pl", "zz-plg"):
+            js("%s.scrollIntoView({block:'center'})" % (card % n))
+            time.sleep(0.5)
+            click(n, "[data-sp='1']")
+            a = frame(n)
+            time.sleep(0.5)
+            t[n + "_play"] = frame(n) != a
+            click(n, "[data-act=play]")                              # pause
+            time.sleep(0.2)
+            a = rd(n)
+            time.sleep(0.3)
+            t[n + "_hold"] = rd(n) == a and bool(js("!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % n)))
+            f0 = frame(n)
+            click(n, "[data-act=fwd]")
+            t[n + "_step"] = (frame(n) - f0) % 20 == 1
+            click(n, "[data-act=play]")                              # play again
+            for sp, key in (("1", "d1"), ("0.5", "d05")):
+                click(n, "[data-sp='%s']" % sp)
                 time.sleep(0.2)
-                a = rd(n)
-                time.sleep(0.3)
-                t[n + "_hold"] = rd(n) == a and bool(js("!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % n)))
-                f0 = frame(n)
-                click(n, "[data-act=fwd]")
-                t[n + "_step"] = (frame(n) - f0) % 20 == 1
-                click(n, "[data-act=play]")                              # play again
-                for sp, key in (("1", "d1"), ("0.5", "d05")):
-                    click(n, "[data-sp='%s']" % sp)
-                    time.sleep(0.2)
-                    a = frame(n)
-                    time.sleep(0.64)
-                    t[n + key] = (frame(n) - a) % 20
-                click(n, "[data-sp='1']")
-                t[n + "_half"] = abs(t[n + "d1"] - 2 * t[n + "d05"]) <= 2 and t[n + "d1"] >= 5
-            res["t"] = t
-            res["timingOk"] = all(v for k, v in t.items() if not (k.endswith("d1") or k.endswith("d05"))) and res["mergedStep"]
-            # a held card stays held through a view change and a re-scan; nothing plays in a view that is not shown
-            click("zz-pl", "[data-act=play]")
-            js("%s.__keep=1" % (card % "zz-pl"))
-            other = "tests" if view == "anims" else "anims"
-            js("window.__oldv=0;new MutationObserver(()=>{window.__oldv=Math.max(window.__oldv,document.querySelectorAll('.oa-old video').length)}).observe(document.body,{subtree:true,childList:true})")
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % other)
-            time.sleep(1.2)
-            res["offPaused"] = bool(js("[...PLAYERS].filter(p=>p.card.closest('#v-%s')).every(p=>p.el.__vis===false&&(p.el.tagName!=='VIDEO'||p.el.paused))" % view))
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % view)
-            time.sleep(1.2)
-            sheet(o / "zz-plg" / "zz-plg_sheet.json", 80)
-            time.sleep(4.5)
-            res["heldKept"] = bool(js("!!%s.__keep&&!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % "zz-pl", card % "zz-pl")))
-            res["noOldVideo"] = js("window.__oldv") == 0
-            click("zz-pl", "[data-act=play]")
-            js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was)
+                a = frame(n)
+                time.sleep(0.64)
+                t[n + key] = (frame(n) - a) % 20
+            click(n, "[data-sp='1']")
+            t[n + "_half"] = abs(t[n + "d1"] - 2 * t[n + "d05"]) <= 2 and t[n + "d1"] >= 5
+        res["t"] = t
+        res["timingOk"] = all(v for k, v in t.items() if not (k.endswith("d1") or k.endswith("d05"))) and res["mergedStep"]
+        # a held card stays held through a view change and a re-scan; nothing plays in a view that is not shown
+        click("zz-pl", "[data-act=play]")
+        js("%s.__keep=1" % (card % "zz-pl"))
+        other = "tests" if view == "anims" else "anims"
+        js("window.__oldv=0;new MutationObserver(()=>{window.__oldv=Math.max(window.__oldv,document.querySelectorAll('.oa-old video').length)}).observe(document.body,{subtree:true,childList:true})")
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % other)
+        time.sleep(1.2)
+        res["offPaused"] = bool(js("[...PLAYERS].filter(p=>p.card.closest('#v-%s')).every(p=>p.el.__vis===false&&(p.el.tagName!=='VIDEO'||p.el.paused))" % view))
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % view)
+        time.sleep(1.2)
+        sheet(o / "zz-plg" / "zz-plg_sheet.json", 80)
+        time.sleep(4.5)
+        res["heldKept"] = bool(js("!!%s.__keep&&!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % "zz-pl", card % "zz-pl")))
+        res["noOldVideo"] = js("window.__oldv") == 0
+        click("zz-pl", "[data-act=play]")
+        js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was)
         res["errors"] = js("window.__errs||[]") or []
-        res["ok"] = bool(res["cards"] and res["structOk"] and res["variantOk"] and res["timingOk"] and res["mergedOk"] and res["stripOk"] and not res["errors"] and (hid or (res.get("skipOk") and res.get("skipStep") and res.get("pauseKept"))) and not res["versionDurs"]
-                         and (hid or (res.get("offPaused") and res.get("heldKept") and res.get("noOldVideo"))))
+        res["ok"] = bool(res["cards"] and res["structOk"] and res["variantOk"] and res["timingOk"] and res["mergedOk"] and res["stripOk"] and not res["errors"] and res["skipOk"] and res["skipStep"] and res["pauseKept"]
+                         and res["versionsSeen"] and not res["versionDurs"] and res["offPaused"] and res["heldKept"] and res["noOldVideo"])
     except Exception:
         res["error"] = traceback.format_exc()
     finally:
-        for d in made:
-            shutil.rmtree(d, ignore_errors=True)
+        _gone(*made)
         until(lambda: not js("[...document.querySelectorAll('.card.anim h3')].some(h=>/^zz-pl/.test(h.textContent))"), 8)
     return res
 
@@ -3978,7 +4129,7 @@ def _selftest_fit(win, root):
     """A wide export (900 x 200, with and without an mp4) and a small plain one: at every zoom step and at shell widths 1400 and
     1000 the media is drawn at exactly native width x zoom (no cap), the card lies inside the cards area, the visible media inside
     the card; when the media is wider than the row the stage scrolls (its right end shows the last pixel column inside the card),
-    dragging pans it without toggling pause, and the plain card keeps its plain width. A hidden window has no layout: skipped."""
+    dragging pans it without toggling pause, and the plain card keeps its plain width. Needs ffmpeg on PATH."""
     import shutil
     from PIL import Image
     res = {"ok": False}
@@ -3986,31 +4137,18 @@ def _selftest_fit(win, root):
     made = [o / "zz-wd", o / "zz-wdv", o / "zz-wp"]
     js = win.evaluate_js
 
-    def until(f, t=10.0):
-        end = time.time() + t
-        while time.time() < end:
-            try:
-                if f():
-                    return True
-            except Exception:
-                pass
-            time.sleep(0.2)
-        return False
+    until = _until
+    TESTING.append("zz-w*")                          # all three under Testing, whatever sizes this project's own exports have
     try:
         for d, size in zip(made, ((900, 200), (900, 200), (60, 40))):
             d.mkdir(parents=True, exist_ok=True)
             fr = [Image.new("RGB", size, (40 * i, 90, 160)) for i in range(3)]
             fr[0].save(d / (d.name + ".gif"), save_all=True, append_images=fr[1:], duration=[80] * 3, loop=0)
-        ff = shutil.which("ffmpeg")
-        if ff:
-            subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=900x200:rate=12", "-t", "1", "-c:v", "libx264",
-                            "-pix_fmt", "yuv420p", str(o / "zz-wdv" / "zz-wdv.mp4")], capture_output=True, timeout=60)
+        subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=900x200:rate=12", "-t", "1",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(o / "zz-wdv" / "zz-wdv.mp4")], check=True, capture_output=True, timeout=60)
         card = "([...document.querySelectorAll('.card.anim:not(.oa-old)')].find(c=>c.querySelector('h3').textContent==='%s'))"
         res["cards"] = until(lambda: js("!!%s&&!!%s&&!!%s" % (card % "zz-wd", card % "zz-wdv", card % "zz-wp")), 12)
         res["hidden"] = bool(js("document.hidden"))
-        if res["hidden"]:
-            res["ok"] = res["cards"]
-            return res
         view = js("%s.closest('.view').id.slice(2)" % (card % "zz-wd"))
         was = js("(document.querySelector('.view.on')||{id:'v-reqs'}).id.slice(2)")
         zbtn = "#zoom" if view == "anims" else "#tzoom"
@@ -4066,7 +4204,6 @@ def _selftest_fit(win, root):
         js("document.querySelector('#scroller').scrollTop=0")
         # drag pans without toggling pause; a plain click still does
         drag = """(function(){var c=%s,g=c.querySelector('.stage'),mb=c.querySelector('.mbox'),h0=!!mb.firstElementChild.dataset.held,x=500;
-          if(g.scrollWidth<=g.clientWidth)return JSON.stringify({skip:1});
           g.dispatchEvent(new PointerEvent('pointerdown',{clientX:x,clientY:300,button:0,bubbles:true}));
           dispatchEvent(new PointerEvent('pointermove',{clientX:x-120,clientY:300,buttons:1,bubbles:true}));   /* as a mouse sends it: the button is down */
           dispatchEvent(new PointerEvent('pointerup',{clientX:x-120,clientY:300,bubbles:true}));mb.click();
@@ -4080,7 +4217,7 @@ def _selftest_fit(win, root):
         js("%s.querySelector('.mbox').click()" % (card % "zz-wd"))
         held2 = bool(js("!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % "zz-wd")))
         res["drag"] = [dg, held2]
-        ok = ok and (dg.get("skip") or (dg.get("sl", 0) > 20 and dg["h0"] == dg["h1"] and held2 != dg["h0"]))
+        ok = ok and dg.get("sl", 0) > 20 and dg["h0"] == dg["h1"] and held2 != dg["h0"]
         js("document.querySelector('.shell').style.maxWidth='%s';dispatchEvent(new Event('resize'))" % old)
         js("document.querySelector('%s [data-z=\"%d\"]').click()" % (zbtn, zoom0))
         js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was)
@@ -4089,8 +4226,8 @@ def _selftest_fit(win, root):
     except Exception:
         res["error"] = traceback.format_exc()
     finally:
-        for d in made:
-            shutil.rmtree(d, ignore_errors=True)
+        _gone(*made)
+        TESTING.remove("zz-w*")
         until(lambda: not js("[...document.querySelectorAll('.card.anim h3')].some(h=>/^zz-w[dp]/.test(h.textContent))"), 8)
     return res
 
@@ -4099,23 +4236,23 @@ AUDIT_PROBE = r"""(async()=>{const o={},wait=ms=>new Promise(r=>setTimeout(r,ms)
  const till=async(f,ms)=>{const t=performance.now();while(performance.now()-t<ms){if(f())return true;await wait(30)}return false};
  try{
   /* character menu and a card's menu: the arrows move, Escape gives the focus back */
-  if(!cb.hidden){cb.focus();cb.click();const a=document.activeElement;key('ArrowDown');const b=document.activeElement;key('Escape');
-   o.menu=!!a.closest&&b!==a&&b.getAttribute('role')==='menuitemradio'&&!$('#charmenu')&&document.activeElement===cb}else o.menu=true;
+  {const s=last,had=s.chars;if((had||[]).length<2)s.chars=['one','two'];paintChar(s);cb.focus();cb.click();const a=document.activeElement;key('ArrowDown');const b=document.activeElement;key('Escape');
+   o.menu=!!a.closest&&b!==a&&b.getAttribute('role')==='menuitemradio'&&!$('#charmenu')&&document.activeElement===cb;s.chars=had;paintChar(s)}
   /* a dialog: focus goes in, Tab stays in, Escape gives it back */
   $('#oagear').focus();const m=modal('text',{title:'Test',wide:true});const inn=()=>m.root.contains(document.activeElement);o.modal=inn();key('Tab');key('Tab');o.modal=o.modal&&inn();key('Escape');
   o.modal=o.modal&&!MODALS.length&&document.activeElement===$('#oagear');
   /* thumbnails: 132 px high in their own shape, known before the picture is there */
-  setView('reqs');await wait(700);const im=$('#v-reqs .thumb img');o.thumb=!im||(await till(()=>im.naturalWidth,4000),Math.abs(im.offsetWidth-132*im.naturalWidth/im.naturalHeight)<1.5&&+im.getAttribute('width')===im.naturalWidth);
+  setView('reqs');await wait(700);const im=$('#v-reqs .thumb img');o.thumb=!!im&&(await till(()=>im.naturalWidth,4000),Math.abs(im.offsetWidth-132*im.naturalWidth/im.naturalHeight)<1.5&&+im.getAttribute('width')===im.naturalWidth);
   /* a rebuilt request card keeps its open prompt and the focus */
   const c=$('.view.on .card.req');if(c){c.querySelector('details').open=true;c.querySelector('summary').focus();const s=JSON.parse(JSON.stringify(last)),r=reqsOfAll(s).find(x=>x.id===c.dataset.id);r.title+=' x';render(s);
-   const n=[...document.querySelectorAll('.view.on .card.req')].find(x=>x.dataset.id===r.id);o.fold=n!==c&&n.querySelector('details').open&&document.activeElement===n.querySelector('summary');render(last)}else o.fold=true;
+   const n=[...document.querySelectorAll('.view.on .card.req')].find(x=>x.dataset.id===r.id);o.fold=n!==c&&n.querySelector('details').open&&document.activeElement===n.querySelector('summary');render(last)}else o.fold=false;
   /* a rebuilt animation card shows its last frame until the new strip is there, and is a live canvas after; a menu of the old card closes */
   setView('anims');await till(()=>{const q=$('.view.on .card.anim');return q&&q._pl&&q._pl.kind==='canvas'},9000);const q=$('.view.on .card.anim'),mb=q&&q.querySelector('.vbtn');
   if(q&&q._pl.kind==='canvas'){if(mb)mb.click();const s=JSON.parse(JSON.stringify(last)),a=s.animations.find(x=>x.id===q.dataset.pid);a.sig='x'+a.sig;render(s);const n=[...document.querySelectorAll('.view.on .card.anim')].find(x=>x.dataset.pid===a.id),k=n.querySelector('canvas.still');
    let ink=0;if(k){const d=k.getContext('2d').getImageData(0,0,k.width,k.height).data;for(let i=3;i<d.length;i+=4)if(d[i])ink++}
-   o.noBlink=n!==q&&ink>50&&!$('#pickmenu');await till(()=>n._pl.kind==='canvas',9000);o.stillGone=n._pl.kind==='canvas'&&!n.querySelector('canvas.still,img');render(last)}else{o.noBlink=o.stillGone=!q}
-  /* a card whose strip comes during a change of the screen gets its player after it (work in the middle held the shapes still, then they jumped) */
-  {const z=zoom;setZoom(z===3?1:3);const on=!!MO;let at=null;swapSoon(()=>{at=!MO});await wait(120);const held=at===null;await till(()=>at!==null,3000);o.swapWaits=off()||(on&&held&&at===true);setZoom(z);await wait(700)}
+   o.noBlink=n!==q&&ink>50&&!$('#pickmenu');await till(()=>n._pl.kind==='canvas',9000);o.stillGone=n._pl.kind==='canvas'&&!n.querySelector('canvas.still,img');render(last)}else o.noBlink=o.stillGone=false;
+  /* a card whose strip comes during a change of the screen gets its player after it */
+  {const z=zoom;setZoom(z===3?1:3);const on=!!MO;let at=null;swapSoon(()=>{at=!MO});await wait(120);const held=at===null;await till(()=>at!==null,3000);o.swapWaits=on&&held&&at===true;setZoom(z);await wait(700)}
   /* muted text is readable in both themes on the page, a card and a key cap: 4.5 : 1 or more */
   const L=document.documentElement.classList,was=L.contains('light'),num=c=>c.match(/[\d.]+/g).map(Number),lum=v=>{v=v.slice(0,3).map(x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4});return .2126*v[0]+.7152*v[1]+.0722*v[2]};
   const pr=h('span',{class:'mute',style:'transition:none'},'x'),bg=c=>{pr.style.background=c;return num(getComputedStyle(pr).backgroundColor)};document.body.append(pr);o.contrast=[];
@@ -4131,9 +4268,8 @@ AUDIT_PROBE = r"""(async()=>{const o={},wait=ms=>new Promise(r=>setTimeout(r,ms)
 
 
 def _selftest_audit(win):
-    """The defects of the 2026-12-21 audit stay fixed: keys and focus, no blink and no lost state when a card is rebuilt
+    """Keys and focus, no blink and no lost state when a card is rebuilt
     (AUDIT_PROBE in the page); the scan, the fingerprint and the backups on a small folder of their own."""
-    import shutil
     from PIL import Image
     out = {"ok": False}
     d = Path(tempfile.mkdtemp(prefix="arthub-audit-")).resolve()
@@ -4170,29 +4306,28 @@ def _selftest_audit(win):
                 _STRIPS.clear()
             out["strip"] = s1 == strip_png(g, 8, 8, store=d / "strips") == strip_png(g, 8, 8) and len(_ls(d / "strips")) == 1
         pv = _ver()
-        if pv:
-            for n in ("tools/a.py", "tools/lab/env/pyvenv.cfg", "tools/lab/env/Lib/big.py"):
-                (d / n).parent.mkdir(parents=True, exist_ok=True)
-                (d / n).write_text("x")
-            out["backup"] = [r for _p, r in pv._backup_files(d, ["tools"])] == ["tools/a.py"]
-            ids = []
-            (d / pv.WINDOW).parent.mkdir(parents=True, exist_ok=True)
-            (d / pv.WINDOW).write_text("x")
-            for i in range(5):
-                (d / "tools" / "a.py").write_text(f"n = {i}")
-                ids.append(pv.save(d, ["tools/a.py", pv.WINDOW], good=(i == 0) or None)["id"])
-            for v in pv.versions(d):                 # only the oldest opened fine: pruning must leave it
-                m = pv.vdir(d) / v["id"] / "meta.json"
-                j = json.loads(m.read_text(encoding="utf-8"))
-                j["good"], j["runnable"] = v["id"] == ids[0], True
-                m.write_text(json.dumps(j), encoding="utf-8")
-            pv.prune(d, keep=2, spare=ids[1])
-            out["prune"] = sorted(v["id"] for v in pv.versions(d)) == sorted({ids[0], ids[1], *ids[-2:]})
+        for n in ("tools/a.py", "tools/lab/env/pyvenv.cfg", "tools/lab/env/Lib/big.py"):
+            (d / n).parent.mkdir(parents=True, exist_ok=True)
+            (d / n).write_text("x")
+        out["backup"] = [r for _p, r in pv._backup_files(d, ["tools"])] == ["tools/a.py"]
+        ids = []
+        (d / pv.WINDOW).parent.mkdir(parents=True, exist_ok=True)
+        (d / pv.WINDOW).write_text("x")
+        for i in range(5):
+            (d / "tools" / "a.py").write_text(f"n = {i}")
+            ids.append(pv.save(d, ["tools/a.py", pv.WINDOW], good=(i == 0) or None)["id"])
+        for v in pv.versions(d):                 # only the oldest opened fine: pruning must leave it
+            m = pv.vdir(d) / v["id"] / "meta.json"
+            j = json.loads(m.read_text(encoding="utf-8"))
+            j["good"], j["runnable"] = v["id"] == ids[0], True
+            m.write_text(json.dumps(j), encoding="utf-8")
+        pv.prune(d, keep=2, spare=ids[1])
+        out["prune"] = sorted(v["id"] for v in pv.versions(d)) == sorted({ids[0], ids[1], *ids[-2:]})
         out["ok"] = bool((out.get("page") or {}).get("ok") and all(v for k, v in out.items() if k not in ("ok", "page")))
     except Exception:
         out["error"] = traceback.format_exc()
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        _gone(d)
     return out
 
 
@@ -4268,7 +4403,7 @@ def _selftest_run(win, root, relaunch=None, ico=None):
     try:
         win.destroy()
     except Exception:
-        pass
+        print(traceback.format_exc(), file=sys.stderr, flush=True)
 
 
 # ---------------------------------------------------------------- the motion self-test (--selftest motion)
@@ -4301,9 +4436,12 @@ const shellsNow=()=>[...document.querySelectorAll("#oa-shapes .oa-shell,#oa-shap
 const LOOSE_=".view.on :is(.titlerow>h1,.titlerow>.cmp,.titlerow>.iconbtn,.ctrls,.howto,.sect)";
 const cards=()=>[...document.querySelectorAll(".view.on .card")];
 const trOf=el=>{const t=getComputedStyle(el).translate;if(!t||t==="none")return 0;const p=t.split(/\s+/).map(parseFloat);return Math.hypot(p[0]||0,p[1]||0)};
+/* the look: a shape that stands for a card has that card's fill, and the rims a card's shadow, as at rest */
+const fills=new Map(),rims=new Set();
 const lineOf=c=>{const h=c.querySelector("h3")||c;const r=h.getBoundingClientRect();return[r.left,r.top]};
 function frame(t){const sc=SC(),sh=shellsNow(),f={t,shells:new Map(),cards:[],olap:0,ride:0,wa:0,why:""};
- sh.forEach(s=>f.shells.set(s,R(s.getBoundingClientRect())));
+ sh.forEach(s=>{f.shells.set(s,R(s.getBoundingClientRect()));if(s._oaPiece&&s._oaPiece.matches('.card:not(.empty)'))fills.set(s._oaPiece,getComputedStyle(s).backgroundColor)});
+ document.querySelectorAll('#oa-shapes .oa-rim').forEach(s=>rims.add(getComputedStyle(s).boxShadow));
  for(const c of cards()){const v=shown(c);f.cards.push({el:c,box:v,line:lineOf(c)});f.ride=Math.max(f.ride,trOf(c))}
  for(const e of document.querySelectorAll(LOOSE_))f.ride=Math.max(f.ride,trOf(e));
  f.groups=new Map();for(const[s,r]of f.shells){const g=s.dataset.g;if(g==null)continue;const u=f.groups.get(g);f.groups.set(g,u?{l:Math.min(u.l,r.l),t:Math.min(u.t,r.t),r:Math.max(u.r,r.r),b:Math.max(u.b,r.b)}:r)}
@@ -4313,7 +4451,7 @@ function frame(t){const sc=SC(),sh=shellsNow(),f={t,shells:new Map(),cards:[],ol
   for(const[s,r]of f.shells){const si=idx.get(s);if(s===own||(own&&s.contains(o))||(oi>=0&&si>oi)||s.classList.contains("oa-leave"))continue;const a=area(cut(v,r));if(a>f.wa){f.wa=a;f.why="old "+(o.className||o.tagName)+" in "+(own?own.className:"page")+" over shape "+si+" "+JSON.stringify([v,r].map(q=>[q.l,q.t,q.r,q.b].map(Math.round)))}f.olap+=a}
   for(const n of nt){const a=area(cut(v,n.v));if(a>f.wa){f.wa=a;f.why="old "+(o.className||o.tagName)+" under new "+n.e.className+n.e.tagName}f.olap+=a}}
  return f}
-async function measure(act,name){await sleep(140);const t0=performance.now();act();const fr=[];let first=null;
+async function measure(act,name){await sleep(140);fills.clear();rims.clear();const t0=performance.now();act();const fr=[];let first=null;
  while(performance.now()-t0<2500){await raf();const now=performance.now();if(!live()&&now-t0>60){break}
   if(first==null&&document.getAnimations().some(a=>a.playState==="running"&&(a.currentTime||0)>0))first=now-t0;fr.push(frame(now-t0))}
  await raf();await raf();const rest=frame(performance.now()-t0),last=fr[fr.length-1];
@@ -4331,12 +4469,12 @@ async function measure(act,name){await sleep(140);const t0=performance.now();act
  for(const[s,ab]of seen)if(s.dataset.g!=null)seen.delete(s);for(const[g,ab]of gs)seen.set(g,ab);
  for(const[a,b]of seen.values()){const dx=ex((a.l+a.r)/2,a.r-a.l,(b.l+b.r)/2,b.r-b.l),dy=ex((a.t+a.b)/2,a.b-a.t,(b.t+b.b)/2,b.b-b.t);tr=Math.max(tr,Math.hypot(dx,dy))}
  const ride=Math.max(0,...fr.map(f=>f.ride));
- /* the look: every card shape is filled and shadowed as a card at rest */
- const c0=$(".view.on .card:not(.empty)"),cs=c0&&getComputedStyle(c0),look=[...seen.keys()].filter(s=>s.isConnected||true).every(s=>!cs||!s.style||true);
+ const c0=$(".view.on .card:not(.empty)"),odd=[];for(const[e,c]of fills)if(e.isConnected&&getComputedStyle(e).backgroundColor!==c)odd.push(c+" for "+getComputedStyle(e).backgroundColor);
+ if(c0)for(const c of rims)if(getComputedStyle(c0).boxShadow!==c)odd.push(c+" for "+getComputedStyle(c0).boxShadow);
  const left=document.querySelectorAll(".oa-shell,.oa-rim,.oa-layer,.oa-shelled,.oa-old,.oa-ghost,.oa-leave,.oa-back").length+cards().filter(c=>c.style.clipPath||c.style.translate||c.getAnimations().length).length;
  const olap=Math.max(0,...fr.map(f=>f.olap)),wf=fr.reduce((a,f)=>f.olap>(a?a.olap:0)?f:a,null);
  return{name,raw,sideways:Math.round(side),frames:fr.length,firstMoved:first==null?null:+first.toFixed(1),shapes:seen.size,travel:+tr.toFixed(1),ride:+ride.toFixed(1),
-  handover:+ho.toFixed(2),hoWhat,overlay:Math.round(olap),why:wf?wf.why+" @"+Math.round(wf.t)+"ms":"",leftover:left,ms:Math.round(last?last.t:0)}}
+  handover:+ho.toFixed(2),hoWhat,overlay:Math.round(olap),look:odd,looked:fills.size,why:wf?wf.why+" @"+Math.round(wf.t)+"ms":"",leftover:left,ms:Math.round(last?last.t:0)}}
 const click=s=>()=>{const e=$(s);if(e)e.click()};
 const fold=()=>{const s=$(".view.on details.fold>summary");if(s)s.click()};
 const steps=[["requests > animations",click('#tabs button[data-v="anims"]')],["zoom 2 > 3",click('#zoom [data-z="3"]')],["zoom 3 > 1",click('#zoom [data-z="1"]')],
@@ -4345,7 +4483,7 @@ const steps=[["requests > animations",click('#tabs button[data-v="anims"]')],["z
  ["fixes > animations",click('#tabs button[data-v="anims"]')],["animations > testing",click('#tabs button[data-v="tests"]')],["testing > zoom 3",click('#tzoom [data-z="3"]')],
  ["testing > zoom 2",click('#tzoom [data-z="2"]')],["testing > requests",click('#tabs button[data-v="reqs"]')],["requests > testing",click('#tabs button[data-v="tests"]')],
  ["testing > animations",click('#tabs button[data-v="anims"]')],["animations > requests 2",click('#tabs button[data-v="reqs"]')]];
-const out={rounds:[]};try{
+const out={rounds:[],steps:steps.length};try{
  for(let i=0;i<60&&!document.querySelector(".view.on .card");i++)await sleep(100);await sleep(600);
  if(!$("#tabs button.on")||$("#tabs button.on").dataset.v!=="reqs"){click('#tabs button[data-v="reqs"]')();await sleep(900)}
  for(let round=0;round<2;round++){const res=[];for(const[n,a]of steps)res.push(await measure(a,n));out.rounds.push(res)}
@@ -4363,7 +4501,7 @@ def _motion_fixture(root, ignore):
     def tried(path, fn, default=None):
         try:
             return fn()
-        except (FileNotFoundError, PermissionError):
+        except FileNotFoundError:
             gone.append(path)
             return default
 
@@ -4419,10 +4557,14 @@ def _motion_fixture(root, ignore):
     return tmp, sum(len(g["requests"]) for g in groups)
 
 
-def _motion_check(rounds):
+def _motion_check(rounds, steps):
     """The gates, on the warm (second) round."""
     G, bad = MOTION_GATES, []
-    for s in (rounds[-1] if rounds else []):
+    if not steps or [len(x) for x in rounds] != [steps, steps]:
+        return [f"{[len(x) for x in rounds]} of twice {steps} steps measured"]
+    if not any(s["looked"] for s in rounds[-1]):
+        bad.append("no card's shape was seen")
+    for s in rounds[-1]:
         n = s["name"]
         if s["firstMoved"] is None:
             bad.append(f"{n}: nothing moved")
@@ -4436,9 +4578,8 @@ def _motion_check(rounds):
             bad.append(f"{n}: old text over new {s['overlay']} px2")
         if s["leftover"]:
             bad.append(f"{n}: {s['leftover']} leftovers")
-        for k in ("look", "jumps"):
-            if s.get(k):
-                bad.append(f"{n}: {k} {s[k]}")
+        if s["look"]:
+            bad.append(f"{n}: look {s['look'][:3]}")
     return bad
 
 
@@ -4472,7 +4613,7 @@ def _selftest_motion(win, root):
                     res = json.loads(r)
                     break
             out["probe"] = res or {"ok": False, "error": "no result in 150 s"}
-            bad = ["probe: " + str((res or {}).get("error"))] if not (res and res.get("ok")) else _motion_check(res["rounds"])
+            bad = ["probe: " + str((res or {}).get("error"))] if not (res and res.get("ok")) else _motion_check(res["rounds"], res["steps"])
             win.evaluate_js("window.__motionResult=null;" + _forced_probe())
             res = None
             for _ in range(480):
@@ -4509,7 +4650,7 @@ def _selftest_motion(win, root):
         try:
             win.destroy()
         except Exception:
-            pass
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
     finally:
         _selftest.done.set()
 
@@ -4525,7 +4666,7 @@ def _selftest_window(win):
         try:
             win.destroy()
         except Exception:
-            pass
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
     finally:
         _selftest.done.set()
 
@@ -4629,7 +4770,7 @@ def main(argv=None):
         if name.strip() and globs.strip():
             CHARACTERS.append((name.strip(), [g.strip() for g in globs.split(",") if g.strip()]))
     CHARACTER = a.default_character or CHARACTER
-    root = Path(a.root).resolve()
+    root = HOME["root"] = Path(a.root).resolve()
     if a.make_shortcut:
         print(make_shortcut(root, a.launcher))
         return 0
@@ -4644,7 +4785,13 @@ def main(argv=None):
     fixture = None
     if a.selftest:                                         # every self-test runs on a temp copy of the project
         fixture, _n = _motion_fixture(root, a.ignore + ["prev*"])
-        root = fixture                                     # never the real data: a temp copy, removed afterwards
+        root = HOME["root"] = fixture                      # never the real data: a temp copy, removed afterwards
+
+    def thread_ended(e):
+        log(root, f"a thread ended with an error ({e.thread.name if e.thread else '?'})\n"
+            + "".join(traceback.format_exception(e.exc_type, e.exc_value, e.exc_traceback)))
+        threading.__excepthook__(e)
+    threading.excepthook = thread_ended
     srv = None
     first = a.port + 10 if BETA else a.port                # the beta never takes the main app's port
     for port in range(first, first + 10):
@@ -4664,11 +4811,8 @@ def main(argv=None):
                     and bool(j.get("beta")) == bool(BETA)):
                 url = f"http://127.0.0.1:{port}/"
                 if a.app:
-                    try:
-                        import ctypes
-                        ctypes.windll.user32.AllowSetForegroundWindow(-1)
-                    except Exception:
-                        pass
+                    import ctypes
+                    ctypes.windll.user32.AllowSetForegroundWindow(-1)
                     end = time.time() + SECOND_WAIT
                     while j and (j.get("window") or not j.get("root")) and time.time() < end:    # it may still be opening, or closing
                         if (_get(port, "/api/focus", post=True) or {}).get("window"):
@@ -4708,8 +4852,9 @@ def main(argv=None):
                 VER["id"] = pv.save(root, pv.app_files(root, VERSION_FILES))["id"]
         except Exception:
             log(root, "version not saved\n" + traceback.format_exc())
-        if not a.selftest and hasattr(pv, "backup_async"):     # Overarch's daily backup, on its own thread
-            pv.backup_async(root, BACKUP_ITEMS or pv.BACKUP_ITEMS, log=lambda t: log(root, t))
+            tell("This version of Easel was not saved", "It will be missing from Version history. Details are in .pixelhub/app.log.")
+        if not a.selftest:                           # Overarch's daily backup, on its own thread
+            pv.backup_async(root, BACKUP_ITEMS or pv.BACKUP_ITEMS, log=lambda t: log(root, t), tell=tell)
     load_info(root)
     scanned = threading.Event()
 
@@ -4740,25 +4885,28 @@ def main(argv=None):
             pass_gone(srv.server_address[1])
             if _CHROME["win"]:
                 _CHROME["win"].unlock()
-            bp = None if a.selftest else _ver()      # a backup still being zipped is finished first (the window is gone already)
-            if bp and hasattr(bp, "_BACKING"):
+            if not a.selftest:                       # a backup still being zipped is finished first (the window is gone already)
+                bp = _ver()
                 if bp._BACKING.acquire(timeout=120):
                     bp._BACKING.release()
                 else:
                     log(root, "closed before the backup was finished")
+            if fixture:                                        # the window's processes let go of its profile a moment late
+                import shutil
+                for i in range(40):
+                    try:
+                        shutil.rmtree(fixture)
+                        break
+                    except OSError as e:
+                        if i == 39:
+                            print(f"the self-test's folder is left: {e!r}", file=sys.stderr, flush=True)
+                        time.sleep(0.25)
         if srv.ctx.get("failed"):
             raise RuntimeError("the page did not draw")      # the launcher starts an earlier version
         if srv.ctx.get("restart") and relaunch:      # a version was put back: open the app again on that code
             env = {k: v for k, v in os.environ.items() if k not in ("PIXELHUB_ROOT", "PIXELHUB_FALLBACK")}
             subprocess.Popen(relaunch, env=env, cwd=str(root))
             return 0
-        if fixture:                                        # the window's processes let go of its profile a moment late
-            import shutil
-            for _ in range(40):
-                shutil.rmtree(fixture, ignore_errors=True)
-                if not fixture.exists():
-                    break
-                time.sleep(0.25)
         if a.selftest:
             print(json.dumps(res, indent=1))
             return 0 if res and res.get("ok") else 1

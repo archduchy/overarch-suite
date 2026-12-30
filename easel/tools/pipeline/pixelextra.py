@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"pixelextra.py - the Art Hub's features of 2026-12-22, third part (see pixelmore.py for the files they use)."
+"""pixelextra.py - Easel's request, search and overview features (see pixelmore.py for the files they use).
+
+Server: what a request card can say beyond its text (tries, why a drawing was rejected, priority), what a build wrote
+beside its export, files to the clipboard or into exports/, the history of old requests, sizes, one file out of a backup.
+Page (CSS and JS below): search, sort, pins, archive, compact cards; the Overview window (waiting on you, activity, the
+set, storage); the request helpers; the Stage (animations together or one after another, joins, a background); the command
+list (Ctrl+Shift+K), the shortcut list (?), what a card remembers, sound and taskbar signal.
+
+A drawing dropped on a request goes into source/ after the check (drop()). Nothing
+else here writes there, and nothing at all to prompts/, layers/ or output/. New files go to exports/, never over another.
+"""
 import base64
 import hashlib
 import io
@@ -44,20 +54,32 @@ def requests(root, hub, s, files):
     stems = {Path(x["name"]).stem.lower() for r in reqs for x in r["results"]}
     src, by = Path(root) / "source", {}
 
-    def pic(p):
-        st = p.stat()
+    def pictures(d):
+        """The pictures and videos in d with their stats, by name; one that can't be read is named and left out."""
+        out = []
+        for e in hub._ls(d):
+            p = Path(e.path)
+            if p.suffix.lower() in PIC + VID:
+                try:
+                    if e.is_file():
+                        out.append((p, e.stat()))
+                except FileNotFoundError:
+                    continue
+                except OSError as err:
+                    hub._left(p, err)
+        return out
+
+    def pic(p, st):
         i = hub.fid(p)
         files[i] = p
         return {"id": i, "v": hub._tag(st), "name": p.name, "t": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)), "m": st.st_mtime,
                 "video": p.suffix.lower() in VID}
-    rej = src / "rejected"
-    for p in sorted(rej.iterdir()) if rej.is_dir() else []:
-        if p.suffix.lower() in PIC + VID and p.is_file():
-            low = p.stem.lower()
-            own = max((x for x in stems if low == x or low.startswith(x + "-")), key=len, default=None)
-            if own:
-                by.setdefault(own, []).append(dict(pic(p), why=_why(low, own)))
-    good = {p.stem.lower(): p for p in (src.iterdir() if src.is_dir() else []) if p.suffix.lower() in PIC + VID and p.is_file()}
+    for p, st in pictures(src / "rejected"):
+        low = p.stem.lower()
+        own = max((x for x in stems if low == x or low.startswith(x + "-")), key=len, default=None)
+        if own:
+            by.setdefault(own, []).append(dict(pic(p, st), why=_why(low, own)))
+    good = {p.stem.lower(): (p, st) for p, st in pictures(src)}
     text = {}
     for md in (Path(root) / "prompts").glob("*.md"):
         try:
@@ -65,13 +87,15 @@ def requests(root, hub, s, files):
                 body = re.search(r"(?ms)^[ \t]*```[^\r\n`]*\r?\n(.*?)\r?\n[ \t]*```", sec)
                 if body:
                     text.setdefault((md.stem, body.group(1)), sec)
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError as e:
+            pm.said(root, f"{md} can't be read: {e!r}")
     out = {}
     for r in reqs:
         sec = text.get((r["id"].rpartition(":")[0], r["prompt"]), "")
         tries = sorted((t for x in r["results"] for t in by.get(Path(x["name"]).stem.lower(), [])), key=lambda t: -t["m"])
-        have = [pic(good[k]) for x in r["results"] if (k := Path(x["name"]).stem.lower()) in good]
+        have = [pic(*good[k]) for x in r["results"] if (k := Path(x["name"]).stem.lower()) in good]
         e = {"prio": hub._line(sec, "Priority").strip("` *").lower()[:40], "blocks": hub._line(sec, "Blocks").strip("` ")[:120],
              "retry": (hub._line(sec, "Retry") or hub._line(sec, "Redo line")).strip()[:4000], "tries": tries, "saved": have}
         if any(e.values()):
@@ -79,6 +103,7 @@ def requests(root, hub, s, files):
     return out
 
 
+# ---------------------------------------------------------------- Gemini's drawings dropped on a request
 REQS = {}                                            # root -> {request id: request} of the last scan
 COPY = 0.004                                         # share of changed pixels: accepted drawings differ from what they were made from by 0.019 or more
 GREEN = 0.35                                         # least green background: accepted cut-outs have 0.62 or more
@@ -108,8 +133,8 @@ def _checker(root):
 
 def _measure(root, hub, r, name, p):
     """(what is wrong, what to note) for one picture. The fourteen cards of all-cutouts.md have their own measures in
-    checkcut; every other card gets shape, background and copies. Green in the sheer tee is only a note there: half of
-    the accepted drawings have it. Nobody judges the pose here."""
+    checkcut; every other card gets shape, background and copies. Green in the sheer tee is only a note there.
+    Nobody judges the pose here."""
     cc = _checker(root)
     card, _, n = r["id"].rpartition(":")
     if card == "all-cutouts" and n.isdigit() and int(n) in cc.KIND:
@@ -190,6 +215,7 @@ def drop(root, hub, b):
             return {"filed": False, "held": True, "bad": bad, "note": note, "name": name}
         ok, stamp = not bad or b.get("force") is True, time.strftime("%Y%m%d-%H%M%S")
         with pm.LOCK(root):
+            d = pm.load(root)                        # before any file moves: when the notes can't be read, nothing is filed
             to = src if ok else src / "rejected"
             away, moved = src / "replaced" if ok else to, []
             to.mkdir(exist_ok=True)
@@ -203,7 +229,6 @@ def drop(root, hub, b):
                 moved.append((old, q))
             os.replace(tmp, to / name)
             os.utime(to / name)
-            d = pm.load(root)
             e = {"t": pm.now(), "card": r["id"].replace(":", " "), "name": name, "ok": ok, "text": "; ".join(bad + note)[:300], "forced": bool(ok and bad),
                  "v": hub._tag((to / name).stat()), **({"pasted": True} if b.get("pasted") is True else {})}
             was = d["drops"]
@@ -242,7 +267,7 @@ def cards(root, hub, anims, files):
     out = {}
     for a in anims:
         p = files.get(a["id"])
-        if not p or not ((p.parent / "round.json").is_file() or (p.parent / "checks.json").is_file()):
+        if not p or not {e.name.lower() for e in hub._ls(p.parent)} & {"round.json", "checks.json"}:
             continue
         i = pm.beside(root, p)
         bad = [c for c in i["checks"] if not c["ok"]]
@@ -505,15 +530,18 @@ def history(root, hub, b):
     return {"items": out[:2000]}
 
 
-def _size(d):
+def _size(root, d):
     n = b = 0
-    for r, _, fs in os.walk(d):
+    missed = lambda e: pm.said(root, f"not counted in the sizes: {e!r}")
+    for r, _, fs in os.walk(d, onerror=missed):
         for f in fs:
             try:
                 b += os.stat(os.path.join(r, f)).st_size
                 n += 1
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as e:
+                missed(e)
     return n, b
 
 
@@ -521,10 +549,10 @@ def storage(root, hub, b):
     """How much room each folder takes. Only looks."""
     root, rows = Path(root), []
     for d in sorted(p for p in root.iterdir() if p.is_dir()):
-        n, by = _size(d)
+        n, by = _size(root, d)
         rows.append({"name": d.name + "/", "files": n, "bytes": by})
     old = [p for p in (root / "output").rglob("prev*") if p.is_dir() and re.fullmatch(r"prev\d*", p.name)] if (root / "output").is_dir() else []
-    o = [_size(p) for p in old]
+    o = [_size(root, p) for p in old]
     return {"rows": sorted(rows, key=lambda r: -r["bytes"]), "rounds": {"n": len(old), "bytes": sum(x for _, x in o)}, "free": shutil.disk_usage(root).free}
 
 
@@ -815,12 +843,12 @@ addEventListener('keydown',e=>{if(e.defaultPrevented)return;const t=e.target,typ
  else if(k===' '&&e.shiftKey&&!c){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)holdAll()}else if(k==='w'&&!c&&!e.shiftKey){e.preventDefault();overview('wait')}},true);
 /* ---- what a card remembers: the version, part and speed picked on it, also after a restart */
 function keepCards(){const o={};for(const a of MORE.all){const c=CHOICE.get(a.id),p=PST.get(a.id),e={};if(c&&Object.values(c).some(Boolean))e.c=c;if(p&&p.sp!==1)e.sp=p.sp;if(p&&p.held)e.h=1;if(Object.keys(e).length)o[akey(a)]=e}const s=JSON.stringify(o);if(s!==store.get('cards','{}'))store.set('cards',s)}
-let kept=false;MORE.on.before.push(()=>{if(kept)return;kept=true;let o={};try{o=JSON.parse(store.get('cards','{}'))}catch(e){}for(const a of MORE.all){const e=o[akey(a)];if(!e)continue;if(e.c){const vs=(a.versions||[]).map(v=>v.key);if(!e.c.ver||vs.includes(e.c.ver))CHOICE.set(a.id,e.c)}if(e.sp&&[.25,.5,1,2].includes(e.sp))pst(a.id).sp=e.sp;if(e.h)pst(a.id).held=true}});
+let kept=false;MORE.on.before.push(()=>{if(kept)return;kept=true;let o={};try{o=JSON.parse(store.get('cards','{}'))}catch(e){oaNote('what the cards remember',e)}for(const a of MORE.all){const e=o[akey(a)];if(!e)continue;if(e.c){const vs=(a.versions||[]).map(v=>v.key);if(!e.c.ver||vs.includes(e.c.ver))CHOICE.set(a.id,e.c)}if(e.sp&&[.25,.5,1,2].includes(e.sp))pst(a.id).sp=e.sp;if(e.h)pst(a.id).held=true}});
 let keepT=0;for(const ev of['click','keyup'])addEventListener(ev,()=>{clearTimeout(keepT);keepT=setTimeout(()=>{if(kept)keepCards()},400)});for(const ev of['pagehide','easel-leave'])addEventListener(ev,()=>{if(kept)keepCards()});   /* easel-leave: the app's window is closing */
 
 let AC=null,heard=null;
-function chime(){try{AC=AC||new AudioContext();AC.resume();[[660,0],[880,.11]].forEach(([f,t])=>{const o=AC.createOscillator(),g=AC.createGain(),at=AC.currentTime+t;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.05,at+.02);g.gain.exponentialRampToValueAtTime(.0001,at+.35);o.connect(g).connect(AC.destination);o.start(at);o.stop(at+.4)})}catch(e){}}
-MORE.on.after.push(()=>{const now=MORE.s.log.filter(e=>['render','saved','rejected'].includes(e.k)).map(e=>e.t+e.text),n=heard?now.filter(x=>!heard.has(x)).length:0;heard=new Set(now);if(!n)return;MORE.arrived=(MORE.arrived||0)+1;if(XS.sound)chime();if(XS.flash)api('/api/more/flash',{}).catch(()=>{})});
+function chime(){try{AC=AC||new AudioContext();AC.resume();[[660,0],[880,.11]].forEach(([f,t])=>{const o=AC.createOscillator(),g=AC.createGain(),at=AC.currentTime+t;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.05,at+.02);g.gain.exponentialRampToValueAtTime(.0001,at+.35);o.connect(g).connect(AC.destination);o.start(at);o.stop(at+.4)})}catch(e){oaNote('the sound',e)}}
+MORE.on.after.push(()=>{const now=MORE.s.log.filter(e=>['render','saved','rejected'].includes(e.k)).map(e=>e.t+e.text),n=heard?now.filter(x=>!heard.has(x)).length:0;heard=new Set(now);if(!n)return;MORE.arrived=(MORE.arrived||0)+1;if(XS.sound)chime();if(XS.flash)api('/api/more/flash',{}).catch(e=>oaNote('the blinking taskbar button',e))});
 /* ---- the stage: several animations on one floor line, together or one after another */
 const SG={on:false,mode:'mix',M:[],keys:[],z:0,play:true,sp:1,t:0,last:0,scene:null,scn:store.get('scene',''),i:0,joins:[],rnd:false,raf:0};let SE=null;MORE.keep=new Set();
 const defaultSet=()=>{const a=(last?last.animations:[]).filter(a=>(!ch||a.char===ch)&&playable(a)&&!MORE.s.archive.includes(akey(a)));return a.slice(0,4).map(akey)};
@@ -832,12 +860,12 @@ function stageBuild(){if(SE)return;SE={cv:h('canvas',{class:'main'}),list:h('div
  let grab=null;SE.st.addEventListener('pointerdown',e=>{if(e.button||!SE.st.style.cursor)return;grab=[e.clientX,e.clientY,SG.px||0,SG.py||0];SE.st.setPointerCapture(e.pointerId)});SE.st.addEventListener('pointermove',e=>{if(!grab)return;const d=dpr();SG.px=Math.round(grab[2]+(e.clientX-grab[0])*d);SG.py=Math.round(grab[3]+(e.clientY-grab[1])*d);stageDraw()});for(const t of['pointerup','pointercancel'])SE.st.addEventListener(t,()=>{grab=null});
  SE.root.addEventListener('click',e=>{const m=e.target.closest('[data-m]'),x=e.target.closest('[data-st]');if(m){SG.mode=m.dataset.m;stageLay();stageHead(true)}else if(x)stageDo(x.dataset.st,x)});new ResizeObserver(()=>{if(SG.on)stageFit()}).observe(SE.st)}
 function stageDo(k,b){if(k==='close')stageClose(true);else if(k==='play'){SG.play=!SG.play;SG.last=0;stageHead();stageKick()}else if(k==='zin'||k==='zout'){SG.z=Math.max(1,Math.min(16,SG.z+(k==='zin'?1:-1)));SG.auto=false;stageKick()}else if(k==='fit'){SG.auto=true;stageFit()}else if(k==='rnd'){SG.rnd=!SG.rnd;SG.mode='chain';stageLay();stageHead(true)}
- else if(k==='scene')api('/api/more/clips',{}).catch(()=>({scenes:[]})).then(r=>{SG.scenes=r.scenes;popMenu(b,[...BGS.map(([k,l])=>({k:'c:'+k,label:l,on:SG.scn==='c:'+k||!SG.scn&&k==='theme'})),...(r.scenes.length?['-',...r.scenes.slice(0,14).map(s=>({k:'p:'+s.name,label:s.name,on:SG.scn==='p:'+s.name}))]:[])],k=>setScene(k))})
+ else if(k==='scene')api('/api/more/clips',{}).catch(e=>{toast('The backgrounds could not be read',e.message,'error');return{scenes:[]}}).then(r=>{SG.scenes=r.scenes;popMenu(b,[...BGS.map(([k,l])=>({k:'c:'+k,label:l,on:SG.scn==='c:'+k||!SG.scn&&k==='theme'})),...(r.scenes.length?['-',...r.scenes.slice(0,14).map(s=>({k:'p:'+s.name,label:s.name,on:SG.scn==='p:'+s.name}))]:[])],k=>setScene(k))})
  else if(k==='chains'){const c=MORE.s.chains;popMenu(b,[{k:'+',label:'Save this order\u2026'},...(c.length?['-',...c.map(x=>({k:'o:'+x.name,label:x.name,n:x.items.length})),'-',...c.map(x=>({k:'d:'+x.name,label:'Forget '+x.name}))]:[])],async k=>{if(k==='+'){const i=h('input',{class:'oain',placeholder:'A name for this chain','aria-label':'Name'}),go=async()=>{if(await tryDo(()=>moreApi('chain.set',{name:i.value,items:SG.keys}),'Not saved')){m.close();toast('Chain saved',i.value,'ok')}},m=modal([i,h('div',{class:'oabtns'},h('button',{class:'pbtn pri',onclick:go},'Save'))],{title:'Save this chain'});i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go()}};i.focus()}else if(k[0]==='o')openStage(c.find(x=>x.name===k.slice(2)).items,'chain');else if(await tryDo(()=>moreApi('chain.del',{name:k.slice(2)}),'Not removed'))toast('Chain forgotten',k.slice(2),'ok')})}}
-async function setScene(k){SG.scn=k;store.set('scene',k);SG.scene=null;if(k.startsWith('p:')){const s=(SG.scenes||[]).find(x=>x.name===k.slice(2));if(s){const i=new Image();i.src=`/f/${s.id}?v=${s.v}`;try{await i.decode();SG.scene=i}catch(e){}}}stageKick()}
+async function setScene(k){SG.scn=k;store.set('scene',k);SG.scene=null;if(k.startsWith('p:')){const s=(SG.scenes||[]).find(x=>x.name===k.slice(2));if(s){const i=new Image();i.src=`/f/${s.id}?v=${s.v}`;try{await i.decode();SG.scene=i}catch(e){toast('This background could not be shown',s.name,'error')}}}stageKick()}
 /* it grows out of the button that opened it and squeezes back into it; the bar of picks is made anew on closing, so there its button is known by its place */
 async function openStage(keys,mode){const was=SG.on,from=document.activeElement,src=from&&from.tagName==='BUTTON'?rectOf(from):null;keys=keys.filter(k=>MORE.all.some(a=>akey(a)===k&&playable(a))).slice(0,12);if(!keys.length)return toast('Nothing to play. Pick animations with the \u22ef menu on their cards.','','error');MORE.leave();stageBuild();closePick();const tok=SG.tok=(SG.tok||0)+1;Object.assign(SG,{on:true,keys,mode:mode||'mix',M:[],t:0,last:0,play:true,i:0,rnd:false,auto:true});MORE.quiet=true;for(const v of document.querySelectorAll('.card video'))v.pause();MORE.keep.clear();if(!was){SG.from=from;SG.nth=[...pickBar.children].indexOf(from)}if(SE.root._fold)SE.root._fold();SE.root.hidden=false;pickBar.hidden=true;stageHead();SE.hint.textContent='Loading\u2026';SE.st.tabIndex=-1;SE.st.focus({preventScroll:true});if(!was)openOut(SE.root,src);
- const got=[];for(const k of keys){const a=MORE.all.find(x=>akey(x)===k);try{const M=await loadMedia(shownOf(a).ver?a:a);if(SG.tok!==tok)return;MORE.keep.add(M);got.push({a,M})}catch(e){toast(a.name+' left out',e.message,'error')}}if(SG.tok!==tok||!SG.on)return;SG.M=got;SG.keys=got.map(x=>akey(x.a));if(SG.scn.startsWith('p:')&&!SG.scene){const r=await api('/api/more/clips',{}).catch(()=>({scenes:[]}));SG.scenes=r.scenes;await setScene(SG.scn)}stageLay();stageFit();stageHead()}
+ const got=[];for(const k of keys){const a=MORE.all.find(x=>akey(x)===k);try{const M=await loadMedia(shownOf(a).ver?a:a);if(SG.tok!==tok)return;MORE.keep.add(M);got.push({a,M})}catch(e){toast(a.name+' left out',e.message,'error')}}if(SG.tok!==tok||!SG.on)return;SG.M=got;SG.keys=got.map(x=>akey(x.a));if(SG.scn.startsWith('p:')&&!SG.scene){const r=await api('/api/more/clips',{}).catch(e=>{toast('The backgrounds could not be read',e.message,'error');return{scenes:[]}});SG.scenes=r.scenes;await setScene(SG.scn)}stageLay();stageFit();stageHead()}
 /* the order they play in, and how well one runs into the next */
 function stageLay(){const n=SG.M.length;SG.t=0;SG.i=0;let o=SG.M.map((_,i)=>i);if(SG.rnd&&n>1){const idle=Math.max(0,SG.M.findIndex(x=>/idle/i.test(x.a.name))),rest=o.filter(i=>i!==idle);for(let i=rest.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[rest[i],rest[j]]=[rest[j],rest[i]]}o=rest.flatMap(i=>[idle,i])}SG.order=o;
  SG.joins=SG.mode==='chain'?o.map((x,i)=>{const A=SG.M[x].M,B=SG.M[o[(i+1)%o.length]].M,W=Math.max(A.w,B.w),H=Math.max(A.h,B.h),last_=differ(pixels(A,A.n-1,W,H),pixels(B,0,W,H),W).n;let mv=0;if(A.n>1)mv=differ(pixels(A,A.n-2,W,H),pixels(A,A.n-1,W,H),W).n;if(B.n>1)mv=Math.max(mv,differ(pixels(B,0,W,H),pixels(B,1,W,H),W).n);return{n:last_,step:mv,jump:last_>Math.max(40,mv*2.5)}}):[];stageList();stageKick()}
@@ -859,11 +887,11 @@ function stageKey(e,k){if($('#pickmenu')||e.ctrlKey||e.metaKey||(k===' '||k==='e
 MORE.on.leave.push(stageClose);
 /* ---- Review: beats on the time line and a reference clip beside the art */
 MORE.beats=i=>{const A=RW.A;RW.beats=(i.beats||[]).map(b=>{const f=Math.max(0,Math.min(A.n-1,b.frame-1));return{frame:f,ms:A.at[f]+.01,name:b.name}})};
-const refs=()=>{try{return JSON.parse(store.get('refs','{}'))}catch(e){return{}}};
+const refs=()=>{try{return JSON.parse(store.get('refs','{}'))}catch(e){oaNote('the chosen references',e);return{}}};
 MORE.roundExtra=()=>{const c=refs()[akey(RW.a)];return[h('div',{class:'xrow',style:'margin:0'},h('button',{class:'mbtn',onclick:refAsk},c?'Another reference':'Reference beside it\u2026'),c?h('button',{class:'mbtn',onclick:()=>{const o=refs();delete o[akey(RW.a)];store.set('refs',JSON.stringify(o));refPaint();rvPane()}},'Hide it'):null,...(RW.beats||[]).slice(0,20).map(b=>h('button',{class:'mbtn',onclick:()=>rvGo(Math.min(RW.A.n-1,b.frame))},`${b.name||'beat'} \u00b7 ${b.frame+1}`)))]};
 async function refAsk(){const r=await tryDo(()=>api('/api/more/clips',{}),'Not read');if(!r)return;if(!r.refs.length)return toast('No reference yet. Put clips or sheets in docs/motion-reference/.','','error');const q=h('input',{class:'oain',type:'search',placeholder:'Search','aria-label':'Search references'}),box=h('div',{class:'oalist'}),m=modal([q,box],{title:'Reference beside '+RW.a.name}),paint=()=>box.replaceChildren(...r.refs.filter(x=>hitAll(x.name,q.value)).slice(0,100).map(x=>ovRow(x.video?'hot':'',x.name,x.video?'clip, runs with the animation':'picture',()=>{const o=refs();o[akey(RW.a)]=x.name;store.set('refs',JSON.stringify(o));m.close();refPaint(r);rvPane()})));q.oninput=paint;paint();q.focus()}
 let REF=null,refT=0;MORE.on.close.push(()=>{cancelAnimationFrame(refT);if(REF)REF.el.remove();REF=null});
-async function refPaint(r){const n=RW.on&&refs()[akey(RW.a)];if(REF&&(!n||REF.n!==n)){REF.el.remove();REF=null}if(!n||REF)return;r=r||await api('/api/more/clips',{}).catch(()=>null);const x=r&&r.refs.find(y=>y.name===n);if(!x||!RW.on||refs()[akey(RW.a)]!==n||REF)return;const u=`/f/${x.id}?v=${x.v}`,v=x.video?h('video',{src:u,preload:'auto'}):h('img',{src:u,alt:n});if(x.video)v.muted=true;REF={n,v,video:x.video,el:h('div',{class:'rvref',title:n},v)};RVE.stage.append(REF.el);refRun()}
+async function refPaint(r){const n=RW.on&&refs()[akey(RW.a)];if(REF&&(!n||REF.n!==n)){REF.el.remove();REF=null}if(!n||REF)return;r=r||await api('/api/more/clips',{}).catch(e=>{oaNote('the reference beside the animation',e);return null});const x=r&&r.refs.find(y=>y.name===n);if(!x||!RW.on||refs()[akey(RW.a)]!==n||REF)return;const u=`/f/${x.id}?v=${x.v}`,v=x.video?h('video',{src:u,preload:'auto'}):h('img',{src:u,alt:n});if(x.video)v.muted=true;REF={n,v,video:x.video,el:h('div',{class:'rvref',title:n},v)};RVE.stage.append(REF.el);refRun()}
 function refRun(){if(!REF||!RW.on)return;if(REF.video&&RW.A&&REF.v.duration&&!REF.v.seeking){const t=RW.A.at[RW.f]/RW.A.total*REF.v.duration;if(Math.abs(REF.v.currentTime-t)>.02)REF.v.currentTime=t}cancelAnimationFrame(refT);refT=requestAnimationFrame(refRun)}
 {const o=rvOpen;rvOpen=function(a,p){if(SG.on)stageClose();const r=o(a,p);refPaint();return r}}
 /* ---- Settings: signals, characters, one file from a backup */

@@ -61,7 +61,7 @@ def settled(read, want, limit: float = 0.15) -> bool:
 HEAD_JS = """(()=>{const p=window.pywebview,v=/*__KEPT__*/null;if(!p||!v)return;
 const want=new Map(),nap=ms=>new Promise(r=>setTimeout(r,ms));let run=null,left=false;
 async function work(){let miss=0;while(want.size){const part=Object.fromEntries(want);want.clear();let r=null;
-try{r=await p.api.page_keep(part)}catch(e){}
+try{r=await p.api.page_keep(part)}catch(e){oaNote('choices not kept, sent again',e)}
 if(r&&r.ok){miss=0;continue}
 for(const k in part)if(!want.has(k))want.set(k,part[k]);
 const till=performance.now()+Math.min(300*2**miss++,10000);do await nap(100);while(!left&&performance.now()<till)}}
@@ -75,7 +75,7 @@ async function frame(){const p=window.pywebview&&window.pywebview.api;if(!p||!p.
 try{do{const s=await p.win_state();if(!s||mine!==round||!s.hidden)return;
 await Promise.race([new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))),nap(120)]);if(mine!==round)return;
 const r=await p.win_frame(Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio),!!s.fullscreen);
-if(!r||!r.hidden||r.staged)return;await nap(16)}while(performance.now()<end)}catch(e){}}
+if(!r||!r.hidden||r.staged)return;await nap(16)}while(performance.now()<end)}catch(e){oaNote('the drawn size was not reported',e)}}
 addEventListener('resize',frame);window.easelFrame=()=>{frame();setTimeout(frame,90)}})();"""
 
 
@@ -86,7 +86,7 @@ def head_script(values: dict[str, str]) -> str:
 
 
 class App(suitewin.Window):
-    """data: Easel's .pixelhub folder. log(text): pixelhub's own log. old: the profile folder of the window up to 1.2.4.
+    """data: Easel's .pixelhub folder. log(text): pixelhub's own log. old: the profile folder oldchoices.py reads.
     app_id: the taskbar button it belongs to. beta: its own choices and profile, and it leaves the remembered place alone. theme: wins over the setting (PIXELHUB_THEME).
     hidden: for the tests, not to be seen, never active, no taskbar button."""
 
@@ -136,14 +136,19 @@ class App(suitewin.Window):
                     continue
                 if isinstance(e, OSError):
                     raise
-                os.replace(p, self.data / (name + ".damaged"))
-                self.log(f"{name} was damaged and is kept as {name}.damaged: {type(e).__name__}")
+                kept, k = self.data / (name + ".damaged"), 1
+                while kept.exists():
+                    k += 1
+                    kept = self.data / f"{name}.damaged-{k}"
+                os.rename(p, kept)
+                self.log(f"{name} was damaged and is kept as {kept.name}: {e!r}")
                 return {}
-        if name == "window.json" and "rect" not in d and "width" in d:  # up to 1.2.4
+        if name == "window.json" and "rect" not in d and "width" in d:  # the older form of the file
             try:
                 x, y, w, h = (int(d[k]) for k in ("x", "y", "width", "height"))
                 return {"rect": [x, y, x + w, y + h], "max": bool(d.get("maximized"))}
-            except (KeyError, TypeError, ValueError):
+            except (KeyError, TypeError, ValueError) as e:
+                self.log(f"the window's remembered place can't be read: {e!r}")
                 return {}
         return d
 
@@ -241,13 +246,16 @@ class App(suitewin.Window):
             "detail": f"If you close {self.title} now, it is lost.", "buttons": ["Keep open", "Close anyway"],
             "defaultId": 0, "cancelId": 0, "noLink": True}) == 1
 
-    def _stage_begin(self, seq: int, why: str) -> bool:
+    def _drawn(self) -> bool:
+        return self.reduce_motion or super()._drawn()  # without a morph there is no picture to wait for
+
+    def _stage_begin(self, seq: int, why: str, drawn: bool = True) -> bool:
         if self.reduce_motion:  # Reduce motion also stops the window's own morph
             if self.full.stage:
                 self.full.stage.cancel("reduced motion")
             self.full.path = "cloak: reduced motion"
             return False
-        return super()._stage_begin(seq, why)
+        return super()._stage_begin(seq, why, drawn)
 
     def _size_moved(self, seq: int) -> None:
         """Chromium leaves 2 px free at the bottom of a program's first maximized window, for a taskbar that hides itself,

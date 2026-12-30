@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix="easel-pass-") as tmp:
     wrong = {"none": {}, "a wrong one": {"X_Hub_Pass": P[:-1] + ("A" if P[-1] != "A" else "B")}, "an empty one": {"X_Hub_Pass": ""},
              "a wrong cookie": {"Cookie": "easel=nothing; x=1"}, "the start of the right one": {"X_Hub_Pass": P[:20]}, "odd letters": {"Cookie": "easel=\u00e4\u00f6"}}
     calls = [("GET", "/api/state"), ("GET", f"/f/{pic}"), ("GET", f"/strip/{pic}?w=8&h=8"), ("GET", f"/durs/{pic}"), ("GET", "/nothing")]
-    calls += [("POST", x) for x in ("/api/enter", "/api/ping", "/api/bye", "/api/scan", "/api/focus", "/api/settings.get", "/api/settings.set", "/api/beta.open",
+    calls += [("POST", x) for x in ("/api/enter", "/api/ping", "/api/bye", "/api/scan", "/api/focus", "/api/note", "/api/settings.get", "/api/settings.set", "/api/beta.open",
                                     "/api/history.restore", "/api/more/mark", "/api/more/drop", "/api/more/copy-text", "/api/copy")]
     files = lambda: {str(p): p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file() and p.name != "app.log"}
     was, ping = files(), dict(hub.PING)

@@ -72,6 +72,16 @@ class WebPTests(unittest.TestCase):
         pc.save_webp(frames, path, [83] * 3, 2)
         self.assertTrue(pc.verify_export(path, frames, 2)["ok"])
 
+    def test_times_are_checked_when_equal_neighbours_are_merged(self):
+        one = np.full((8, 8, 4), (10, 90, 200, 255), np.uint8)
+        frames = [one, one, np.full((8, 8, 4), (200, 90, 10, 255), np.uint8)]
+        for name, save in (("m.gif", lambda p, d: pc.save_gif(frames, p, d)), ("m.webp", lambda p, d: pc.save_webp(frames, p, d))):
+            with self.subTest(name=name):
+                path = self.dir / name
+                save(path, [100, 100, 100])
+                self.assertTrue(pc.verify_export(path, frames, 1, durations=[100, 100, 100])["ok"])
+                self.assertFalse(pc.verify_export(path, frames, 1, durations=[100, 200, 100])["ok"])
+
     def test_verify_export_closes_its_files(self):
         frames = moving()
         durs = [83] * len(frames)

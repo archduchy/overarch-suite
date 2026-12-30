@@ -1,13 +1,49 @@
 #!/usr/bin/env python3
-'Details left out.'
+"pixelmore.py - Easel's notes, marks and answers, next to pixelhub.py."
 import base64
 import copy
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
+
+
+def LOG(root, text):
+    """Where faults are written down; pixelhub puts its own log (.pixelhub/app.log) here."""
+    print(text, file=sys.stderr, flush=True)
+
+
+def TELL(title, text):
+    """What the person has to know; pixelhub puts its own tell (a message in the page) here."""
+    print(f"{title}: {text}", file=sys.stderr, flush=True)
+
+
+_SAID = set()
+
+
+def said(root, text):
+    """LOG, once per text: a file that stays unreadable is met again by every scan."""
+    if (str(root), text) not in _SAID:
+        _SAID.add((str(root), text))
+        LOG(root, text)
+
+
+def unread(root, p, e):
+    """One file that can't be read: written down, named to the person and left out."""
+    name = p.relative_to(root).as_posix() if Path(root) in p.parents else str(p)
+    said(root, f"{name} can't be read: {e!r}")
+    TELL("A file can't be read", f"{name} is left out. Press Refresh to read it again.")
+
+
+class Busy(OSError):
+    """The other window (the app or its beta) kept the store."""
+
+
+BUSY = "Another Easel window is using the notes"
+
 
 class _Lock:
     """One writer of the store at a time: between the threads of this app, and between the app and its beta (a locked
@@ -24,27 +60,37 @@ class _Lock:
         self.n += 1
         if self.n == 1:
             try:
-                import msvcrt
-                self.f = open(ddir(self.root) / "feedback.lock", "a+b")
-                for _ in range(100):
-                    try:
-                        self.f.seek(0)
-                        msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
-                        break
-                    except OSError:
-                        time.sleep(0.03)
-            except (ImportError, OSError):
-                pass
+                self._take()
+            except BaseException:                    # without the lock nothing is read or written
+                self.n = 0
+                if self.f:
+                    self.f.close()
+                    self.f = None
+                self.r.release()
+                raise
+
+    def _take(self):
+        import msvcrt
+        self.f = open(ddir(self.root) / "feedback.lock", "a+b")
+        end = time.monotonic() + 5
+        while True:
+            try:
+                self.f.seek(0)
+                return msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+            except PermissionError:                  # the other window has it
+                if time.monotonic() > end:
+                    raise Busy(BUSY + ".") from None
+                time.sleep(0.03)
 
     def __exit__(self, *a):
         self.n -= 1
         if not self.n and self.f:
+            import msvcrt
             try:
-                import msvcrt
                 self.f.seek(0)
                 msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
-            except (ImportError, OSError):
-                pass
+            except OSError as e:                     # closing the file frees it too
+                LOG(self.root, f"feedback.lock not unlocked: {e!r}")
             self.f.close()
             self.f = None
         self.r.release()
@@ -85,48 +131,88 @@ def load(root):
     """The store; a damaged file is kept beside it under another name, never overwritten."""
     p, d = ddir(root) / "feedback.json", _blank()
     try:
-        got = json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(got, dict):
-            raise ValueError("not a store")
+        raw = p.read_bytes()
     except FileNotFoundError:
-        return d
+        return _recover(root, p, None) if p.with_name("feedback.bak.json").is_file() else d
+    try:
+        return _fill(d, _store(raw))
     except ValueError:
-        try:
-            text = p.read_text(encoding="utf-8", errors="replace")
-            os.replace(p, p.with_name(f"feedback.broken-{time.strftime('%Y%m%d-%H%M%S')}.json"))
-        except OSError:
-            text = ""
-        got = _json(p.with_name("feedback.bak.json"))      # the state before the last change
-        for n in ("answers.md", "REVIEW.md"):
-            try:
-                text += p.with_name(n).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                pass
-        d["next"] = 1 + max([0] + [int(x) for x in re.findall(r"\bn(\d{1,6})\b", text)])   # an old answer never fits a new note
-        if isinstance(got, dict) and got:
-            nx = d["next"]
-            for k, v in _blank().items():
-                if k in got and (v is None or isinstance(got[k], type(v))):
-                    d[k] = got[k]
-            d["next"] = max(nx, d["next"])
-        event(d, "note", "The notes file was damaged. " + ("The copy from just before the last change is in use." if got else "It was set aside; the notes start empty."))
-        save(root, d)
-        return d
+        return _recover(root, p, raw)
+
+
+def _store(raw):
+    got = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(got, dict):
+        raise ValueError("not a store")
+    return got
+
+
+def _fill(d, got):
     for k, v in d.items():
         if k in got and (v is None or isinstance(got[k], type(v))):
             d[k] = got[k]
     return d
 
 
-def _write(p, text):
+def _recover(root, p, raw):
+    """The store when feedback.json is damaged, or missing (raw is None) beside its copy: the copy from before the last change, else an empty one. All that is needed is
+    read first, and the damaged file stays in its place until the new one replaces it: an error on the way goes up and loses nothing."""
+    bak, d, got = p.with_name("feedback.bak.json"), _blank(), None
+    old, beside = _bytes(bak), [_bytes(p.with_name(n)) for n in ("answers.md", "REVIEW.md")]
+    damaged = [] if raw is None else [(p, raw)]
+    if old is not None:
+        try:
+            got = _store(old)
+            _fill(d, got)
+        except ValueError:
+            damaged.append((bak, old))
+    text = "\n".join(x.decode("utf-8", "replace") for x in [raw, old, *beside] if x)
+    d["next"] = max([d["next"]] + [1 + int(x) for x in re.findall(r"\bn(\d{1,6})\b", text)])      # an old answer never fits a new note
+    event(d, "note", f"The notes file was {'missing' if raw is None else 'damaged'}. " + ("The copy from just before the last change is in use." if got else "It was set aside; the notes start empty."))
+    kept = []
+    try:
+        for q, x in damaged:
+            aside = free_name(p.parent, f"{q.stem}.broken-{time.strftime('%Y%m%d-%H%M%S')}", ".json")
+            kept.append(aside)
+            _write(aside, x)
+        _write(p, json.dumps(d, ensure_ascii=False, indent=1))
+    except BaseException:
+        for aside in kept:
+            aside.unlink(missing_ok=True)
+        raise
+    for (q, _), aside in zip(damaged, kept):
+        LOG(root, f"{q.name} was damaged and is kept as {aside.name}")
+    _write(p.with_name("REVIEW.md"), review_text(root, d))
+    return d
+
+
+def _bytes(p):
+    """What is in p, None when it is not there; a file that a session is writing is asked again for a second."""
+    for i in range(20):
+        try:
+            return p.read_bytes()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
+
+
+def _write(p, data):
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    if isinstance(data, bytes):
+        tmp.write_bytes(data)
+    else:
+        tmp.write_text(data, encoding="utf-8")
     for i in range(20):                              # a session may be reading the old one
         try:
             return os.replace(tmp, p)
         except PermissionError:
+            if i == 19:
+                tmp.unlink()
+                raise
             time.sleep(0.05)
-    os.replace(tmp, p)
 
 
 def save(root, d):
@@ -135,8 +221,9 @@ def save(root, d):
     try:
         if p.is_file():
             _write(p.with_name("feedback.bak.json"), p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as e:
+        event(d, "note", "The copy of the notes from before this change could not be kept. Details are in .pixelhub/app.log.")
+        LOG(root, f"feedback.bak.json not written: {e!r}")
     _write(p, json.dumps(d, ensure_ascii=False, indent=1))
     _write(ddir(root) / "REVIEW.md", review_text(root, d))
 
@@ -147,18 +234,23 @@ def event(d, kind, text, **more):
 
 def answers(root):
     """{note id: {"state": "fixed" | "not done" | "question", "text"}} from answers.md; the last line of a note wins."""
-    out = {}
-    try:
-        lines = (ddir(root) / "answers.md").read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError:
-        return out
-    for x in lines:
+    out, raw = {}, _bytes(ddir(root) / "answers.md")
+    for x in (raw or b"").decode("utf-8-sig", "replace").splitlines():
         m = ANSWER.match(x)
         if m:
             st = m.group(2).lower()
             st = {"done": "fixed", "not fixed": "not done"}.get(st, st)
             out[m.group(1).lower()] = {"state": st, "text": m.group(3).strip()[:600]}
     return out
+
+
+def answers_or_none(root):
+    """answers(); None when answers.md can't be read: the notes go on without it."""
+    try:
+        return answers(root)
+    except OSError as e:
+        unread(root, ddir(root) / "answers.md", e)
+        return None
 
 
 def builds(root):
@@ -171,8 +263,12 @@ def builds(root):
                 out.append({"name": p.stem, "anim": str(b.get("anim") or p.stem)[:80], "state": st,
                             "since": str(b.get("since") or "")[:20], "text": str(b.get("text") or "")[:300],
                             "old": time.time() - p.stat().st_mtime > 6 * 3600})
-        except (OSError, ValueError, AttributeError):
+        except FileNotFoundError:
             continue
+        except OSError as e:
+            unread(root, p, e)
+        except (ValueError, AttributeError) as e:
+            said(root, f"builds/{p.name} can't be read: {e!r}")
     return out
 
 
@@ -213,7 +309,7 @@ def note_line(n, rs, ans):
 
 def anim_text(root, d, key, ans=None, rs=None):
     """The open notes and the mark of one animation, as text."""
-    ans, rs = answers(root) if ans is None else ans, rounds(root) if rs is None else rs
+    ans, rs = (answers_or_none(root) or {}) if ans is None else ans, rounds(root) if rs is None else rs
     mine = rs.get(key) or []
     folder, _, name = key.rpartition("/")
     out = [f"## {name} (output/{folder}/)"]
@@ -229,8 +325,8 @@ def anim_text(root, d, key, ans=None, rs=None):
     return "\n".join(out)
 
 
-def review_text(root, d):
-    ans, rs = answers(root), rounds(root)
+def review_text(root, d, ans=None):
+    ans, rs = answers_or_none(root) if ans is None else ans, rounds(root)
     keys = {n["anim"] for n in d["notes"] if n["status"] == "open"} | {k for k, m in d["marks"].items() if m}
     keys = sorted(keys, key=lambda k: (not any(n["anim"] == k and n["status"] == "open" for n in d["notes"]), k))
     head = f"""# Review by the owner
@@ -242,6 +338,9 @@ from the top left of the canvas.
 Answer in `.pixelhub/answers.md`, one line per note; only the owner closes a note:
 `n12: fixed in prev21 - what was done`   `n13: not done - why`   `n14: question - what`
 """
+    if ans is None:
+        head += "\nanswers.md could not be read when this was written: the answers given so far are missing below.\n"
+        ans = {}
     if d["drops"]:
         head += "\n## Drawings dropped in the app\nMeasured only (shape, background, copies). Look at each one before you use it, then close or redo its card.\n"
         head += "".join(f"- {x['t']} `{x['name']}` ({x['card']}): {'filed in source/' if x['ok'] else 'sent back to source/rejected/'}"
@@ -259,8 +358,11 @@ def stamp(root):
         try:
             st = p.stat()
             out.append(f"{p.parent.name}/{p.name}|{st.st_mtime_ns}|{st.st_size}")
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as e:
+            unread(root, p, e)
+            out.append(f"{p.parent.name}/{p.name}|?")
     return "\n".join(out)
 
 
@@ -270,7 +372,7 @@ def _news(d, s):
     know = {"r": {akey(a): a["v"] for a in anims},
             "g": {x["name"]: x["state"] for g in s["groups"] + [{"requests": s["fixes"]}] for r in g["requests"] for x in r["results"]}}
     was = d["known"]
-    if d["seen"] is None:                            # the first start with this version: nothing counts as new
+    if d["seen"] is None:                            # nothing seen yet: nothing counts as new
         d["seen"] = dict(know["r"])
     if was == know:
         return False
@@ -285,8 +387,8 @@ def _news(d, s):
     return True
 
 
-def public(root, d):
-    ans = answers(root)
+def public(root, d, ans=None):
+    ans = (answers_or_none(root) or {}) if ans is None else ans
     return {"notes": [dict(n, answer=ans.get(n["id"])) for n in d["notes"]], "marks": d["marks"], "seen": d["seen"] or {},
             "pins": d["pins"], "archive": d["archive"], "chains": d["chains"], "sent": d["sent"], "reasons": REASONS,
             "builds": builds(root), "log": d["log"][-200:], "chars": d["chars"], "drops": {x["name"]: x for x in d["drops"]},
@@ -294,25 +396,20 @@ def public(root, d):
 
 
 def _extra():
-    try:
-        import pixelextra
-        return pixelextra
-    except ImportError:
-        return None
+    import pixelextra
+    return pixelextra
 
 
 def setup(root, hub):
     """Called before every scan."""
-    x = _extra()
-    if x:
-        with LOCK(root):
-            x.setup(root, hub)
+    with LOCK(root):
+        _extra().setup(root, hub)
 
 
 def state(root, s, files=None, hub=None):
     """Called at the end of every scan with what the page will get; returns its "more" part."""
     x = _extra()
-    if x and hub:
+    if hub:
         MORE[str(root)] = {"req": x.requests(root, hub, s, files), "cards": x.cards(root, hub, s["animations"] + s["tests"], files)}
         if files is not None:
             files.update(x.CLIPS)                    # reference clips that are open keep working after a scan
@@ -322,12 +419,18 @@ def state(root, s, files=None, hub=None):
         first = not (ddir(root) / "REVIEW.md").is_file()
         if _news(d, s) or first:
             save(root, d)
-        else:                                        # a new answer, or a round that moved to prev<n>
-            f, text = ddir(root) / "REVIEW.md", review_text(root, d)
+        ans, f = answers_or_none(root), ddir(root) / "REVIEW.md"
+        if ans is not None:                          # a new answer, or a round that moved to prev<n>
+            text = review_text(root, d, ans)
             body = lambda t: re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "", "\n".join(t.splitlines()[:6])) + "\n".join(t.splitlines()[6:])
-            if body(f.read_text(encoding="utf-8", errors="replace")) != body(text):
+            try:
+                same = body((_bytes(f) or b"").decode("utf-8", "replace")) == body(text)
+            except OSError as e:
+                unread(root, f, e)
+                same = True
+            if not same:
                 _write(f, text)
-        return public(root, d)
+        return public(root, d, ans or {})
 
 
 # ---------------------------------------------------------------- what the page asks for
@@ -427,11 +530,19 @@ def flag(root, d, b):
     d[k] = [x for x in d[k] if x != akey(a)] + ([akey(a)] if b.get("on") else [])
 
 
-def _json(p):
+def _json(root, p):
     try:
         x = json.loads(p.read_text(encoding="utf-8-sig"))
-        return x if isinstance(x, dict) else {}
-    except (OSError, ValueError):
+        if not isinstance(x, dict):
+            raise ValueError("not an object")
+        return x
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        unread(root, p, e)
+        return {}
+    except ValueError as e:
+        said(root, f"{p.parent.name}/{p.name} can't be read: {e!r}")
         return {}
 
 
@@ -445,15 +556,15 @@ def info(root, hub, b):
         p = hub.STATE["files"].get(b.get("id")) if isinstance(b.get("id"), str) else None
     if not p:
         raise ValueError("unknown export")
-    sheet = _json(p.parent / f"{hub._group_name(p.stem)}_sheet.json")
-    base = _json(Path(root) / "layers" / "shared" / "palette.json").get("palette")
+    sheet = _json(root, p.parent / f"{hub._group_name(p.stem)}_sheet.json")
+    base = _json(root, Path(root) / "layers" / "shared" / "palette.json").get("palette")
     return {"palette": _cols(sheet.get("palette")), "base": _cols(base), **beside(root, p)}
 
 
 def beside(root, p):
     """round.json and checks.json of the export p."""
     d = p.parent
-    rd, ck = _json(d / "round.json"), _json(d / "checks.json")
+    rd, ck = _json(root, d / "round.json"), _json(root, d / "checks.json")
     rows = []
     for c in ck.get("checks") if isinstance(ck.get("checks"), list) else []:
         if isinstance(c, dict) and c.get("name"):
@@ -468,8 +579,10 @@ def beside(root, p):
         try:
             if Path(root).resolve() in q.parents and q.stat().st_mtime > p.stat().st_mtime + 2:
                 stale.append(x)
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError as e:
+            unread(root, q, e)
     beats = [{"frame": x["frame"], "name": str(x.get("name") or "")[:40]} for x in rd.get("beats") or [] if isinstance(x, dict) and isinstance(x.get("frame"), int)] \
         if isinstance(rd.get("beats"), list) else []
     return {"changed": lst(rd.get("changed")), "answers": lst(rd.get("answers")), "beats": beats, "stale": stale, "checks": rows, "hasChecks": bool(ck)}
@@ -528,7 +641,7 @@ def _step(root, path, old, d):
         a, c = (old["seen"] or {}).get(k), (d["seen"] or {}).get(k)
         if a != c:
             seen.append((k, a, c))
-    now_, ans = {n["id"]: n for n in d["notes"]}, answers(root)
+    now_, ans = {n["id"]: n for n in d["notes"]}, answers_or_none(root) or {}
     its += [{"note": n["id"], "was": n, "now": now_.get(n["id"]), "ans": ans.get(n["id"])} for n in old["notes"] if now_.get(n["id"]) != n]
     if not its:
         return None
@@ -549,11 +662,12 @@ def undo(root, hub, d):
     steps = UNDO.get(str(root)) or []
     if not steps:
         return {"none": True}
-    s = steps.pop()
+    s = steps[-1]
+    ans, notes = {} if "drop" in s else answers(root), {n["id"]: n for n in d["notes"]}      # when they can't be read, the step stays
+    steps.pop()
     if "drop" in s:
         _extra().drop_undo(root, hub, d, s["drop"])
         return {"undone": s["what"], "files": True}
-    ans, notes = answers(root), {n["id"]: n for n in d["notes"]}
     for i in s["items"]:
         if "mark" in i:
             if (d["marks"].get(i["mark"][0]) or {}).get(i["mark"][1]) != i["now"]:
@@ -593,7 +707,7 @@ def handle(path, body, root, hub):
     if not isinstance(body, dict):
         return 400, {"error": "bad request"}
     x = _extra()
-    changes, asks = {**CHANGES, **(x.CHANGES if x else {})}, {**ASKS, **(x.ASKS if x else {})}
+    changes, asks = {**CHANGES, **x.CHANGES}, {**ASKS, **x.ASKS}
     try:
         if path in changes:
             with LOCK(root):
@@ -619,6 +733,8 @@ def handle(path, body, root, hub):
             return 200, {"ok": True, "chars": len(text), "text": text}
         if path in asks:
             return 200, {"ok": True, **(asks[path](root, hub, body) or {})}
+    except Busy:
+        return 400, {"error": BUSY + (". Try again." if path == "copy-feedback" else ", so nothing was saved. Try again.")}
     except (ValueError, OSError) as e:
         return 400, {"error": str(e)}
     return 404, {"error": "not found"}
@@ -627,13 +743,8 @@ def handle(path, body, root, hub):
 def page_parts():
     """(css, js) for the hub's page."""
     css, js = [], []
-    for name in ("pixelreview", "pixelextra"):
-        try:
-            m = __import__(name)
-        except ImportError:
-            if name == "pixelreview":                # it declares MORE: without it the page runs without all of this
-                raise
-            continue
+    for name in ("pixelreview", "pixelextra"):       # pixelreview first: it declares MORE
+        m = __import__(name)
         css.append(m.CSS)
         js.append(m.JS)
     return "\n".join(css), "\n".join(js)
