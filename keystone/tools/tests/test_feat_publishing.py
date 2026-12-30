@@ -197,7 +197,7 @@ class CalendarTests(Base):
         m = self.x("pub.cal_mark", book=self.b, upto=3, now="2026-12-17T10:00")
         self.assertEqual(m["reserve"], 1)
         self.assertEqual(self.chapters_hash(self.book), before)
-        files = sorted(p.name for p in (self.book / "app").iterdir())
+        files = sorted(p.name for p in (self.book / "app").iterdir() if p.suffix != ".lock")
         self.assertEqual(files, ["calendar.json", "published"])  # marking keeps the text that went out
 
     def test_bad_input(self):

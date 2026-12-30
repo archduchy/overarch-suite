@@ -134,7 +134,7 @@ function findAfter(root,n,d){if(!d||d.ch==null)return;const book=OA.cur(),again=
    if(await copy(r.text))OA.toast(`Copied ${plural(r.count,"finding")} as a fix list`,"ok");else OA.modal(`<div class="cp-text">${esc(r.text)}</div>`,{title:"Fix list",wide:true})}
   else if(await OA.confirm("Take the done findings of this chapter off the list?",{ok:"Clear"})){if(await send(b,null,"findings_clear",{book,ch:d.ch,states:["done"]}))again()}})}
 function pasteReport(book,d){let src="judge";
- const m=OA.modal(`<div class="cp-row cp-gap">${seg("data-cp-src",Object.entries(d.sources),src)}</div>
+ const m=OA.modal(`<div class="cp-row cp-gap">${seg("data-cp-src",Object.entries(d.sources).filter(([k])=>k!=="session"),src)}</div>
   <label class="cp-lab">The report<textarea id="cp-report" rows="12" maxlength="200000" placeholder="Paste the whole report. Each point is split off by the line it quotes."></textarea></label>
   <div class="oabtns"><button class="pbtn" data-oaclose="">Cancel</button><button class="pbtn pri oaprimary" id="cp-radd">Add to chapter ${d.ch}</button></div>`,{title:"Add a report",wide:true,sticky:true});
  m.el.querySelectorAll("[data-cp-src]").forEach(b=>b.onclick=()=>{src=b.dataset.cpSrc;pick(b,b.parentElement)});

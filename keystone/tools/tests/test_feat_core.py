@@ -21,9 +21,9 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
 
-from novelkit import app, features, viewer  # noqa: E402
+from novelkit import app, features, fsig, viewer  # noqa: E402
 from novelkit.book import Book  # noqa: E402
-from novelkit.features import history, settings, store  # noqa: E402
+from novelkit.features import beta, history, settings, store  # noqa: E402
 
 NODE = shutil.which("node")
 
@@ -216,6 +216,122 @@ class StoreTests(TempStores):
         self.assertEqual(new.read_text(encoding="utf-8"), "fresh")
         with self.assertRaises(store.OutsideProject):
             store.safe_write(self.tmp.parent / "outside.md", "x")
+
+
+# a second program: adds entries to one list through store.update, the way the app and a session's link do
+_OTHER = """
+import os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from novelkit.features import store
+mode, path, who, go = sys.argv[2], Path(sys.argv[3]), sys.argv[4], Path(sys.argv[5])
+store.allow_root(path.parent.parent)
+
+def add(cur):
+    if mode == "die":
+        os._exit(3)                      # ends while it holds the lock
+    if mode == "hold":
+        go.write_text("held")
+        time.sleep(30)
+    time.sleep(0.002)                    # between the read and the write: where the other program's entry got lost
+    return {"items": cur.get("items", []) + [who]}
+
+if mode == "add":
+    (go.parent / ("ready-" + who)).write_text("")
+    while not go.exists():
+        time.sleep(0.002)
+    for i in range(int(sys.argv[6])):
+        store.update(path, lambda cur, i=i: time.sleep(0.002) or {"items": cur.get("items", []) + [who + str(i)]}, {})
+else:
+    store.update(path, add, {})
+"""
+
+
+@unittest.skipUnless(os.name == "nt", "the lock between programs is Windows'")
+class LockBetweenProgramsTests(TempStores):
+    def setUp(self):
+        super().setUp()
+        self.file = store.book_file(self.book, "findings")
+        store._NO_WAIT.clear()
+
+    def other(self, mode, who="x", go=None, *more):
+        go = go or self.tmp / "go"
+        p = subprocess.Popen([sys.executable, "-B", "-c", _OTHER, str(HERE.parent), mode, str(self.file), who, str(go), *more],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.communicate()))
+        return p
+
+    def until(self, what, seconds=20.0):
+        end = time.time() + seconds
+        while not what():
+            self.assertLess(time.time(), end, "the other program did not get there")
+            time.sleep(0.005)
+
+    def add(self, word):
+        return store.update(self.file, lambda cur: {"items": cur.get("items", []) + [word]}, {})
+
+    def test_two_programs_adding_at_once_lose_nothing(self):
+        go, n = self.tmp / "go", 150
+        kids = [self.other("add", who, go, str(n)) for who in ("a", "b")]
+        self.until(lambda: all((self.tmp / f"ready-{w}").exists() for w in "ab"))
+        go.write_text("")
+        for p in kids:
+            _, err = p.communicate(timeout=90)
+            self.assertEqual(p.returncode, 0, err)
+        got = store.read(self.file, {})["items"]
+        self.assertEqual(sorted(got), sorted(w + str(i) for w in "ab" for i in range(n)))
+
+    def test_a_program_that_crashes_leaves_no_stuck_lock(self):
+        self.add("one")
+        self.assertEqual(self.other("die").wait(30), 3)
+        t = time.monotonic()
+        self.assertEqual(self.add("two")["items"], ["one", "two"])
+        self.assertLess(time.monotonic() - t, 1.0)
+
+    def test_a_lock_that_is_never_given_back_delays_once_and_loses_no_save(self):
+        held = self.tmp / "held"
+        self.other("hold", go=held)
+        self.until(held.exists)
+        notes = []
+        with mock.patch.object(store, "LOCK_WAIT", 0.5), mock.patch.object(store, "_note", notes.append):
+            t = time.monotonic()
+            self.add("one")
+            first = time.monotonic() - t
+            threads = [threading.Thread(target=self.add, args=(f"t{i}",)) for i in range(8)]
+            t = time.monotonic()
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(20)
+            rest = time.monotonic() - t
+        self.assertGreaterEqual(first, 0.5)
+        self.assertLess(rest, 2.0, "threads waited for the lock again, one behind the other")
+        self.assertEqual(len(store.read(self.file, {})["items"]), 9)
+        self.assertEqual(len(notes), 9)
+        self.assertIn("saved without it", notes[0])
+
+    def test_lock_files_stay_out_of_backups_watchers_and_copies(self):
+        self.add("one")
+        lock = self.file.with_suffix(".lock")
+        self.assertTrue(lock.is_file())
+        sigs = lambda: (app._tree_sig(self.book), fsig.tree(self.book))
+        with_lock = sigs()
+        lock.unlink()
+        without = sigs()
+        self.assertEqual(with_lock[0], without[0])
+        self.assertEqual(with_lock[1], without[1])
+        self.add("two")
+        (self.book / "canon" / "x.lock").write_text("")
+        store.update(store.global_file("settings"), lambda c: c, {})
+        with zipfile.ZipFile(history.backup(force=True)["made"]) as z:
+            self.assertIn("books/demo-copy/app/findings.json", z.namelist())
+            self.assertEqual([n for n in z.namelist() if n.endswith(".lock")], [])
+        self.assertEqual([r for _, r in history.walk(self.book) if r.endswith(".lock")], [])
+        self.assertEqual([r for _, r in history._snap_files(self.book) if r.endswith(".lock")], [])
+        dst = self.tmp / "beta" / "books"
+        beta.mirror(self.books, dst, self.tmp / "beta")
+        self.assertTrue((dst / "demo-copy" / "app" / "findings.json").is_file())
+        self.assertEqual(list(dst.rglob("*.lock")), [])
 
 
 class ReadDuringSaveTests(TempStores):

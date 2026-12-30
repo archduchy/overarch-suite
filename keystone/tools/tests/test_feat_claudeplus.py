@@ -22,6 +22,7 @@ import _books_guard  # noqa: E402
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
 
 from novelkit import app  # noqa: E402
+from novelkit.book import Book  # noqa: E402
 from novelkit.features import claudeplus, history, store, workflow  # noqa: E402
 
 NODE = shutil.which("node")
@@ -465,6 +466,14 @@ class FindingTests(Base):
 
     def items(self, **a):
         return self.ok("findings", **a)["items"]
+
+    def test_a_suggestion_from_a_session_is_named_and_not_offered_for_pasting(self):
+        claudeplus._merge(Book(self.book), 4, {"session": [{"quote": "nobody asked him why", "text": "say it", "kind": "Wording"}]}, False)
+        r = self.ok("findings", ch=4)
+        self.assertEqual([x["source"] for x in r["items"]], ["session"])
+        self.assertEqual(r["sources"]["session"], "Session")
+        page = (PAGE / "45-claudeplus.js").read_text(encoding="utf-8")
+        self.assertIn('Object.entries(d.sources).filter(([k])=>k!=="session")', page)
 
     def test_a_pasted_report_is_split_by_its_quotes(self):
         r = self.ok("findings_paste", ch=4, source="judge", text=JUDGE)

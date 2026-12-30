@@ -48,6 +48,14 @@ class ReleaseListTests(unittest.TestCase):
         self.assertGreater(len(have), 100)
         self.assertEqual(sorted(have - make_release.listed()), [], "the app has files that a shared copy would lack")
 
+    def test_lock_files_are_never_listed(self):
+        lock = make_release.ROOT / "tools" / "tests" / "fixtures" / "demo" / "canon" / "zz-test.lock"
+        lock.write_text("")
+        try:
+            self.assertEqual([r for r in make_release.listed() if r.endswith(".lock")], [])
+        finally:
+            lock.unlink()
+
     def test_the_copy_works_by_itself(self):
         with tempfile.TemporaryDirectory(prefix="keystone-list-") as d:
             make_release.stage(Path(d))
