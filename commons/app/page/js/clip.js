@@ -1,7 +1,7 @@
 /* What comes onto the board and leaves it: copy and paste, pictures, lists and tables, dropped files, saving as picture or file.
    Pasted things come from anywhere: every object goes through cleanObject, every picture is painted anew. */
 import { LIMITS, picFits, cleanObject, cleanText, empty, newId } from '../shared/schema.js';
-import { B, S, $, add, boxOf, canEdit, change, covered, download, edit, el, gesture, get, icon, inView, isHost, keep, layers, middle, nameOf, on, round, say, selected, toBoard, toScreen } from './core.js';
+import { B, S, $, add, boxOf, canEdit, change, covered, download, edit, el, gesture, get, icon, inView, isHost, keep, layers, middle, nameOf, on, proofed, round, say, selected, toBoard, toScreen } from './core.js';
 import { KINDS } from './kinds.js';
 import { bounds, settle, union } from './geo.js';
 import { findLinks, tidy } from './rich.js';
@@ -109,7 +109,7 @@ export function putText(text, at) {
   if (l.length < 2) return oneText(text, at); const n = notes(inRows(l.slice(0, 1000)), at); if (n.length) instead(n, plural(n.length, 'note') + ' made, one for each line', ['Cards instead', () => cardsOf(l, at)]); return n;
 }
 on('many', () => { // Enter: the next note; Ctrl+Enter or the button: put them on the board
-  const t = el('textarea', 'many'), row = el('div', 'btns'), count = el('p', 'tip'), go = S.btn('Done', 'primary', () => { const l = lines(t.value); d.close(); if (l.length) notes(inRows(l.slice(0, 1000)), middle()); }); t.placeholder = 'Write a note, Enter begins the next one'; t.setAttribute('aria-label', 'Notes, one on each line'); t.oninput = () => { const n = lines(t.value).length; count.textContent = n ? plural(n, 'note') : 'Ctrl+Enter puts them on the board'; }; t.oninput(); row.append(S.btn('Make cards', '', () => { const l = lines(t.value); d.close(); if (l.length) cardsOf(l, middle()); }), go);
+  const t = proofed(el('textarea', 'many')), row = el('div', 'btns'), count = el('p', 'tip'), go = S.btn('Done', 'primary', () => { const l = lines(t.value); d.close(); if (l.length) notes(inRows(l.slice(0, 1000)), middle()); }); t.placeholder = 'Write a note, Enter begins the next one'; t.setAttribute('aria-label', 'Notes, one on each line'); t.oninput = () => { const n = lines(t.value).length; count.textContent = n ? plural(n, 'note') : 'Ctrl+Enter puts them on the board'; }; t.oninput(); row.append(S.btn('Make cards', '', () => { const l = lines(t.value); d.close(); if (l.length) cardsOf(l, middle()); }), go);
   const d = S.dialog({ title: 'Many notes at once', body: [t, count, row], quick: true }); t.focus(); t.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go.click(); } };
 });
 // The words of what is selected, for any other program

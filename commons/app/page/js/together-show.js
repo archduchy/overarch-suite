@@ -1,5 +1,5 @@
 /* Frames: the list at the right (order, left out, notes), and showing them one after the other. Whoever shows leads; the others are taken along and may look around. */
-import { $, B, S, canEdit, edit, el, frameOrder, frames, gesture, get, icon, isHost, me, nameOf, on, say, select } from './core.js';
+import { $, B, S, canEdit, edit, el, frameOrder, frames, gesture, get, icon, isHost, me, nameOf, on, proofed, say, select } from './core.js';
 import { loose, overlays, paint } from './view.js';
 import { look } from './draw.js';
 import { inside } from './acts.js';
@@ -47,7 +47,7 @@ export function frameList(at) {
 }
 let soon = 0; on('change', () => { if (sideOpen() === 'frames' && !soon) soon = setTimeout(() => { soon = 0; redraw('frames'); }, 250); }); on('sel', () => redraw('frames')); addEventListener('look', () => redraw('frames'));
 function notes(id, at) { // seen only while editing and by whoever presents
-  const f = get(id); if (!f) return; const t = el('textarea', 'shownotes'); t.value = f.nt || ''; t.maxLength = 2000; t.placeholder = 'What do you want to say here?'; t.setAttribute('aria-label', 'Notes for presenting'); t.readOnly = !canEdit(); const g = gesture(); let was = 0; const put = () => { clearTimeout(was); was = 0; const o = get(id); if (o && canEdit() && (o.nt || '') !== t.value) edit([['=', id, { nt: t.value }]], { gesture: g }); }; t.oninput = () => { clearTimeout(was); was = setTimeout(put, 400); }; t.onblur = put;
+  const f = get(id); if (!f) return; const t = proofed(el('textarea', 'shownotes')); t.value = f.nt || ''; t.maxLength = 2000; t.placeholder = 'What do you want to say here?'; t.setAttribute('aria-label', 'Notes for presenting'); t.readOnly = !canEdit(); const g = gesture(); let was = 0; const put = () => { clearTimeout(was); was = 0; const o = get(id); if (o && canEdit() && (o.nt || '') !== t.value) edit([['=', id, { nt: t.value }]], { gesture: g }); }; t.oninput = () => { clearTimeout(was); was = setTimeout(put, 400); }; t.onblur = put;
   pop(at, [el('b', '', titleOf(f)), t, el('p', 'tip', 'While presenting, only the presenter sees them.')], { label: 'Notes for presenting', focus: true });
 }
 

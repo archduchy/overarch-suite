@@ -1,5 +1,5 @@
 /* Templates on the board: the picker (pick.js), what it puts down, the host's own ones, and the help on an empty board. */
-import { B, S, add, select, boxOf, canEdit, el, gesture, keep, middle, on, round, saveSet, say } from './core.js';
+import { B, S, add, select, boxOf, canEdit, el, gesture, keep, middle, on, proofed, round, saveSet, say } from './core.js';
 import { union } from './geo.js';
 import { showBox, stage } from './view.js';
 import { treeOf } from './kind-mind.js';
@@ -26,7 +26,7 @@ const src = async (t) => { if (!t.thumb) return ''; const k = t.id + t.thumb; if
 const list = async () => { if (!host()) return []; try { return (await (await api('templates')).json()).templates.map((t) => ({ ...t, about: t.about || `${plural(t.things, 'thing')}`, was: t.about, src: () => src(t) })); } catch { return []; } };
 async function use(id) { try { const { objs } = await (await api(`templates/${id}/use`, { board: B.id })).json(), out = await insert({ objs, from: B.id }, middle()); if (out.length) { select([]); showBox(union(out.map(boxOf)), 60, 1); } } catch (e) { wrong(e); } }
 function form(title, ok, v, words) { // name, description, and whether the words on notes come along
-  const n = el('input'), a = el('textarea'), row = el('div', 'btns'); n.type = 'text'; n.maxLength = 80; n.value = n.defaultValue = v.name; n.autocomplete = 'off'; a.maxLength = 500; a.rows = 3; a.value = a.defaultValue = v.about || ''; let keepWords = false;
+  const n = el('input'), a = proofed(el('textarea')), row = el('div', 'btns'); n.type = 'text'; n.maxLength = 80; n.value = n.defaultValue = v.name; n.autocomplete = 'off'; a.maxLength = 500; a.rows = 3; a.value = a.defaultValue = v.about || ''; let keepWords = false;
   const done = () => { const name = n.value.trim(); if (name) d.close({ name, about: a.value.trim(), ...(keepWords ? { words: 1 } : {}) }); else n.focus(); }; n.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } }; row.append(S.btn('Cancel', '', () => d.close()), S.btn(ok, 'primary', done));
   const l = (t, x) => { const w = el('label', 'field'); w.append(el('span', '', t), x); return w; }, d = S.dialog({ title, quick: true, body: [l('Name', n), l('What it is for', a), ...(words ? [S.row('Keep the words on notes', S.toggle(false, (x) => { keepWords = x; }, 'Keep the words on notes'), 'Off: the notes come empty. Comments and chat never come along.')] : []), row] }); n.select(); return d.done;
 }

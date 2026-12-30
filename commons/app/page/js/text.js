@@ -8,7 +8,7 @@ import { fromHtml, part as partOf, toHtml } from './thing-paste.js';
 import { settle } from './geo.js';
 import { captions } from './thing-line.js';
 import { LIMITS, cleanText, link as okLink, newId } from '../shared/schema.js';
-import { B, S, add, canEdit, edit, el, gesture, get, nameOf, on, say, select, sizeKey, topZ } from './core.js';
+import { B, S, add, canEdit, edit, el, gesture, get, nameOf, on, proof, say, select, sizeKey, topZ } from './core.js';
 import { camFor, goTo, paint, stage } from './view.js';
 import { kind } from './kinds.js';
 // A kind with a file of its own says there where its words stand while they are written (words), and how they are kept (save)
@@ -27,23 +27,35 @@ export function write(id, o = {}) {
   const x = o.draft || (o.spot ? o.spot() : get(id)); if (!canWrite(x)) return false; if (now) finish();
   for (const p of B.sync.peers.values()) if (p.e === x.id) { S.toast(`${nameOf(p.m)} is writing here`, { kind: 'warn' }); return false; }
   const cap = x.t === 'line' ? o.cap ?? -1 : -1, tx = (cap < 0 ? x.tx : x.cs?.[cap]?.tx) || ''; now = { id: x.id, spot: o.spot, cap, p: o.p, // of a line: which of its texts, and where a new one stands
-     draft: o.draft || null, g: o.gesture || gesture(), tx, rt: bare(x) ? [] : x.rt || [], a: tx.length, f: tx.length, mood: null, sent: tx + JSON.stringify(x.rt || []), past: [], next: [], at: 0 }; B.editing = x.id; B.cap = cap; if (!o.draft) select([o.holder || x.id]); else select([]);
+     draft: o.draft || null, g: o.gesture || gesture(), tx, rt: bare(x) ? [] : x.rt || [], a: tx.length, f: tx.length, mood: null, sent: tx + JSON.stringify(x.rt || []), past: [], next: [], at: 0 }; field.spellcheck = proof && x.t !== 'cell' && x.t !== 'tab'; B.editing = x.id; B.cap = cap; if (!o.draft) select([o.holder || x.id]); else select([]);
   if (one(x) && !o.add) now.a = 0; field.hidden = false; show(false); field.focus({ preventScroll: true }); if (o.at) { const p = under(...o.at); if (p !== null) now.a = now.f = p; } caret(); say('editing'); paint(); if (o.all) { now.a = 0; if (!o.add) caret(); } if (o.add) put(now.a, now.f, o.add);
   if (!one(x) && x.t !== 'text' && (o.spot ? cur() : x).w * B.cam.z < 90 && !o.spot) goTo(camFor(x, 80, 1)); return true;
 }
 
 // ---- the field, built from the words
 const style = (n, s) => { for (const k in s) if (s[k] !== undefined && s[k] !== '') n.style[k] = s[k]; return n; };
+// What is the same stays where it is, down to the letters: a node put in anew loses its red lines until the engine has looked at it again
+function renew(box, list, got = new Map()) {
+  const was = [...box.childNodes]; let a = 0, b = 0; const n = Math.min(was.length, list.length), same = (p, q) => { if (!p.isEqualNode(q)) return false; pair(p, q); return true; };
+  const pair = (p, q) => { got.set(q, p); q.childNodes.forEach((c, i) => pair(p.childNodes[i], c)); };
+  while (a < n && same(was[a], list[a])) a++; while (b < n - a && same(was[was.length - 1 - b], list[list.length - 1 - b])) b++;
+  const old = was.slice(a, was.length - b), end = was[was.length - b] || null; list.slice(a, list.length - b).forEach((q, i) => {
+    const p = old[i]; if (!p || p.nodeName !== q.nodeName) { if (p) p.replaceWith(q); else box.insertBefore(q, end); return; } got.set(q, p);
+    if (q.nodeType === 3) { const s = p.data, t = q.data, m = Math.min(s.length, t.length); let x = 0, y = 0; while (x < m && s[x] === t[x]) x++; while (y < m - x && s[s.length - 1 - y] === t[t.length - 1 - y]) y++; if (s !== t) p.replaceData(x, s.length - x - y, t.slice(x, t.length - y)); return; }
+    for (const { name } of [...p.attributes]) if (!q.hasAttribute(name)) p.removeAttribute(name); for (const { name, value } of q.attributes) if (p.getAttribute(name) !== value) p.setAttribute(name, value); renew(p, [...q.childNodes], got);
+  }); for (const p of old.slice(list.length - a - b)) p.remove(); return got;
+}
+const built = (...list) => { const got = renew(field, list); for (const s of spots) s.node = got.get(s.node) || s.node; };
 function show(place = true) {
   const o = cur(); if (!o) return; spots = []; const text = (box, s, from, to) => { const t = document.createTextNode(s || NO); box.append(t); spots.push({ node: t, from, to, no: !s }); };
-  if (one(o)) { field.replaceChildren(); text(field, now.tx, 0, now.tx.length); lay(); if (place) caret(); return; }
+  if (one(o)) { const f = document.createDocumentFragment(); text(f, now.tx, 0, now.tx.length); built(...f.childNodes); lay(); if (place) caret(); return; }
   const v = layout(o), runs = pieces(now.tx, now.rt), out = [], ink = linkColor(o); let box = null;
   const letters = (to, f, t) => { let any = false; for (const r of runs) { const a = Math.max(f, r.from), b = Math.min(t, r.to); if (b <= a) continue; any = true; const s = el('span'), deco = [r.link || r.bits & UNDER || o.u ? 'underline' : '', r.bits & STRIKE || o.xs ? 'line-through' : ''].filter(Boolean).join(' '); style(s, { fontWeight: r.bits & BOLD ? '700' : '', fontStyle: r.bits & ITALIC ? 'italic' : '', textDecorationLine: deco, color: r.colour ? color(r.colour) || '' : r.link ? ink : '', background: r.marker ? markColor(r.marker) : '' }); text(s, now.tx.slice(a, b), a, b); to.append(s); } return any; };
   for (const l of v.lines) {
     if (l.first) { box = el('div', 'wline'); style(box, l.ind ? { paddingLeft: l.ind + 'px', textIndent: -l.ind + 'px' } : {}); out.push(box); if (l.it) { const m = el('span', 'wmark' + (l.it.mark[0] === '[' ? ' wcheck' : '')), n = l.from - l.start, b = l.it.deep * 2; style(m, { width: l.ind - l.deep + 'px', marginLeft: l.deep + 'px' }); if (l.it.mark[0] === '[') { m.style.setProperty('--b', baseOf(o, v.fs, v.lh) - v.fs * 0.79 + 'px'); m.style.setProperty('--ck', textColor(o)); } if (l.it.mark === '[x]') m.dataset.on = '1'; m.dataset.at = l.start + b; if (b) { const z = el('span', 'wblank'); text(z, now.tx.slice(l.start, l.start + b), l.start, l.start + b); m.append(z); } text(m, now.tx.slice(l.start + b, l.start + n), l.start + b, l.start + n); box.append(m); } } else box.append(el('br'));
     if (!letters(box, l.from, l.to)) text(box, '', l.from, l.from); if (l.next > l.to) { const z = el('span', 'wblank'); letters(z, l.to, l.next); box.append(z); }
   }
-  field.replaceChildren(...out); lay(o, v); if (place) caret();
+  built(...out); lay(o, v); if (place) caret();
 }
 function lay(o = cur(), v) {
   if (!o) return; const { z, x: cx, y: cy } = B.cam, s = field.style; s.transformOrigin = '0 0';
@@ -64,7 +76,8 @@ function fromNode(node, off) {
   if (node.nodeType === 3) { const s = spots.find((p) => p.node === node); return s ? (s.no ? s.from : Math.min(s.from + off, s.to)) : null; }
   if (!field.contains(node)) return null; const next = node.childNodes[off]; if (next) { const s = spots.find((p) => next === p.node || next.contains(p.node)) || spots.find((p) => next.compareDocumentPosition(p.node) & 4); if (s) return s.from; } const l = spots.filter((p) => node.contains(p.node)); return l.length ? l[l.length - 1].to : now.tx.length;
 }
-function caret() { if (!now) return; const sel = getSelection(), [an, ao] = toNode(now.a), [fn, fo] = toNode(now.f); try { sel.setBaseAndExtent(an, ao, fn, fo); } catch { /* the field is being built */ } }
+function caret() { // stands it there already, it is left alone: after a caret set by the page Chromium looks for no misspelled words
+  if (!now) return; const sel = getSelection(), [an, ao] = toNode(now.a), [fn, fo] = toNode(now.f); if (sel.anchorNode === an && sel.anchorOffset === ao && sel.focusNode === fn && sel.focusOffset === fo) return; try { sel.setBaseAndExtent(an, ao, fn, fo); } catch { /* the field is being built */ } }
 function under(x, y) { const p = document.caretPositionFromPoint?.(x, y), r = p ? [p.offsetNode, p.offset] : (() => { const q = document.caretRangeFromPoint?.(x, y); return q ? [q.startContainer, q.startOffset] : null; })(); return r && field.contains(r[0]) ? fromNode(...r) : null; }
 const ends = () => [Math.min(now.a, now.f), Math.max(now.a, now.f)];
 const itemAt = (at) => { const a = now.tx.lastIndexOf('\n', at - 1) + 1, e = now.tx.indexOf('\n', at), it = item(now.tx.slice(a, e < 0 ? now.tx.length : e)); return it && { ...it, a, at: a + it.n }; };
@@ -89,7 +102,7 @@ const linked = (at) => { const s = now.tx.slice(0, at), a = Math.max(s.lastIndex
 function typeIn(s, from, to) {
   if (bare()) { put(from, to, s, { how: 'type' }); return; } if (/^\s$/.test(s)) linked(from);
   if (s === ' ' && from === to) { const a = now.tx.lastIndexOf('\n', from - 1) + 1, r = onBlank(now.tx, from) || (/^\[\s?x?\]$/i.test(now.tx.slice(a, from)) ? { from: a, to: from, put: /x/i.test(now.tx.slice(a, from)) ? '[x] ' : '[ ] ' } : null); if (r) { put(r.from, r.to, r.put); return; } }
-  put(from, to, s, { how: /\s/.test(s) ? '' : 'type' });
+  put(from, to, s, { how: /\s/.test(s) || (to > from && s.length > 1) ? '' : 'type' }); // a whole word for another, as from the menu: a step of its own
 }
 function enter() { const [a, b] = ends(); if (one(source())) { finish(); return; } if (bare()) { put(a, b, '\n'); return; } linked(a); const r = a === b && onReturn(now.tx, a); if (r) put(r.from, r.to, r.put); else put(a, b, '\n'); }
 function erase(how, e) {
@@ -98,8 +111,9 @@ function erase(how, e) {
     const r = /Word|Line/.test(how) ? e.getTargetRanges?.()[0] : null; if (r) { const p = fromNode(r.startContainer, r.startOffset), q = fromNode(r.endContainer, r.endOffset); if (p !== null && q !== null && p !== q) { a = Math.min(p, q); b = Math.max(p, q); } } if (a === b) { if (backward) a = letter(a, -1); else b = letter(b, 1); }
   } const mood = now.mood, was = b - a === 1 ? null : mood; put(a, b, '', { how: 'back' }); now.mood = was;
 }
+let typing = null; // with red lines on, the browser puts typed letters in itself, for its checker looks only at what it wrote; then the words here decide as ever, and show() puts right what differs
 field.addEventListener('beforeinput', (e) => {
-  if (!now || composing || e.isComposing || !e.cancelable) return; const t = e.inputType, [a, b] = ends(); e.preventDefault();
+  typing = null; if (!now || composing || e.isComposing || !e.cancelable) return; const t = e.inputType, [a, b] = ends(); if (t === 'insertText' && field.spellcheck) { const s = e.data || ''; typing = () => typeIn(s, a, b); return; } e.preventDefault();
   if (t === 'insertText') typeIn(e.data || '', a, b); else if (t === 'insertParagraph' || t === 'insertLineBreak') enter(); else if (t.startsWith('delete')) erase(t, e); else if (t === 'historyUndo') back(now.past, now.next); else if (t === 'historyRedo') back(now.next, now.past);
   else if (t === 'insertReplacementText' || t === 'insertFromDrop') { const r = e.getTargetRanges?.()[0], p = r ? fromNode(r.startContainer, r.startOffset) : a, q = r ? fromNode(r.endContainer, r.endOffset) : b, s = e.data ?? e.dataTransfer?.getData('text/plain') ?? ''; if (p !== null && q !== null) put(p, q, s); }
 });
@@ -108,7 +122,7 @@ function fromField() { // the browser wrote by itself: take over what stands the
   if (!now) return; const is = cleanText(read(), max(), !one(source())) ?? now.tx; if (is === now.tx) { show(); return; } const by = is.length - now.tx.length, to = Math.max(0, ends()[1] + by); remember('type'); set(is, typed(now.tx, now.rt, is, to), Math.min(is.length, to));
 }
 field.addEventListener('compositionstart', () => { composing = true; const [a, b] = ends(); if (now && a !== b) { composing = false; put(a, b, ''); composing = true; } }); field.addEventListener('compositionend', () => { composing = false; fromField(); });
-field.addEventListener('input', () => { if (!composing) fromField(); });
+field.addEventListener('input', () => { const f = typing; typing = null; if (composing) return; if (f && now) f(); else fromField(); });
 
 // ---- the looks of a part. The bar and the keys use these while somebody is writing.
 export function part() { if (!now || bare()) return null; const o = cur(), [from, to] = ends(), c = { ...common(now.tx, now.rt, from, to) }; if (from === to && now.mood) Object.assign(c, now.mood); for (const [k, bit] of FLAGS) if (o[k]) c.bits |= bit; return { o, from, to, ...c }; }
@@ -159,7 +173,7 @@ field.addEventListener('keydown', (e) => {
   else if (e.shiftKey && !single && /^(Digit[789])$/.test(e.code)) { e.preventDefault(); makeList({ Digit7: '1.', Digit8: '•', Digit9: '[ ]' }[e.code]); } else if (k === 'a') { e.preventDefault(); now.a = 0; now.f = now.tx.length; caret(); say('caret'); }
 });
 field.addEventListener('pointerdown', (e) => { e.stopPropagation(); const m = e.target.closest?.('.wcheck'); if (m && now) { e.preventDefault(); const at = +m.dataset.at + 1; remember(); now.tx = now.tx.slice(0, at) + (now.tx[at] === 'x' ? ' ' : 'x') + now.tx.slice(at + 1); show(); soon(); } });
-field.addEventListener('wheel', (e) => { if (!e.ctrlKey) e.stopPropagation(); }); for (const t of ['keyup', 'contextmenu', 'dragstart']) field.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'dragstart') e.preventDefault(); });
+field.addEventListener('wheel', (e) => { if (!e.ctrlKey) e.stopPropagation(); }); for (const t of ['keyup', 'dragstart']) field.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'dragstart') e.preventDefault(); });
 function copied(e) { e.stopPropagation(); if (!now) return false; const [a, b] = ends(); if (a === b) return false; e.preventDefault(); const p = partOf(now.tx, now.rt, a, b); e.clipboardData.setData('text/plain', p.tx); try { e.clipboardData.setData('text/html', toHtml(p.tx, p.rt)); e.clipboardData.setData(OWN, JSON.stringify(p)); } catch { /* this browser takes only text */ } return true; }
 field.addEventListener('copy', copied); field.addEventListener('cut', (e) => { if (copied(e)) put(...ends(), ''); });
 export function richOf(d) { // {tx, rt} of what lies in a clipboard, or null when it is plain

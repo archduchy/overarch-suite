@@ -360,7 +360,7 @@ $('#settings').onclick = () => {
   const where = el('span', 'path copyable', state.data), text = (s) => el('span', 'mute', s);
   S.dialog({ title: 'Settings', quick: true, body: [
     S.row('Look', S.seg([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], Look.wish(), (v) => Look.set(v), 'Look'), 'Automatic follows your system.'),
-    S.row('Less motion', S.toggle(Look.calm(), (on) => { Look.setCalm(on); dispatchEvent(new Event('look')); }, 'Less motion'), 'Nothing slides or grows.'),
+    S.row('Less motion', S.toggle(Look.calm(), (on) => { Look.setCalm(on); dispatchEvent(new Event('look')); }, 'Less motion'), 'Nothing slides or grows.'), ...(window.wordsRow?.() || []),
     S.row('Your boards take up', text(size(state.size))), S.row('Where they are', where, 'Copy this folder to back everything up.'), S.row('Version', text(state.version || '?'))] });
 };
 

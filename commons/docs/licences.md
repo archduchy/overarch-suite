@@ -4,6 +4,7 @@
 |---|---|---|
 | `ws` 8.23.4, live connections | `node_modules/ws`, fetched by npm | MIT, © Einar Otto Stangvik, Arnout Kazemier and others |
 | `pdfjs-dist` 6.5.438 (pdf.js), reads the PDFs somebody drops on a board | `app/page/pdf/`, taken unchanged out of the npm package (`legacy/build/pdf.min.mjs`, `pdf.worker.min.mjs`, `wasm/jbig2_nowasm_fallback.js`, `wasm/openjpeg_nowasm_fallback.js`; only the ending `.mjs` became `.js`) | Apache-2.0, © Mozilla Foundation and contributors; inside it parts of PDFium (JBIG2, BSD 3-Clause), OpenJPEG (BSD 2-Clause), qcms and core-js (MIT). The full texts lie beside it: `app/page/pdf/LICENSE*.txt` |
+| English word list (Hunspell en_US 2020.12.07, made from SCOWL), for the red lines in the app's own window | `app/words/` | free to use, copy and pass on with its notices (SCOWL's own licence, similar to MIT and BSD); the full text lies beside it: `app/words/README_en_US.txt` |
 | Lucide icons | `app/page/icons.js`, `app/page/icons-board.js` | ISC, © Lucide Contributors; a part comes from Feather, MIT, © Cole Bemis |
 
 All of them allow use, changes and passing on, also for money, as long as the notice stays with it. The full texts: `node_modules/ws/LICENSE` and https://lucide.dev/license. The Lucide notice has to go along when the folder is given to somebody else; this page is that notice, with the texts below.
@@ -18,7 +19,7 @@ Needed on the PC, not inside the folder:
 | Pillow | only to draw the icon file again | MIT-CMU |
 | cloudflared | only for the Internet switch, not included | Apache 2.0 |
 
-The look (`suite.css`, `suite.js`, `suitewin.py`, `winmotion.py`) is our own. No fonts, pictures or sounds from others are inside.
+The look (`suite.css`, `suite.js`, `suitewin.py`, `suiteparts.py`, `spelling.py`, `winmotion.py`) is our own. No fonts, pictures or sounds from others are inside.
 
 ## ISC License (Lucide)
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.

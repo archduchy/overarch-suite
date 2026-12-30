@@ -49,6 +49,10 @@
   Element.prototype.requestFullscreen = async function () { if (!await switched(true)) throw new TypeError('no full screen'); full = this; tellFull(); };
   document.exitFullscreen = async () => { full = null; await switched(false); tellFull(); };
 
+  // ---- red lines under misspelled words: the row for both pages' Settings. The kit's menu learns of a switch only with the next page
+  let red = null, first = null; S.ready(() => { if (api.win_parts) S.call('win_parts').then((p) => { if (p && p.words !== undefined) red = first = p.words; }); });
+  window.wordsRow = () => (red === null ? [] : [S.row('Mark misspelled words', S.toggle(red, async (on) => { red = on; await S.call('win_spelling', on); if (on && !first) S.toast('Suggestions come with the next board you open', { kind: 'ok' }); }, 'Mark misspelled words'), 'English, with a word list on this PC. Right-click a marked word for help.')]);
+
   S.ready(() => {
     new MutationObserver(() => { if (full && !inFull()) { full = null; tellFull(); } }).observe(document.body, { attributeFilter: ['class'] }); // left with F11 or Esc
     S.init({ beforeClose: () => window.leaveNow() });
