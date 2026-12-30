@@ -50,7 +50,7 @@ def _tree_sig(root: Path, max_depth: int = 16):
                             continue
                         out.append((e.path, -1, -1))
                         stack.append((e.path, depth + 1))
-                    else:
+                    elif not e.name.endswith(".lock"):   # features/store.update's lock files
                         st = e.stat()
                         out.append((e.path, st.st_mtime_ns, st.st_size))
     except OSError:

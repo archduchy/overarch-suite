@@ -5,7 +5,7 @@ were before a write) and an `index.json` with {path, versions: [{id, at, reason,
 the slug `_project`. `restore()` writes through `store.safe_write`, so the state it replaces becomes a version too
 (a restore can itself be undone).
 
-`backup()` zips books/, appdata/ and ideas/ (without .cache folders, temp files, appdata/snapshots and anything secret)
+`backup()` zips books/, appdata/ and ideas/ (without .cache folders, temp and lock files, appdata/snapshots and anything secret)
 into `backups/auto/books-<date>.zip`, at most once a day unless forced, keeps the last 14 days plus the newest manual ones
 (see the backup section) and copies it to the second drive if one is set (safety.py). The app runs it on a background
 thread at start (`backup_async`), never in self-tests.
@@ -252,7 +252,7 @@ def ideas_dir() -> Path:
 
 
 def is_temp(name: str) -> bool:
-    return name.endswith(".tmp") or name.startswith("~$")
+    return name.endswith((".tmp", ".lock")) or name.startswith("~$")   # .lock: store.update's, never data
 
 
 def walk(folder: Path):
@@ -379,6 +379,8 @@ def _snap_files(folder: Path):
         rel_d = Path(d).relative_to(folder).as_posix()
         dirs[:] = sorted(x for x in dirs if x != ".cache" and not (rel_d == "app" and x == "media"))
         for f in sorted(fs):
+            if f.endswith(".lock"):
+                continue
             fp = Path(d) / f
             yield fp, fp.relative_to(folder).as_posix()
 

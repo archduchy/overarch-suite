@@ -30,6 +30,8 @@ def tree(*roots) -> frozenset:
                 with os.scandir(d) as it:
                     for e in it:
                         try:
+                            if e.name.endswith(".lock"):   # features/store.update's lock files: never an input
+                                continue
                             if e.is_dir():
                                 if e.name in SKIP:
                                     continue

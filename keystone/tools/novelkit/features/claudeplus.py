@@ -550,7 +550,8 @@ def brief_set(ctx, book: str, ch: int, key: str, how: str = "") -> dict:
 
 
 # ---- findings to tick off (S33) --------------------------------------------------------------------------------------
-SOURCES = {"audit": "Audit", "judge": "Craft check", "continuity": "Continuity", "reader": "Cold reader"}
+SOURCES = {"audit": "Audit", "judge": "Craft check", "continuity": "Continuity", "reader": "Cold reader",
+           "session": "Session"}   # "session": suggestions a Claude session puts on the list through the link
 STATES = ("open", "accepted", "rejected", "done")
 MAX_FINDINGS = 12000
 MAX_REPORT = 200_000

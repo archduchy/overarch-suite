@@ -43,7 +43,7 @@ def mirror(src: Path, dst: Path, base: Path, skip=SKIP) -> int:
     n, seen = 0, set()
     dst.mkdir(parents=True, exist_ok=True)
     for e in os.scandir(src):
-        if e.name in skip or e.is_symlink():
+        if e.name in skip or e.name.endswith(".lock") or e.is_symlink():
             continue
         seen.add(e.name.lower())
         to = dst / e.name
@@ -63,7 +63,7 @@ def mirror(src: Path, dst: Path, base: Path, skip=SKIP) -> int:
         except FileNotFoundError:
             continue  # gone while copying: the real app is in use
     for e in os.scandir(dst):
-        if e.name.lower() not in seen:
+        if e.name.lower() not in seen and not e.name.endswith(".lock"):   # the beta's own lock files stay
             if e.is_dir() and not e.is_symlink():
                 shutil.rmtree(e.path, ignore_errors=True)
             else:
