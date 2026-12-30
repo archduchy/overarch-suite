@@ -332,6 +332,7 @@ class Shell(suitewin.Window):
         if not self.first():
             return 0
         try:
+            self.bridge.begin()
             self.show_window(Api(self), html=self.page(), origin=ORIGIN, profile=self.data / ".window", icon=self.icon,
                              relaunch=self._relaunch(), then=then, size=(1360, 880), longest=2 * TABLE_MAX,
                              media={settings.MEDIA_HOST: str(self.content / "exports")})

@@ -5,8 +5,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -14,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 sys.dont_write_bytecode = True
 import sandbox  # noqa: E402
-from app import content, settings  # noqa: E402
+from app import bridge, content, settings  # noqa: E402
 from app.bridge import Bridge  # noqa: E402
 from app.suiteparts import Parts  # noqa: E402
 from app.window import Shell, build_page  # noqa: E402
@@ -695,6 +697,95 @@ class Window(unittest.TestCase):
             self.assertFalse(s.bridge.own_click())
         finally:
             sandbox.shutil.rmtree(d, ignore_errors=True)
+
+
+class Ahead(unittest.TestCase):
+    """The first reading, begun while the window is still being made (Bridge.begin)."""
+
+    def setUp(self):
+        self.root = sandbox.make()
+        self.addCleanup(sandbox.drop, self.root)
+        self.log, self.runs, self.now, self.most, self.procs = [], 0, 0, 0, []
+        self.b = self.watched(Bridge(self.log.append, root=self.root))
+        self.addCleanup(self.b.close)
+
+    def watched(self, b):
+        run, count = b._run, threading.Lock()
+
+        def counted(*a, **k):
+            with count:
+                self.runs, self.now = self.runs + 1, self.now + 1
+                self.most = max(self.most, self.now)
+            try:
+                return run(*a, **k)
+            finally:
+                with count:
+                    self.now -= 1
+        b._run = counted
+        return b
+
+    def started(self, b):
+        """The helper of the reading under way."""
+        end = time.monotonic() + 20
+        while not b.procs and time.monotonic() < end:
+            time.sleep(0.005)
+        return list(b.procs)[0]
+
+    def test_the_first_request_gets_it_and_no_other(self):
+        self.b.begin()
+        with ThreadPoolExecutor(2) as pool:  # two requests at once: one gets it, the other one is read anew
+            got = [f.result() for f in [pool.submit(self.b.load) for _ in range(2)]]
+        self.assertTrue(got[0]["ok"] and got[1]["ok"], self.log)
+        self.assertIsNot(got[0]["data"], got[1]["data"])
+        self.assertEqual((self.runs, self.most), (2, 1), "two readings, one after the other")
+        brief = self.root / "analytics" / "trend-brief.md"
+        brief.write_text("Changed since.", encoding="utf-8")
+        self.assertIn("Changed since.", json.dumps(self.b.load()["data"]["texts"]))
+        self.assertEqual(self.runs, 3)
+
+    def test_an_old_one_is_read_again(self):
+        self.b.begin()
+        t, got = self.b.ahead
+        t.join(60)
+        (self.root / "analytics" / "trend-brief.md").write_text("Changed since.", encoding="utf-8")
+        got["at"] -= bridge.AHEAD_S + 1
+        self.assertIn("Changed since.", json.dumps(self.b.load()["data"]["texts"]))
+        self.assertEqual(self.runs, 2)
+
+    def test_a_failed_one_says_so_and_the_next_reads_again(self):
+        run, self.b._run = self.b._run, lambda *a, **k: {}["reader.py took too long"]
+        self.b.begin()
+        self.assertEqual(self.b.load(), {"ok": False, "why": "The content project could not be read."})
+        self.assertEqual(len(self.log), 1)
+        self.b._run = run
+        self.assertTrue(self.b.load()["ok"])
+
+    def test_closing_early_leaves_no_helper(self):
+        self.b.begin()
+        p = self.started(self.b)
+        self.b.halt()
+        self.assertIsNotNone(p.wait(5))
+        self.assertFalse(self.b.load()["ok"])
+        self.assertEqual((self.b.procs, self.log), (set(), []))
+        self.b.begin()
+        self.b.ahead[0].join(5)
+        self.assertEqual(self.b.procs, set(), "closing: none is started any more")
+
+    def test_with_the_window(self):
+        d = Path(sandbox.tempfile.mkdtemp(prefix="airtime-w-"))
+        self.addCleanup(sandbox.shutil.rmtree, d, True)
+        s = Shell(d, hidden=True, content=self.root)
+        s.first = lambda: False
+        s.run()
+        self.assertIsNone(s.bridge.ahead, "a second start only brings the window forward")
+        del s.first
+
+        def broken(*a, **k):
+            self.procs.append(self.started(s.bridge))
+            raise RuntimeError("no window")
+        s.show_window = broken
+        self.assertRaisesRegex(RuntimeError, "no window", s.run)
+        self.assertIsNotNone(self.procs[0].wait(5))
 
 
 class Dragging(Decisions):

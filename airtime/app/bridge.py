@@ -20,6 +20,7 @@ from . import settings
 HERE = Path(__file__).resolve().parent
 TICKET_S, YOUNG_S = 120, 1  # how long a question stays valid; nobody has read it before that
 NOTE_MAX = 2000
+AHEAD_S = 10  # the reading begun with the window is shown only this long after it ended; later the page gets a new one
 NO_CONSOLE = 0x08000000
 PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube", "instagram": "Instagram"}
 DECISIONS = ("approve", "changes", "reject", "reset")
@@ -63,6 +64,7 @@ class Bridge:
         self.ticket: dict | None = None
         self.reading, self.lock, self.asking = threading.Lock(), threading.Lock(), threading.Lock()
         self.procs, self.closed, self.halted = set(), False, False
+        self.ahead: tuple | None = None  # the reading begun with the window: its thread, and what came of it
 
     # ---- helpers ----------------------------------------------------------------------------------------------------
     def _run(self, script: str, args=(), feed: bytes | None = None, timeout=60) -> dict:
@@ -111,28 +113,47 @@ class Bridge:
                 p.kill()
 
     # ---- reading ----------------------------------------------------------------------------------------------------
+    def begin(self) -> None:
+        """Starts the first reading while the window is still being made. The page's first load() gets it, nothing else does."""
+        got: dict = {}
+
+        def read():
+            got["answer"] = self._load()
+            got["at"] = time.monotonic()
+        t = threading.Thread(target=read, name="first-reading", daemon=True)
+        self.ahead = t, got
+        t.start()
+
     def load(self) -> dict:
         with self.reading:
-            try:
-                d = self._run("reader.py", ("load",))
-                if d.get("refused"):
-                    self.log(f"reader was refused: {d['refused'][:10]}")
-                d["numbers_changed"] = numbers_changed(self.code)
-                d["can_decide"] = bool(self.may_decide and d.get("decide"))
-                bad = {s["file"][len("analytics/"):]: s["note"] for s in d["sources"] if s["state"] != "ok"}
-                failed = {p["part"] for p in d["problems"]}
-                for v in d["videos"]:
-                    v["on_way"] = [f"{PLATFORMS[p]}: {ON_WAY[state].format(time_text(at))}{' (with music)' if music else ''}"
-                                   for p, state, at, music in (v.get("standing") or {}).get("on_way") or []]
-                    v["may"] = self.options(v, set(bad)) if d["can_decide"] else []
-                    v["cannot"] = self.cannot(v, bad, failed)
-                    v["mark"] = hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()[:16]
-                self.data = d
-                return {"ok": True, "data": d}
-            except Exception as e:  # noqa: BLE001
-                if not self.halted:
-                    self.log(f"load: {type(e).__name__}: {e}")
-                return {"ok": False, "why": "The content project could not be read."}
+            ahead, self.ahead = self.ahead, None
+            if ahead:
+                ahead[0].join()
+                if time.monotonic() - ahead[1]["at"] <= AHEAD_S:
+                    return ahead[1]["answer"]
+            return self._load()
+
+    def _load(self) -> dict:
+        try:
+            d = self._run("reader.py", ("load",))
+            if d.get("refused"):
+                self.log(f"reader was refused: {d['refused'][:10]}")
+            d["numbers_changed"] = numbers_changed(self.code)
+            d["can_decide"] = bool(self.may_decide and d.get("decide"))
+            bad = {s["file"][len("analytics/"):]: s["note"] for s in d["sources"] if s["state"] != "ok"}
+            failed = {p["part"] for p in d["problems"]}
+            for v in d["videos"]:
+                v["on_way"] = [f"{PLATFORMS[p]}: {ON_WAY[state].format(time_text(at))}{' (with music)' if music else ''}"
+                               for p, state, at, music in (v.get("standing") or {}).get("on_way") or []]
+                v["may"] = self.options(v, set(bad)) if d["can_decide"] else []
+                v["cannot"] = self.cannot(v, bad, failed)
+                v["mark"] = hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()[:16]
+            self.data = d
+            return {"ok": True, "data": d}
+        except Exception as e:  # noqa: BLE001
+            if not self.halted:
+                self.log(f"load: {type(e).__name__}: {e}")
+            return {"ok": False, "why": "The content project could not be read."}
 
     def thumbs(self) -> dict:
         try:

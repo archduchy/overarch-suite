@@ -166,6 +166,10 @@ def load(code: Path, root: Path) -> dict:
             out["mode"] = part("Posting mode", lambda: A.posting_mode(str(root)))
     P = part("The posting code", lambda: content.poster(code))
     S = part("The dashboard's code", lambda: content.dashboard(code)) if P else None
+    once = content.Once()
+    for m in (A, P):
+        if m:
+            m.open = once
     out["decide"] = bool(A and P)
     got = None
     if S:

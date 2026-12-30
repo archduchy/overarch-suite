@@ -1,5 +1,4 @@
 // Results, Growth: how views build up. Counted back from the newest stored views figure, never from today.
-const groTitle = (p) => `${N.title(p)}, ${PNAME[p.platform]}`;
 const growthPart = (posts) => [groCurve(posts), groWeeks(), groClimb(posts), groArrive(posts), groUneven(posts), groPace()];
 
 function groCurve(posts) {
