@@ -1,4 +1,4 @@
-"""The few Windows calls the hub needs, on private DLL handles (pywebview shares ctypes.windll untyped).
+"""The few Windows calls the hub needs, on private DLL handles.
 
 Reads the process list, a process's exact exe path and argument list, its windows, and who owns a local port.
 It never opens a process with the right to end it: nothing here can kill anything."""
@@ -7,6 +7,7 @@ from __future__ import annotations
 import ctypes
 import os
 import struct
+import time
 from ctypes import wintypes as W
 
 WM_CLOSE = 0x0010
@@ -46,7 +47,8 @@ for _n, _a, _r in (
         ("FindWindowExW", [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR], W.HWND),
         ("PostMessageW", [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL),
         ("ShowWindowAsync", [W.HWND, ctypes.c_int], W.BOOL),
-        ("SetForegroundWindow", [W.HWND], W.BOOL), ("GetForegroundWindow", [], W.HWND),
+        ("SetForegroundWindow", [W.HWND], W.BOOL), ("GetWindowLongW", [W.HWND, ctypes.c_int], W.LONG),
+        ("SetWindowPos", [W.HWND, W.HWND] + [ctypes.c_int] * 4 + [W.UINT], W.BOOL), ("GetForegroundWindow", [], W.HWND),
         ("GetPropW", [W.HWND, W.LPCWSTR], W.HANDLE), ("FlashWindow", [W.HWND, W.BOOL], W.BOOL)):
     _sig(_u, _n, _a, _r)
 for _n, _a, _r in (
@@ -209,21 +211,67 @@ def ask_close(h: int) -> bool:
     return bool(_u.PostMessageW(h, WM_CLOSE, 0, 0))
 
 
-def bring_forward(h: int) -> bool:
+def bring_forward(h: int, hub: int = 0, let_go=None) -> bool:
+    'In front with the keyboard, where Windows allows it.'
+    mine = foreground_is_mine()
     if _u.IsIconic(h):
         _u.ShowWindowAsync(h, 9)  # SW_RESTORE: a window minimized while maximized comes back maximized
     top = _u.GetLastActivePopup(h) or h  # its open dialog, if there is one
     ok = bool(_u.SetForegroundWindow(top))
-    if not ok:
+    if not ok and mine:
+        ok = bool(let_go) and hand_over(h, hub, let_go)
+        if not ok:
+            put_on_top(h)
+    elif not ok:
         _u.FlashWindow(h, True)
     return ok
 
 
+def hand_over(h: int, hub: int, let_go, limit: float = 0.3) -> bool:
+    """The window program gives the keyboard away: win.blur(), in Chromium SetForegroundWindow on the next visible window
+    BELOW its own. So this one goes right under the hub's first, and nothing is asked unless it is the next one. let_go(until)
+    asks; the window program does nothing after that time, so a late answer can't bring another window forward."""
+    top = _u.GetLastActivePopup(h) or h
+    if _u.GetForegroundWindow() != hub or any(_u.GetWindowLongW(w, -20) & 8 for w in (h, top, hub)) or is_hung(h) or is_hung(top):
+        return False  # an "always on top" window would lose that; one that hangs can't take the keyboard
+    end = time.time() + limit
+    for w in dict.fromkeys((h, top)):  # its dialog last, so that is the next one under the hub
+        _u.SetWindowPos(w, hub, 0, 0, 0, 0, 0x4213)
+    while _u.IsIconic(h) or next_below(hub) != top:
+        if time.time() > end - 0.1:
+            return False
+        time.sleep(0.01)
+    if _u.GetForegroundWindow() != hub:
+        return False
+    let_go(end)
+    while time.time() < end + 0.05:
+        if _u.GetForegroundWindow() in (top, h):
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def next_below(h: int) -> int:
+    """The next visible window under this one."""
+    while h := _u.GetWindow(h, 2):  # GW_HWNDNEXT
+        if _u.IsWindowVisible(h):
+            return int(h)
+    return 0
+
+
+def put_on_top(h: int) -> None:
+    """Above every window that is not "always on top", its own dialogs with it, without making it active or waiting for it."""
+    if not _u.GetWindowLongW(h, -20) & 8:  # WS_EX_TOPMOST: there already
+        for after in (-1, -2):  # on top, and at once no longer always on top
+            _u.SetWindowPos(h, after, 0, 0, 0, 0, 0x4013)  # no size, no move, not active; a program that hangs holds nobody up
+
+
 def foreground_is_mine() -> bool:
+    """The window in front is this program's: its own, or the one its window program draws for it."""
     h, pid = _u.GetForegroundWindow(), W.DWORD()
     if h:
         _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-    return pid.value == os.getpid()
+    return bool(h) and os.getpid() in (pid.value, _u.GetPropW(h, "Overarch.App"))
 
 
 # ---- ports and environment -------------------------------------------------------------------------------------------
@@ -248,7 +296,7 @@ def port_owner(port: int) -> int:
 
 
 def user_environment() -> dict[str, str]:
-    """The environment a double-click on the Desktop would give a program: nothing that the hub, its WebView or
+    """The environment a double-click on the Desktop would give a program: nothing that the hub, its window program or
     whatever started the hub has set may reach the apps. Falls back to the hub's own."""
     token, block = W.HANDLE(), ctypes.c_void_p()
     if not _adv.OpenProcessToken(_k.GetCurrentProcess(), 0x000A, ctypes.byref(token)):  # TOKEN_QUERY | TOKEN_DUPLICATE

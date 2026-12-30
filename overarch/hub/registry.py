@@ -170,13 +170,15 @@ class App:
         self.script = None
         self.args = run[1:]
         if self.python:
+            flags = [x for x in run[1:3] if x in ("-E", "-s")]
+            run = run[:1] + run[1 + len(flags):]
             if len(run) < 2:
                 raise ConfigError(f"\"run\" needs the script after Python {where}")
             self.script = Path(os.path.normpath(self.folder / run[1]))
             self.args = run[2:]
         elif self.exe.suffix.lower() != ".exe":  # never a .bat or .cmd: Windows would start a shell for it
             raise ConfigError(f"\"run\" must start with an .exe file {where}")
-        self.command = [str(self.exe)] + ([str(self.script)] if self.script else []) + self.args
+        self.command = [str(self.exe)] + ([*flags, str(self.script)] if self.script else []) + self.args
         also = d.get("also_runs_as", [])
         if not (isinstance(also, list) and all(isinstance(x, str) for x in also)):
             raise ConfigError(f"\"also_runs_as\" must be a list {where}")

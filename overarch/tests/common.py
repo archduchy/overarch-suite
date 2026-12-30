@@ -65,6 +65,19 @@ class Bench:
         f = self.root / id / "pids.txt"
         return [int(x) for x in f.read_text().split()] if f.exists() else []
 
+    def shown(self, id):
+        """The window of an app that has been started: it writes the number down itself, a moment after it is there."""
+        got = []
+
+        def there():
+            try:
+                got.append(int((self.root / id / "shown").read_text()))
+            except OSError:  # not there yet, or still held by the one that writes it
+                return False
+            return True
+        wait(there, 30)
+        return got[0]
+
     def alive(self, id):
         out = []
         for pid in self.pids(id):

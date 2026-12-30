@@ -49,6 +49,7 @@ class Control:
         self.busy: dict[str, str] = {}
         self.messages: dict[str, dict] = {}
         self.had_window: dict = {}   # process key -> when its window was last seen
+        self.browsers: dict = {}     # app id -> (profile folder, pid, key) of the browser process seen on it last
         self.started: dict = {}      # app id -> (Popen, when)
         self.called_off: set = set()
         self._snap, self._snap_at = None, 0.0
@@ -79,7 +80,7 @@ class Control:
             pids = {p["pid"] for p in procs}
             # An app in a browser: only the process that has the app's own profile folder open counts, so the same
             # browser under any other profile is never shown, asked to close or waited for.
-            owner = winapi.profile_owner(app.profile.folder()) if app.profile else 0
+            owner = self._browser(app) if app.profile else 0
             win_pids = {owner} - {0} if app.profile else pids
             wins = _pids_first(w for w in snap["wins"] if w["pid"] in win_pids and w["title"]
                                and (w["shell"] or w["cls"].startswith(app.window_class)))
@@ -103,6 +104,23 @@ class Control:
             else:
                 state = "closed"
             return {"state": state, "wins": wins, "keys": keys, "dialog": dialog}
+
+    def _browser(self, app: App) -> int:
+        """The process that has the app's profile folder open, until it has really ended: Firefox takes down the window that
+        names the folder a while before that, and a new one started then finds the folder in use and ends without a window."""
+        folder = app.profile.folder()
+        owner = winapi.profile_owner(folder)
+        known = self.browsers.get(app.id)
+        if owner:
+            if not known or known[:2] != (folder, owner):
+                p = winapi.process(owner)
+                if p:
+                    self.browsers[app.id] = (folder, owner, p["key"])
+            return owner
+        if known and known[0] == folder and (winapi.process(known[1]) or {}).get("key") == known[2]:
+            return known[1]
+        self.browsers.pop(app.id, None)
+        return 0
 
     @staticmethod
     def _births(procs, owner):

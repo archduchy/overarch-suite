@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from ctypes import wintypes as W
 from pathlib import Path
 
@@ -77,8 +78,10 @@ def one(name, say):
     def windows(pid):
         return [w["hwnd"] for w in winapi.top_windows() if w["pid"] == pid and w["cls"].startswith(app.window_class)]
     try:
-        subprocess.Popen(command(engine, exe, else_, page.as_uri()), close_fds=True)
-        say("the other one is open", wait(lambda: winapi.profile_owner(str(else_)) and windows(winapi.profile_owner(str(else_))), 60))
+        first, t0 = subprocess.Popen(command(engine, exe, else_, page.as_uri()), close_fds=True), time.monotonic()
+        there = wait(lambda: winapi.profile_owner(str(else_)) and windows(winapi.profile_owner(str(else_))), 60)
+        say("the other one is open", there, dict(seconds=round(time.monotonic() - t0), started=first.poll(), owner=winapi.profile_owner(str(else_)), files=len(list(else_.glob("*"))),
+            running=winbits.browsers_on(else_, exe), windows=[(w["pid"], w["cls"], w["title"]) for w in winapi.top_windows()][:12]))
         pid = winapi.profile_owner(str(else_))
         its = windows(pid)
         say("the app is closed while the same browser is open under another profile", look()["state"] == "closed" and not look()["wins"])
@@ -89,7 +92,11 @@ def one(name, say):
         go("open")
         say("a second Open shows that window", b.focused[-1:] == [look()["wins"][-1]["hwnd"]] and winapi.profile_owner(str(profile)) == own)
         say("a clean-up would end only that process", winbits.browsers_on(*winbits.emboss_profile(data)) == [own])
+        had, launch = [], c._launch
+        c._launch = lambda a: (had.append(winapi.process(own)), launch(a))[1]
         say("restarts", go("restart") == "" and look()["state"] == "open", c.messages)
+        say("only once the old program had ended", had == [None], had)
+        c._launch = launch
         new = winapi.profile_owner(str(profile))
         say("in a new process", new not in (0, own, pid), (own, new))
         say("closes", go("close") == "" and wait(lambda: look()["state"] == "closed", 60), look()["state"])
@@ -99,7 +106,7 @@ def one(name, say):
             for h in windows(winapi.profile_owner(str(folder))):
                 winapi.ask_close(h)
             wait(lambda: not winapi.profile_owner(str(folder)), 20)
-            for left in winbits.browsers_on(folder, exe):
+            for left in winbits.browsers_on(folder, exe):  # exactly the ones that were started with this folder
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(left)], capture_output=True, creationflags=0x08000000)
         say("nothing is left running", wait(lambda: not winbits.browsers_on(profile, exe) and not winbits.browsers_on(else_, exe), 30))
         b.clean()

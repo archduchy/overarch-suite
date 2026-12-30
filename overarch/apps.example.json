@@ -255,7 +255,6 @@
     {
       "id": "armature",
       "name": "Armature",
-      "beta": true,
       "about": "Pose and animate Roblox R6 characters and your own 3D models.",
       "folder": "{SUITE}\\armature",
       "start_in": "beta",
