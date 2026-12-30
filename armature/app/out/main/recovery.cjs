@@ -156,15 +156,17 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 		tabOf(tab); if (run.job?.tab === tab) run.job = null; const t = run.tabs.get(tab), r = run; if (!t) return; t.off++; clear(r, tab); await next(async () => { if (r === run) { await sweepAssets(); try { fs.rmdirSync(r.dir); } catch { /* others are in it */ } } });
 	});
 
-	/** The text of a left-over; its models and pictures wait in memory then, as if they had just been picked. */
-	handle("recovery:take", async (n) => next(async () => {
+	/** The left-overs that nobody has restored or thrown away yet, for Open Save…: { items: [{ n, name, kind, path, time }], bad }; bad: how many can't be read now. */
+	handle("recovery:left", async () => next(async () => { const l = [...left]; return { items: l.filter(([, x]) => x.about).map(([n, x]) => ({ n, name: x.about.name, kind: x.about.kind, path: x.about.path, time: x.time })).sort((a, b) => b.time - a.time), bad: l.filter(([, x]) => !x.about && x.why !== "damaged").length }; }));
+	/** The text of a left-over; `aside`: as a copy that belongs to no file, so the app gets no right to write the file it came from. Its models and pictures wait in memory then, as if they had just been picked. */
+	handle("recovery:take", async (n, aside) => next(async () => {
 		const l = left.get(n), until = performance.now() + LIMIT.wait, busy = "can't be read right now. Another program may be using it."; if (!l?.about) throw new Error("That copy is no longer there.");
 		let copy = null; for (const f of l.files) {
 			const got = await look(f, l.kept.has(f) ? 0 : until); if ((copy = got.copy ?? null)) { l.kept.delete(f); shut.delete(f); break; }
 			if (got.why === "now" && !l.kept.has(f)) throw new Error(`That copy ${busy}`); // never an older one in its place without a word
 		}
 		if (!copy) throw new Error("That copy can't be read any more."); let lost = 0;
-		const { about, body } = copy, state = stateOf(copy), beside = about.path && knows(about.path, about.kind) ? path.join(path.dirname(about.path), "assets") : null;
+		const { about, body } = copy, state = aside === true ? "aside" : stateOf(copy), beside = about.path && knows(about.path, about.kind) ? path.join(path.dirname(about.path), "assets") : null;
 		for (const [shelf, some] of [[shelves.models, about.models], [shelves.pictures, about.pictures]]) for (const id of some) {
 			const from = [path.join(assetsDir(), `${id}.bin`), ...beside && state !== "back" ? shelf.names(id).map((f) => path.join(beside, f)) : []];
 			let found = false; for (const f of from) {

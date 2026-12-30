@@ -69,15 +69,27 @@
 			if (a[i].tagName === "CANVAS") n.getContext("2d")?.drawImage(a[i], 0, 0);
 			if (scrolls.get(a[i])) tops.push([n, scrolls.get(a[i])]);
 		});
+		for (const n of c.querySelectorAll(".rim")) n.remove(); // the outline of something in it that was still opening would stand still in the copy
 		c.inert = true; c.classList.add("leaving"); c.setAttribute("aria-hidden", "true");
 		return [c, () => { for (const [n, y] of tops) n.scrollTop = y; }];
 	}
-	/** Closes a list that is about to be hidden or taken away: a copy goes back into `to`. */
+	/* The kit draws the outline of a panel that opens or closes as an element of its own beside it (.rim), which goes when the movement is over. Whoever hides or takes away the panel before that
+	   must end it, or the outline runs on without its panel. Asking the kit for a movement out of nothing ends the running one and starts none. */
+	const still = (n) => S.outline(n, null);
+	const MENU = ".menu-list,.key-menu,body>.menu";
+	/** One menu at a time: every other one, the copies that close included, is gone at once. `keep`: the panels that stay. */
+	function only(...keep) {
+		for (const n of document.querySelectorAll(MENU)) if (!keep.includes(n)) { still(n); if (n.classList.contains("leaving")) n.remove(); }
+	}
+	/** Closes a list that is about to be hidden or taken away: a copy goes back into `to`, from as far as the list was open. */
 	function ghost(node, to) {
-		if (S.still() || !seenRect(node)) return;
+		if (S.still() || !seenRect(node)) return still(node);
+		const run = node.getAnimations().find((a) => a.playState === "running" && finite(a)), far = run?.currentTime ?? null; still(node);
 		const r = node.getBoundingClientRect(), [c, scroll] = copy(node);
 		Object.assign(c.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: "0", maxHeight: "none" });
-		body.append(c); scroll(); S.outline(c, to ?? line(r), true).then(() => c.remove());
+		body.append(c); scroll();
+		if (far !== null) { S.outline(c, to ?? line(r)); for (const n of [c, c.previousElementSibling]) for (const a of n.getAnimations()) if (finite(a)) a.currentTime = far; }
+		S.outline(c, to ?? line(r), true).then(() => c.remove());
 	}
 
 	// ---- the menu bar's lists: they lie over the page, not in the glass bar, and open out of their title
@@ -92,17 +104,45 @@
 		hl.offsetWidth; hl.style.transition = "";
 	};
 	Look.mark = mark;
+	// A menu taller than its room is scrolled: an arrow at the edge says that there is more, and scrolls while the mouse is on it
+	const arrows = new WeakMap();
+	function more(list) {
+		let a = arrows.get(list);
+		if (!a) {
+			const make = (dir) => {
+				const n = S.el("i", `more ${dir < 0 ? "up" : "down"}`); n.setAttribute("aria-hidden", "true"); let last = 0;
+				const go = (t) => { if (!n.matches(":hover") || n.hidden) { last = 0; return; } if (last) list.scrollTop += dir * Math.min(50, t - last) * .45; last = t; requestAnimationFrame(go); };
+				n.addEventListener("pointerenter", () => { if (!last) requestAnimationFrame(go); });
+				for (const type of ["pointerdown", "click"]) n.addEventListener(type, (e) => { e.preventDefault(); e.stopPropagation(); });
+				return n;
+			};
+			a = { up: make(-1), down: make(1), see: () => { const y = list.scrollTop, end = list.scrollHeight - list.clientHeight; a.up.hidden = y < 2; a.down.hidden = y > end - 2; } };
+			arrows.set(list, a); list.addEventListener("scroll", a.see, { passive: true });
+		}
+		list.prepend(a.up); list.append(a.down); list.classList.toggle("tall", list.scrollHeight > list.clientHeight + 1); a.see();
+	}
 	Look.openList = (list, title) => {
+		only(list);
 		Object.assign(list.style, { left: "0", top: "0", maxHeight: "" });
 		const t = title.getBoundingClientRect(), top = Math.round(t.bottom + 4);
 		Object.assign(list.style, { top: top + "px", maxHeight: innerHeight - top - 8 + "px" });
 		// only now it has its bar for scrolling, which counts for the width
 		Object.assign(list.style, { left: Math.round(Math.max(8, Math.min(t.left - 4, innerWidth - list.offsetWidth - 8))) + "px" });
-		mark(list, null); body.classList.add("listing"); S.outline(list, t);
+		list.scrollTop = 0; more(list); mark(list, null); body.classList.add("listing"); S.outline(list, t);
 	};
+	/** A list beside the item of an open one that it belongs to: at its right, or at its left where there is no room. `again`: what is in it has changed. */
+	Look.openBeside = (list, item, again) => {
+		const y = list.scrollTop; if (again) still(list); else only(list, item.closest(".menu-list"));
+		Object.assign(list.style, { left: "0", top: "0", maxHeight: innerHeight - 16 + "px", maxWidth: Math.min(460, innerWidth - 16) + "px" });
+		const t = item.getBoundingClientRect(), w = list.offsetWidth, h = list.offsetHeight, right = t.right + 3, left = t.left - 3 - w;
+		Object.assign(list.style, { left: Math.round(right + w <= innerWidth - 8 ? right : left >= 8 ? left : Math.max(8, innerWidth - 8 - w)) + "px", top: Math.round(Math.max(8, Math.min(t.top - 5, innerHeight - 8 - h))) + "px" });
+		list.scrollTop = again ? y : 0; more(list); mark(list, null); if (!again) S.outline(list, t);
+	};
+	/** Closes it again; `now`: without the movement, because the whole menu goes or another one comes. */
+	Look.shutBeside = (list, item, now) => { if (now) still(list); else ghost(list, item.getBoundingClientRect()); };
 	Look.shutList = (list, title) => { body.classList.remove("listing"); ghost(list, title.getBoundingClientRect()); };
 	/** The menu of a right click on a key: out of the place that was pressed. */
-	Look.openAt = (m, x, y) => S.outline(m, { left: x, right: x + 2, top: y, bottom: y + 2 });
+	Look.openAt = (m, x, y) => { only(m); more(m); S.outline(m, { left: x, right: x + 2, top: y, bottom: y + 2 }); };
 	Look.shutAt = (m, x, y) => ghost(m, { left: x, right: x + 2, top: y, bottom: y + 2 });
 
 	/** Every open list is closed: a question that comes on top must not leave the keyboard with one. */
@@ -157,7 +197,8 @@
 	new MutationObserver((list) => {
 		let any = false;
 		for (const m of list) {
-			for (const n of m.addedNodes) if (n.classList?.contains("modal")) { any = true; if (n.isConnected) dress(n); }
+			for (const n of m.addedNodes) if (n.classList?.contains("modal")) { any = true; if (n.isConnected) dress(n); } else if (n.matches?.(".menu:not(.leaving)") && n.isConnected) only(n); // the kit's own lists come this way
+			for (const n of m.removedNodes) if (n.matches?.(".menu,.key-menu") && !n.isConnected) still(n);
 			for (const n of m.removedNodes) if (n.classList?.contains("modal") && !n.isConnected) { any = true; undress(n); }
 		}
 		body.classList.toggle("menued", !!$("body>.menu:not(.leaving),body>.key-menu:not(.leaving)"));

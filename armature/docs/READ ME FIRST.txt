@@ -13,6 +13,7 @@ YOUR FILES
 Animations are saved in Documents\R6 Animator\Animations (the old name, so your files stay where they are).
 (On a PC that has a folder E:\RPG test, they go to E:\RPG test\Animations instead.)
 To open an animation someone sends you, press Ctrl+O and pick its .r6anim file.
+File > Open Recent has the last files you used. File > Open Save... (Ctrl+Shift+O) lists everything in the save folder, takes and automatic backups too (new in 1.1.0).
 
 BASICS
 - Light or dark: the gear at the right of the menus.
@@ -23,6 +24,7 @@ BASICS
   Off: no new keyframes. A part without keyframes turns for the whole animation, on a keyframe that keyframe changes, and between keyframes nothing changes until you set one there.
 - Unsaved work is copied to a safe place every few seconds (new in 0.7.0). If the app or the PC stops, the next start offers it back. Ctrl+S is still what saves your file.
 - One row per body part. The small arrow opens Rotation and Position.
+- Click a heading in the right column to fold that section, Alt+click for all of them (new in 1.1.0).
 - Graph (the button beside it) opens the Graph Editor: drag the two yellow dots to shape the move between two keyframes.
 
 YOUR OWN 3D MODELS

@@ -25,7 +25,7 @@ module.exports = async (h) => {
 	});
 	await attempt("Reset in the Shake panel", async () => {
 		await two(); await several([P, L], "LeftShoulder"); const reset = async (k) => { const [x, y] = await Z.at(k); await h.click(x, y, { button: "right" }); await h.nap(120); const there = await h.js(`(()=>{const b=document.querySelector('[data-number-menu="reset"]');return b?!b.disabled&&b.getAttribute("aria-disabled")!=="true":null})()`); if (there) await h.js(`document.querySelector('[data-number-menu="reset"]').click()`); else await h.key("Escape"); await h.nap(100); return there; };
-		const u = await undo(); await reset("amplitude"); let d = await h.doc(); check("the strength goes back to 100 %, for both parts, in one step", d.statics[A] === 100 && d.statics[LA] === 100 && await undo() - u === 1, [d.statics[A], d.statics[LA], await undo() - u]); await reset("frequency"); d = await h.doc(); check("the speed to 6", d.statics[F] === 6 && d.statics[LF] === 6, [d.statics[F], d.statics[LF]]);
+		const u = await undo(); await reset("amplitude"); let d = await h.doc(); check("the strength goes back to 1, for both parts, in one step", d.statics[A] === 100 && d.statics[LA] === 100 && await undo() - u === 1, [d.statics[A], d.statics[LA], await undo() - u]); await reset("frequency"); d = await h.doc(); check("the speed to 6", d.statics[F] === 6 && d.statics[LF] === 6, [d.statics[F], d.statics[LF]]);
 		const was = await doc(); check("a seed has nothing to go back to", !await reset("seed") && await doc() === was);
 	});
 	await attempt("the arrow keys in a precomp's Start", async () => {

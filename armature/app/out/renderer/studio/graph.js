@@ -1,6 +1,7 @@
 // The Graph Editor (0.10.0): the Transition, Value and Speed graphs of every chosen part, with all its keys, over the whole animation. The bundle makes one with createGraph(el, store, opts).
 // This file must not import the bundle, which imports it: the app's own functions come in through `core` (graphEditor(core), called once in the bundle).
 import { drawing, RULER, KEY_R, STRIP, PART_VARS, DASHES, partColour, axisColour, axisVar } from "./graph-draw.js";
+import { fileTrack, perOf, shownTrack, toShown } from "../../shared/shake.mjs";
 import { label, runner, stretching, nearest, fixtures } from "./stretch.js";
 
 const { Look, Suite } = window;
@@ -109,8 +110,8 @@ export function graphEditor(core) {
 					const three = p.all.filter((x) => trioOf(x) === trio); if (separate) ids.push(...three); else ids.push(three.find((x) => s.picked.has(x) && s.sel.keys.some((k) => k.id === x)) ?? three.find((x) => s.picked.has(x)) ?? three[0]);
 				}
 				for (const id of ids) {
-					const track = s.doc.tracks[id]?.length ? s.doc.tracks[id] : null; if (several && !track) continue;
-					out.push({ id, part: p, track, still: track ? 0 : valueAt(s.doc, id, store.time), colour: several ? partColour(p) : axisColour(id), dash: several ? DASHES[(order.get(id) ?? 0) % DASHES.length] : DASHES[0], shape: several ? p.shape : 0, lead: several && p.layer === lead, several });
+					const track = s.doc.tracks[id]?.length ? shownTrack(id, s.doc.tracks[id]) : null; if (several && !track) continue;
+					out.push({ id, part: p, track, still: track ? 0 : toShown(id, valueAt(s.doc, id, store.time)), colour: several ? partColour(p) : axisColour(id), dash: several ? DASHES[(order.get(id) ?? 0) % DASHES.length] : DASHES[0], shape: several ? p.shape : 0, lead: several && p.layer === lead, several });
 				}
 			}
 			return s.curves = out;
@@ -261,7 +262,7 @@ export function graphEditor(core) {
 		function dragged(start) { from = start; if (kept) { kept = ""; last = []; back.width = 0; schedule(); } }
 		function quick(list, now, W, H) {
 			if (!from) return null;
-			const moved = new Set(list.filter((c) => c.track !== (from.tracks[c.id]?.length ? from.tracks[c.id] : null))); if (moved.size * 2 > list.length) return null;
+			const moved = new Set(list.filter((c) => c.track !== (from.tracks[c.id]?.length ? shownTrack(c.id, from.tracks[c.id]) : null))); if (moved.size * 2 > list.length) return null;
 			// all that the kept picture shows: the view, the curves that stay, and which of their keys are selected
 			const still = list.filter((c) => !moved.has(c)), ids = new Set(still.map((c) => c.id)), on = store.selection.keys.filter((k) => ids.has(k.id));
 			const key = [...now.slice(1), W, H, ...still.map((c) => [c.id, c.colour, c.dash, c.shape, c.lead, c.still].join()), ...on.map((k) => k.id + "@" + k.t)].join("|"), fresh = key !== kept; if (fresh) { kept = key; back.width = W; back.height = H; }
@@ -350,13 +351,13 @@ export function graphEditor(core) {
 		}
 		const hold = (h) => { const v = view(), was = v.held; v.held = h; if (!h && was) { v.z = v.z === 1 ? 1 : clamp(was.pxPerSec * span() / usable(), 1, MOST); v.t0 = was.t0; } schedule(); };
 		function dragHandle(hit, e) {
-			const gst = snapshotGesture(store, "move handle"), start = gst.start.tracks[hit.ref.id], k = start[hit.i], n = hit.side === "in" ? start[hit.i - 1] : start[hit.i + 1]; if (!k || !n) return;
+			const gst = snapshotGesture(store, "move handle"), was = gst.start.tracks[hit.ref.id], start = shownTrack(hit.ref.id, was), k = start[hit.i], n = hit.side === "in" ? start[hit.i - 1] : start[hit.i + 1]; if (!k || !n) return;
 			dragged(gst.start);
 			follow(e, (m) => {
 				if (!gst.alive()) return;
 				const g = geo(), p = local(m), t = xTime(g, p.x), v = yValue(g, p.y), apart = e.altKey || m.altKey;
 				const next = mode === "value" ? setHandleFromPoint(start, hit.i, hit.side, [t, v], apart) : setEaseSide(start, hit.i, hit.side, { speed: v, influence: Math.max(hit.side === "out" ? t - k.t : k.t - t, 0) / Math.abs(n.t - k.t) * 100 }, apart);
-				gst.apply({ ...gst.start, tracks: { ...gst.start.tracks, [hit.ref.id]: next } });
+				gst.apply({ ...gst.start, tracks: { ...gst.start.tracks, [hit.ref.id]: fileTrack(hit.ref.id, was, next) } });
 			}, () => dragged(null), undefined, () => gst.back());
 		}
 		/** Selected keys of channels that aren't shown stay where they are, and stay selected. */
@@ -380,8 +381,8 @@ export function graphEditor(core) {
 				dt = clamp(dt, lo, hi);
 				const r = moveDocKeys(start, keys, dt), dv = -dy / g.pxPerUnit; let next = r.doc;
 				if (!hit) { const on = keyIndex(r.keys); next = keptCurves(start, next, (id, t) => dt !== 0 && on(id, t) ? t - dt : t); }
-				else if (mode === "value") next = shiftDocKeyValues(next, r.keys, dv);
-				else if (dv !== 0 && was) { const patch = {}; for (const side of was.continuous ? ["in", "out"] : [hit.side]) { const s = core.sideEase(track, hit.i, side); patch[side] = { speed: s.speed + dv, influence: s.influence }; } next = setDocKeysEase(next, [{ id: hit.ref.id, t: hit.ref.t + dt }], patch); }
+				else if (mode === "value") for (const per of new Set(r.keys.map((k) => perOf(k.id)))) next = shiftDocKeyValues(next, r.keys.filter((k) => perOf(k.id) === per), dv * per);
+				else if (dv !== 0 && was) { const patch = {}; for (const side of was.continuous ? ["in", "out"] : [hit.side]) { const s = core.sideEase(track, hit.i, side); patch[side] = { speed: s.speed + dv * perOf(hit.ref.id), influence: s.influence }; } next = setDocKeysEase(next, [{ id: hit.ref.id, t: hit.ref.t + dt }], patch); }
 				gst.apply(next); if (dt !== movedBy || store.selection !== mine) { pick(r.keys); movedBy = dt; mine = store.selection; } // up and down the selected keys stay the same ones
 			}, (moved) => { dragged(null); if (!moved) click(); }, undefined, () => gst.back(chosen));
 		}
@@ -442,8 +443,8 @@ export function graphEditor(core) {
 
 		// ---- the name of what is under the pointer
 		let hovered = null;
-		/** Degrees; a shake's amplitude is a percentage, its frequency so many a second (docs/shake.md). */
-		const unitOf = (id) => core.isAngle(id) ? "°" : id.endsWith(".shakeAmplitude") ? "%" : id.endsWith(".shakeFrequency") ? "/s" : "";
+		/** Degrees; a shake's amplitude is a plain number, its frequency so many a second (docs/shake.md). */
+		const unitOf = (id) => core.isAngle(id) ? "°" : id.endsWith(".shakeFrequency") ? "/s" : "";
 		function hover() {
 			const e = hovered; hovered = null; if (!e || !visible) return;
 			const { x, y } = local(e), { doc } = store, frame = (t) => Math.round(t * doc.comp.fps); let text = null, shape = "";
@@ -451,7 +452,7 @@ export function graphEditor(core) {
 				if (trans) { const pose = poseAt(x, y); if (dotAt(x, y)) shape = "grab"; else if (pose) { text = `${pose.lane.part.label}, frame ${frame(pose.t)}`; shape = "pointer"; } else if (moveUnder(x, y)) shape = "pointer"; }
 				else {
 					const g = geo(), t = xTime(g, x), hit = keyAt(x, y), say = (id, v) => `${Number(v.toFixed(core.isAngle(id) ? 1 : 3))}${unitOf(id)}${mode !== "speed" ? "" : unitOf(id) === "/s" ? "²" : "/s"}`;
-					if (hit) { const tr = doc.tracks[hit.ref.id]; text = `${propLabel(doc, hit.ref.id)}, frame ${frame(hit.ref.t)}: ${say(hit.ref.id, mode === "value" ? tr[hit.i].v : core.sideEase(tr, hit.i, hit.side).speed)}`; shape = "pointer"; }
+					if (hit) { const tr = shownTrack(hit.ref.id, doc.tracks[hit.ref.id]); text = `${propLabel(doc, hit.ref.id)}, frame ${frame(hit.ref.t)}: ${say(hit.ref.id, mode === "value" ? tr[hit.i].v : core.sideEase(tr, hit.i, hit.side).speed)}`; shape = "pointer"; }
 					else { let least = 5; for (const c of curves()) { if (!c.track) continue; const v = mode === "value" ? evaluate(c.track, t) : velocity(c.track, t), d = Math.abs(valueY(g, v) - y); if (d < least) { least = d; text = `${propLabel(doc, c.id)}: ${say(c.id, v)}`; } } }
 				}
 			}

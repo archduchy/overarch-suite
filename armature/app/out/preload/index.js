@@ -131,6 +131,13 @@ electron.contextBridge.exposeInMainWorld("sessions", {
 	keep: (o) => call("session:keep", o),
 	onAsked: (cb) => electron.ipcRenderer.on("session:asked", () => cb())
 });
+/** Open Recent and Open Save… (main/saves.cjs): what is found goes by number. */
+electron.contextBridge.exposeInMainWorld("saves", {
+	recent: () => call("saves:recent"),
+	forget: () => call("saves:forget"),
+	list: () => call("saves:list"),
+	read: (turn, i) => call("saves:read", turn, i)
+});
 var hurryHandler = null;
 electron.ipcRenderer.on("recovery:now", () => hurryHandler?.());
 electron.contextBridge.exposeInMainWorld("copies", {
@@ -140,7 +147,8 @@ electron.contextBridge.exposeInMainWorld("copies", {
 	part: (n, text) => call("recovery:part", n, text),
 	end: (n, about) => call("recovery:end", n, about),
 	clear: (tab) => call("recovery:clear", tab),
-	take: (n) => call("recovery:take", n),
+	left: () => call("recovery:left"),
+	take: (n, copy = false) => call("recovery:take", n, copy),
 	drop: (n) => call("recovery:drop", n),
 	onHurry: (fn) => {
 		hurryHandler = fn;

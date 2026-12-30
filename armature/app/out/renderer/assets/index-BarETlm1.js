@@ -497330,11 +497330,34 @@ function arrowStart(store) {
 }
 /** What Reset puts a property back to; undefined while the files beside the bundle are not there yet. */
 var restValue = (store, id) => hooks.beside?.restOf?.(store.doc, id);
+/** A field whose number is shown in other units than the file has (a shake's Amplitude, shared/shake.mjs: 1 for the file's 100): outside the field everything stays in the file's. */
+function shownField({ file, value, onChange, onEditStart, rest, ...o }) {
+	const toFile = (v) => Number((v * file).toPrecision(12)) + 0;
+	const field = numberField({
+		...o,
+		value: value / file,
+		plain: true,
+		onChange: (v) => onChange(toFile(v)),
+		...onEditStart ? { onEditStart: () => {
+			const put = onEditStart();
+			return (v) => put(toFile(v));
+		} } : {},
+		...rest ? { rest: () => {
+			const v = rest();
+			return v === void 0 ? v : v / file;
+		} } : {}
+	});
+	return {
+		el: field.el,
+		set: (v) => field.set(v / file)
+	};
+}
 /**
 * An After Effects style number: drag it left or right to scrub, click it to type (Enter or blur commits, Esc cancels). Up and Down change it by one
 * step while it has the focus or is typed in (Shift: ten, Ctrl: a tenth). Typed sums and the right-click menu: studio/numbers.js.
 */
 function numberField(o) {
+	if (o.file) return shownField(o);
 	const el = document.createElement("span");
 	el.className = "num";
 	el.tabIndex = 0;
@@ -497415,6 +497438,10 @@ function numberField(o) {
 		let done = false;
 		let before = null;
 		const read = () => {
+			// where 1 is the whole, 50% is a half; a percent sign inside a sum says nothing there
+			const share = o.plain ? /^([-+]?[\d.]+)\s*%$/.exec(input.value.trim()) : null;
+			if (share) return Number(share[1]) / 100;
+			if (o.plain && input.value.includes("%")) return NaN;
 			const text = input.value.trim().replace(/[°%]|px$/g, "");
 			const n = Number(text);
 			return Number.isFinite(n) ? n : hooks.beside?.readSum?.(text, startValue) ?? NaN;
@@ -498150,12 +498177,14 @@ function openKeyVelocity(store) {
 	const key = track[i];
 	if (!key) return;
 	const fmt = (n) => String(Number(n.toFixed(4)));
+	/** Speeds are typed in the units the property is shown in. */
+	const perOf = (id) => fieldLook(doc, id)?.file ?? 1;
 	const start = {
 		in: sideEase(track, i, "in"),
 		out: sideEase(track, i, "out")
 	};
 	const own = fieldLook(doc, first.id);
-	const unit = own ? `${own.unit}/sec` : isAngle(first.id) || first.id.endsWith(".zoom") ? "°/sec" : "studs/sec";
+	const unit = own ? own.unit ? `${own.unit}/sec` : "a second" : isAngle(first.id) || first.id.endsWith(".zoom") ? "°/sec" : "studs/sec";
 	const back = el$2("div", "modal");
 	const box = el$2("div", "dialog");
 	box.dataset["dialog"] = "velocity";
@@ -498183,7 +498212,7 @@ function openKeyVelocity(store) {
 	};
 	const section = (title, side) => {
 		box.appendChild(el$2("h3", void 0, held[side] ? `${title} (hold)` : title));
-		const speed = input(`${side}Speed`, fmt(start[side].speed));
+		const speed = input(`${side}Speed`, fmt(start[side].speed / perOf(first.id)));
 		const infl = input(`${side}Influence`, fmt(start[side].influence));
 		speed.disabled = held[side];
 		infl.disabled = held[side];
@@ -498249,7 +498278,11 @@ function openKeyVelocity(store) {
 			out: b,
 			continuous: cont.checked
 		};
-		store.apply((d) => setDocKeysEase(d, refs, patch), "keyframe velocity");
+		store.apply((d) => [...new Set(refs.map((r) => perOf(r.id)))].reduce((n, per) => setDocKeysEase(n, refs.filter((r) => perOf(r.id) === per), per === 1 ? patch : {
+			...patch,
+			in: { ...a, speed: a.speed * per },
+			out: { ...b, speed: b.speed * per }
+		}), d), "keyframe velocity");
 	};
 	ok.addEventListener("click", commit);
 	cancel.addEventListener("click", close);
@@ -500557,7 +500590,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			decimals: rot ? small ? 0 : 1 : 2,
 			suffix: rot ? "°" : "",
 			...as,
-			...as && small ? { decimals: Math.min(as.decimals, /\.scale\./.test(id) ? 2 : 0) } : {},
+			...as && small && !as.file ? { decimals: Math.min(as.decimals, /\.scale\./.test(id) ? 2 : 0) } : {},
 			rest: () => restValue(store, id),
 			onScrubCancel: () => {
 				if (scrub?.gst.alive()) scrub.gst.apply(scrub.gst.start);
@@ -501707,7 +501740,10 @@ var keymap_default = {
 	hidePart: "H",
 	showAllParts: "Alt+H",
 	selectOtherSide: "Ctrl+Shift+M",
-	showPath: []
+	showPath: [],
+	openRecent: [],
+	openSave: "Ctrl+Shift+O",
+	addShake: []
 };
 // src/core/clip.ts
 var HAND_ID = "Weapon.hand";
@@ -502115,7 +502151,10 @@ var COMMAND_IDS = [
 	"hidePart",
 	"showAllParts",
 	"selectOtherSide",
-	"showPath"
+	"showPath",
+	"openRecent",
+	"openSave",
+	"addShake"
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
 /** The only commands that still run while a text field has focus. */
@@ -502124,6 +502163,7 @@ var TEXT_SAFE = /* @__PURE__ */ new Set([
 	"saveAs",
 	"saveNextTake",
 	"open",
+	"openSave",
 	"new",
 	"newScene",
 	"closeTab"
@@ -503135,7 +503175,10 @@ var COMMANDS = {
 	hidePart: () => hooks.beside?.hidePart(),
 	showAllParts: () => hooks.beside?.showAllParts(),
 	selectOtherSide: () => hooks.beside?.selectOtherSide(),
-	showPath: () => hooks.beside?.showPath()
+	showPath: () => hooks.beside?.showPath(),
+	openRecent: () => hooks.menubar?.showRecent(),
+	openSave: () => hooks.beside?.openSaves(),
+	addShake: () => hooks.beside?.addShake()
 };
 /** The timeline's time as a field (studio/numbers.js). */
 var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
@@ -503229,6 +503272,7 @@ function commandEnabled(id, ctx) {
 		case "inBetween": return Object.keys(store.doc.tracks).length > 0;
 		case "lookAtPart":
 		case "showPath": return !store.doc.stage;
+		case "addShake": return hooks.beside?.canShake?.() ?? false;
 		case "hidePart": return !store.doc.stage && sel.layer !== null;
 		case "showAllParts": return hooks.beside?.anyHidden() ?? false;
 		case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
@@ -503769,7 +503813,10 @@ function createPresetsPanel(host, store, api, notice) {
 		try {
 			window.localStorage.setItem(SHOWN_KEY, on ? "1" : "0");
 		} catch {}
-		if (on) panel.scrollIntoView({ block: "nearest" });
+		if (on) {
+			hooks.beside?.unfold?.("presets");
+			panel.scrollIntoView({ block: "nearest" });
+		}
 	};
 	let startShown = false;
 	try {
@@ -503833,6 +503880,8 @@ var COMMAND_MENU = {
 	newScene: file("New Scene"),
 	newDraw: file("New 2D Project…"),
 	open: file("Open…"),
+	openRecent: file("Open Recent"),
+	openSave: file("Open Save…"),
 	save: file("Save"),
 	saveAs: file("Save As…"),
 	saveNextTake: file("Save as Next Take"),
@@ -503946,7 +503995,8 @@ var COMMAND_MENU = {
 	hidePart: view("Hide Selected Part"),
 	showAllParts: view("Show All Parts"),
 	selectOtherSide: layer("Select Other Side"),
-	showPath: view("Path of Selected Part")
+	showPath: view("Path of Selected Part"),
+	addShake: anim("Add Shake")
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
 var MOUSE_HELP = [
@@ -504316,12 +504366,16 @@ function createMenubar(host, ctx, keys) {
 			it.dataset["command"] = id;
 			it.setAttribute("role", "menuitem");
 			it.append(el$1("span", "menu-check"), el$1("span", "menu-label", entry.label), el$1("span", "menu-key"));
-			it.addEventListener("pointermove", () => {
-				const to = enabled(it) ? it : null;
-				if (to !== active) setActive(to);
-			});
+			if (id === "openRecent") {
+				it.appendChild(el$1("span", "menu-more"));
+				it.setAttribute("aria-haspopup", "menu");
+				it.setAttribute("aria-expanded", "false");
+			}
+			it.addEventListener("pointermove", () => overItem(it));
 			it.addEventListener("click", () => {
-				if (enabled(it)) runItem(id);
+				if (!enabled(it)) return;
+				if (id === "openRecent") openSub(it);
+				else runItem(id);
 			});
 			items.set(id, it);
 			list.appendChild(it);
@@ -504346,6 +504400,111 @@ function createMenubar(host, ctx, keys) {
 	}
 	Look.menus.titles = new Map([...lists].map(([name, list]) => [list, titles.get(name)]));
 	const enabled = (it) => it.getAttribute("aria-disabled") !== "true";
+	// Open Recent: a list of its own beside its item. What is in it comes from beside the bundle (studio/saves.js). sub: { it, active, into }; into = the arrow keys go through it
+	const subList = el$1("div", "menu-list menu-sub-list");
+	subList.dataset["sub"] = "recent";
+	subList.setAttribute("role", "menu");
+	subList.hidden = true;
+	Look.menus.append(subList);
+	Look.menus.titles.set(subList, titles.get("File"));
+	let sub = null;
+	let subWait = 0;
+	let subRows = [];
+	/** The way to the list beside leads over other items: the one it belongs to stays for a moment. */
+	function overItem(it) {
+		const to = enabled(it) ? it : null;
+		clearTimeout(subWait);
+		if (sub && sub.it !== it) {
+			subWait = setTimeout(() => {
+				closeSub();
+				setActive(to);
+			}, 220);
+			return;
+		}
+		if (sub) setSub(null);
+		if (to !== active) setActive(to);
+		if (to && to.dataset["command"] === "openRecent" && !sub) subWait = setTimeout(() => openSub(to), 120);
+	}
+	function fillSub() {
+		const was = sub?.active?.dataset["recent"];
+		subRows = hooks.beside?.recentRows() ?? [];
+		subList.replaceChildren(...subRows.map((r) => {
+			const it = el$1("div", "menu-item");
+			it.dataset["recent"] = r.key;
+			it.setAttribute("role", "menuitem");
+			it.classList.toggle("menu-clear", r.key === "clear");
+			if (r.off) it.setAttribute("aria-disabled", "true");
+			if (r.tip) it.title = r.tip;
+			const text = el$1("span", "menu-label");
+			text.append(el$1("span", "menu-name", r.name));
+			if (r.says) text.append(el$1("span", "menu-says", r.says));
+			it.append(text);
+			it.addEventListener("pointermove", () => {
+				clearTimeout(subWait);
+				if (!sub) return;
+				sub.into = true;
+				const to = enabled(it) ? it : null;
+				if (active !== sub.it) setActive(sub.it);
+				if (to !== sub.active) setSub(to);
+			});
+			it.addEventListener("click", () => {
+				if (enabled(it)) runSub(it);
+			});
+			return it;
+		}));
+		if (sub) sub.active = null;
+		return subRunnable().find((it) => it.dataset["recent"] === was) ?? null;
+	}
+	const subRunnable = () => [...subList.querySelectorAll("[data-recent]")].filter(enabled);
+	function setSub(it) {
+		if (!sub) return;
+		sub.active?.classList.remove("active");
+		sub.active = it;
+		it?.classList.add("active");
+		if (!it) sub.into = false;
+		Look.mark(subList, it);
+	}
+	function openSub(it, into = false) {
+		clearTimeout(subWait);
+		if (!sub) {
+			if (active !== it) setActive(it);
+			sub = { it, active: null, into: false };
+			it.setAttribute("aria-expanded", "true");
+			fillSub();
+			subList.hidden = false;
+			Look.openBeside(subList, it);
+		}
+		if (into && !sub.active) {
+			sub.into = true;
+			const first = subRunnable()[0];
+			if (first) setSub(first);
+		}
+	}
+	function closeSub(now = false) {
+		clearTimeout(subWait);
+		if (!sub) return;
+		const { it } = sub;
+		setSub(null);
+		sub = null;
+		it.setAttribute("aria-expanded", "false");
+		Look.shutBeside(subList, it, now);
+		subList.hidden = true;
+	}
+	function runSub(it) {
+		const row = subRows.find((r) => r.key === it.dataset["recent"]);
+		close();
+		Look.leave();
+		row?.run();
+	}
+	/** The list was looked up anew while it is open. */
+	function freshSub() {
+		if (!sub) return;
+		const into = sub.into;
+		const it = fillSub();
+		Look.openBeside(subList, sub.it, true);
+		if (into) setSub(it ?? subRunnable()[0] ?? null);
+		if (sub) sub.into = into;
+	}
 	function refresh() {
 		const map = keys();
 		for (const [id, it] of items) {
@@ -504365,7 +504524,9 @@ function createMenubar(host, ctx, keys) {
 		if (openName !== null) Look.mark(lists.get(openName), it);
 	}
 	function open(name) {
+		closeSub(true);
 		refresh();
+		if (name === "File") hooks.beside?.recentFresh(freshSub);
 		for (const [n, list] of lists) {
 			list.hidden = n !== name;
 			titles.get(n)?.classList.toggle("open", n === name);
@@ -504376,6 +504537,7 @@ function createMenubar(host, ctx, keys) {
 	}
 	function close() {
 		if (openName === null) return;
+		closeSub(true);
 		setActive(null);
 		Look.shutList(lists.get(openName), titles.get(openName));
 		for (const [n, list] of lists) {
@@ -504392,10 +504554,13 @@ function createMenubar(host, ctx, keys) {
 	/** The open menu's items that can run now, in order. */
 	const runnable = () => openName === null ? [] : [...lists.get(openName).querySelectorAll("[data-command]")].filter(enabled);
 	function step(dir) {
-		const all = runnable();
+		const into = sub?.into;
+		if (sub && !into) closeSub();
+		const all = into ? subRunnable() : runnable();
 		if (!all.length) return;
-		const i = active ? all.indexOf(active) : -1;
-		setActive(all[i < 0 ? dir === 1 ? 0 : all.length - 1 : (i + dir + all.length) % all.length] ?? null);
+		const at = into ? sub.active : active;
+		const i = at ? all.indexOf(at) : -1;
+		(into ? setSub : setActive)(all[i < 0 ? dir === 1 ? 0 : all.length - 1 : (i + dir + all.length) % all.length] ?? null);
 	}
 	function switchMenu(dir) {
 		if (openName === null) return;
@@ -504416,10 +504581,12 @@ function createMenubar(host, ctx, keys) {
 		e.stopPropagation();
 		switch (e.key) {
 			case "ArrowLeft":
-				switchMenu(-1);
+				if (sub) closeSub();
+				else switchMenu(-1);
 				break;
 			case "ArrowRight":
-				switchMenu(1);
+				if (!sub?.into && active?.dataset["command"] === "openRecent") openSub(active, true);
+				else switchMenu(1);
 				break;
 			case "ArrowDown":
 				step(1);
@@ -504428,9 +504595,14 @@ function createMenubar(host, ctx, keys) {
 				step(-1);
 				break;
 			case "Enter":
-				if (active) runItem(active.dataset["command"]);
+				if (sub?.into) {
+					if (sub.active) runSub(sub.active);
+				} else if (active?.dataset["command"] === "openRecent") openSub(active, true);
+				else if (active) runItem(active.dataset["command"]);
 				break;
-			case "Escape": close();
+			case "Escape":
+				if (sub) closeSub();
+				else close();
 		}
 	}, true);
 	window.addEventListener("keyup", (e) => {
@@ -504459,6 +504631,11 @@ function createMenubar(host, ctx, keys) {
 	onKeymapChange(refresh);
 	refresh();
 	return {
+		/** Open Recent as a command: the File menu with that list open. */
+		showRecent: () => {
+			if (openName !== "File") open("File");
+			openSub(items.get("openRecent"), true);
+		},
 		refresh,
 		isOpen: () => openName !== null
 	};
@@ -505480,7 +505657,15 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		for (const { name, read, opened } of list) try {
 			const got = await read();
 			if (got.why) bad.push([name, got.why]);
-			else if (await load(got.path, got.text, (why) => bad.push([name, why]))) opened?.(tabs.byPath(got.path));
+			else if (got.copy) {
+				// a safety copy: a new tab that belongs to no file, so that Save asks for a name
+				const r = parseAny(got.text, {
+					trimPastEnd: true,
+					draw: got.kind === "draw"
+				});
+				if (r.ok) opened?.(openTab(r.doc, null, { dirty: true }));
+				else bad.push([name, r.error]);
+			} else if (await load(got.path, got.text, (why) => bad.push([name, why]))) opened?.(tabs.byPath(got.path));
 		} catch (e) {
 			bad.push([name, message(e)]);
 		}
@@ -505781,6 +505966,11 @@ function createFiles(tabs, active, weapons, api = window.files) {
 			noticeListeners.add(fn);
 		},
 		openRecent,
+		/** Open Recent's Clear List: forgets the list, not the files. */
+		clearRecent: () => guarded(void 0, async () => {
+			await window.saves.forget();
+			changed();
+		}),
 		openGot,
 		closeTab,
 		path: () => tabs.active().path,
@@ -506491,7 +506681,7 @@ timeline.onMenu = (x, y, items) => openKeyMenu(x, y, items, commandCtx, (id) => 
 	const chord = currentKeymap().map[id]?.[0];
 	return chord ? chordLabel(chord) : "";
 });
-createMenubar(document.getElementById("menubar"), commandCtx, () => currentKeymap().map);
+registerCommandHooks({ menubar: createMenubar(document.getElementById("menubar"), commandCtx, () => currentKeymap().map) });
 var keyNote = keymapNotice(keys.warnings);
 if (keyNote) timeline.notice(keyNote, KEYMAP_NOTICE_MS);
 /** How long the reload and import notices stay up whatever the owner does. */

@@ -91,6 +91,7 @@ page var restValue = (store, id) => hooks.beside?.restOf?.(store.doc, id);
 page hooks.beside?.numberMenu?.(el, e.clientX, e.clientY, {
 page return Number.isFinite(n) ? n : hooks.beside?.readSum?.(text, startValue) ?? NaN;
 page } else hooks.beside?.refuse?.(el);
+page const perOf = (id) => fieldLook(doc, id)?.file ?? 1;
 page const own = fieldLook(doc, first.id);
 page hooks.beside?.drawCels?.(ctx, g, s, {
 page const part = ref.part === void 0 ? void 0 : ownKind(l)?.partLabel?.(l, ref.part);
@@ -164,15 +165,21 @@ page lookAtPart: () => hooks.beside?.lookAtPart(),
 page hidePart: () => hooks.beside?.hidePart(),
 page showAllParts: () => hooks.beside?.showAllParts(),
 page selectOtherSide: () => hooks.beside?.selectOtherSide(),
-page showPath: () => hooks.beside?.showPath()
+page showPath: () => hooks.beside?.showPath(),
+page openSave: () => hooks.beside?.openSaves(),
+page addShake: () => hooks.beside?.addShake()
 page var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
+page case "addShake": return hooks.beside?.canShake?.() ?? false;
 page case "showAllParts": return hooks.beside?.anyHidden() ?? false;
 page case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
 page if (id === "showPath") return hooks.beside?.pathOn() ?? false;
 page if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 page if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
+page hooks.beside?.unfold?.("presets");
 page does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
 page input: "Click the crossed eye beside a name",
+page subRows = hooks.beside?.recentRows() ?? [];
+page if (name === "File") hooks.beside?.recentFresh(freshSub);
 page const sizes = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => ownKind(l)?.can(l, l.id, "scale"));
 page const why = isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null;
 page const got = await hooks.beside?.askProject(await api.root());
