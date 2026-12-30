@@ -7,7 +7,13 @@
   let unsaved = null; // the volume, a moment before it is saved
   const saving = new Set(), save = (p) => { saving.add(p); const done = () => saving.delete(p); p.then(done, done); return p; }; // stars, collections and how it plays, not saved yet
   // no time limit: a copy, a sound or the folder window may take a while. A refused message is said in words
-  const call = async (name, ...a) => { try { const f = window.pywebview && window.pywebview.api[name]; return f ? await (/^(star|coll_|listen|heard)/.test(name) ? save(f(...a)) : f(...a)) : null; } catch (e) { return /refused|too long/.test(e) ? { ok: false, say: 'That did not work: too much at once, or something Foley does not know.' } : null; } };
+  const REFUSED = 'That did not work: too much at once, or something Foley does not know.';
+  const BY_ITSELF = new Set(['scan_state', 'send_state', 'thumbs', 'plan']), mute = new Set(); // asked again and again without a click: said once, until they are answered again
+  // null: no answer, and that has been said here, so nobody says it again. Anything else that is nothing comes as undefined
+  const call = async (name, ...a) => {
+    try { const f = window.pywebview && window.pywebview.api[name], r = f ? await (/^(star|coll_|listen|heard)/.test(name) ? save(f(...a)) : f(...a)) : undefined; mute.delete(name); return r === null ? undefined : r; }
+    catch (e) { if (/refused|too long/.test(e)) return { ok: false, say: REFUSED }; console.error(name, e); if (!mute.has(name)) toast('Foley did not answer.', 'error'); if (BY_ITSELF.has(name)) mute.add(name); return null; }
+  };
   window.FOLEY_flush = () => { if (unsaved) unsaved(); return Promise.allSettled([...saving]).then(() => 1); }; // the window closes: window.py waits for them (on_close)
   const icon = (name, fill) => { const s = Suite.icon(name); if (fill) s.classList.add('solid'); return s; };
   const btn = (cls, text, on, label) => { const b = el('button', cls, text); b.type = 'button'; if (on) b.onclick = on; if (label) { b.title = label; b.setAttribute('aria-label', label); } return b; };
@@ -32,7 +38,7 @@
   const sourceName = (id) => (info.sources.find((s) => s.id === id) || { name: id }).name;
 
   const toast = (text, kind = 'ok') => Suite.toast(text, { kind });
-  const told = (r, fine) => { if (r && r.ok) { if (fine) toast(fine); return true; } toast((r && r.say) || 'That did not work.', 'error'); return false; };
+  const told = (r, fine) => { if (r && r.ok) { if (fine) toast(fine); return true; } if (r !== null) toast((r && r.say) || 'That did not work.', 'error'); return false; };
   function copy(text) {
     const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
     const ok = document.execCommand('copy'); t.remove(); toast(ok ? 'Copied' : 'Could not copy', ok ? 'ok' : 'error');
@@ -132,7 +138,7 @@
   async function load(keep) {
     const me = ++searchNo; loading = 1; const r = await call('find', { ...q }); // no paging meanwhile
     if (me !== searchNo) return; loading = 0;
-    if (!r || !r.rows) { more = false; toast((r && r.say) || 'The search did not work.', 'error'); return; }
+    if (!r || !r.rows) { more = false; if (r !== null) toast((r && r.say) || 'The search did not work.', 'error'); return; }
     rows = r.rows; more = r.more; anchor = -1;
     const c = r.counts, all = Object.values(c).reduce((a, b) => a + b, 0);
     types(c, all);
@@ -163,7 +169,7 @@
   for (const b of views.children) { const t = b.dataset.v === 'list' ? 'List' : 'Tiles'; b.append(icon(b.dataset.v)); b.title = t; b.setAttribute('aria-label', t); }
   document.querySelector('.filters').append(views);
   function draw() {
-    const host = $('rows'); host.textContent = ''; host.className = nowView() === 'grid' ? 'tiles' : 'list'; waiting.clear(); put(rows);
+    const host = $('rows'); host.textContent = ''; host.className = nowView() === 'grid' ? 'tiles' : 'list'; waiting.clear(); failed.clear(); retry(); put(rows);
     Suite.pick(views, views.querySelector('[data-v=' + nowView() + ']'));
     many();
   }
@@ -204,7 +210,7 @@
   const where = (r) => r.dir ? r.dir.split('\\').slice(-2).join(' › ') : sourceName(r.source);
   function line(r) {
     const node = el('div', 'r'), [ck, st] = common(node, r); let lead;
-    if (isSound(r)) { lead = btn('lead', null, (e) => { e.stopPropagation(); toggle(r.id); }, 'Play ' + title(r)); lead.tabIndex = -1; lead.append(icon(playing() && snd.id === r.id ? 'pause' : 'play', true)); } else { lead = el('span', 'lead'); lead.append(pic(r)); }
+    if (isSound(r)) { lead = btn('lead', null, (e) => { e.stopPropagation(); toggle(r.id); }, 'Play ' + title(r)); lead.tabIndex = -1; lead.append(icon(playing() && snd.id === r.id ? 'pause' : 'play', true)); } else { lead = el('span', 'lead'); lead.append(pic(r)); if (given.has(r.id)) lead.title = UNLOADED; }
     const nm = el('div', 'nm'); nm.append(el('b', '', title(r)), el('small', '', (r.title ? r.name + ' · ' : '') + where(r))); nm.title = r.name + '\n' + r.dir;
     const lic = badge(LIC[r.grp][0], LIC[r.grp][2]); lic.classList.add('lic'); lic.title = r.lic || 'No license found for this file';
     node.append(ck, lead, nm, el('span', 'cell len', isSound(r) ? len(r.seconds) : r.width ? r.width + '×' + r.height : r.ext.slice(1).toUpperCase()), el('span', 'cell size', size(r.size)), lic, st);
@@ -212,24 +218,31 @@
   }
   function tile(r) {
     const node = el('div', 'tile'), [ck, st] = common(node, r), ph = isSound(r) ? btn('ph', null, (e) => { e.stopPropagation(); toggle(r.id); }, 'Play ' + title(r)) : el('span', 'ph');
-    ph.tabIndex = -1; ph.append(isSound(r) ? icon(playing() && snd.id === r.id ? 'pause' : 'play', true) : pic(r));
+    ph.tabIndex = -1; ph.append(isSound(r) ? icon(playing() && snd.id === r.id ? 'pause' : 'play', true) : pic(r)); if (given.has(r.id)) ph.title = UNLOADED;
     const b = el('b', '', title(r)); node.title = r.name + '\n' + r.dir; node.append(ck, st, ph, b, el('small', '', (isSound(r) ? len(r.seconds) : r.sheet ? 'Flipbook' : r.width ? r.width + '×' + r.height : r.ext.slice(1).toUpperCase()) + ' · ' + LIC[r.grp][0])); return node;
   }
   // pictures are asked for in small groups, only for what is on screen
-  const waiting = new Set(); let asking = 0;
+  const waiting = new Set(), failed = new Map(), given = new Set(); let asking = 0; // failed: id -> how often in a row it got no answer; given: given up after three tries, tried again in the next list
+  const UNLOADED = 'This picture could not be loaded';
   const seen = new IntersectionObserver((es) => { for (const e of es) { const id = +e.target.dataset.want; if (!id) continue; if (e.isIntersecting) waiting.add(id); else waiting.delete(id); } ask4(); }, { root: $('results'), rootMargin: '300px' });
   function look() { for (const s of $('rows').querySelectorAll('svg[data-want]:not([data-seen])')) { s.dataset.seen = 1; seen.observe(s); } }
+  const retry = () => { for (const i of given) pics.delete(i); };
   async function ask4() {
     if (asking >= 2 || !waiting.size) return; asking++;
     const ids = [...waiting].slice(0, 12); for (const i of ids) waiting.delete(i);
-    const got = (await call('thumbs', ids)) || {}; asking--;
+    const got = await call('thumbs', ids), fine = got && got.ok !== false; asking--;
     if (pics.size > 3000) pics.clear();
+    if (fine) { retry(); given.clear(); }
+    const first = !given.size;
     for (const i of ids) {
-      pics.set(i, got[i] || null);
-      const s = $('rows').querySelector('svg[data-want="' + i + '"]'); if (!s) continue; seen.unobserve(s); delete s.dataset.want;
-      if (got[i]) s.replaceWith(shown(got[i]));
+      const s = $('rows').querySelector('svg[data-want="' + i + '"]'), times = fine ? 0 : (failed.get(i) || 0) + 1;
+      if (times && times < 3) { failed.set(i, times); if (s) waiting.add(i); continue; }
+      failed.delete(i); pics.set(i, fine && got[i] || null); if (!fine) given.add(i);
+      if (!s) continue; seen.unobserve(s); delete s.dataset.want;
+      s.parentNode.title = fine ? '' : UNLOADED; if (fine && got[i]) s.replaceWith(shown(got[i]));
     }
-    ask4();
+    if (first && given.size && got) toast('Some pictures could not be loaded. ' + (got.say || ''), 'error');
+    if (fine) ask4(); else setTimeout(ask4, 1000);
   }
   $('results').addEventListener('scroll', () => { const e = $('results'); if (e.scrollTop + e.clientHeight > e.scrollHeight - 900) next(); }, { passive: true });
 
@@ -287,7 +300,7 @@
       else if (v === 'add') addMenu(at, ids, one && item && item.id === r.id ? item.colls : undefined);
       else if (v === 'file') copyFiles(ids);
       else if (v === 'reveal') { const x = await call('reveal', r.id); if (!x || !x.ok) told(x); }
-      else { const x = await call('paths', ids); if (x && x.ok && x.paths.length) copy(x.paths.join('\n')); else told(x && x.ok ? null : x); }
+      else { const x = await call('paths', ids); if (x && x.ok && x.paths.length) copy(x.paths.join('\n')); else told(x && x.ok ? undefined : x); }
     });
   }
   function keyMenu() { // Shift+F10 or the menu key: at the selected row
@@ -327,12 +340,12 @@
   async function toggle(id) {
     clearTimeout(soon);
     if (cur !== id) show(id, false, true);
-    if (snd.id === id && snd.url) { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); return; }
+    if (snd.id === id && snd.url) { if (audio.paused) audio.play().catch((e) => { if (e.name !== 'AbortError') toast('This sound could not be played.', 'error'); }); else audio.pause(); return; }
     if (snd.busy && snd.want === id) return; // it is on its way
     halt(true); const me = ++snd.no; snd.want = id; snd.busy = true; wave();
     let r; for (let i = 0; i < 3; i++) { r = await call('sound', id); if (snd.no !== me) return; if (!r || !r.old) break; } // "old": an earlier stop got there late
     snd.busy = false;
-    if (!r || !r.ok) { snd.want = 0; wave(); toast((r && r.say) || 'This sound could not be played.', 'error'); return; }
+    if (!r || !r.ok) { snd.want = 0; wave(); if (r !== null) toast((r && r.say) || 'This sound could not be played.', 'error'); return; }
     const [head, body] = r.src.split(','), bin = atob(body), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
     snd.url = URL.createObjectURL(new Blob([b], { type: head.slice(5).split(';')[0] })); snd.id = id; snd.bars = r.bars; snd.cut = r.cut; snd.note = r.note || '';
     audio.src = snd.url; try { await audio.play(); } catch (e) { if (snd.id === id && e.name !== 'AbortError') toast('This sound could not be played.', 'error'); }
@@ -399,6 +412,7 @@
     if (!d.uses.length) u.append(el('p', '', info.scanned ? 'No copy in your projects at the last scan.' : 'Not known yet. The scan looks for copies in your projects last.'));
     const by = new Map(); for (const x of d.uses) { if (!by.has(x.project)) by.set(x.project, []); by.get(x.project).push(x); }
     for (const [name, l] of by) { const x = el('p'), files = l.filter((y) => y.kind === 'copy'); x.append(el('b', '', name)); u.append(x); if (l.length > files.length) x.append(el('small', '', '  named in the toolkit registry')); for (const y of files.slice(0, 4)) { x.append(el('br'), el('small', '', y.path)); } if (files.length > 4) x.append(el('br'), el('small', '', 'and ' + (files.length - 4) + ' more copies')); }
+    const part = Object.entries(info.limits || {}); if (part.length) u.append(el('p', '', 'Too many files to check them all: ' + part.map(([name, k]) => name + ' (only the first ' + n(k) + ')').join(', ') + '. More copies there would not be listed here.'));
     if (d.formats.length > 1) { h('Formats'); const t = el('div', 'tags'); for (const f of d.formats) { const b = btn('badge' + (f.id === d.id ? ' on' : ''), f.ext.slice(1).toUpperCase() + ' · ' + size(f.size), () => show(f.id)); b.title = f.dir; t.append(b); } box.append(t); }
     if (d.tags.length) { h('Tags'); const t = el('div', 'tags'); for (const x of d.tags.slice(0, 24)) t.append(btn('badge', x, () => { const v = 'tag:' + (/\s/.test(x) ? '"' + x + '"' : x); $('q').value = v; set({ text: v }); })); box.append(t); }
     h('Details'); const f = el('dl', 'facts'), fact = (a, b) => { if (b) f.append(el('dt', '', a), el('dd', '', b)); }; fact('File', d.name); fact('Source', sourceName(d.source)); fact('Sound', d.audio); fact('Changed', when(d.mtime)); box.append(f);
@@ -426,8 +440,8 @@
     return out;
   }
   async function run(d, st, b, note) {
-    b.disabled = true; const r = await call('sheet', d.id); b.disabled = false; if (!r || !r.src || item !== d) { if (item === d) toast('This flipbook could not be read.', 'error'); return; }
-    const im = new Image(); im.src = r.src; try { await im.decode(); } catch (e) { return; } if (item !== d) return;
+    b.disabled = true; const r = await call('sheet', d.id); b.disabled = false; if (!r || !r.src || item !== d) { if (item === d && r !== null) toast('This flipbook could not be read.', 'error'); return; }
+    const im = new Image(); im.src = r.src; try { await im.decode(); } catch (e) { if (item === d) toast('This flipbook could not be read.', 'error'); return; } if (item !== d) return;
     const c = el('canvas', 'film'), w = im.width / r.cols, h = im.height / r.rows, g = c.getContext('2d'), old = st.querySelector('img'); c.width = Math.round(w); c.height = Math.round(h); st.append(c); if (old) old.style.visibility = 'hidden';
     let at = 0, last = 0, on = true; b.textContent = 'Stop'; note.textContent = r.frames + ' frames at ' + r.fps + ' per second';
     const step = (t) => { if (!on) return; if (t - last >= 1000 / r.fps) { last = t; g.clearRect(0, 0, c.width, c.height); g.drawImage(im, (at % r.cols) * w, Math.floor(at / r.cols) * h, w, h, 0, 0, c.width, c.height); at = (at + 1) % r.frames; } requestAnimationFrame(step); };
@@ -478,24 +492,24 @@
   }
 
   // ---- scan
-  let scanning = false, scanNo = 0, stopping = false, drawn = false;
-  const head = () => {
-    const bad = info.sources && info.sources.filter((s) => !s.here); const t = [info.error, bad && bad.length ? 'Not there right now: ' + bad.map((s) => s.name).join(', ') + '. What was found before stays listed.' : '', info.stopped && !scanning && info.total ? 'The last scan was not finished. Press Scan to carry on.' : ''].filter(Boolean).join(' ');
+  let scanning = false, begun = false, scanNo = 0, stopping = false, drawn = false;
+  const head = () => { // a folder that is not there is told from what is there now, not from the last scan
+    const bad = info.sources && info.sources.filter((s) => !s.here); const odd = (info.problems || []).filter((p) => !p.includes(': the folder is not there (')); const t = [info.error, odd.slice(0, 3).join(' ') + (odd.length > 3 ? ' And ' + (odd.length - 3) + ' more, listed in data\\scan.log.' : ''), bad && bad.length ? 'Not there right now: ' + bad.map((s) => s.name).join(', ') + '. What was found before stays listed.' : '', info.stopped && !scanning && info.total ? 'The last scan was not finished. Press Scan to carry on.' : ''].filter(Boolean).join(' ');
     if (t) $('banner').textContent = t; if (drawn) Suite.show($('banner'), !!t); else $('banner').hidden = !t; $('scan').title = info.scanned ? 'Last scan: ' + when(info.scanned) : 'Look through your folders';
   };
   async function refresh() { const i = await call('info'); if (i && i.sources) { info = i; head(); } }
   $('scan').onclick = async () => {
     if (scanning) { stopping = true; $('scan').disabled = true; $('scan').textContent = 'Stopping…'; await call('scan_stop'); return; }
-    const r = await call('scan_start'); if (told(r)) { stopping = false; watch(); }
+    const r = await call('scan_start'); if (told(r)) { stopping = false; begun = true; watch(); } // begun: its end is told even if no answer came while it ran
   };
   async function watch() {
-    const s = await call('scan_state'); if (!s) return;
+    const s = await call('scan_state'); if (!s || s.ok === false) { setTimeout(watch, 2000); return; }
     if (s.on) {
       const first = !scanning; scanning = true; if (!stopping) $('scan').textContent = 'Stop'; Suite.show($('scanline'), true); $('scantext').textContent = s.text + (s.total && !/ of | files$/.test(s.text) ? ', ' + n(s.done) + ' of ' + n(s.total) : ''); $('scanbar').style.setProperty('--p', (s.total ? s.done / s.total * 100 : 0) + '%');
       if (first) head(); if (++scanNo % 12 === 0 && !info.scanned) { await refresh(); if (rows.length < 200) load(true); } setTimeout(watch, 500); return;
     }
-    if (scanning) {
-      scanning = stopping = false; $('scan').disabled = false; $('scan').textContent = 'Scan'; Suite.show($('scanline'), false); await refresh(); pills(); await load(true); if (item) show(item.id, true);
+    if (scanning || begun) {
+      scanning = begun = stopping = false; $('scan').disabled = false; $('scan').textContent = 'Scan'; Suite.show($('scanline'), false); await refresh(); pills(); await load(true); if (item) show(item.id, true);
       if (s.end === 'done') toast(s.changed ? 'Scan done. ' + n(s.changed) + (s.changed === 1 ? ' file' : ' files') + ' added, changed or gone.' : 'Scan done. Nothing changed.'); else if (s.end === 'stopped') toast('Scan stopped. The next one carries on from here.'); else toast(s.say, 'error');
     }
   }
@@ -532,6 +546,7 @@
   const folders = () => Suite.card('Folders', [
     Suite.row('Folders to look through', btn('btn', 'Edit', async () => { const r = await call('settings_open'); if (!r || !r.ok) told(r); }), 'Opens the list (settings.json) in Notepad. Foley reads it again when you come back.'),
     Suite.row('Last scan', el('span', 'count', info.scanned ? when(info.scanned) : 'Never')),
+    ...Object.entries(info.limits || {}).map(([name, k]) => Suite.row(name, el('span', 'count', 'Partly checked'), 'Holds too many files. Only the first ' + n(k) + ' were checked for copies, so "Used in" may miss some there.')),
   ]);
   const listening = () => Suite.card('Listening', [
     Suite.row('Play on select', Suite.toggle(ears.follow, (on) => { ears.follow = on; call('listen', { follow: on }); }, 'Play on select'), 'A sound plays as soon as you pick it with a click, the arrow keys or Enter.'),

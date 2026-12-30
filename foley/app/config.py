@@ -67,23 +67,37 @@ def load(path: Path) -> dict:
             "cache_mb": min(max(mb, 20), 5000) if isinstance(mb, (int, float)) and not isinstance(mb, bool) else 400}
 
 
-def projects(cfg: dict) -> list[dict]:
-    """Every folder right inside the projects folder that is not on the skip list."""
-    out = []
+def projects(cfg: dict, bad: list | None = None, left: list | None = None) -> list[dict]:
+    """Every folder right inside the projects folder that is not on the skip list. When the list itself cannot be read,
+    the reason is added to bad. Single entries that cannot be looked at are added to left: (name, path and reason)."""
+    out, entries = [], []
     if cfg["projects_in"]:
         try:
-            for e in os.scandir(cfg["projects_in"]):
-                if e.name.lower() in cfg["projects_skip"] or e.name.startswith((".", "_")) or is_link(e):
-                    continue
-                if e.is_dir(follow_symlinks=False):
-                    out.append({"name": e.name, "folder": e.path})
-        except OSError:
-            pass
+            entries = list(os.scandir(cfg["projects_in"]))
+        except FileNotFoundError:
+            pass  # no folder, no projects: the scan says it is not there
+        except OSError as e:
+            if bad is not None:
+                bad.append(f"{cfg['projects_in']}: {e.strerror}")
+    for e in entries:
+        if e.name.lower() in cfg["projects_skip"] or e.name.startswith((".", "_")):
+            continue
+        why: list[str] = []
+        try:
+            if not is_link(e, why) and e.is_dir(follow_symlinks=False):
+                out.append({"name": e.name, "folder": e.path})
+        except OSError as x:
+            why.append(f"{e.path}: {x.strerror}")
+        if why and left is not None:
+            left.append((e.name, why[0]))
     return sorted(out, key=lambda p: p["name"].lower())
 
 
-def is_link(e: os.DirEntry) -> bool:
+def is_link(e: os.DirEntry, bad: list | None = None) -> bool:
+    """A link or junction, or something that cannot be looked at (then also added to bad)."""
     try:
         return e.is_symlink() or bool(e.stat(follow_symlinks=False).st_file_attributes & 0x400)  # also junctions
-    except OSError:
+    except OSError as x:
+        if bad is not None:
+            bad.append(f"{e.path}: {x.strerror}")
         return True

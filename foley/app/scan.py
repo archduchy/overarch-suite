@@ -20,10 +20,11 @@ from pathlib import Path
 from . import config, licenses, store
 from .config import inside, is_link, norm
 
-LOW, NO_WINDOW = 0x4000, 0x08000000  # below normal: at "idle" a render running beside it stops the scan almost completely
+LOW, NO_WINDOW = 0x4000, 0x08000000  # "below normal" and no console. Not "idle": beside a render that gets almost no turns
 HEAD = 65536
 SKIP_IN_PROJECTS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".cache", "cache", ".webview", ".window", "site-packages", "$recycle.bin"}
-PROJECT_LIMIT = 150_000  # files per project looked through for copies (one had 600,000 unpacked code files)
+PROJECT_LIMIT = 150_000  # files per project looked through for copies
+SLOW_TRIES = 3  # scans that try a sound whose reading takes too long, before it counts as one that can't be read
 MUSIC = re.compile(r"(?:^|[^a-z])(music|songs?|soundtracks?|bgm|nihilore)(?:[^a-z]|$)")
 IMAGE_KIND = (("icon", re.compile(r"(?:^|[^a-z])icons?(?:[^a-z]|$)")), ("texture", re.compile(r"(?:^|[^a-z])textures?(?:[^a-z]|$)")),
               ("effect", re.compile(r"(?:^|[^a-z])(flipbooks?|effects?|vfx|particles?)(?:[^a-z]|$)")))
@@ -90,6 +91,8 @@ def probe(path: str) -> tuple:
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
                         "stream=sample_rate,channels:format=duration", "-of", "json", "-i", "file:" + path],
                        capture_output=True, timeout=60, creationflags=NO_WINDOW | LOW, stdin=subprocess.DEVNULL)
+    if r.returncode:
+        raise ValueError("ffprobe cannot read it: " + r.stderr.decode("utf-8", "replace").strip()[-300:])
     d = json.loads(r.stdout or b"{}")
     s = (d.get("streams") or [{}])[0]
     return licenses.number((d.get("format") or {}).get("duration")), licenses.sound_format(s.get("sample_rate"), s.get("channels"), None)
@@ -130,6 +133,8 @@ class Scan:
                 store.set_meta(db, "open", "")
                 store.set_meta(db, "scanned", time.time())
                 store.set_meta(db, "problems", json.dumps(self.problems))
+            for p in self.problems:
+                self.log(p)
             db.execute("PRAGMA optimize")
             return {"end": "done", "changed": self.changed, "problems": self.problems, "seconds": round(time.time() - t0, 1)}
         except Stopped:
@@ -162,7 +167,13 @@ class Scan:
                     self.problems.append(f"{s['name']}: {folder} cannot be opened ({e.strerror}).")
                     continue
                 for e in entries:
-                    if is_link(e):
+                    unread: list[str] = []
+                    if is_link(e, unread):
+                        if unread:
+                            self.problems.append(f"{s['name']}: {unread[0]} cannot be looked at.")
+                            bad.append(e.path.lower())
+                            self.away.append(norm(e.path))
+                            seen.add(e.path.lower())
                         continue
                     if e.is_dir(follow_symlinks=False):
                         if e.name.lower() not in s["skip"]:
@@ -226,8 +237,13 @@ class Scan:
         from PIL import Image
         Image.MAX_IMAGE_PIXELS = None  # only the header is read here
         db = self.db
-        todo = db.execute("SELECT id, path, ext FROM files WHERE read=0 ORDER BY id").fetchall()
+        todo = db.execute("SELECT id, path, ext, mtime FROM files WHERE read=0 ORDER BY id").fetchall()
         no_probe = []
+        key = lambda r: f"{r['path']}|{r['mtime']}"  # with the time, so a changed file starts at none again
+        unread = {key(r) for r in todo}
+        slow = {k: n for k, n in json.loads(store.meta(db, "slow", "{}")).items() if k in unread}  # how often reading it took too long
+        with db:
+            store.set_meta(db, "slow", json.dumps(slow))
 
         def one(r):
             sec = fmt = w = h = None
@@ -241,11 +257,16 @@ class Scan:
                 elif r["ext"] in store.IMAGE and r["ext"] != ".svg":
                     with Image.open(r["path"]) as im:
                         w, h = im.size
+                slow.pop(key(r), None)
             except FileNotFoundError:
                 if r["ext"] in store.SOUND and os.path.exists(r["path"]):
                     no_probe.append(1)
             except subprocess.TimeoutExpired:
-                return None  # the PC was too busy: the next scan tries again
+                times = slow[key(r)] = slow.get(key(r), 0) + 1
+                self.log(f"{r['path']}: reading it took too long ({times} of {SLOW_TRIES})")
+                if times < SLOW_TRIES:
+                    return None
+                del slow[key(r)]
             except Exception as e:  # damaged or of an unknown kind: it stays listed without its size
                 self.log(f"{r['path']}: {type(e).__name__}: {e}")
             if no_probe and sec is None and r["ext"] in store.SOUND:
@@ -256,6 +277,7 @@ class Scan:
             out = [x for x in self.pool.map(one, todo[i:i + 160]) if x]
             with db:
                 db.executemany("UPDATE files SET seconds=?, audio=?, width=?, height=?, read=1 WHERE id=?", out)
+                store.set_meta(db, "slow", json.dumps(slow))
         if no_probe:
             self.problems.append("ffmpeg was not found, so the length of some sounds is missing.")
 
@@ -353,23 +375,34 @@ class Scan:
         for r in db.execute("SELECT id, path, size, mtime FROM files WHERE hidden=0 AND size>0"):
             mine.setdefault(r["size"], []).append(r)
         roots = [norm(s["folder"]) for s in self.cfg["sources"]]
-        names = config.projects(self.cfg)
+        unread: list[str] = []
+        left: list[tuple] = []
+        names = config.projects(self.cfg, unread, left)
         if self.cfg["projects_in"] and not os.path.isdir(self.cfg["projects_in"]):
             self.problems.append(f"The projects folder is not there ({self.cfg['projects_in']}).")
             return
+        if unread:  # without the whole list, what is known of copies stays
+            self.problems.append(f"The projects folder cannot be read ({unread[0]}).")
+            return
+        for name, why in left:  # what is known of its copies stays
+            self.problems.append(f"{name} in the projects folder cannot be looked at ({why}), so it was not checked for copies.")
+        limits = json.loads(store.meta(db, "limits", "{}"))  # projects with too many files -> how many were checked
         for n, p in enumerate(names):
             self.say(f"Looking for copies in {p['name']}", n, len(names), now=True)
-            found, todo, count = [], [p["folder"]], 0
+            found, todo, count, unread = [], [p["folder"]], 0, []
             while todo and count < PROJECT_LIMIT:  # nearest folders first, so a limit leaves out the deepest ones
                 part, todo = todo[:64], todo[64:]
-                for media, folders, seen in self.pool.map(look, part):
+                for media, folders, seen in self.pool.map(lambda f: look(f, unread), part):
                     found += [x for x in media if x[1] in mine]
                     todo += [f for f in folders if norm(f) not in roots]
                     count += seen
                 self.say(f"Looking for copies in {p['name']}: {count:,} files", n, len(names))
-            if todo:
-                self.problems.append(f"{p['name']} holds too many files: only the first {count:,} were checked for copies, so \"Used in\" may miss some there.")
             uses = set()
+            for x in unread:
+                self.log(x)
+            if unread:
+                what = "1 folder or file" if len(unread) == 1 else f"{len(unread):,} folders or files"
+                self.problems.append(f"{p['name']}: {what} cannot be opened, so \"Used in\" may miss some there.")
             for i in range(0, len(found), 200):
                 self.say(f"Comparing files of {p['name']}: {i:,} of {len(found):,}", n, len(names))
                 part = found[i:i + 200]
@@ -384,8 +417,17 @@ class Scan:
             with db:
                 db.execute("DELETE FROM uses WHERE kind='copy' AND project=?", (p["name"],))
                 db.executemany("INSERT OR IGNORE INTO uses VALUES(?,?,?,'copy')", uses)
+                was = limits.pop(p["name"], 0)
+                if todo:
+                    limits[p["name"]] = count
+                store.set_meta(db, "limits", json.dumps(limits))
+            if todo and not was:
+                self.log(f"{p['name']} holds too many files: only the first {count:,} were checked for copies.")
+            elif was and not todo:
+                self.log(f"{p['name']} no longer holds too many files: all were checked for copies.")
         with db:
-            have = [p["name"] for p in names]
+            have = [p["name"] for p in names] + [name for name, _ in left]
+            store.set_meta(db, "limits", json.dumps({k: v for k, v in limits.items() if k in have}))
             db.execute(f"DELETE FROM uses WHERE kind='copy' AND project NOT IN ({','.join('?' * len(have))})", have)
 
     def _hashes(self, files: list[tuple], full: bool) -> dict:
@@ -406,7 +448,8 @@ class Scan:
                     while b and not self.stop.is_set():
                         h.update(b)
                         b = f.read(1 << 20) if full else b""
-            except OSError:
+            except OSError as e:
+                self.log(f"{x[0]}: cannot be compared ({e.strerror})")
                 return x, ""
             return x, "" if self.stop.is_set() else h.hexdigest()
         got = [(x, h) for x, h in self.pool.map(one, todo) if h]
@@ -416,12 +459,15 @@ class Scan:
         return out
 
 
-def look(folder: str) -> tuple[list, list, int]:
-    """One project folder: its media files (path, size, time), its folders, how many entries it has."""
+def look(folder: str, bad: list | None = None) -> tuple[list, list, int]:
+    """One project folder: its media files (path, size, time), its folders, how many entries it has. What
+    cannot be opened is added to bad."""
     media, folders = [], []
     try:
         entries = list(os.scandir(folder))
-    except OSError:
+    except OSError as e:
+        if bad is not None:
+            bad.append(f"{folder}: cannot be opened ({e.strerror})")
         return media, folders, 0
     for e in entries:
         try:
@@ -429,10 +475,11 @@ def look(folder: str) -> tuple[list, list, int]:
                 st = e.stat(follow_symlinks=False)
                 if not st.st_file_attributes & 0x400:
                     media.append((e.path, st.st_size, st.st_mtime_ns))
-            elif e.name.lower() not in SKIP_IN_PROJECTS and e.is_dir(follow_symlinks=False) and not is_link(e):
+            elif e.name.lower() not in SKIP_IN_PROJECTS and e.is_dir(follow_symlinks=False) and not is_link(e, bad):
                 folders.append(e.path)
-        except OSError:
-            continue
+        except OSError as x:
+            if bad is not None:
+                bad.append(f"{e.path}: cannot be opened ({x.strerror})")
     return media, folders, len(entries)
 
 
@@ -474,8 +521,8 @@ def main() -> int:
                 logf.write_text(logf.read_text(encoding="utf-8", errors="replace")[-300_000:], encoding="utf-8")
             with open(logf, "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
-        except OSError:
-            pass
+        except OSError as e:  # the window keeps what comes here in its own log
+            print(f"scan.log cannot be written ({e}): {text}", file=sys.stderr)
     try:
         s = Scan(config.load(Path(a.settings)), Path(a.data), say, log)
     except config.ConfigError as e:

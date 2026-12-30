@@ -4,6 +4,7 @@ import subprocess
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from common import Bench
@@ -86,6 +87,46 @@ class SendTest(unittest.TestCase):
         for name in ("../../../secret.txt", str(self.b.packs / "secret.txt"), "\\\\server\\share\\x.mtl", "a\0b"):
             (d / "bad.obj").write_text(f"mtllib {name}\n")
             self.assertEqual(send.needs(str(d / "bad.obj"))[0], [], name)
+
+    def test_model_whose_files_cannot_be_read_is_said(self):
+        ids = self.gltf("tex/a.png")
+        (self.b.packs / "odd" / "car.gltf").write_text("{ oops")
+        logged = []
+        self.s.log = logged.append
+        p = self.s.plan(self.cfg, ids, self.game, "")
+        self.assertEqual(p["say"], ["car.gltf: the files it uses cannot be read from it, so none are copied with it."])
+        self.assertIn("car.gltf", logged[0])
+
+    def test_only_a_model_that_names_files_can_be_too_large(self):
+        """The other kinds have nothing to read in them, whatever their size."""
+        d = self.b.packs / "odd"
+        for n in ("big.stl", "big.blend", "big.glb"):
+            with open(d / n, "wb") as f:
+                subprocess.run(["fsutil", "sparse", "setflag", str(d / n)], capture_output=True, creationflags=0x08000000)
+                f.truncate(200_000_001)
+        self.b.scan()
+        for n, said in (("big.stl", 0), ("big.blend", 0), ("big.glb", 1)):
+            bad = []
+            self.assertEqual((send.needs(str(d / n), bad), len(bad)), (([], []), said), n)
+        ids = [self.lib.db.execute("SELECT id FROM files WHERE name=?", (n,)).fetchone()[0] for n in ("big.stl", "big.blend", "big.glb")]
+        with unittest.mock.patch.object(send.shutil, "disk_usage", return_value=type("Room", (), {"free": 10**12})):
+            self.assertEqual(self.s.plan(self.cfg, ids, self.game, "")["say"], ["big.glb: the files it uses cannot be read from it, so none are copied with it."])
+
+    def test_a_trouble_goes_into_the_log_once(self):
+        """Every pause in typing makes a new list. The page says it each time, the log when it is new."""
+        ids, car, logged = self.gltf("tex/a.png"), self.b.packs / "odd" / "car.gltf", []
+        good = car.read_text()
+        self.s.log = logged.append
+        for text, said, lines in (("{ oops", 1, 1), ("{ oops", 1, 1), (good, 0, 1), ("{ oops", 1, 2), ("[1]", 1, 3), ("[1]", 1, 3)):
+            car.write_text(text)
+            self.assertEqual((len(self.s.plan(self.cfg, ids, self.game, "")["say"]), len(logged)), (said, lines), (text, logged))
+        car.write_text(good)
+        (Path(self.game) / "car.gltf").write_text(good)
+        del logged[:]
+        with unittest.mock.patch.object(send.filecmp, "cmp", side_effect=PermissionError(13, "Access is denied")):
+            for _ in range(3):
+                self.assertEqual(self.s.plan(self.cfg, ids, self.game, "")["steps"][0]["state"], "renamed")
+        self.assertEqual(len(logged), 1, logged)
 
     def gltf(self, *files):
         d = self.b.packs / "odd"

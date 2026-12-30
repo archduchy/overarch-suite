@@ -290,6 +290,46 @@ class KeptTest(unittest.TestCase):
         self.assertEqual((self.b.data / "window-settings.json.damaged").read_text(), "{ broken")
 
 
+class LogTest(unittest.TestCase):
+    def setUp(self):
+        from app.window import App
+        self.b = Bench()
+        self.addCleanup(self.b.clean)
+        self.b.scan()
+        self.app = App(self.b.settings, self.b.data, hidden=True)
+        self.app.open_library()
+        self.addCleanup(self.app.lib.close)
+
+    def test_a_log_that_cannot_be_written_is_said_on_the_page(self):
+        from app.window import Api
+        log, api = self.b.data / "app.log", Api(self.app)
+        self.assertEqual(api.info()["error"], "")
+        log.mkdir()  # nothing can be written to that name
+        with contextlib.redirect_stderr(None):
+            self.app.log("first")
+            said = api._do(lambda: 1 / 0)["say"]
+        self.assertIn("ZeroDivisionError", said)
+        for _ in range(2):
+            self.assertRegex(api.info()["error"], r"^data\\app\.log cannot be written \(.+\)\. The last thing for it: ZeroDivisionError")
+        log.rmdir()
+        self.assertEqual(api.info()["error"], "")
+        text = log.read_text("utf-8")
+        self.assertEqual((text.count("first"), text.count("ZeroDivisionError")), (1, 1))  # nothing got lost
+
+    def test_the_projects_folder_is_told_once(self):
+        from app.window import Api
+        api, said = Api(self.app), []
+        self.app.log = said.append
+
+        def broken(cfg, bad=None, left=None):
+            left.append(("x", "x: Access is denied"))
+            return []
+        for fn, lines in ((broken, 1), (broken, 1), (config.projects, 1), (broken, 2)):
+            with unittest.mock.patch.object(config, "projects", fn):
+                self.assertEqual(api.projects()["last"], None)
+            self.assertEqual(len(said), lines, said)
+
+
 class FolderWindowTest(unittest.TestCase):
     """Windows' folder window up to the moment it would appear, and what comes after it."""
 
@@ -382,11 +422,18 @@ class CheckTest(unittest.TestCase):
                 t = f.read_text("utf-8").lower()
                 self.assertFalse([w for w in ("import webview", "webview2_", "edgechromium", "msedge") if w in t], f.name)
 
+    def test_a_file_left_open_turns_the_checks_red(self):
+        """tests/all.sh: what is left open is told while it is cleared away, where an error can't end the program."""
+        start = (HERE / "all.sh").read_text("utf-8").split("\nfor t in ")[0].replace('cd "$(dirname "$0")"', "true")
+        for code, want in (("f = open('all.sh'); f = None", "1"), ("f = open('all.sh'); f.close()", "0"), ("raise SystemExit(3)", "3")):
+            r = subprocess.run(["sh", "-c", start + '\none leak -c "$1"; cat "$L/leak.code"; rm -r "$L"', "sh", code], cwd=HERE, capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), want, (code, r.stderr))
+
     def test_the_kit_is_unchanged(self):
         """The copies of the suite kit are the kit's own files (kit/sync.py takes a new version over)."""
         kit = Path(os.environ.get("OVERARCH_KIT") or r"D:\claude\claude app\kit") / "sync.py"  # another folder: a kit that is not in use yet
         if not kit.is_file():
-            self.skipTest("the kit is not on this PC")
+            self.fail("the kit is not on this PC")
         r = subprocess.run([sys.executable, "-B", str(kit), "--check", str(HERE.parent)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -586,7 +633,7 @@ class ScanEndTest(unittest.TestCase):
                     time.sleep(0.02)
         s.proc = Deaf()
         s.end()
-        self.assertEqual((t, s.proc.poll(), said), ([b"stop\n"], 1, []))
+        self.assertEqual((t, s.proc.poll(), said), ([b"stop\n"], 1, ["the scan did not stop by itself within 8 s and is ended"]))
 
 
 if __name__ == "__main__":

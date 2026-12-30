@@ -1,9 +1,10 @@
 """The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
-Run: python tests/window_check.py [place|closing|listening|leaving] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|closing|listening|leaving|notes] (about two minutes). Prints one line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -16,6 +17,7 @@ from app import folderdialog, window as fw
 from app.check import KNOWN
 
 u = ctypes.WinDLL("user32")
+sys.stdout.reconfigure(errors="backslashreplace")  # the page has signs the console cannot show
 bad, last = [], [""]
 # no sound comes out while testing
 SILENT = ("window.plays=0;window.errs=[];HTMLMediaElement.prototype.play=function(){window.plays++;window.au=this;this.fake=true;this.dispatchEvent(new Event('play'));return Promise.resolve()};"
@@ -108,7 +110,7 @@ def main():
             js("(()=>{const r=[...document.querySelectorAll('#rows>*')].filter(r=>r.querySelector('button.lead'));r[0].querySelector('.lead').click();r[1].querySelector('.lead').click()})()")
             check("only one plays at a time", wait(lambda: js("window.plays") >= 2 and count("#rows .playing") == 1, 25), f"{js('window.plays')} {count('#rows .playing')}")
             row("barrel")
-            check("another file stops the sound", wait(lambda: count("#rows .playing") == 0 and "3" not in "" and (text("#side h2") or "") == "barrel", 8), text("#side h2"))
+            check("another file stops the sound", wait(lambda: count("#rows .playing") == 0 and (text("#side h2") or "") == "barrel", 8), text("#side h2"))
             check("model picture and formats", wait(lambda: count("#side .stage img") == 1, 10) and all(x in text("#side") for x in ("GLB", "FBX", "OBJ")))
             row("tree")
             check("a model with no picture says so", wait(lambda: "whole pack" in (text("#side") or ""), 8), text("#side"))
@@ -176,7 +178,7 @@ def main():
             click(".menu:not(.leaving) .item", "Game Two")
             js("(()=>{const s=document.getElementById('sub');s.value='../Game One';s.dispatchEvent(new Event('input'))})()")
             check("a way out is refused in words", wait(lambda: "cannot be a folder name" in (text(".plan") or ""), 8), text(".plan"))
-            # a dialog that is still closing (a slow frame in this hidden window) may stand before it in the page
+            # a dialog that is still closing may stand before it in the page
             check("and Copy stays off", js("document.querySelector('.veil:not(.leaving) .btns .primary').disabled") is True, js("[...document.querySelectorAll('.dialog .btns')].map(b=>b.outerHTML).join(' ## ')"))
             js("(()=>{const s=document.getElementById('sub');s.value='assets/sounds';s.dispatchEvent(new Event('input'))})()")
             goal = str(b.projects / "Game Two" / "assets" / "sounds" / "creak_01.wav")
@@ -193,11 +195,18 @@ def main():
             check("dialog gone", wait(lambda: count(".dialog") == 0 and count(".veil") == 0, 3))
 
             click("#scan")
-            check("scan from the page", wait(lambda: app.scanner.state["end"] == "done" and text("#scan") == "Scan", 200), str(app.scanner.state))
+            check("scan from the page", wait(lambda: app.scanner.state["end"] == "done" and text("#scan") == "Scan", 30), str(app.scanner.state))
             typed("later")
             check("the new file is found", wait(lambda: count("#rows>*") == 1, 8), names())
             typed("creak")
             row("Old door")
+            with app.lib.lock, app.lib.db:
+                app.lib.db.execute("INSERT OR REPLACE INTO meta VALUES('problems', ?)", (S(["Packs: a folder cannot be opened."]),))
+            js("window.dispatchEvent(new Event('focus'))")
+            check("a problem of the scan is said", wait(lambda: "a folder cannot be opened" in (text("#banner") or ""), 8), text("#banner"))
+            with app.lib.lock, app.lib.db:
+                app.lib.db.execute("UPDATE meta SET v='[]' WHERE k='problems'")
+            js("window.dispatchEvent(new Event('focus'))")
             check("the copy shows as a use", wait(lambda: "Game Two" in (text("#side .uses") or ""), 10), text("#side .uses"))
 
             n = app.refused
@@ -341,8 +350,8 @@ def main():
                 tone(b.sounds / "many" / f"t{i}.wav", 0.02, 100 + i)
             click("#scan")
             check("a scan is running", wait(lambda: app.scanner.state["on"] and app.scanner.proc.poll() is None, 10))
-            # only a scan that has begun can hear "stop"; on a full PC its program took 39 to 60 s to load (measured 2026-12-29)
-            check("and has begun", wait(lambda: app.scanner.state["text"] != "Starting", 90), app.scanner.state)
+            # the scan listens for "stop" once it has begun
+            check("and has begun", wait(lambda: app.scanner.state["text"] != "Starting", 20), app.scanner.state)
         except Exception as e:
             check("the check itself", False, repr(e))
         finally:
@@ -1130,12 +1139,124 @@ def leaving():
             now[-1].run(do)
         log = b.data / "app.log"
         lines = [x for x in log.read_text("utf-8").splitlines() if x and not x.startswith("---")] if log.exists() else []
-        check("in the log only the file that was gone", len(lines) == 1 and lines[0].startswith("not dragged out: "), lines)
+        check("in the log only the file that was gone", len(lines) == 1 and lines[0].startswith("not dragged out, the file is gone: '"), lines)
     finally:
         done.set()
         b.clean()
     return end()
 
 
+def notes():
+    """What is said where: the banner, at a file, in Settings; and what the page does when it gets no answer."""
+    b = Bench()
+    b.scan()
+    db = sqlite3.connect(b.data / "index.db", check_same_thread=False)
+    keep = lambda **k: (db.executemany("INSERT OR REPLACE INTO meta VALUES(?,?)", [(a, json.dumps(v)) for a, v in k.items()]), db.commit())
+    keep(problems=["Sounds: the folder is not there (X:\\\\a). What was found before stays listed.", "Packs: a folder cannot be opened."], limits={"Game One": 150012})
+    now, went = [], []
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+    fails, asked = {"thumbs": [99, "refused"]}, {}  # fails: name -> [how many times it fails, "refused" or "error"]
+    PICTURES = "Some pictures could not be loaded. That did not work: too much at once, or something Foley does not know."
+
+    def allowed(name, args):
+        asked[name] = asked.get(name, 0) + 1
+        left = fails.get(name)
+        if left and left[0] > 0:
+            left[0] -= 1
+            if left[1] == "error":
+                raise RuntimeError(f"made-up failure of {name}")
+            return False
+        return may(name, args)
+
+    def drive(app):
+        t = tools(app)
+        js = t.js
+        said = lambda: js("window.said")
+        focus = lambda: js("window.dispatchEvent(new Event('focus'));1")
+        banner = lambda: js("(b=>b.hidden||b.classList.contains('leaving')?'':b.textContent)(document.getElementById('banner'))")
+        try:
+            check("opens", app.ready.wait(40) and wait(lambda: t.count("#rows>*") == 10, 15))
+            js(SILENT)
+            js("window.said=[...document.querySelectorAll('.toast')].map(n=>n.textContent);new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.classList&&n.classList.contains('toast'))said.push(n.textContent)}).observe(document.body,{childList:true,subtree:true});1")
+
+            # ---- the banner is for what went wrong
+            check("a real problem is in the banner", "Packs: a folder cannot be opened." in banner(), banner())
+            check("the file limit is not", "too many files" not in banner().lower() and "Game One" not in banner(), banner())
+            check("nor a folder that is back", "not there" not in banner(), banner())
+            for name in ("Old door", "Heavy slam"):  # one with a copy in a project, one without
+                t.row(name)
+                check(f"the limit is said at the file: {name}", wait(lambda: name in t.text("#side h2") and "Game One (only the first 150,012)" in t.text("#side .uses"), 8), t.text("#side .uses"))
+            t.settings()
+            rows = lambda: js("[...document.querySelectorAll('.setgrid .setrow')].map(r=>r.textContent)")
+            check("and at the project in Settings", any(r.startswith("Game One") and "150,012" in r for r in rows()), rows())
+            t.back()
+            keep(problems=[], limits={})
+            focus()
+            check("nothing wrong, no banner", wait(lambda: banner() == "", 8), banner())
+            t.row("loose")
+            check("no limit, no note", wait(lambda: "loose" in t.text("#side h2") and "too many" not in t.text("#side .uses").lower(), 8), t.text("#side .uses"))
+
+            # ---- pictures: no answer since the start
+            marked = "#rows :is(.lead,.ph)[title*='could not be loaded']"
+            wait(lambda: t.count(marked), 10)
+            n = t.count(marked)
+            check("a picture without an answer is marked after three tries", n >= 3 and asked["thumbs"] == 3 and t.count("#rows svg[data-want]") == 0, (n, asked["thumbs"]))
+            check("said once", [x for x in said() if "pictures" in x] == [PICTURES], said())
+            time.sleep(2.5)
+            check("and no longer asked for", asked["thumbs"] == 3, asked["thumbs"])
+            t.click("#types button", "Textures")
+            check("the next list tries again", wait(lambda: asked["thumbs"] == 6 and t.count(marked) == 1 == t.count("#rows>*"), 10), asked["thumbs"])
+            check("and does not say it again", [x for x in said() if "pictures" in x] == [PICTURES], said())
+            for kind, how, times in (("Effects", "error", 1), ("Icons", "refused", 2)):
+                fails["thumbs"], asked["thumbs"] = [times, how], 0
+                t.click("#types button", kind)
+                check(f"{kind}: the picture comes after {times} failed ({how}), nobody scrolls", wait(lambda: asked["thumbs"] == times + 1 and t.count("#rows .tile img") == 1 == t.count("#rows>*"), 10), asked["thumbs"])
+            t.click("#types button", "All")
+            check("then all of them come, and no mark stays", wait(lambda: t.count("#rows>*") == 10 and t.count("#rows :is(.lead,.ph) img") == n, 10) and t.count(marked) == 0, t.count(marked))
+
+            # ---- one message per failure, and one for what the page asks by itself again and again
+            time.sleep(0.8)
+            js("said.length=0")
+            fails["star"] = [2, "error"]
+            for n in (1, 2):
+                js("document.querySelector('#rows .st').click()")
+                wait(lambda: len(said()) >= n, 5)
+                time.sleep(0.9)
+                check(f"click {n} that fails: one message", said() == ["Foley did not answer."] * n, said())
+            js("said.length=0")
+            fails["scan_state"] = [3, "error"]
+            t.click("#scan")
+            check("no answer for a while: the scan is still followed to its end", wait(lambda: any(x.startswith("Scan done") for x in said()), 40) and t.text("#scan") == "Scan", f"{said()} {t.text('#scan')}")
+            check("and said once", said().count("Foley did not answer.") == 1 and fails["scan_state"][0] == 0, said())
+
+            # ---- the log itself
+            log = b.data / "app.log"
+            check("the failures are in the log", log.read_text("utf-8").count("RuntimeError: made-up failure") == 6, log.read_text("utf-8")[-600:])
+            log.rename(b.data / "app.old")
+            log.mkdir()
+            app.log("something nobody could read")
+            focus()
+            check("a log that cannot be written is said in the banner", wait(lambda: "app.log cannot be written" in banner() and "something nobody could read" in banner(), 8), banner())
+            log.rmdir()
+            focus()
+            check("until it can be", wait(lambda: banner() == "", 8) and "something nobody could read" in log.read_text("utf-8"), banner())
+            check("no error in the page", js("window.errs") == [], js("window.errs"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            went.append(1)
+            shut(app)
+    try:
+        now.append(fw.App(b.settings, b.data, hidden=True))
+        may, now[-1].allowed = now[-1].allowed, allowed
+        now[-1].run(drive)
+        check("the window stayed until the end", went, now[-1].lost)
+    finally:
+        done.set()
+        db.close()
+        b.clean()
+    return end()
+
+
 if __name__ == "__main__":
-    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving}[sys.argv[1]]() if len(sys.argv) > 1 else main())
+    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving, "notes": notes}[sys.argv[1]]() if len(sys.argv) > 1 else main())

@@ -30,7 +30,7 @@ def pic(p: Path, color=(200, 60, 60), size=(64, 64), mode="RGB"):
 
 class Bench:
     def __init__(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="foleytest-", ignore_cleanup_errors=True)
+        self.tmp = tempfile.TemporaryDirectory(prefix="foleytest-")
         r = self.root = Path(self.tmp.name).resolve()
         s, k, p = r / "sounds", r / "packs", r / "projects"
         self.sounds, self.packs, self.projects, self.data = s, k, p, r / "data"
@@ -71,7 +71,7 @@ class Bench:
         (p / "Game One" / "assets" / "door.wav").write_bytes((s / "doors" / "creak_01.wav").read_bytes())
         tone(p / "Game One" / "assets" / "loose.wav", 0.4, 777)  # same name and size, other content
         (r / "registry.jsonl").write_text(json.dumps({"path": str(k / "icons" / "heart.png"), "license": "cc-by", "license_url": "https://creativecommons.org/licenses/by/3.0/", "author": "Di",
-                                                      "page": "https://g.test/h", "title": "Heart", "tags": ["love"], "games": ["game-two"]}) + "\nnot json\n")
+                                                      "page": "https://g.test/h", "title": "Heart", "tags": ["love"], "games": ["game-two"]}) + "\n\n")
         self.settings = r / "settings.json"
         self.write()
 

@@ -1,6 +1,7 @@
 """Pictures of the page with the real library (only read), by a headless and muted Chrome. Run: python tests/shots.py <out folder> [numbers]
 With --pages: only the page as two files, dark.html and light.html (for the kit's check/compare.mjs).
 Nothing is sent, scanned or played: every answer the page gets is made here beforehand."""
+import contextlib
 import json
 import os
 import shutil
@@ -19,7 +20,7 @@ from app.media import Media
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
-tmp = tempfile.TemporaryDirectory(prefix="foleyshot-", ignore_cleanup_errors=True)
+tmp = tempfile.TemporaryDirectory(prefix="foleyshot-")
 
 
 def readonly(data, log=None, why=""):
@@ -91,8 +92,25 @@ def page(theme, a, do):
     return window.build_page(theme, info, extra)
 
 
+@contextlib.contextmanager
+def folder():
+    """Chrome's own helpers hold its folder for a moment after it has ended. One that stays held is an error."""
+    t = tempfile.mkdtemp(prefix="foleyshot-")
+    try:
+        yield t
+    finally:
+        for left in range(50, -1, -1):
+            try:
+                shutil.rmtree(t)
+                break
+            except OSError:
+                if not left:
+                    raise
+                time.sleep(.2)
+
+
 def shot(name, theme, a, w, h, do):
-    with tempfile.TemporaryDirectory(prefix="foleyshot-", ignore_cleanup_errors=True) as t:
+    with folder() as t:
         file = Path(t) / "p.html"
         file.write_text(page(theme, a, do), encoding="utf-8")
         png = out / (name + ".png")
@@ -105,8 +123,9 @@ def shot(name, theme, a, w, h, do):
             time.sleep(.3)
         try:
             p.wait(8)
-        except subprocess.TimeoutExpired:  # Chrome sometimes stays after its picture is written
+        except subprocess.TimeoutExpired:  # Chrome can stay after its picture is written
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            p.wait(20)
         print(name, "ok" if png.exists() else "NO PICTURE")
 
 
@@ -146,3 +165,4 @@ for k, v, look in jobs:  # one browser at a time
 lib.close()
 tmp.cleanup()
 print(*sorted(p.name for p in out.glob("*.png")))
+sys.exit(1 if any(not (out / f"{k}-{look}.png").exists() for k, _, look in jobs) else 0)

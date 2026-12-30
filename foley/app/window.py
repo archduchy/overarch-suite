@@ -24,7 +24,7 @@ from . import APP_ID, ICON, NAME, clipboard, config, folderdialog, scan as worke
 from .check import LISTEN, allowed
 from .media import Media
 from .send import Refused, Sender, target
-from .store import SORTS, TYPES, Library, MineDamaged, broken, credit_line
+from .store import SORTS, TYPES, Library, MineDamaged, broken, credit_line, meta
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
@@ -65,6 +65,8 @@ class App(suitewin.Window):
         self.settings, self.data, self.hidden = Path(settings), Path(data), hidden
         self.data.mkdir(parents=True, exist_ok=True)
         self.log_lock = threading.Lock()
+        self.unlogged: list[str] = []     # lines app.log did not take yet, and why
+        self.unlogged_why = ""
         self.title = NAME
         self.app_id = APP_ID + (f".Test{os.getpid()}" if hidden else "")
         self.icon = ROOT / "icon" / ICON
@@ -73,6 +75,7 @@ class App(suitewin.Window):
         self.look_load()
         self.cfg = {"sources": [], "catalogues": {}, "projects_in": "", "projects_skip": set(), "cache_mb": 400}
         self.cfg_error = self.note = ""
+        self.unread: list[str] = []       # what of the projects folder cannot be read, as it stands in the log
         self.healing = threading.Lock()
         self.lib = self.media = self.sender = None  # opened in run(), once it is sure that no other Foley is open
         self.scanner = Scanner(self)
@@ -133,7 +136,11 @@ class App(suitewin.Window):
     def info(self) -> dict:
         self.reload()
         s = self.lib.summary()
-        return {"name": NAME, "error": self.cfg_error or self.note, "last": self.last_used(), "listen": self.listening(),
+        with self.lib.lock:
+            problems = json.loads(meta(self.lib.db, "problems", "[]"))  # of the last finished scan
+            limits = json.loads(meta(self.lib.db, "limits", "{}"))      # projects only partly checked for copies
+        return {"name": NAME, "error": " ".join(x for x in (self.cfg_error or self.note, self.log_trouble()) if x), "last": self.last_used(),
+                "listen": self.listening(), "problems": problems, "limits": limits,
                 "sources": [{"id": x["id"], "name": x["name"], "n": s["sources"].get(x["id"], 0), "folder": x["folder"],
                              "here": os.path.isdir(x["folder"])} for x in self.cfg["sources"]], **{k: v for k, v in s.items() if k != "sources"}}
 
@@ -203,20 +210,39 @@ class App(suitewin.Window):
             end = time.time() + 10
             while self.sender.busy["on"] and time.time() < end:
                 time.sleep(0.05)
+            if self.sender.busy["on"]:
+                self.log("closing while a copy has not stopped after 10 s")
             self.lib.close()
 
     # ---- small files -------------------------------------------------------------------------------------------------
     def log(self, text: str) -> None:
         line = f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} [{threading.current_thread().name}]\n{text.rstrip()}\n"
-        p = self.data / "app.log"
         with self.log_lock:
-            try:
-                if p.is_file() and p.stat().st_size > LOG_CAP:
-                    p.write_text(p.read_text(encoding="utf-8", errors="replace")[-LOG_CAP // 2:], encoding="utf-8")
-                with open(p, "a", encoding="utf-8") as f:
-                    f.write(line)
-            except OSError:
-                pass
+            self.unlogged = self.unlogged[-199:] + [line]
+            self._to_log()
+            if self.unlogged:
+                print(f"app.log cannot be written ({self.unlogged_why}): {line}", file=sys.stderr)
+
+    def _to_log(self) -> None:
+        """Writes what is not in the log yet. What it does not take waits for the next try. Called with log_lock held."""
+        p = self.data / "app.log"
+        try:
+            if p.is_file() and p.stat().st_size > LOG_CAP:
+                p.write_text(p.read_text(encoding="utf-8", errors="replace")[-LOG_CAP // 2:], encoding="utf-8")
+            with open(p, "a", encoding="utf-8") as f:
+                f.write("".join(self.unlogged))
+            self.unlogged = []
+        except OSError as e:
+            self.unlogged_why = e.strerror or type(e).__name__
+
+    def log_trouble(self) -> str:
+        """For the page: that the log cannot be written, and the last thing it should have taken."""
+        with self.log_lock:
+            if self.unlogged:
+                self._to_log()
+            if not self.unlogged:
+                return ""
+            return f"data\\app.log cannot be written ({self.unlogged_why}). The last thing for it: {self.unlogged[-1].splitlines()[-1][:200]}"
 
     def _read(self, name: str) -> dict:
         """Only a missing file is empty. OSError: it is there and can't be read just now, so nothing may be saved over it."""
@@ -239,7 +265,7 @@ class App(suitewin.Window):
                 self.log(f"{name} was damaged and is kept as {name}.damaged: {e}")
                 return {}
 
-    def _write(self, name: str, d: dict) -> None:
+    def _write(self, name: str, d: dict) -> bool:
         try:
             tmp = self.data / (name + ".tmp")
             tmp.write_text(json.dumps(d), encoding="utf-8")
@@ -247,12 +273,14 @@ class App(suitewin.Window):
                 try:
                     os.replace(tmp, self.data / name)
                     break
-                except PermissionError:  # somebody reads the file just now (a virus scanner): once more in a moment
+                except PermissionError:  # open in another program just now
                     if not left:
                         raise
                     time.sleep(0.05)
+            return True
         except OSError:
             self.log(traceback.format_exc())
+            return False
 
     # ---- what the page may call --------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
@@ -407,7 +435,7 @@ class Api(suitewin.WinApi):
                     self._win.log(traceback.format_exc())
                     if isinstance(e2, MineDamaged):
                         return {"ok": False, "say": str(e2)}
-            return {"ok": False, "say": "Something went wrong. Details are in data/app.log."}
+            return {"ok": False, "say": "Something went wrong. " + (self._win.log_trouble() or "Details are in data/app.log.")}
 
     def info(self):
         return self._do(self._win.info)
@@ -495,7 +523,14 @@ class Api(suitewin.WinApi):
     # ---- send to project
     def projects(self):
         h = self._win
-        known = config.projects(h.cfg)
+        unread: list[str] = []
+        left: list[tuple] = []
+        known = config.projects(h.cfg, unread, left)
+        unread += [why for _, why in left]
+        for x in unread:
+            if x not in h.unread:
+                h.log("the projects folder: " + x)
+        h.unread = unread
         have = {p["folder"] for p in known}
         extra = [{"name": os.path.basename(p), "folder": p} for p in h.picked_folders() if p not in have and os.path.isdir(p)]
         return self._do(lambda: {"projects": known + extra, "last": h.last_used()})
@@ -608,24 +643,36 @@ class Scanner:
             exe = Path(sys.executable).with_name("python.exe")
             self.proc = subprocess.Popen(
                 [str(exe if exe.is_file() else sys.executable), "-m", "app.scan", "--settings", str(self.app.settings), "--data", str(self.app.data)],
-                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000 | worker.LOW)
+                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000 | worker.LOW)
             self.made = self.app.lib.made
             self.state = {"on": True, "text": "Starting", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": self.state["n"] + 1}
             threading.Thread(target=self._listen, args=(self.proc,), name="scan", daemon=True).start()
         return {"ok": True}
 
     def _listen(self, proc) -> None:
-        end = {}
+        end, wrote = {}, []
+        errors = threading.Thread(target=lambda: wrote.append(proc.stderr.read()), name="scan-errors", daemon=True)
+        errors.start()
         for line in proc.stdout:
             try:
                 d = json.loads(line)
             except ValueError:
+                self.app.log(f"the scan said something that cannot be read: {line[:300]!r}")
                 continue
             if "end" in d:
                 end = d
             else:
                 self.state.update(text=d["text"], done=d["done"], total=d["total"])
         proc.wait()
+        errors.join()
+        proc.stdout.close()
+        proc.stderr.close()
+        try:
+            proc.stdin.close()
+        except OSError as e:
+            self.app.log(f"the scan had ended before it could be told to stop: {e}")
+        if wrote and wrote[0].strip():
+            self.app.log("the scan wrote: " + wrote[0].decode("utf-8", "replace")[-3000:])
         say = {"done": "", "stopped": "", "busy": "Another scan is still running."}.get(end.get("end", ""), end.get("say") or
                                                                                       "The scan ended by itself. What it found so far is kept.")
         if end.get("damaged"):
@@ -644,19 +691,21 @@ class Scanner:
             if self.proc and self.proc.poll() is None:
                 self.proc.stdin.write(b"stop\n")
                 self.proc.stdin.flush()
-        except OSError:
-            pass
+        except (OSError, ValueError) as e:  # ValueError: it ended just now and its pipe is closed
+            if self.proc.poll() is None:
+                self.app.log(f"the scan could not be told to stop: {e}")
         return {"ok": True}
 
     def end(self) -> None:
-        """With the window: a worker that does not stop by itself within a few seconds is ended (its steps are saved)."""
+        """With the window: a worker that does not stop by itself within a few seconds is ended (finished steps stay saved)."""
         if self.proc and self.proc.poll() is None:
             self.stop()
             try:
                 self.proc.wait(8)
             except subprocess.TimeoutExpired:
+                self.app.log("the scan did not stop by itself within 8 s and is ended")
                 self.proc.kill()
-                try:  # one that was still loading: on a full PC Windows takes seconds to clear it away
+                try:
                     self.proc.wait(shellwin.KILL_LIMIT)
                 except subprocess.TimeoutExpired:
                     self.app.log("the scan was stopped, but Windows has not cleared it away yet")

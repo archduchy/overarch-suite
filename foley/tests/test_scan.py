@@ -110,21 +110,23 @@ class ScanTest(unittest.TestCase):
         """The nearest folders are looked through first; what the limit left out is told, never hidden."""
         import json as j
         from unittest import mock
-        from app import config
         self.b.scan()
         copy = [u[0] for u in self.b.lib().db.execute("SELECT path FROM uses WHERE kind='copy' AND project='Game One'")]
         self.assertTrue(copy)
         deep = self.b.projects / "Game One" / "a" / "b" / "c"
         deep.mkdir(parents=True)
         (deep / "far.wav").write_bytes(Path(copy[0]).read_bytes())
-        for limit, far, told in ((150_000, True, 0), (1, False, 1)):
+        # the log gets a line when a project goes over the limit and when it is under it again, not at every scan
+        for limit, far, lines in ((150_000, True, []), (1, False, ["Game One holds too many files"]), (1, False, []), (150_000, True, ["Game One no longer holds too many files"]), (150_000, True, [])):
             with mock.patch.object(scan, "PROJECT_LIMIT", limit):
-                s = scan.Scan(config.load(self.b.settings), self.b.data, lambda d: None, lambda x: None)
-                end = s.run()
+                end = self.b.scan()
             lib = self.b.lib()
             files = [r[0] for r in lib.db.execute("SELECT path FROM uses WHERE kind='copy' AND project='Game One'")]
+            limits = j.loads(store.meta(lib.db, "limits", "{}"))
             lib.close()
-            self.assertEqual((any("far.wav" in f for f in files), sum("holds too many files" in x and "Game One" in x for x in end["problems"])), (far, told), limit)
+            self.assertEqual((any("far.wav" in f for f in files), end["problems"], list(limits)), (far, [], [] if far else ["Game One"]), limit)
+            self.assertEqual([x.split(":")[0] for x in self.b.log], lines, limit)
+            self.assertTrue(all(n >= limit for n in limits.values()), limits)
 
     def test_title_without_letters_is_no_name(self):
         """A catalogue that calls a file "?" leaves it with its file name, or with the next catalogue's title."""
@@ -161,6 +163,119 @@ class ScanTest(unittest.TestCase):
         r = self.b.scan()
         self.assertEqual(r["end"], "done")
         self.assertEqual(sorted(p.split(":")[0] for p in r["problems"]), ["Not found", "Not readable"])
+
+    def test_a_sound_that_takes_too_long_is_told_and_given_up(self):
+        from unittest import mock
+        (self.b.sounds / "slow.mp3").write_bytes(b"x")
+
+        def slow(path):
+            raise subprocess.TimeoutExpired("ffprobe", 60)
+        with mock.patch.object(scan, "probe", slow):
+            for n in (1, 2, 3):
+                self.b.scan()
+                self.assertTrue(any("slow.mp3: reading it took too long" in x for x in self.b.log), (n, self.b.log))
+                db = sqlite3.connect(self.b.data / "index.db")
+                read = db.execute("SELECT read FROM files WHERE name='slow.mp3'").fetchone()[0]
+                db.close()
+                self.assertEqual(read, int(n == scan.SLOW_TRIES), n)
+            self.b.scan()
+            self.assertEqual(self.b.log, [])
+
+    def test_a_changed_sound_gets_all_its_tries_again(self):
+        from unittest import mock
+        f = self.b.sounds / "slow.mp3"
+
+        def kept():
+            db = sqlite3.connect(self.b.data / "index.db")
+            try:
+                return (db.execute("SELECT read FROM files WHERE name='slow.mp3'").fetchone() or [None])[0], json.loads(db.execute("SELECT v FROM meta WHERE k='slow'").fetchone()[0])
+            finally:
+                db.close()
+        with mock.patch.object(scan, "probe", side_effect=subprocess.TimeoutExpired("ffprobe", 60)):
+            for size, tries in ((1, 3), (2, 1), (3, 3)):  # given up; changed after one try; given up again
+                f.write_bytes(b"x" * size)
+                for n in range(1, tries + 1):
+                    self.b.scan()
+                    self.assertEqual([x.rsplit("(", 1)[1] for x in self.b.log], [f"{n} of 3)"], (size, n))
+                    self.assertEqual((kept()[0], len(kept()[1])), (int(n == 3), int(n < 3)), (size, n))
+            f.write_bytes(b"xxxx")
+            self.b.scan()
+            self.assertEqual(len(kept()[1]), 1)
+            f.unlink()
+            self.b.scan()
+            self.assertEqual(kept(), (None, {}))
+
+    def test_what_ffprobe_cannot_read_is_an_error(self):
+        f = self.b.sounds / "no sound.mp3"
+        f.write_bytes(b"not a sound at all")
+        with self.assertRaisesRegex(ValueError, "ffprobe cannot read it: .+"):
+            scan.probe(str(f))
+        self.assertAlmostEqual(scan.probe(str(self.b.sounds / "loose.wav"))[0], 0.4, 2)
+        self.assertEqual(self.b.scan()["end"], "done")
+        self.assertTrue(any("no sound.mp3: ValueError: ffprobe cannot read it" in x for x in self.b.log), self.b.log)
+
+    def test_one_project_that_cannot_be_looked_at_is_left_out_alone(self):
+        from unittest import mock
+        from app import config
+        self.b.scan()
+        (self.b.projects / "Game Two" / "new.wav").write_bytes((self.b.sounds / "loose.wav").read_bytes())
+        real = config.is_link
+
+        def is_link(e, bad=None):
+            if e.name != "Game One":
+                return real(e, bad)
+            if bad is not None:
+                bad.append(f"{e.path}: Access is denied")
+            return True
+
+        def uses():
+            db = sqlite3.connect(self.b.data / "index.db")
+            try:
+                return sorted((p, os.path.basename(f)) for p, f in db.execute("SELECT project, path FROM uses WHERE kind='copy'"))
+            finally:
+                db.close()
+        self.assertEqual(uses(), [("Game One", "door.wav")])
+        with mock.patch.object(config, "is_link", is_link):
+            r = self.b.scan()
+        self.assertEqual(uses(), [("Game One", "door.wav"), ("Game Two", "new.wav")])
+        self.assertEqual(len(r["problems"]), 1, r["problems"])
+        self.assertTrue(r["problems"][0].startswith("Game One in the projects folder cannot be looked at ("), r["problems"])
+
+    def test_a_projects_folder_that_cannot_be_listed_keeps_what_was_found(self):
+        from unittest import mock
+        self.b.scan()
+        real = os.scandir
+
+        def scandir(path):
+            if Path(path) == self.b.projects:
+                raise PermissionError(13, "Access is denied")
+            return real(path)
+        with mock.patch.object(scan.os, "scandir", scandir):
+            r = self.b.scan()
+        self.assertEqual([p.split(" (")[0] for p in r["problems"]], ["The projects folder cannot be read"])
+        lib = self.b.lib()
+        self.addCleanup(lib.close)
+        self.assertEqual([x["project"] for x in self.by(lib, "creak_01.wav")["uses"]], ["Game One"])
+
+    def test_bad_catalogue_line_is_told(self):
+        with open(self.b.root / "registry.jsonl", "a", encoding="utf-8") as f:
+            f.write("also not json\n")
+        r = self.b.scan()
+        self.assertEqual(r["problems"], [f"Partly readable: {self.b.root / 'registry.jsonl'} (1 line is left out)."])
+        self.assertTrue(any("lines left out" in x for x in self.b.log), self.b.log)
+
+    def test_what_cannot_be_opened_is_told(self):
+        from unittest import mock
+        real = os.scandir
+
+        def scandir(path):
+            if str(path).endswith("assets"):
+                raise PermissionError(13, "Access is denied")
+            return real(path)
+        with mock.patch.object(scan.os, "scandir", scandir):
+            r = self.b.scan()
+        self.assertTrue(any(p.startswith("Game One: 1 folder or file cannot be opened") for p in r["problems"]), r["problems"])
+        self.assertTrue(any("assets: cannot be opened" in x for x in self.b.log), self.b.log)
 
     def test_source_taken_out(self):
         self.b.scan()

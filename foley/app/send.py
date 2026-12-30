@@ -79,12 +79,18 @@ def target(cfg: dict, project: str, sub: str) -> tuple[Path, Path]:
 
 
 # ---- files a model needs beside it -------------------------------------------------------------------------------------
-def needs(path: str) -> tuple[list[str], list[str]]:
-    """(files this model names that are there, below its own folder; names it asks for that are not)."""
+NAMES_FILES = {".gltf", ".glb", ".obj", ".fbx", ".dae"}  # the other kinds are copied alone
+
+
+def needs(path: str, bad: list | None = None) -> tuple[list[str], list[str]]:
+    """(files this model names that are there, below its own folder; names it asks for that are not).
+    A model whose names cannot be read is added to bad, with the reason."""
     here, ext = os.path.dirname(path), os.path.splitext(path)[1].lower()
     names: list[str] = []
     try:
-        if os.path.getsize(path) > 200_000_000:
+        if ext in NAMES_FILES and os.path.getsize(path) > 200_000_000:
+            if bad is not None:
+                bad.append(f"{path}: larger than 200 MB")
             return [], []
         if ext in (".gltf", ".glb"):
             with open(path, "rb") as f:
@@ -113,7 +119,9 @@ def needs(path: str) -> tuple[list[str], list[str]]:
             names += [m.decode("utf-8", "replace") for m in re.findall(rb'RelativeFilename: "([^"]{1,500})"', b)]
         elif ext == ".dae":
             names += re.findall(r"<init_from>\s*([^<]+\.\w{2,4})\s*</init_from>", Path(path).read_text("utf-8", "replace"))
-    except (OSError, ValueError, struct.error, KeyError, AttributeError, TypeError):
+    except (OSError, ValueError, struct.error, KeyError, AttributeError, TypeError) as e:
+        if bad is not None:
+            bad.append(f"{path}: {type(e).__name__}: {e}")
         return [], []
     there, missing = {}, []  # one file can be named in two ways
     for n in dict.fromkeys(names):
@@ -141,6 +149,16 @@ class Sender:
         self.plans: dict[str, dict] = {}
         self.busy = {"on": False, "done": 0, "total": 0, "name": ""}
         self.halt = threading.Event()
+        self.told: dict[str, str] = {}  # what -> the trouble with it that is in the log
+
+    def _tell(self, what: str, trouble: str) -> None:
+        """A list is made after every pause in typing: a trouble goes into the log once, and again when it changed or came back."""
+        if trouble and self.told.get(what) != trouble:
+            self.log(trouble)
+        if trouble:
+            self.told[what] = trouble
+        else:
+            self.told.pop(what, None)
 
     def allowed_project(self, cfg: dict, folder: str, picked: set[str]) -> bool:
         'Details left out.'
@@ -155,11 +173,17 @@ class Sender:
             src = r["path"]
             try:
                 st = os.stat(src)
-            except OSError:
+            except OSError as e:
+                self._tell(src, "" if isinstance(e, FileNotFoundError) else f"{src}: cannot be looked at ({e.strerror})")
                 steps.append({"id": r["id"], "src": src, "name": r["name"], "state": "gone"})
                 continue
+            self._tell(src, "")
             lics[r["grp"]] = lics.get(r["grp"], 0) + 1
-            extra, missing = needs(src) if r["type"] == "model" else ([], [])
+            unread: list[str] = []
+            extra, missing = needs(src, unread) if r["type"] == "model" else ([], [])
+            self._tell("in " + src, unread[0] if unread else "")
+            if unread:
+                say.append(f"{r['name']}: the files it uses cannot be read from it, so none are copied with it.")
             more, clash = [], ""
             for rel in extra:
                 s, d = os.path.join(os.path.dirname(src), rel), to / rel
@@ -222,18 +246,21 @@ class Sender:
         return {"ok": True, "token": token, "project": str(top), "folder": str(to), "makes": not to.exists(), "steps": show, "credits": credits,
                 "count": len(go), "size": size, "say": say[:20], "lics": lics}
 
-    @staticmethod
-    def _spot(src: str, d: Path, taken: dict) -> str:
+    def _spot(self, src: str, d: Path, taken: dict) -> str:
         """What is at a destination: "new" free, "same" this very content, "clash" something else."""
         other = taken.get(str(d).lower())
         if other is None and os.path.lexists(d):
             other = str(d)
         if other is None:
             return "new"
+        both = f"{src} with {other}"
         try:
-            return "same" if os.path.isfile(other) and filecmp.cmp(src, other, shallow=False) else "clash"
-        except OSError:
+            how = "same" if os.path.isfile(other) and filecmp.cmp(src, other, shallow=False) else "clash"
+        except OSError as e:
+            self._tell(both, f"{src}: cannot be compared with {other} ({e.strerror})")
             return "clash"
+        self._tell(both, "")
+        return how
 
     def do(self, token: str) -> dict:
         with self.lock:
