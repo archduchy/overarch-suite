@@ -443,6 +443,9 @@ def dither_switch(a: np.ndarray, b: np.ndarray, frac: float) -> np.ndarray:
     return np.where((bayer(*a.shape[:2]) < frac)[..., None], b, a)
 
 
+# ---------------------------------------------------------------- techniques for in-between frames
+# None of them dithers, every output pixel is a colour the inputs or the given palette already have, and
+# alpha stays 0 or 255. Limits are in each docstring and in reference/lessons.md.
 def _jogs_1d(v) -> list:
     """v: one outline profile (nan = no pixel in that row). Indices of 1-sample runs between two
     longer runs (>= 2) with the profile moving the same way across them: a 1 px jog on a straight
@@ -505,12 +508,11 @@ def pinned_turn(rs: "RotSprite", deg, piv_src, piv_dst, shape, rows, features=()
     slide with the fewest steps off the features wins. Ties: the previous frame's slide, then the
     one whose steps moved least since the previous frame, then the smallest slide. While deg and
     the pivots stay the same the previous slide is reused without a new search.
-    Under min_deg it is exactly rs.render (small turns: the lab found pinning same or worse there,
+    Under min_deg it is exactly rs.render (small turns: pinning is no better there,
     a near-vertical edge turned 1-2 deg must jog once and no code removes that).
     Limits: the part moves up to `reach` px sideways and down, so re-check the joints it meets
     (thigh/pelvis, shoulder) and the planted feet; up to (2*reach/step+1)^2 = 49 renders per new
-    angle, so cache per angle when the angle repeats. Lab: peace shin at 22 deg, steps off the
-    features 1.15 -> 0.30 per frame, step travel 162 -> 44 px. Not watched at speed.
+    angle, so cache per angle when the angle repeats.
     """
     sd = (tuple(map(float, piv_src)), tuple(map(float, piv_dst)))
     if abs(deg) < min_deg:
@@ -562,8 +564,8 @@ def swap_frame(track, start=0, stop=None, scale=None) -> int:
     f(np.arange(n) / 12) of a pchip track at 12 fps. scale: per-channel weights to put channels
     in the same unit (px per degree, say). Returns i in start+1..stop (stop default n-1) with the
     largest step |track[i] - track[i-1]|; the earliest one on a tie.
-    Standing practice (adopted 2026-12-21): never swap on a slow or still frame. Limit: it hides
-    the swap in the motion (lab: arm swap 1624 px vs 1545 px for a normal moving frame) but it does
+    Standing practice: never swap on a slow or still frame. Limit: it hides
+    the swap in the motion but it does
     not hide a SHAPE jump (hand at the knot -> hand on the hip still reads as a jump); for that the
     fix is in-between drawings.
     """
@@ -590,8 +592,7 @@ def eyelid_wipe(open_img: np.ndarray, closed_img: np.ndarray, n=3, rows=None, op
     Returns n frames. Closing: wipe 1/n, 2/n, ..., then closed_img. opening=True: the lid goes up,
     the same frames in reverse ending on open_img ((n-1)/n, ..., 1/n, open_img).
     rows=(y0, y1) overrides the measured changed rows (inclusive).
-    At 12 fps n=3 (two in-between frames + the closed frame) is what the lab tested: "reads as an
-    eyelid closing, least jumpy". Limit: a real blink drawing set (half, closed, half) is still
+    At 12 fps use n=3 (two in-between frames + the closed frame). Limit: a real blink drawing set (half, closed, half) is still
     better when it exists.
     """
     a, b = open_img, closed_img
@@ -685,11 +686,10 @@ def subpixel_shade(img_s: np.ndarray, img_o: np.ndarray, mask_s: np.ndarray, mas
     on: the switch. False = return img_s unchanged; None (default) = on unless the environment
     variable PIXELMOTION_SUBPIXEL is "0". Give builds their own SUBPIXEL = True/False like SMEAR.
     Limits: only for moves under about 1 px in total and slow (several frames per pixel); it
-    softens the outline, not the 1 px jump inside the part (eyes, mouth: lab jump frame 2386 ->
-    2233 px); risk of a shimmering outline, so it is switchable. Lab: frames that change 2 -> 22 of
-    24, longest still run 11 -> 3, outline position error 0.318 -> 0.036 px. Not watched at speed.
+    softens the outline, not the 1 px jump inside the part (eyes,
+    mouth); risk of a shimmering outline, so it is switchable.
 
-    protect_lines (added 2026-12-21, default False = the result above, byte for byte): the default
+    protect_lines (default False = the result above, byte for byte): the default
     turns a 1 px dark line (chin, jaw, hair-lock outline) into two half-dark rows on a shaded frame,
     so the line pulses crisp 1 px / soft ~1.5 px as the part moves (head bob: 48 such columns).
     True: details are never shaded: 1-2 px dark lines along `axis` (L more than line_dl below the
@@ -698,8 +698,7 @@ def subpixel_shade(img_s: np.ndarray, img_o: np.ndarray, mask_s: np.ndarray, mas
     plus `margin` (1) px beside them along the axis. They keep img_s like everything outside the
     band, so every detail moves in one whole-pixel jump, all of it on the snap frame, never lighter,
     thinner, doubled or broken; only broad edges between large areas get an in-between colour.
-    Head-bob numbers: reference/lessons.md. (Earlier versions the same day that protected only 1 px
-    lines, or made them jump to img_o at w >= 0.5, left the jaw jagged.)
+    Head-bob numbers: reference/lessons.md.
     tol: None (default) = off. A number: a band pixel whose nearest in-between colour sits more than
     tol (as a fraction of c0 -> c1) from w keeps img_s.
     """
@@ -756,8 +755,8 @@ def subpixel_shade(img_s: np.ndarray, img_o: np.ndarray, mask_s: np.ndarray, mas
         out[y, x, 3] = 255
     return out
 
-# ---------------------------------------------------------------- squash rows (adopted 2026-12-21)
-SQUASH_MAX = 2      # px: the hard limit of squash_rows (a body that "warps and distorts" was rejected)
+# ---------------------------------------------------------------- squash rows
+SQUASH_MAX = 2      # px: the hard limit of squash_rows
 
 
 def _seam_rows(img_list, rows, n, window):
@@ -813,9 +812,7 @@ def squash_rows(img, band, amount, followers=None, snap=None, seams=None, limit=
     stretch (k > 0) shows row s twice (rows above move up 1 per seam). Palette and alpha are
     untouched: pixels are only moved or repeated. Limits: vertical, upright parts only, at most
     2 px; each seam changes the silhouette by one row, so calm rows matter; keep the anchor row
-    where the part meets a part that does not move. Lab (squash_stretch, 14 frames at 12 fps):
-    0 resampled rows (RotSprite stretch: 61 and 1 px colour-swap speckle at the hem and knot),
-    one 8-connected figure on every frame, feet pixel-exact. Not watched at speed.
+    where the part meets a part that does not move.
     """
     if on is None:
         import os
@@ -868,6 +865,9 @@ def squash_rows(img, band, amount, followers=None, snap=None, seams=None, limit=
     return (outs if many else outs[0]), info
 
 
+# ---------------------------------------------------------------- per-part squash
+# squash_part: one part between its two
+# joints, a few whole rows, anchored at the parent joint. squash_rows above stays for old callers.
 SQUASH_PARTS = ("chest", "upperarm", "forearm")     # the parts squash_part accepts (L/R suffix allowed)
 SQUASH_NEVER = ("knee", "pelvis", "thigh", "hip", "leg", "shin", "foot", "head", "face", "neck", "hand",
                 "navel", "knot", "band", "hair", "stomach", "belly")
@@ -936,7 +936,44 @@ def squash_seams(img, band, anchor="below", keep=(), visible=None):
 
 def squash_part(img, part, amount, band=None, rows=None, anchor="below", keep=(), visible=None, snap=None,
                 limit=1, on=None):
-    "Squash or stretch ONE rig part between its two joints, along its own (vertical) axis, by removing (squash) or repeating (stretch) whole rows of that part's layer(s)."
+    """Squash or stretch ONE rig part between its two joints, along its own (vertical) axis, by
+    removing (squash) or repeating (stretch) whole rows of that part's layer(s). The rows on the parent
+    side never move; the rows past the seam and every layer hanging on the far end ride rigidly by
+    info["far_dy"] (whole pixels). Nothing is resampled: pixels are only moved or repeated, so palette
+    and alpha 0/255 are untouched, and no layer other than the part is touched.
+
+    img: the part's RGBA layer, or a list/tuple of layers squashed together (same rows for all, e.g.
+      both upper arms). Pass full-canvas REST layers, before any offset of this frame.
+    part: what it is: "chest" (the torso layer for breathing), "upperarm" or "forearm" (L/R suffix
+      allowed). Anything else raises ValueError (see Limits).
+    amount: px, float: + taller (stretch), - shorter (squash). Clamped to +-limit, then rounded ONCE:
+      through `snap` (a Snap(1, 0.75) the build keeps for this channel) if given, else half away from
+      zero. `limit` defaults to 1 and can never exceed SQUASH_MAX = 2.
+    band: (top, bottom) rows the seams may go in (top .. bottom-1); needed when rows is None.
+    rows: the seam rows to use (the first |k|, in the order given), e.g. a locked squash_seams result
+      {1: [...], 2: [...]} or a list. Rows must hide the change: flat colour, or under an overlap.
+    anchor: where the parent joint is. "below": the part stands on it (chest on the waist): rows below
+      the seam stay, rows above and the far end (neck, head, hair, arms) move by far_dy = -k.
+      "above": the part hangs from it (upper arm from the shoulder, forearm from the elbow): rows above
+      stay, rows below and the far end (forearm, hand) move by far_dy = +k.
+    keep, visible: detail boxes the seams never cross and the visibility mask; see squash_seams.
+    on: the switch. False = off (copies of img, k 0, far_dy 0); None (default) = on unless the
+      environment variable PIXELMOTION_SQUASH is "0". Give each build its own SQUASH = False switch.
+
+    Returns (out, info): out like img (array or list); info = {"k": whole px applied, "rows": seams
+      used, "far_dy": offset of everything on the far end, "anchor", "part", "on", "locked": the
+      {1: .., 2: ..} rows chosen when rows was None}.
+
+    Limits:
+    - Breathing = the chest only: the tee between the collar and the hem, 1 px (k 0 -> +1 -> 0), one
+      slow cycle (breath_curve: about 3.5 s, 42 frames at 12 fps, one turning point). Head, hair and
+      arms ride by far_dy; hips, legs, stomach, navel and knot stay pixel-identical to the rest frame.
+    - Upper arms and forearms: only a 1 px settle after a fast arm move; off by default in builds.
+    - Never knees, pelvis or thighs: a squash there moves the whole body above it. Parts with fine detail (face, navel, knot,
+      thigh band, hands) stay rigid: pass their boxes in `keep` so no seam goes through them.
+    - A layer drawn over the chest must be checked together with it: the
+      squash moves rows of the tee under the panels.
+    """
     p = _squash_part_name(part)
     if anchor not in ("below", "above"):
         raise ValueError("squash_part: anchor is 'below' or 'above'")

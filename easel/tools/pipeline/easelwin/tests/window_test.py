@@ -127,11 +127,13 @@ def main():
     check("a size that is corrected a moment later is waited for", window.settled(lambda: next(sizes), (0, 0, 9, 9), 5) is True and next(sizes, None) is None)
     t = time.monotonic()
     check("one that stays is not waited for long", window.settled(lambda: (0, 0, 9, 7), (0, 0, 9, 9)) is False and time.monotonic() - t < 1)
-    kit, own = HERE.parents[4] / "kit", HERE.parent  # only where the kit lies beside; the copies must not drift from it
+    own = HERE.parent
     kit = next((p / n for p in HERE.parents for n in ("kit", "claude app/kit") if (p / n / "shell/suiteparts.py").is_file()), None)
     if kit:
         apart = [n for n in ("shell/suitewin.py", "shell/shellwin.py", "shell/suiteparts.py", "winmotion.py") if (kit / n).read_bytes() != (own / Path(n).name).read_bytes()]
         check("the shared files are the kit's", not apart, apart)
+    else:
+        print("      NOT CHECKED: the shared files against the kit, which is not beside this folder")
     nasty = '</script><script>window.hacked=1</script>'
 
     def one(app):
@@ -150,10 +152,12 @@ def main():
         js("document.body.innerHTML='<textarea id=t>one two</textarea>';t.focus();t.setSelectionRange(0,3);1")
         n = app.refused
         check("copy, then paste at the end", js("(async()=>{const e=pywebview.api.win_edit;await e('copy');t.setSelectionRange(7,7);await e('paste');return t.value})()") == "one twoone", js("t.value"))
-        check("cut takes out what is marked", js("(async()=>{t.setSelectionRange(3,7);await pywebview.api.win_edit('cut');return t.value})()") == "oneone", js("t.value"))
+        check("cut takes out what is marked", js("t.setSelectionRange(3,7);pywebview.api.win_edit('cut').then(()=>1)") == 1 and wait(lambda: js("t.value") == "oneone", 5), js("t.value"))  # the browser cuts a moment after it was asked to
         check("nothing else goes that way", js("pywebview.api.win_edit('reload').then(()=>1,()=>2)") == 2 and app.refused == n + 1)
         was, aims, moved = rect(app.hwnd), [], window.suitewin.Window._size_moved
-        # what the kit reads as the morph's target (this page is too empty for a morph of its own: morphtest.py has the real one)
+        # stripes, so that there is a picture to morph from: one of a single colour counts as none, and the log says so
+        js("document.body.style.cssText='margin:0;height:100vh;background:repeating-linear-gradient(90deg,#234 0 37px,#e85 37px 90px)';1")
+        # what the kit reads as the morph's target
         window.suitewin.Window._size_moved = lambda w, seq: (aims.append(window.winmotion.client_rect(w.hwnd)), moved(w, seq))[1]
         for why, call, inside in (("maximize", "win_zoom", lambda: app.win_state()["max"]), ("full screen", "win_fullscreen", lambda: app.full.on)):
             js(f"pywebview.api.{call}().then(()=>easelFrame());1")
@@ -163,6 +167,7 @@ def main():
             check(f"{why} and back to the same place", wait(lambda: not inside() and not app.full.hidden and rect(app.hwnd) == was, 8), [was, rect(app.hwnd)])
             time.sleep(0.6)
         window.suitewin.Window._size_moved = moved
+        check("each of the four switches had its morph", [x["path"] for x in app.full.log if x["ev"] == "cloak"] == ["stage"] * 4, app.full.log)
         ok, area = app.settling or (None, None), window.work_area(app.hwnd)  # (ok False: this PC's taskbar hides itself)
         check("the first maximize aims at the place the page ends up at", ok[0] is not None and aims and area and (aims[0] == area) is ok[0], [ok, aims, area])
         print(f"      size settled: {app.settling}")
@@ -195,7 +200,7 @@ def main():
             (data / "page.json").rmdir()
         round_(data, two)
         check("a choice that could not be saved is sent again until it is", keep().get("sort") == "name", keep())
-        check("the log has the crash and the failed saves only", all("page-gone" in s or "Error" in s for s in said), [s[-160:] for s in said])
+        check("the log has the crash and the failed saves only", all("page-gone" in s or "PermissionError" in s for s in said), [s[-160:] for s in said])
     finally:
         for _ in range(20):
             shutil.rmtree(data, ignore_errors=True)

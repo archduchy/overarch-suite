@@ -11,15 +11,21 @@ from pathlib import Path
 
 CODE = Path(__file__).resolve().parent                              # this launcher and the code it runs
 BETA = None                                                         # the marker when this launcher is the beta build
+BETA_BAD = ""                                                       # what is wrong with that marker
 try:
     BETA = json.loads((CODE / "beta-build.json").read_text(encoding="utf-8"))
-except (OSError, ValueError):
+    if not isinstance(BETA, dict) or not BETA:
+        BETA, BETA_BAD = None, "not a beta's marker"
+except FileNotFoundError:
     pass
-HERE = Path(os.environ.get("PIXELHUB_ROOT") or (CODE.parent if BETA else CODE)).resolve()   # the project: differs
+except (OSError, ValueError) as e:
+    BETA_BAD = repr(e)
+HERE = Path(os.environ.get("PIXELHUB_ROOT") or (CODE.parent if BETA or BETA_BAD else CODE)).resolve()   # the project: differs
                                                                     # when an earlier version or the beta runs
 FALLBACK = os.environ.get("PIXELHUB_FALLBACK", "") or ("beta" if BETA else "")   # set: never fall back from here
 LAUNCHER = Path(__file__).name
-WINDOW = "tools/pipeline/easelwin/shellwin.py"                     # the app's window since 1.3.0 (pixelver.WINDOW)
+WINDOW = "tools/pipeline/easelwin/shellwin.py"                     # the app's window (pixelver.WINDOW); a version without it can't open
+PARTS = "tools/pipeline/easelwin/suiteparts.py"                    # versions saved without it can't open when their suitewin.py asks for it
 sys.path.insert(0, str(CODE / "tools" / "pipeline"))
 
 NAME = "Easel"
@@ -32,21 +38,26 @@ IGNORE = []
 CHARACTER = ""
 CHARACTERS = {}
 
+# Test folders (globs of output/ folder names): their exports show under the Testing tab, never under Animations.
+# Part-sized exports go there too.
 TESTING = ["lab-*"]
 
 # Code of this app outside tools/pipeline/ and the launcher: saved with every version.
 VERSION_FILES = []
 
 # The project's own work, zipped once a day (Settings > Backups): drawings, prompts, scripts, icon sources, notes.
-# Not layers/ and output/ (224 MB and 1.1 GB, made again by the scripts) and never .pixelhub/ or backups/.
+# Not layers/ and output/ (made again by the scripts) and never .pixelhub/ or backups/.
 BACKUP = ["source", "prompts", "tools", "logo", "*.md", "*.pyw"]
 
 # Seconds the page gets to draw before the window closes and an earlier version starts (only when there is one).
 DRAW_WAIT = 30
 
 
-# --selftest [all|motion|window]: the hub's hidden self-test through this launcher (it used to open a normal window).
+# --selftest [all|motion|window]: the hub's hidden self-test through this launcher.
 SELFTEST = "--selftest" in sys.argv
+
+
+LOST = []                                    # notes the log didn't take: the message box says them
 
 
 def note(text):
@@ -55,8 +66,8 @@ def note(text):
         d.mkdir(exist_ok=True)
         with open(d / "app.log", "a", encoding="utf-8") as f:
             f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} [launcher] {text}\n")
-    except OSError:
-        pass
+    except OSError as e:
+        LOST.append(f"{text} (not in the log: {e!r})")
 
 
 def earlier():
@@ -64,7 +75,8 @@ def earlier():
     here; None when there is none. Versions from before 1.3.0 are passed over: their window needs WebView2. Reads only meta.json and the files: it must work when everything else is broken."""
     try:
         metas = sorted((HERE / ".pixelhub" / "versions").glob("*/meta.json"), reverse=True)   # ids start with the date
-    except OSError:
+    except OSError as e:
+        note(f"the earlier versions can't be listed: {e!r}")
         return None
     for m in metas:
         try:
@@ -73,9 +85,11 @@ def earlier():
                 continue
             if all((HERE / n).is_file() and (d / n).read_bytes() == (HERE / n).read_bytes() for n in info["files"]):
                 continue                                             # the same code as here: it would fail the same way
+            if not (d / PARTS).is_file() and "suiteparts" in (d / PARTS).with_name("suitewin.py").read_text(encoding="utf-8"):
+                continue
             return d
-        except Exception:
-            continue
+        except Exception as e:                                       # one damaged version: the next one may do
+            note(f"version {m.parent.name} can't be used: {e!r}")
     return None
 
 
@@ -84,15 +98,15 @@ def say(text):
     try:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p(NAME), 0x10010)
-    except Exception:
-        note(text)
+    except Exception as e:
+        note(f"no message box ({e!r}): {text}")
 
 
 def fall_back(why):
     d = None if FALLBACK else earlier()
     if not d:
         note(f"no earlier version to start ({why})")
-        say(f"{NAME} could not start.\n\nWhat went wrong is written down in:\n{HERE / '.pixelhub' / 'app.log'}")
+        say(f"{NAME} could not start.\n\n" + ("What went wrong:\n" + "\n".join(LOST)[-1500:] if LOST else f"What went wrong is written down in:\n{HERE / '.pixelhub' / 'app.log'}"))
         return False
     note(f"starting the earlier version {d.name} ({why})")
     env = dict(os.environ, PIXELHUB_ROOT=str(HERE), PIXELHUB_FALLBACK=d.name)
@@ -108,10 +122,10 @@ def use_logo(pixelhub):
     try:
         info = json.loads(cur.read_text(encoding="utf-8"))
         ico = HERE / "logo" / "icons" / info["ico"]      # named after its mark: Windows caches taskbar icons by path
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):   # a damaged file costs the icon, not the start
-        return note("logo/icons/current.json is not readable: using the built-in icon")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return note(f"logo/icons/current.json is not readable: using the built-in icon: {e!r}")
     if not ico.is_file() or not str(info.get("inline_svg")).startswith("<svg"):
-        return
+        return note(f"logo/icons/{ico.name} or its picture is missing: using the built-in icon")
     pixelhub.make_icon = lambda root: ico
     pixelhub.icon_svg = lambda: info["inline_svg"]
 
@@ -121,17 +135,20 @@ def rename(pixelhub, name=NAME, window=None):
     window: another name for the window and taskbar only (the beta's; its page says Beta in a pill instead)."""
     old = pixelhub.APP_NAME
     pixelhub.APP_NAME = window or name
-    pixelhub.make_shortcut.__defaults__ = (name,)    # its default was bound to the old name
+    pixelhub.make_shortcut.__defaults__ = (name,)    # its default is bound when the function is made
     page = pixelhub.page
     pixelhub.page = lambda: page().replace(old, name)
 
 
 def title_logo(pixelhub):
-    'Details left out.'
+    """The title bar's logo: title_svg in logo/icons/current.json (logo/source/make_logo.py).
+    pixelhub has the same lockup built in, so a missing or unreadable file never brings back the tile and typed name."""
     try:
         logo = json.loads((HERE / "logo" / "icons" / "current.json").read_text(encoding="utf-8")).get("title_svg", "")
-    except (OSError, ValueError, TypeError, AttributeError):
+    except FileNotFoundError:
         return
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return note(f"title logo not read, the built-in one is in use: {e!r}")
     if isinstance(logo, str) and logo.startswith("<svg"):
         pixelhub.TITLE_SVG = logo
 

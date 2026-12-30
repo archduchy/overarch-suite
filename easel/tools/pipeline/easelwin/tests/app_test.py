@@ -113,7 +113,7 @@ class Hand:
     def kept(self):
         try:
             return json.loads((self.root / ".pixelhub" / "page.json").read_text(encoding="utf-8"))["v"]
-        except (OSError, ValueError, KeyError):
+        except (FileNotFoundError, PermissionError):  # not there yet, or just being replaced
             return {}
 
     def there(self):
@@ -186,7 +186,7 @@ def first(t):
     t.check("nor in a program's arguments", len(line) > 20 and secret not in line, len(line))
     log = t.root / ".pixelhub" / "app.log"
     t.check("nor in the log", not log.exists() or secret not in log.read_text(encoding="utf-8", errors="replace"))
-    # what 1.2.4 left behind
+    # what the old window left behind
     p = t.app.place()
     t.check("the window's place is taken over", p and list(p["rect"]) == [100, 80, 1200, 780], p)
     t.check("so is the look", t.app.theme == "light" and t.js("document.documentElement.classList.contains('light')") is True)
@@ -392,7 +392,7 @@ def versions(tmp):
     env["say"] = said.append
     env["subprocess"] = type("P", (), {"Popen": staticmethod(lambda *a, **k: opened.append(a))})
     check("launcher: it says that Easel could not start", env["fall_back"]("a test") is False and len(said) == 1 and "could not start" in said[0] and not opened, [said, opened])
-    new = version("20261219-100000-cccccccc", old[:2] + [env["WINDOW"]])  # older by date, and it has the window
+    new = version("20261219-100000-cccccccc", old[:2] + [env["WINDOW"], env["PARTS"], "tools/pipeline/easelwin/suitewin.py"])  # older by date, and it has the window
     check("launcher: the newest one that has the window is", env["earlier"]() == new and env["fall_back"]("a test") is True and opened[0][0][1] == str(new / "PixelArtHub.pyw") and len(said) == 1, [opened, said])
     check("launcher: none was deleted", len(list((root / ".pixelhub" / "versions").iterdir())) == 3)
 

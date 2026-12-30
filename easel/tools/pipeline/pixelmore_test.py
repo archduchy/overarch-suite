@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks of the Art Hub's features of 2026-12-22 (pixelmore, pixelreview, pixelextra), one or more per feature.
+"""Checks of Easel's features in pixelmore, pixelreview and pixelextra, one or more per feature.
 
     python pixelmore_test.py                    every group, side by side, each on its own small made-up project
     python pixelmore_test.py review judge       only these
@@ -13,6 +13,7 @@ Exit 0 when all pass. The clipboard is not touched: copying is replaced and reco
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +45,9 @@ const T={r:{},ok:(n,c,x)=>{T.r[n]=c?true:('FAILED'+(x===undefined?'':': '+(typeo
 
 
 KIND = {"always": "all", "pick": "all", "run": "all", "kinds": "all", "empty": "empty"}      # the groups that need another project
+# what a group breaks on purpose must be in the app's log, once, and nothing else may be there
+LOGGED = {g: [r"picture can't be read: .*torn\.webp: "] for g, k in KIND.items() if k == "all"}
+LOGGED["look"] = [r"page: the times of wave: Error: not found "]
 
 
 def make_project(root, kind=""):
@@ -148,10 +152,8 @@ Draw a hand.
     (out / "wave-rig" / "round.json").write_text(json.dumps({"changed": ["slower arm"], "answers": [], "inputs": ["source/ref-a.png"], "beats": [{"frame": 13, "name": "hand up"}]}))
     (out / "bad-rig" / "checks.json").write_text(json.dumps({"checks": [{"name": "feet still", "ok": True}, {"name": "no gaps", "ok": False, "text": "a gap", "frame": 6, "box": [0, 28, 4, 4]}]}))
     os.utime(root / "source" / "ref-a.png", (t + 50, t + 50))
-    check = HERE.parent / "checkcut.py"              # the project's drawing check; the shared pipeline folder has none
-    if check.is_file():
-        (root / "tools").mkdir(exist_ok=True)
-        shutil.copy(check, root / "tools" / "checkcut.py")
+    (root / "tools").mkdir(exist_ok=True)
+    shutil.copy(HERE.parent / "checkcut.py", root / "tools" / "checkcut.py")
     (root / "scenes").mkdir()
     Image.new("RGB", (40, 30), (10, 90, 40)).save(root / "scenes" / "meadow.png")
     (root / "docs" / "motion-reference").mkdir(parents=True)
@@ -189,11 +191,11 @@ def run(group, js, port, shots=None):
                 p, _, q = self.path.partition("?")
                 if p == "/test/file":
                     f = root / hub.urllib.parse.parse_qs(q)["p"][0]
-                    for _ in range(20):               # a file being written this moment: Windows refuses, a moment later it is there
+                    for _ in range(20):               # another process is writing it
                         try:
                             f.is_file() and f.read_bytes()
                             break
-                        except OSError:
+                        except PermissionError:
                             time.sleep(0.05)
                     return self._send(200, {"text": f.read_text(encoding="utf-8", errors="replace") if f.is_file() and f.suffix != ".png" else "", "exists": f.exists(), "size": f.stat().st_size if f.is_file() else 0,
                                             "list": sorted(x.name for x in f.iterdir()) if f.is_dir() else []})
@@ -238,7 +240,12 @@ def run(group, js, port, shots=None):
         srv.server_close()
         log.close()
         f = root / ".pixelhub" / "app.log"
-        errs = [x for x in f.read_text(encoding="utf-8").splitlines() if "Error" in x] if f.is_file() else []
+        errs = [x for x in f.read_text(encoding="utf-8").splitlines() if x.startswith("---")] if f.is_file() else []
+        for want in LOGGED.get(group, []):
+            hit = next((x for x in errs if re.search(want, x)), None)
+            r[f"in the log: {want}"] = hit is not None or "FAILED"
+            if hit:
+                errs.remove(hit)
         r["no server errors"] = True if not errs else "FAILED: " + "; ".join(errs[:4])
         return r
     finally:
@@ -282,7 +289,7 @@ def main():
     names, t0, bad, n = a or [*GROUPS, "server", "drops", "undo"], time.time(), 0, 0
     todo, live, port = list(names), {}, 9450
     while todo or live:
-        while todo and len(live) < 3:                # three at a time: the PC is busy with other work
+        while todo and len(live) < 3:                # three at a time
             g = todo.pop(0)
             live[g] = subprocess.Popen([sys.executable, __file__, "--one", g, str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
             port = 9450 + (port - 9449) % 20

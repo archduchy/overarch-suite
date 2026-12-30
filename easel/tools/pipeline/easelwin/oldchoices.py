@@ -1,4 +1,4 @@
-"""The choices the page kept in its browser storage until 1.2.4, read once from the old window's profile.
+"""The choices the page kept in the old window's browser storage, read once from its profile.
 
 That storage is a LevelDB folder (<profile>/EBWebView/Default/Local Storage/leveldb). It is copied to a temporary folder and
 read there: the original is never opened for writing, never locked, never changed. Only names that begin with "pah-" on

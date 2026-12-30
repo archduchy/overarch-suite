@@ -301,7 +301,7 @@ def export_all(frames, out_dir, name, durations, scales=(1, 4, 8), pal=None, col
 def verify_export(path, frames, k, pal_keys=None, durations=None) -> dict:
     """Read an exported animation back. Every frame must be the 1x frame zoomed k times
     (nearest), alpha 0/255, palette-only. Encoders may merge identical neighbours; that is
-    accepted. Durations are compared when given (GIF stores 10 ms steps)."""
+    accepted, and their times then add up. Durations are compared when given (GIF stores 10 ms steps)."""
     with Image.open(path) as im:
         n = getattr(im, "n_frames", 1)
         merged = [frames[0]] + [frames[j] for j in range(1, len(frames)) if not np.array_equal(frames[j], frames[j - 1])]
@@ -310,8 +310,8 @@ def verify_export(path, frames, k, pal_keys=None, durations=None) -> dict:
         durs = []
         colours = set()
         for fr, e in zip(ImageSequence.Iterator(im), ref):
-            durs.append(fr.info.get("duration"))
             g = np.asarray(fr.convert("RGBA")).copy()
+            durs.append(fr.info.get("duration"))     # a WebP's first frame knows it only once it is read
             g[g[..., 3] == 0] = 0
             op = g[..., 3] > 0
             ks = np.unique(pack(g)[op])
@@ -324,8 +324,16 @@ def verify_export(path, frames, k, pal_keys=None, durations=None) -> dict:
         out = {"file": Path(path).name, "frames": n, "expected": len(frames), "size": im.size,
                "colours": len(colours), "off_palette": bad_col, "px_differ": bad_px,
                "durations_ms": durs, "ok": n in (len(frames), len(merged)) and bad_col == 0 and bad_px == 0}
-    if durations is not None and n == len(frames):
-        out["durations_ok"] = all(d is None or abs(d - e) <= 10 for d, e in zip(durs, durations))
+    if durations is not None and n > 1:              # a single picture has no time
+        want = list(durations)
+        if n != len(frames):
+            want = []
+            for j, d in enumerate(durations):
+                if j and np.array_equal(frames[j], frames[j - 1]):
+                    want[-1] += d
+                else:
+                    want.append(d)
+        out["durations_ok"] = len(want) == n and all(d is not None and abs(d - e) <= 10 for d, e in zip(durs, want))
         out["ok"] = out["ok"] and out["durations_ok"]
     return out
 

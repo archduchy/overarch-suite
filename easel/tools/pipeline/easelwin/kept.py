@@ -1,7 +1,6 @@
 """The page's own small choices (which tab, zoom, sorting, sound ...), kept in .pixelhub/page.json.
 
-Until 1.2.4 they were only in the page's browser storage. That is written up to 7 seconds late, belongs to one port and was
-once found empty at a start. Here a choice is on the disk as soon as the page has made it, whatever the port.
+A choice is on the disk as soon as the page has made it, whatever the port.
 {"n": how often it was written, "v": {name: text}}. A name that is not in KEPT is refused.
 
 read(name) and write(name, dict) come from the window: only a missing file reads as {}; OSError means it is there and
@@ -37,6 +36,8 @@ class Kept:
         if self.now is None:
             d = self.read(FILE)
             v, n = d.get("v"), d.get("n")
+            if d and (type(v) is not dict or not all(good(k, x) for k, x in v.items())):
+                self.log(f"{FILE} holds choices this version does not know; they are left out")
             now = {"n": n if type(n) is int and n > 0 else 0,
                    "v": {k: x for k, x in v.items() if good(k, x)} if type(v) is dict else {}}
             if not now["n"] and self.first:
@@ -72,6 +73,7 @@ class Kept:
                 return {"ok": False}
             v = {k: x for k, x in {**now["v"], **new}.items() if x is not None}
             if len(v) > NAMES:
+                self.log(f"the page's choices were not saved: more than {NAMES}")
                 return {"ok": False}
             if v != now["v"] or not now["n"]:
                 if not self.write(FILE, {"n": now["n"] + 1, "v": v}):

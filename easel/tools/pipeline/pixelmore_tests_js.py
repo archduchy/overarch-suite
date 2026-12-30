@@ -237,7 +237,7 @@ GROUPS["kinds"] = r"""
  await T.open('run');await T.until(()=>RW.info);await tab('round');T.ok('one round, in words',/first round/.test(pane()),pane());T.ok('no phases, in words',/marked no phases/.test(pane()));{const seen=[...document.querySelectorAll('#rv [hidden]')].filter(e=>e.offsetWidth).map(e=>e.className||e.id);T.ok('nothing to compare with',document.querySelector('[data-rv="cmp"]').hidden&&document.querySelector('#rvmode').hidden);T.ok('what is hidden does not show',!seen.length,seen)}await tab('checks');T.ok('no checks of the build, in words',/no checks of its own/.test(pane()),pane());await tab('notes');T.ok('no notes: the form is there',!!RVE.pane.querySelector('textarea'));
  await T.open('idle');T.ok('a running build is named at the top',/building/.test(T.text('#rv .rvst')));await tab('round');T.ok('and in Round',/new round is being built/.test(pane())&&/frame 3 of 12/.test(pane())&&/[AP]M/.test(pane()),pane());
  await T.open('bad');T.ok('a failed build too',/build failed/.test(T.text('#rv .rvst')));T.ok('with why',/last build failed/.test(pane())&&/the arm is missing/.test(pane()),pane());await T.open('wave');T.ok('no tag without a build',document.querySelector('#rv .rvst').hidden);
- await T.open('run',{part:'Cape'}).catch(()=>{});RW.part='Cape';rvLoad({});T.ok('a part that is only a video',await T.until(()=>RW.msg)&&/This part has no/.test(msg())&&!document.querySelector('[data-rv="part"]').hidden,msg());RW.part='';rvLoad({});await T.until(()=>RW.A);
+ await T.open('run');RW.part='Cape';rvLoad({});T.ok('a part that is only a video',await T.until(()=>RW.msg)&&/This part has no/.test(msg())&&!document.querySelector('[data-rv="part"]').hidden,msg());RW.part='';rvLoad({});await T.until(()=>RW.A);
  const C=T.anim('walk'),cl=C.links,cv=C.video;C.links=[{name:'walk.mp4',id:'x'}];C.video={mp4:T.anim('run').parts[0].video.mp4,webm:null};rvOpen(C);T.ok('only a video: opens and says so',await T.until(()=>RW.msg)&&RW.on&&/Only a video/.test(msg())&&!!document.querySelector('.rvmsg video'),msg());T.ok('the player is off',bot());T.key('ArrowRight');T.key(' ');T.key('b');T.key('x');T.key('+');T.key('f');T.key('Enter');T.ok('keys do no harm',RW.on&&/Only a video/.test(msg()));for(const t of['checks','cols','round','notes'])await tab(t);T.ok('every tab in words',/no frames/.test(pane()),pane());T.click('[data-rv="yes"]');T.ok('it can be judged',await T.until(()=>markOf(T.anim('walk'))==='approved'));T.ok('still there after it',/Only a video/.test(msg()),msg());C.links=cl;C.video=cv;
  T.key(']');T.ok('and left again',await T.until(()=>RW.a.name!=='walk'&&RW.A)&&!RW.msg&&!bot()&&document.querySelector('.rvmsg').hidden);
  const pick=async n=>{T.key('/');T.click(PK.hits.find(x=>x.a.name===n||(x.a.name||'').endsWith('/'+n)).el);await T.until(()=>RW.msg);return msg()};
@@ -256,7 +256,7 @@ GROUPS["empty"] = r"""
 """
 
 GROUPS["dropping"] = r"""
- if(!MORE.s.check){T.ok('no check in this folder: no dropping',true)}else{
+ if(!MORE.s.check){T.ok('the made-up project has the drawing check (tools/checkcut.py)',false)}else{
  const c=n=>document.querySelector(`.card.req[data-id="anim-wave:${n}"]`);setView('reqs');await T.until(()=>c(2)&&c(2).querySelector('.xpics'));
  const pic=(name,w,hh,col)=>new Promise(r=>{const k=document.createElement('canvas');k.width=w;k.height=hh;const g=k.getContext('2d');g.fillStyle='#00ff00';g.fillRect(0,0,w,hh);g.fillStyle=col;g.fillRect(10,10,20,30);k.toBlob(b=>r(new File([b],name,{type:'image/png'})),'image/png')});
  const go=(el,type,files)=>{const d=new DataTransfer();files.forEach(f=>d.items.add(f));const e=new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:d});el.dispatchEvent(e);return e};
@@ -336,7 +336,7 @@ GROUPS["menus"] = r"""
 """
 
 GROUPS["pasting"] = r"""
- if(!MORE.s.check){T.ok('no check in this folder: no pasting',true)}else{const up=()=>document.querySelector('#toasts').textContent,m=()=>document.querySelector('.oamodal'),c=n=>document.querySelector(`.card.req[data-id="anim-wave:${n}"]`),list=async d=>(await T.file(d)).list;
+ if(!MORE.s.check){T.ok('the made-up project has the drawing check (tools/checkcut.py)',false)}else{const up=()=>document.querySelector('#toasts').textContent,m=()=>document.querySelector('.oamodal'),c=n=>document.querySelector(`.card.req[data-id="anim-wave:${n}"]`),list=async d=>(await T.file(d)).list;
  const pic=(name,col)=>new Promise(r=>{const k=document.createElement('canvas');k.width=60;k.height=80;const g=k.getContext('2d');g.fillStyle='#00ff00';g.fillRect(0,0,60,80);g.fillStyle=col;g.fillRect(10,10,20,30);k.toBlob(b=>r(new File([b],name,{type:'image/png'})),'image/png')});
  const paste=(files,el)=>{const d=new DataTransfer();files.forEach(f=>d.items.add(f));const e=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d});(el||document.activeElement||document.body).dispatchEvent(e);return e};
  const shot=await pic('image.png','#804020'),file=await pic('wave-arm-2.png','#205080');setView('reqs');await T.until(()=>c(2)&&c(2).querySelector('.xpics'));document.querySelector('#rfilter [data-f="all"]').click();await T.wait(500);document.activeElement.blur();
@@ -455,8 +455,6 @@ def undoing(make_project, check):
         for what, b in {"an old render": {"v": "1-1"}, "a frame too far": {"f": 10}, "no whole zoom": {"zoom": 0}, "a huge zoom": {"zoom": 10 ** 6}}.items():
             st, j = do("copy-frame", **{"id": A["bad"]["id"], "v": A["bad"]["links"][0]["v"], "f": 1, "zoom": 1, **b})
             ok(what + " is refused", st == 400 and len(got) == 3, (st, j))
-        if not Path(check).is_file():
-            return r
         # pictures
         srcdir = root / "source"
         files = lambda: {p.relative_to(root).as_posix(): p.read_bytes() for p in srcdir.rglob("*") if p.is_file()}
@@ -501,8 +499,6 @@ def drops(make_project, check):
     import pixelhub as hub
     import pixelextra as px
     r = {}
-    if not Path(check).is_file():
-        return {"no tools/checkcut.py beside this folder: nothing to test": True}
 
     def ok(n, c, x=None):
         r[n] = True if c else f"FAILED: {x}"
@@ -671,9 +667,11 @@ def server(make_project):
         try:
             builtins.__import__ = no
             html = hub.page()
+        except ImportError as e:
+            html = repr(e)
         finally:
             builtins.__import__ = real
-        ok("without the Review file the page runs as before", "const MORE=null;" in html and "MORE.list=" not in html)
+        ok("without the Review file there is an error, not a page without Review", html == "ImportError('pixelreview')", html[:80])
         from easelwin.window import App
         place = lambda d: (px.pm._write(root / ".pixelhub/window.json", json.dumps(d)), App(root / ".pixelhub", lambda t: None).place())[1]
         got = place({"x": 60, "y": 40, "width": 1200, "height": 800, "maximized": True})
