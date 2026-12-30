@@ -34,7 +34,7 @@ import './kind-table.js';
 import './kind-mind.js';
 
 const id = B.id = location.pathname.split('/')[2] || '', state = $('#state'), title = $('#title'), right = $('#right');
-const app = $('.wtitle .name').textContent, sess = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); return true; } catch { return false; } } };
+const app = $('.wtitle .name').textContent, sess = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { console.error(e); return null; } }, set(k, v) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); return true; } catch (e) { console.error(e); return false; } } };
 window.Look.icons();
 
 // ---- a message over the whole board
@@ -63,14 +63,14 @@ async function enter() {
   if (guest && !link) { needLink('You need a link', 'This board can only be opened with a link from its host. Put it in here, or open it from the message you got.'); return; }
   if (guest) {
     let who = keep.get('name', '') ? { name: keep.get('name', ''), color: boardColor() } : null;
-    if (!who) { const door = await Sync.door({ http: location.origin, board: id, token: link }).catch(() => undefined); if (door === null || door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; } } // the board asks for no name, or the link is no good: the host says which
+    if (!who) { const door = await Sync.door({ http: location.origin, board: id, token: link }).catch((e) => { console.error(e); }); if (door === null || door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; } } // the board asks for no name, or the link is no good: the host says which
     if (!who) { document.documentElement.classList.add('outside'); const box = el('div'); screen('Join the board', '', [], box); who = await askName({ ok: 'Join', inside: box }); screen(); document.documentElement.classList.remove('outside'); }
     start({ token: link, member: mine?.member, secret: mine?.secret, ...who }, 'g/');
   } else { B.key = key; start({ key, name: keep.get('name', '') || 'Host', color: boardColor() }, 'h/'); }
 }
 
 // ---- the link to the host
-const memory = (pre) => ({ get: (k) => keep.raw(pre + k), set(k, v) { try { localStorage.setItem(pre + k, v); return true; } catch { return false; } }, remove: (k) => keep.drop(pre + k), keys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch { /* private window */ } return out; } });
+const memory = (pre) => ({ get: (k) => keep.raw(pre + k), set(k, v) { try { localStorage.setItem(pre + k, v); return true; } catch (e) { console.error(e); return false; } }, remove: (k) => keep.drop(pre + k), keys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch (e) { console.error(e); } return out; } });
 let first = true, way = '', leaving = false, noStore = !keep.set('test', 1); keep.drop('test');
 const WHY = { bad: 'That did not work', view: 'You can only look at this board', locked: 'Something in there is locked', author: 'Only its writer can change that', picture: 'A picture is missing', gone: 'Somebody deleted this in the meantime', full: 'The board is full', disk: 'The host cannot save right now', votes: 'You have no votes left', running: 'Somebody else is doing that already', private: 'Only its writer can change a private note', area: 'That thing is not part of this vote', version: 'That version is not there any more', busy: 'Too much at once. Wait a moment.', may: 'The host has switched that off on this board', who: 'That person is not on this board any more' };
 function start(who, pre) {
@@ -86,6 +86,7 @@ function start(who, pre) {
   s.on('refused', ({ why }) => S.toast((WHY[why] || WHY.bad) + (['view', 'votes', 'running', 'area', 'may', 'who'].includes(why) ? '' : '. The change was taken back.'), { kind: 'warn' })); s.on('sorry', ({ why }) => S.toast(WHY[why] || WHY.bad, { kind: 'warn' })); s.on('may', () => { drawTools(); chrome(); });
   s.on('storefull', () => { if (!noStore) { noStore = true; S.toast('This browser has no room to remember changes. Keep the page open until it says "Saved".', { kind: 'warn', ms: 9000 }); } });
   s.on('twotexts', (n) => S.toast('Two people wrote the same text. Both are kept.', { ms: 9000, button: { text: 'Show', run: () => { select([n]); const o = get(n); if (o) showBox(boxOf(o), 160, 1); } } }));
+  if (s.damaged) S.toast('Changes this browser had kept for this board were damaged and are lost', { kind: 'error', ms: 9000 });
   lastOverlay(); s.start();
 }
 const seenAny = (c) => layers().some((i) => { const b = boxOf(get(i)); return b && b.x + b.w / 2 > c.x && b.y + b.h / 2 > c.y && b.x + b.w / 2 < c.x + B.size.w / c.z && b.y + b.h / 2 < c.y + B.size.h / c.z; }); // a phone shows little: never begin where nothing is
@@ -102,7 +103,7 @@ function pillSoon() { if (B.sync.unsaved) { if (!slow) slow = setTimeout(() => {
 function pill() {
   const s = B.sync, n = s.unsaved, left = n ? plural(n, 'change') + ' not saved' : ''; let text, k = '', tip = '';
   if (s.state === 'out') { text = s.why === 'pass' ? '' : 'Closed'; k = s.why === 'pass' ? '' : 'bad'; } else if (s.state === 'live') { if (s.trouble) { text = 'The host cannot save'; k = 'bad'; tip = 'The host\'s disk is full or not reachable. Changes are kept in this page until it works again.'; } else if (n) { text = 'Saving'; tip = left; } else { text = 'Saved'; tip = 'Everything is on the host\'s disk'; } }
-  else if (first) text = s.why === 'busy' ? 'Too many people, waiting' : s.tries > 1 ? 'The host does not answer' : 'Opening'; else { text = left ? `Offline · ${left}` : 'Offline, trying again'; k = 'warn'; tip = 'You can go on working. The changes are sent when the host answers again.'; if (s.why === 'busy') text = 'Too many people, waiting'; }
+  else if (first) text = s.why === 'busy' ? 'Too many people, waiting' : s.tries > 1 ? 'The host does not answer' : 'Opening'; else { text = left ? `Offline · ${left}` : 'Offline, trying again'; k = 'warn'; tip = 'You can go on working. The changes are sent when the host answers again.'; if (s.why === 'busy') text = 'Too many people, waiting'; if (s.why === 'unread') { text = `The host cannot read this board${left ? ` · ${left}` : ''}`; k = 'bad'; tip = 'The file of this board cannot be read on the host\'s PC right now. Changes are kept in this page and sent when it can be read again.'; } }
   state.textContent = text; state.hidden = !text; state.classList.toggle('calmly', text === 'Saved'); state.title = tip; if (k) state.dataset.k = k; else delete state.dataset.k; const now = s.state === 'live' ? 'live' : s.state === 'out' ? 'out' : 'away'; if (now === 'live' && was === 'away' && !first && !woke) S.toast('Connected again', { kind: 'ok' }); if (now === 'live') woke = false; if (!first || now === 'live') was = now;
 }
 const again = (text = 'Try again') => S.btn(text, 'primary', () => location.reload());
@@ -118,8 +119,13 @@ function out() {
 function over(pre, why) { way = pre; const s = B.sync = new Sync({ live: '', http: location.origin, board: id, who: {}, store: memory(pre) }); s.state = 'out'; s.why = why; if (pre === 'h/') B.key = keep.raw('hostkey') || ''; document.documentElement.classList.add('outside', 'gone'); ended(why); pill(); }
 function ended(why) { // what the person reads: why, and what of their own is still here
   if (why === 'pass') { askPass(); return; } const n = ownWork().length, more = n ? [S.btn('Save my unsent work', '', saveOwn)] : [], lost = n ? ` ${plural(n, 'thing')} you made or wrote did not get to the host any more. Save ${n === 1 ? 'it' : 'them'} as a file to keep ${n === 1 ? 'it' : 'them'}.` : '';
+  if (why === 'unread') { // nothing is lost yet: the file is there, and what is unsent stays in this browser
+    const kept = n ? ` ${plural(n, 'thing')} you made or wrote ${n === 1 ? 'is' : 'are'} not on the host yet and ${n === 1 ? 'stays' : 'stay'} in this browser until the board opens again.` : '';
+    if (way === 'h/') screen('The file of this board cannot be read', 'Another program may have it open, or the disk has a problem. Nothing in it was changed. Try again, or open an older version as a new board.' + kept, [...more, S.btn('Older versions', '', () => { location.href = '/#old=' + id; }), again()]);
+    else screen('This board cannot be opened right now', 'The host has to look at it. Tell them, or try again later.' + kept, [...more, again()]); return;
+  }
   if (why === 'removed') screen('You were taken off this board', 'If that was a mistake, ask the host to let you back in.' + lost, [...more, again()]); else if (why === 'board') screen('This board is gone', 'The host has deleted it.' + lost, more);
-  else if (way === 'h/') screen('Your key does not fit any more', 'Open Commons on your PC and go to the board from there.' + lost, more); else needLink('This link no longer works', 'Ask the host for a new one and put it in here.' + lost, more);
+  else if (way === 'h/') screen('Your key does not fit any more', `Open ${app} on your PC and go to the board from there.` + lost, more); else needLink('This link no longer works', 'Ask the host for a new one and put it in here.' + lost, more);
 }
 
 // ---- the bar at the top

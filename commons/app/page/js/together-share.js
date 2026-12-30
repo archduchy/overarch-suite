@@ -12,9 +12,9 @@ function guest() {
 let fresh = null, bans = 0; const banned = () => [...(B.sync?.members.values() || [])].filter((m) => m.ban).length; on('members', () => { const n = banned(), more = n > bans; bans = n; if (more && fresh) setTimeout(() => fresh?.(), 250); }); // sending somebody away makes new links
 export async function share() {
   if (!isHost() || !B.key) { guest(); return; }
-  let L; const body = el('div', 'share'), d = S.dialog({ title: 'Share this board', quick: true, body }), put = async (m) => { try { L = { ...L, ...(await (await api(`boards/${B.id}/links`, m)).json()) }; draw(); return true; } catch { S.toast('That did not work. Is the host program still running?', { kind: 'error' }); draw(); return false; } };
+  let L; const body = el('div', 'share'), d = S.dialog({ title: 'Share this board', quick: true, body }), put = async (m) => { try { L = { ...L, ...(await (await api(`boards/${B.id}/links`, m)).json()) }; draw(); return true; } catch { S.toast('That did not work. Is the host program still running?', { kind: 'error' }); await fresh?.(); return false; } };
   try { L = await (await api(`boards/${B.id}/links`)).json(); } catch { body.append(el('p', 'notice', 'The links could not be loaded. Is the host program still running?')); return; }
-  fresh = async () => { try { L = { ...L, ...(await (await api(`boards/${B.id}/links`)).json()) }; draw(); } catch { /* the old ones stay on show */ } }; d.done.then(() => { fresh = null; });
+  fresh = async () => { try { L = { ...L, ...(await (await api(`boards/${B.id}/links`)).json()) }; draw(); } catch { body.replaceChildren(el('p', 'notice', 'The links could not be loaded, and the ones you had may not work any more. Is the host program still running?'), S.btn('Try again', '', () => fresh?.())); } }; d.done.then(() => { fresh = null; });
   let at = keep.get('shareat', ''), halfPass = ''; // what is typed there outlives a new drawing of the panel
   const draw = () => {
     const had = body.contains(document.activeElement) ? document.activeElement.dataset.k : ''; body.replaceChildren(); const places = L.at, use = places.find((p) => p.url === at) || places.find((p) => p.kind === 'internet') || places.find((p) => p.kind === 'own') || places[places.length - 1], shut = new Set(L.shut || []);

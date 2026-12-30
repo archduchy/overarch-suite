@@ -2,7 +2,7 @@
 /* Loaded first by both pages, as a plain script in the head: the look before the first drawing, and the keys the browser keeps.
    Load order: icons.js, icons-board.js, start.js in the head; suite.js at the end of the body; then the page's own module. */
 (() => {
-  const root = document.documentElement, get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private window */ } };
+  const root = document.documentElement, get = (k) => { try { return localStorage.getItem(k); } catch (e) { console.error(e); return null; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } };
   const own = root.classList.contains('light') || root.classList.contains('dark'); // the app's window has already put its look in
   const system = matchMedia('(prefers-color-scheme: light)'), wish = () => get('look') || 'auto';
   const wear = () => { const light = wish() === 'light' || (wish() === 'auto' && system.matches); root.classList.toggle('light', light); root.classList.toggle('dark', !light); dispatchEvent(new Event('look')); };

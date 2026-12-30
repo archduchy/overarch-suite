@@ -17,17 +17,17 @@
 
   // ---- the browser storage, kept a second time. Not in KEPT: the host's key, links and their secrets. kept.py refuses them too.
   const KEPT = /^(?:(look|calm|home|loved|device|set|style|name|color|ownColor|emojis|export|tips|shareat|timer|votes)|(cam|read|chat|color):[\w-]{1,40}|[hg]\/q:[\w-]{1,40}:[\w-]{1,40})$/;
-  const { setItem, removeItem, getItem } = raw, due = new Map(), mark = () => { try { setItem.call(box, 'kept:new', JSON.stringify([...due.keys()])); } catch { /* full */ } }; let soon = 0, busy = null;
+  const { setItem, removeItem, getItem } = raw, due = new Map(), mark = () => { try { setItem.call(box, 'kept:new', JSON.stringify([...due.keys()])); } catch (e) { console.error(e); } }; let soon = 0, busy = null, failed = 0;
   const send = () => { clearTimeout(soon); soon = 0; return busy ||= (async () => { // one after the other; what was not saved is sent again
     while (due.size) {
-      const l = [...due.keys()], v = Object.fromEntries(due); due.clear(); let r = null; try { r = await api.page_keep(v); } catch { /* the same as no */ }
-      if (r && r.ok) { try { setItem.call(box, 'kept:n', String(r.n)); if (due.size) mark(); else removeItem.call(box, 'kept:new'); } catch { /* full */ } } else { for (const k of l) if (!due.has(k)) due.set(k, getItem.call(box, k)); await wait(1500); }
+      const l = [...due.keys()], v = Object.fromEntries(due); due.clear(); let r = null; try { r = await api.page_keep(v); } catch (e) { console.error(e); }
+      if (r && r.ok) { failed = 0; try { setItem.call(box, 'kept:n', String(r.n)); if (due.size) mark(); else removeItem.call(box, 'kept:new'); } catch (e) { console.error(e); } } else { if (++failed === 3) S.toast('Your settings could not be saved on the disk. Is it full?', { kind: 'error', ms: 9000 }); for (const k of l) if (!due.has(k)) due.set(k, getItem.call(box, k)); await wait(1500); }
     }
   })().finally(() => { busy = null; if (due.size) send(); }); };
   const changed = (k) => { if (!KEPT.test(k)) return; const more = !due.has(k); due.set(k, getItem.call(box, k)); if (more) mark(); if (!soon) soon = setTimeout(send, 200); };
   raw.setItem = function (k, v) { const was = this === box ? getItem.call(box, k) : null; setItem.call(this, k, v); if (this === box && was !== String(v)) changed(String(k)); };
   raw.removeItem = function (k) { const was = this === box ? getItem.call(box, k) : null; removeItem.call(this, k); if (was !== null) changed(String(k)); };
-  try { for (const k of JSON.parse(getItem.call(box, 'kept:new')) || []) if (KEPT.test(k)) due.set(k, getItem.call(box, k)); } catch { /* none */ } if (due.size) send(); // the last page was left before it was through
+  try { for (const k of JSON.parse(getItem.call(box, 'kept:new')) || []) if (KEPT.test(k)) due.set(k, getItem.call(box, k)); } catch (e) { console.error(e); } if (due.size) send(); // the last page was left before it was through
   // Before the window closes, however it is closed: the page finishes, then its storage is on the disk
   let left = 0; window.leaveNow = async () => { try { if (window.beforeClose && Date.now() - left > 2000) await window.beforeClose(); } finally { left = Date.now(); if (due.size || busy) await Promise.race([send(), wait(700)]); } };
 
@@ -38,7 +38,7 @@
       t = await api.save_begin(name); if (!t || (!t.ticket && !t.bad)) return false; if (t.bad) throw 0;
       for (let i = 0; i < blob.size; i += 2_999_997) { const r = await api.save_part(t.ticket, await text(blob.slice(i, i + 2_999_997))); if (!r || !r.ok) throw 0; }
       done = await api.save_end(t.ticket, true); if (!done || !done.ok) throw 0;
-    } catch { if (t && t.ticket) api.save_end(t.ticket, false).catch(() => {}); S.toast('The file could not be saved. Is there room on the disk, and may you write there?', { kind: 'error', ms: 6000 }); return false; }
+    } catch { if (t && t.ticket) api.save_end(t.ticket, false).catch(console.error); S.toast('The file could not be saved. Is there room on the disk, and may you write there?', { kind: 'error', ms: 6000 }); return false; }
     S.toast(`Saved: ${done.name}`, { kind: 'ok', ms: 6000 }); return true;
   };
 

@@ -9,7 +9,7 @@ import { grounds } from './thing-line.js';
 
 const S = window.Suite, { el, icon, btn } = S, W = 480, H = 300;
 if (!document.querySelector('link[href="/p/pick.css"]')) { const l = el('link'); l.rel = 'stylesheet'; l.href = '/p/pick.css'; document.head.append(l); }
-const read = () => { try { return new Set([].concat(JSON.parse(localStorage.getItem('loved')) || [])); } catch { return new Set(); } }, write = (s) => { try { localStorage.setItem('loved', JSON.stringify([...s])); } catch { /* private window: until the page is closed */ } };
+const read = () => { try { return new Set([].concat(JSON.parse(localStorage.getItem('loved')) || [])); } catch (e) { console.error(e); return new Set(); } }, write = (s) => { try { localStorage.setItem('loved', JSON.stringify([...s])); } catch (e) { console.error(e); } };
 let loved = read(), last = 'All', shown = [];
 export function picture(id, n = document.createElement('canvas'), w = W, h = H) { // small, with the board's own drawing
   setLook(window.Look.light()); const c = n.getContext('2d'); n.width = w; n.height = h; const back = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || look.back; c.fillStyle = back; c.fillRect(0, 0, w, h);
@@ -24,7 +24,7 @@ export function openPicker({ onPick, own = [], start = null, title = 'Templates'
   const seen = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { seen.unobserve(e.target); e.target.done = true; picture(e.target.dataset.id, e.target); } }, { root: null, rootMargin: '200px' }), done = (id, name) => { d.close(id); onPick?.(id, name); };
   const card = (t, o) => {
     const c = el('div', 'pcard'), b = el('button', 'temp'), name = el('span', '', t.name); b.type = 'button'; b.title = t.about || t.name; let n;
-    if (o) { n = el('div', 'pown'); n.append(icon('template')); Promise.resolve(t.src?.()).then((s) => { if (s) { const i = el('img'); i.alt = ''; i.src = s; n.replaceChildren(i); } }).catch(() => {}); } else { n = el('canvas'); n.width = W; n.height = H; n.dataset.id = t.id; shown.push([t.id, n, W, H]); seen.observe(n); }
+    if (o) { n = el('div', 'pown'); n.append(icon('template')); Promise.resolve(t.src?.()).then((s) => { if (s) { const i = el('img'); i.alt = ''; i.src = s; n.replaceChildren(i); } }).catch(console.error); } else { n = el('canvas'); n.width = W; n.height = H; n.dataset.id = t.id; shown.push([t.id, n, W, H]); seen.observe(n); }
     b.append(n, name); b.onclick = () => (!o && innerWidth <= 640 ? large(t) : done(o ? 'own:' + t.id : t.id, t.name)); /* on a phone it is looked at first */ c.append(b); const side = el('div', 'pmore');
     if (o) side.append(small('more', `More for ${t.name}`, (e) => t.menu?.(e.currentTarget))); else side.append(small('full', `Look at ${t.name}`, () => large(t)), heart(t)); c.append(side); return c;
   };

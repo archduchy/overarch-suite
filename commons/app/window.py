@@ -73,18 +73,25 @@ class Host:
         if port is not None:
             args += ["--port", str(port)]
         self.log, self.first, self.said = log, {}, threading.Event()
+        self.last: dict = {}  # its last line: whether everything is saved
+        self.unsaved = ""     # what was not saved, or not confirmed, when it was asked to end
         self.proc = subprocess.Popen(args, cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, creationflags=0x08000000)
-        threading.Thread(target=self._read, name="host-out", daemon=True).start()
+        self.out = threading.Thread(target=self._read, name="host-out", daemon=True)
+        self.out.start()
         threading.Thread(target=self._errors, name="host-err", daemon=True).start()
 
     def _read(self) -> None:
         for line in self.proc.stdout:
-            if not self.said.is_set():
-                try:
-                    self.first = json.loads(line)
-                except ValueError:
-                    continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                self.log("host: " + line[:2000].decode("utf-8", "replace").strip())
+                continue
+            if self.said.is_set():
+                self.last = d
+            else:
+                self.first = d
                 self.said.set()
         self.said.set()
 
@@ -107,22 +114,28 @@ class Host:
         return self.proc.poll() is None
 
     def end(self, limit: float = END_LIMIT) -> None:
+        ran = bool(self.first.get("ready")) and self.alive()
         try:
             self.proc.stdin.close()
-        except OSError:
-            pass
+        except OSError as e:
+            self.log(f"the host could not be asked to end: {e!r}")
         try:
             self.proc.wait(limit)
         except subprocess.TimeoutExpired:
-            self.log("the host did not end in time and was stopped; every change it had confirmed is on the disk")
+            self.log("the host did not end in time and was stopped")
             self.proc.kill()
             self.proc.wait(5)
+        self.out.join(2)
+        if ran and self.last.get("saved") is not True:
+            names = ", ".join(f"“{n}”" for n in self.last.get("lost") or [])
+            self.unsaved = f"Not everything could be saved on: {names}." if names else "It is not certain that everything was saved."
 
 
 class HostError(Exception):
     SAY = {
         "node": ("Node.js is missing", "The boards run on Node.js, a free program. Install version 22 or newer from nodejs.org, then press Try again."),
         "running": ("Already running somewhere else", "The host is already running with these boards, for example in a black start window. Close it there, then press Try again."),
+        "settings": ("The settings can't be read", "The file host.json in the folder of your boards can't be read or saved right now. Nothing in it was changed. Close any program that may have it open, then press Try again."),
         "EADDRINUSE": ("The door number is taken", "Another program uses the port this app needs. Close that program, then press Try again."),
     }
 
@@ -159,6 +172,9 @@ class App(suitewin.Window):
         self.local = ""                  # which of our own small pages is shown: "", "starting", "problem"
         self.sure = self.ending = self.crashed = False
         self.asked = 0                   # how often closing asked first
+        self.unsaved = ""                # what the host could not save at the end
+        self.behind: list[str] = []      # boards the host can't save right now, as far as it said
+        self.signed_out = False
         self.page = Kept(self)           # what the page keeps
         self.saving = Saving(self)       # files the page saves
         self.blocked: list[str] = []
@@ -176,8 +192,9 @@ class App(suitewin.Window):
                     p.write_text(p.read_text(encoding="utf-8", errors="replace")[-LOG_CAP // 2:], encoding="utf-8")
                 with open(p, "a", encoding="utf-8") as f:
                     f.write(line)
-            except OSError:
-                pass
+            except OSError as e:
+                if sys.stderr:  # there is none under pythonw
+                    print(f"{p} could not be written: {e!r}\n{line}", file=sys.stderr, flush=True)
 
     def _read(self, name: str) -> dict:
         """Only a missing file is empty. OSError: it is there and can't be read just now, so nothing may be saved over it."""
@@ -209,7 +226,7 @@ class App(suitewin.Window):
                     try:
                         os.replace(tmp, self.data / name)
                         return True
-                    except PermissionError:  # somebody reads the file just now (a virus scanner): once more in a moment
+                    except PermissionError:  # somebody reads the file just now: once more in a moment
                         if not left:
                             raise
                         time.sleep(0.05)
@@ -227,16 +244,18 @@ class App(suitewin.Window):
                 try:
                     want = int(json.loads((self.boards / name).read_text(encoding="utf-8")).get("port") or PORT)
                     break
-                except (OSError, ValueError, TypeError, AttributeError):
+                except FileNotFoundError:
                     continue
+                except (OSError, ValueError, TypeError, AttributeError) as e:
+                    self.log(f"the port could not be read from {name}: {type(e).__name__}")
         for port in (want, 0):
             with socket.socket() as s:
                 try:
                     s.bind(("127.0.0.1", port))
                     got = s.getsockname()[1]
                     break
-                except (OSError, OverflowError):
-                    self.log(f"port {port} is taken, another one is used")
+                except (OSError, OverflowError) as e:
+                    self.log(f"port {port} can't be used: {e!r}")
         else:
             got = want  # the host says what is wrong
         self.origin = f"http://127.0.0.1:{got}"
@@ -289,10 +308,15 @@ class App(suitewin.Window):
             self.tell("The host had stopped. It runs again, with everything that was saved.", "warn")
 
     def guests(self) -> int | None:
-        """How many guests are on the boards now; None when the host does not say so in time."""
+        """How many guests are on the boards now; None when the host does not run or does not say so in time."""
+        if not self.gate("", False):
+            return None
         try:
-            return sum(int(b.get("guests") or 0) for b in self.ask_host("state")["boards"])
-        except Exception:
+            boards = self.ask_host("state")["boards"]
+            self.behind = [str(b["name"]) for b in boards if b.get("trouble")]
+            return sum(int(b.get("guests") or 0) for b in boards)
+        except Exception as e:
+            self.log(f"the host did not say how many guests there are: {e!r}")
             return None
 
     def ask_host(self, what: str) -> dict:
@@ -339,7 +363,7 @@ class App(suitewin.Window):
         return (f'<!doctype html><html lang="en" class="{look}"><head><meta charset="utf-8"><title>{html.escape(NAME)}</title>'
                 f'<style>{p["/*SUITE_CSS*/"]}\n#gear{{display:none}}.top{{display:none}}.shell{{max-width:640px;padding-top:12vh}}'
                 '.say{font-size:15px;line-height:1.55;color:var(--ink2)}.btns{margin:22px 0}</style></head><body>'
-                f'<header class="chrome"><div class="tbar"><span class="wtitle"><span class="wlogo" role="img" aria-label="{html.escape(NAME)}">{logo_parts("light" in look)}</span></span></div>'
+                f'<header class="chrome"><div class="tbar"><span class="wtitle"><span class="wlogo" role="img" aria-label="{html.escape(NAME)}">{logo_parts("light" in look, self.log)}</span></span></div>'
                 f'<div class="top"><div class="tright"></div></div></header><main class="scroller"><div class="shell">{body}</div></main>'
                 f'<script>{p["/*SUITE_ICONS*/"]}</script><script>{p["/*SUITE_JS*/"]}</script><script>Suite.init();'
                 'const b=document.getElementById("again");if(b)b.onclick=()=>{b.setAttribute("aria-disabled","true");b.textContent="Starting…";Suite.ready(()=>Suite.callLong("host_again"))}'
@@ -385,7 +409,11 @@ class App(suitewin.Window):
     def may_close(self, n: int) -> bool:
         self.asked += 1
         who = "1 guest is on a board" if n == 1 else f"{n} guests are on your boards"
-        text = f"{who} right now. When you close this window, the boards close for everybody. Everything is saved, and the links work again the next time you open the app."
+        text = f"{who} right now. When you close this window, the boards close for everybody. The links work again the next time you open the app. "
+        if self.behind:
+            text += "Not everything is saved right now on: " + ", ".join(f"“{x}”" for x in self.behind) + ". It is tried once more while closing."
+        else:
+            text += "The boards are saved while closing, and you are told if something could not be."
         self.forward()
         shown = self.js("(()=>{const p=window.pywebview&&pywebview.api;if(!window.Suite||!p||!p.end_now)return 0;if(window.leaving)return 1;window.leaving=true;"
                         f"Suite.confirm({{title:'Close for everybody?',text:{json.dumps(text)},ok:'Close the app',cancel:'Keep open',danger:true}})"
@@ -396,7 +424,8 @@ class App(suitewin.Window):
             return self.hidden or self.shell.do("ask", 600, options={
                 "type": "warning", "title": self.title, "message": "Close for everybody?", "detail": text,
                 "buttons": ["Keep open", "Close the app"], "defaultId": 0, "cancelId": 0, "noLink": True}) == 1
-        except ShellError:
+        except ShellError as e:
+            self.log(f"closing without having asked about the guests: {e}")
             return True
 
     def end_now(self) -> None:
@@ -407,7 +436,7 @@ class App(suitewin.Window):
         """Windows waits about 5 seconds in all, 3 of them for this."""
         if not self.local and not self.crashed:
             self.page_done(0.8)
-        self.ending = True
+        self.ending = self.signed_out = True
         if self.host:
             self.host.end(2.0)
 
@@ -454,12 +483,17 @@ class App(suitewin.Window):
             with self.host_lock:  # one that is just starting is waited for, then ended
                 if self.host:
                     self.host.end()
+                    self.unsaved = self.host.unsaved
+                    if self.unsaved:
+                        self.log(f"closed: {self.unsaved}")
             self.saving.close()
             if self.mutex:  # only now: the next start finds the boards free
                 _k.CloseHandle(self.mutex)
                 self.mutex = None
         if self.lost:
             self.say_lost()
+        elif self.unsaved:
+            self.say_unsaved()
         return 0
 
     def ours(self, url: str) -> bool:
@@ -514,8 +548,15 @@ class App(suitewin.Window):
     def say_lost(self) -> None:
         """The window program ended by itself: say so, not just a window that vanishes."""
         if not self.hidden:
-            message_box(f"{NAME}'s window stopped working and has closed. Your boards are saved; open {NAME} again.\n\n"
+            saved = "Your boards are saved." if self.host and self.host.last.get("saved") is True else self.unsaved or "What was confirmed as saved is on the disk."
+            message_box(f"{NAME}'s window stopped working and has closed. {saved} Open {NAME} again.\n\n"
                         f"Details: {self.data / 'app.log'}")
+
+    def say_unsaved(self) -> None:
+        """The host ended without having saved everything. When Windows signs out nobody could read a box: then only the log has it."""
+        if not self.hidden and not self.signed_out:
+            message_box(f"{self.unsaved}\n\nThe disk may be full, or another program may have the files open. "
+                        f"Details: {self.boards / 'host.log'}")
 
     def _relaunch(self) -> str:
         """So a pinned window keeps its own name and icon and starts the launcher, not the window program."""
@@ -523,13 +564,14 @@ class App(suitewin.Window):
         return subprocess.list2cmdline([str(exe if exe.is_file() else sys.executable), str(LAUNCHER)])
 
 
-def logo_parts(light: bool) -> str:
+def logo_parts(light: bool, log) -> str:
     """The logo in the title bar of our own small page: the same files as on the start page, written into it. The name if they are not there."""
     pages = ROOT / "app" / "page"
     try:
         mark = (pages / "icon.svg").read_text(encoding="utf-8")
         word = (pages / "logo" / ("word.svg" if light else "word-on-dark.svg")).read_text(encoding="utf-8")
-    except OSError:
+    except OSError as e:
+        log(f"the logo could not be read: {e!r}")
         return html.escape(NAME)
     return (mark.replace("<svg ", '<svg style="width:16px;height:16px;margin-right:5px;align-self:center" ', 1)
             + word.replace("<svg ", '<svg style="height:13px;align-self:center;transform:translateY(-15%)" ', 1))

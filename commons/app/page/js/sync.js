@@ -6,7 +6,7 @@
    is sent again; its number keeps it from counting twice. */
 import { LIMITS, PROTOCOL, allMay, apply, cleanObject, cleanProps, empty, follows, isSpot, newId, stepId, weight } from '../shared/schema.js';
 
-const FINAL = { 4001: 'link', 4002: 'removed', 4004: 'board', 4005: 'version', 4006: 'pass' };
+const FINAL = { 4001: 'link', 4002: 'removed', 4004: 'board', 4005: 'version', 4006: 'pass', 4007: 'unread' };
 const now = () => Date.now();
 
 export class Sync {
@@ -103,7 +103,7 @@ export class Sync {
   start() { this.wanted = true; this.connect(); }
   stop() { this.wanted = false; this.keep(); clearTimeout(this.again); clearTimeout(this.pumping); this.pumping = null; clearTimeout(this.atTimer); this.atTimer = null; clearInterval(this.watch); clearTimeout(this.keepTimer); this.drop(); this.set('off'); }
   set(s, why = '') { if (this.state !== s || this.why !== why) { this.state = s; this.why = why; this.say('state', s); } }
-  drop() { const w = this.ws; this.ws = null; if (w) { w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch {} } }
+  drop() { const w = this.ws; this.ws = null; if (w) { w.onopen = w.onmessage = w.onclose = null; w.onerror = () => {}; w.close(); } } // onerror: in Node, closing before it was open raises an error event
   connect() {
     clearTimeout(this.again); this.drop(); if (!this.wanted) return;
     this.set('connecting', this.why);
@@ -116,9 +116,9 @@ export class Sync {
   }
   lost(code) {
     this.drop(); clearInterval(this.watch); this.round++; this.safeRev = -1; for (const e of this.queue) e.sent = false; this.peers.clear(); this.say('peers'); this.keepSoon();
-    if (FINAL[code]) { this.wanted = false; return this.set('out', FINAL[code]); }
+    if (FINAL[code] && !(code === 4007 && this.rev >= 0)) { this.wanted = false; return this.set('out', FINAL[code]); }
     if (!this.wanted) return;
-    this.set('waiting', code === 4003 ? 'busy' : '');
+    this.set('waiting', code === 4003 ? 'busy' : code === 4007 ? 'unread' : ''); // unread, and the board is here: this copy stays and goes on trying
     const ms = Math.min(10_000, 400 * 2 ** this.tries++) * (0.7 + Math.random() * 0.6); this.again = setTimeout(() => this.connect(), code === 4003 ? Math.max(4000, ms) : ms);
   }
   hurry() { if (this.state === 'waiting') { this.tries = 0; this.connect(); } }
@@ -227,7 +227,7 @@ export class Sync {
   pick() { // left over from a page that was closed before everything was sent
     if (!this.store) return; const start = `q:${this.board}:`;
     for (const key of this.store.keys()) {
-      if (!key.startsWith(start)) continue; const text = this.store.get(key), c = key.slice(start.length); let l; try { l = JSON.parse(text); } catch { this.store.remove(key); continue; }
+      if (!key.startsWith(start)) continue; const text = this.store.get(key), c = key.slice(start.length); let l; try { l = JSON.parse(text); } catch { this.store.remove(key); this.damaged = true; continue; }
       this.orphans.push({ key, text, c });
       for (const e of l) { const by = new Map(); for (const s of e.ops) { const id = stepId(s); if (by.has(id)) by.get(id).push(s); else by.set(id, [s]); } this.queue.push({ c, n: e.n, ops: e.ops, by, old: e.old || {}, heavy: 0, at: 0, sent: false, sealed: true, orphan: true }); }
     }

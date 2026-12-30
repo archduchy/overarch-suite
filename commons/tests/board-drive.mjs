@@ -8,6 +8,9 @@ import { folder, sleep, until } from './help.mjs';
 const CHROME = [process.env.COMMONS_BROWSER, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((p) => p && fs.existsSync(p));
 const CODES = { Enter: 13, Escape: 27, Tab: 9, Delete: 46, Backspace: 8, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, F1: 112, F2: 113, F10: 121, '?': 191 };
 export const CLIPBOARD = fs.readFileSync(new URL('./clipboard.js', import.meta.url), 'utf8');
+export const READS = /^Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true\. See: https:\/\/html\.spec\.whatwg\.org\/multipage\/canvas\.html#concept-canvas-will-read-frequently $/; // Chrome's hint when a check reads colours from the board
+export const cutOff = (why) => new RegExp(`^WebSocket connection to 'wss?://[^/' ]+/live' failed: Error in connection establishment: net::${why} https?://[^/ ]+/p/js/sync\\.js$`); // what the browser writes when a page has no line to its host
+
 export class Browser {
   async start() {
     this.dir = folder(); this.child = spawn(CHROME, ['--headless=new', `--user-data-dir=${this.dir}`, '--remote-debugging-port=0', '--no-first-run', '--disable-background-networking', '--disable-sync', '--disable-component-update', '--disable-gpu', '--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1' + (process.env.COMMONS_ONLINE ? ' , EXCLUDE *.trycloudflare.com' : ''), 'about:blank'], { stdio: 'ignore', windowsHide: true });
@@ -22,7 +25,7 @@ export class Browser {
     for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await p.cdp(d + '.enable'); await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: CLIPBOARD }); await p.size(o.w || 1440, o.h || 900, o); return p;
   }
   async shut(p) { this.pages.delete(p.s); await this.cdp('Target.closeTarget', { targetId: p.target }); }
-  async stop() { const gone = new Promise((r) => this.child.on('exit', r)); try { await Promise.race([this.cdp('Browser.close'), sleep(2000)]); } catch { /* already gone */ } await Promise.race([gone, sleep(4000)]); if (this.child.exitCode === null) this.child.kill('SIGKILL'); this.ws?.close(); }
+  async stop() { const gone = new Promise((r) => this.child.on('exit', r)); try { await Promise.race([this.cdp('Browser.close'), sleep(2000)]); } catch (e) { if (this.ws?.readyState === WebSocket.OPEN) throw e; } await Promise.race([gone, sleep(4000)]); if (this.child.exitCode === null) this.child.kill('SIGKILL'); this.ws?.close(); }
 }
 class Page {
   constructor(b, s, target) { this.b = b; this.s = s; this.target = target; this.errors = []; this.mods = 0; this.at = [0, 0]; }
@@ -30,9 +33,10 @@ class Page {
     if (m.method === 'Runtime.exceptionThrown') this.errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'assert'].includes(m.params.type)) this.errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
     if (m.method === 'Log.entryAdded' && ['error', 'warning'].includes(m.params.entry.level)) this.errors.push(m.params.entry.text + ' ' + (m.params.entry.url || ''));
-    if (m.method === 'Page.javascriptDialogOpening') { this.asked = m.params.type; this.cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
+    if (m.method === 'Page.javascriptDialogOpening') { this.asked = m.params.type; this.cdp('Page.handleJavaScriptDialog', { accept: true }).catch((e) => this.errors.push(e.message)); }
   }
   cdp(method, params) { return this.b.cdp(method, params, this.s); }
+  async expected(...list) { for (const re of list) { await until(() => this.errors.some((e) => re.test(e)), 'the expected message ' + re); this.errors = this.errors.filter((e) => !re.test(e)); } } // takes away only what a check causes on purpose: it has to have come
   size(width, height, o = {}) { return this.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: o.dpr || 1, mobile: !!o.mobile }).then(() => this.cdp('Emulation.setTouchEmulationEnabled', { enabled: !!o.mobile, maxTouchPoints: 5 })); }
   async js(s) { const r = await this.cdp('Runtime.evaluate', { expression: s, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(s.slice(0, 200) + ' -> ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; }
   async open(url) { await this.cdp('Page.navigate', { url }); await until(() => this.js('document.readyState==="complete"').catch(() => false), 'the page'); }

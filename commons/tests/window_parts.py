@@ -33,6 +33,7 @@ k.CreateFileW.argtypes, k.CreateFileW.restype = [W.LPCWSTR, W.DWORD, W.DWORD, ct
 k.CloseHandle.argtypes = [W.HANDLE]
 CLOSE, SYSCOMMAND, SC_CLOSE = 0x0010, 0x0112, 0xF060
 bad, last = [], ["the start"]
+CHANGING = ("Render frame was disposed before WebFrameMain could be accessed",)
 
 
 def check(name, good, more=""):
@@ -43,7 +44,7 @@ def check(name, good, more=""):
     return good
 
 
-OVER = 45  # seconds until everything of a closed window is gone: on a full PC Windows took up to 23 s to clear the window program away (measured 2026-12-29)
+OVER = 45  # seconds until everything of a closed window is gone
 
 
 def until(f, limit=15.0):
@@ -105,8 +106,17 @@ class Hand:
     def js(self, code, limit=15.0):
         return self.app.shell.js(code, timeout=limit)
 
+    def ask(self, code):
+        """As js, for a page that may just be changing: None when it went away with the question."""
+        try:
+            return self.app.shell.js(code, timeout=15)
+        except w.ShellError as e:
+            if str(e) not in CHANGING:
+                check("an answer from the page", False, e)
+            return None
+
     def home(self, limit=30):
-        return until(lambda: self.app.origin and not self.app.local and self.app.js("location.pathname==='/'&&!!document.querySelector('#wclose')&&!document.querySelector('.tabs').hidden"), limit)
+        return until(lambda: self.app.origin and not self.app.local and self.ask("location.pathname==='/'&&!!document.querySelector('#wclose')&&!document.querySelector('.tabs').hidden"), limit)
 
     def api(self, what, body=None):
         q = urllib.request.Request(self.app.origin + "/api/host/" + what, headers={"x-key": self.app.url.split("#host=")[1]}, data=None if body is None else json.dumps(body).encode())
@@ -123,7 +133,7 @@ class Hand:
         return self.live()
 
     def live(self, limit=25):
-        return until(lambda: self.app.js(f"location.pathname==='/b/{self.id}'&&!!window.board&&!!board.sync&&board.sync.state==='live'&&!!document.querySelector('#wclose')"), limit)
+        return until(lambda: self.ask(f"location.pathname==='/b/{self.id}'&&!!window.board&&!!board.sync&&board.sync.state==='live'&&!!document.querySelector('#wclose')"), limit)
 
     def draw(self, text):
         """A note put on the board by the page itself, as a tool does it."""
@@ -158,12 +168,12 @@ class Hand:
         return until(lambda: self.js("board.sync.state!=='live'"), 15)
 
 
-def kept(tmp):
-    f = tmp / "window" / "page.json"
+def kept(tmp, name="page.json"):
+    f = tmp / "window" / name
     for left in range(20, -1, -1):
         try:
             return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {"n": 0, "v": {}}
-        except PermissionError:  # just the moment in which the app puts a new one in its place: Windows lets nobody read it then
+        except PermissionError:  # Windows lets nobody read it while the app puts a new one in its place
             if not left:
                 raise
             time.sleep(0.05)
@@ -357,15 +367,15 @@ def links(tmp):
     check("but only after a real press", real({"url": "https://example.com/", "gesture": False}) is False and real({"url": "https://example.com/", "gesture": True}) is True)
     check("and never another kind of address", not any(real({"url": x, "gesture": True}) for x in ("file:///C:/x.exe", "javascript:1", "ms-settings:", "https://a@b.c/", "")))
     n = len(a.app.blocked)
-    check("a blank tab is not opened, and the page hears so", a.js("window.open('','_blank')===null") is True and until(lambda: len(a.app.blocked) > n or True, 1))
+    check("a blank tab is not opened, and the page hears so", a.js("window.open('','_blank')===null") is True and until(lambda: len(a.app.blocked) > n, 5))
     v = a.api(f"boards/{a.id}/versions", {"keep": "First"})
     r = a.js("(async()=>{const m=await import('/p/js/actions.js');m.ACTIONS.versions.run();return 1})()")
     item = lambda where, t: a.js(f"(()=>{{const b=[...document.querySelectorAll('{where}')].find(b=>b.textContent.trim()==={json.dumps(t)});if(b)b.click();return !!b}})()")
     until(lambda: a.js("(()=>{const b=document.querySelector('#side .prow [data-k]');if(b)b.click();return !!b})()"), 8)
     check("a version opens as a board of its own: with nothing blank, by its button", v and r and until(lambda: item(".menu .item", "Open as a new board"), 5) and until(lambda: item(".toast button", "Open"), 8)
-          and until(lambda: (a.app.js("location.pathname") or "").startswith("/b/") and a.app.js("location.pathname") != f"/b/{a.id}", 10), a.app.js("location.pathname"))
-    was = a.app.js("location.pathname")
-    until(lambda: a.app.js("!!window.board&&!!document.querySelector('#wclose')"), 15)
+          and until(lambda: (a.ask("location.pathname") or "").startswith("/b/") and a.ask("location.pathname") != f"/b/{a.id}", 10), a.ask("location.pathname"))
+    was = a.js("location.pathname")
+    until(lambda: a.ask("!!window.board&&!!document.querySelector('#wclose')"), 15)
     a.js(f"window.open('/b/{a.id}','_blank','noopener');1")
     check("a board in a new tab opens here", was != f"/b/{a.id}" and a.live())
     # The page hears each change once, a moment after the state has changed: every one is counted from the start and waited for
@@ -421,7 +431,7 @@ def away(tmp):
     t0 = time.monotonic()
     a.close()
     ok, took = until(lambda: not a.there(), 12), time.monotonic() - t0
-    check("closing is not held", ok and took < 8, f"{took:.1f} s")  # the window; Windows clears its program away later, see OVER
+    check("closing is not held", ok and took < 8, f"{took:.1f} s")
     check("then all of it goes", a.gone(), f"{time.monotonic() - t0:.1f} s")
     b = Hand(tmp).open()
     b.home()
@@ -453,7 +463,7 @@ def stuck(tmp):
     a.close()
     ok, took = until(lambda: not a.there(), 15), time.monotonic() - t0
     check("closes after a short wait", ok and took < 8, f"{took:.1f} s")
-    a.over.wait(OVER)
+    check("then all of it goes", a.over.wait(OVER), f"{time.monotonic() - t0:.1f} s")
     b = Hand(tmp).open()
     b.home()
     check("the stroke is there", b.show(a.id) and until(lambda: b.notes() == ["before it hung"], 5))
@@ -474,7 +484,7 @@ def crashed(tmp):
     t0 = time.monotonic()
     a.close()
     check("closes", until(lambda: not a.there(), 7), f"{time.monotonic() - t0:.1f} s")
-    a.over.wait(OVER)
+    check("then all of it goes", a.over.wait(OVER), f"{time.monotonic() - t0:.1f} s")
 
 
 def end_page(app):
@@ -511,6 +521,24 @@ def lost(tmp):
     b.gone()
 
 
+def unsaved(tmp):
+    """A board of which the disk doesn't take everything: named when the app has closed, and never called saved."""
+    a = Hand(tmp).open()
+    told = []
+    a.app.say_unsaved = lambda: told.append((a.app.unsaved, a.app.mutex))  # stands in for the box
+    a.home()
+    check("a board", a.board("Pears"))
+    f = tmp / "boards" / "boards" / a.id / "door.json"
+    until(lambda: a.api("state")["boards"][0]["guests"] == 0 and f.is_file(), 10)
+    time.sleep(1)
+    f.unlink()
+    (f / "x").mkdir(parents=True)  # a folder in its place: nothing can be written there
+    a.close()
+    check("closes", a.gone())
+    check("said once, with its name, when a new start gets its turn", told == [("Not everything could be saved on: “Pears”.", None)], told)
+    check("the host's own last word", a.app.host.last == {"ended": True, "saved": False, "lost": ["Pears"]}, a.app.host.last)
+
+
 def second(tmp):
     """A start while the old program is still ending waits for it; one beside an open window only brings that forward."""
     one, two = (w.App(boards=tmp / "boards", data=tmp / x, hidden=True, port=0) for x in ("one", "two"))
@@ -536,11 +564,15 @@ def stranger(tmp):
     while time.monotonic() < stop:
         try:
             c, _ = s.accept()
-            c.settimeout(2)
+        except TimeoutError:
+            continue
+        heard.append("somebody called")
+        c.settimeout(2)
+        try:
             heard.append(c.recv(300)[:60])
-            c.close()
-        except OSError:
-            pass
+        except (TimeoutError, ConnectionError) as e:
+            heard.append(repr(e))
+        c.close()
     s.close()
     check("it hears nothing", not heard, heard)
     a.close()
@@ -702,7 +734,7 @@ def words(tmp):
         rev = a.js("board.sync.rev")
         right("Zorvath")
         choose("Add to my words")
-        check("a word of my own is kept on this PC", until(lambda: (tmp / "window" / "words.json").is_file(), 5) and json.loads((tmp / "window" / "words.json").read_text(encoding="utf-8")) == {"words": ["Zorvath"]})
+        check("a word of my own is kept on this PC", until(lambda: (tmp / "window" / "words.json").is_file(), 5) and kept(tmp, "words.json") == {"words": ["Zorvath"]})
         time.sleep(1)
         check("nothing of it went to the board", a.js("board.sync.rev") == rev and not [p for p in (tmp / "boards").rglob("*") if p.is_file() and b'"words"' in p.read_bytes()])
         a.js("(()=>{const e=document.querySelector('div.write');getSelection().selectAllChildren(e);getSelection().collapseToEnd()})()")
@@ -768,15 +800,17 @@ def stand_board(a):
     return a.app.shell.do("board") or ""
 
 
-PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, second, stranger, ports, words, signout)}
-DROPPED = "the page did not do it: "  # an answer that did not come because the page was just changing
-KILLED = ["the window is gone: ", "window: its program had not ended after 1 s and was stopped", DROPPED]
-DIED = "the host stopped by itself"
-SAYS = {  # what may stand in the log after a part, as the start of a line; anything else is an error
-    "hard": [*KILLED, DIED], "stranger": [DIED, DROPPED], "lost": KILLED, "stuck": ["closed without an answer from the page", DROPPED], "crashed": ["window: {'ev': 'page-gone'", DROPPED],
-    "away": ["window: {'ev': 'load-failed'", DIED, DROPPED, "closed without an answer from the page"], "ports": ["port "], "early": ["the host did not start: "],
-    "unreadable": ["page.json", "the page's choices were not saved", DROPPED],
-    "files": ["Traceback", "  ", "FileNotFoundError"]}
+PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, unsaved, second, stranger, ports, words, signout)}
+DIED, GONE = r"the host stopped by itself \(code 1\)", r"the window is gone: its program ended \(exit code (?:None|\d+)\)"
+KILLED = r"window: its program had not ended after 1 s and was stopped"
+SAYS = {  # what a part causes on purpose may stand in the log, these whole lines and no other
+    "hard": [DIED, GONE, KILLED], "lost": [GONE, KILLED], "stranger": [DIED], "crashed": [r"window: \{'ev': 'page-gone', 'reason': 'killed'\}"],
+    "stuck": [r"the page did not do it: The window did not answer \(js\)\.", "closed without an answer from the page"],
+    "away": [DIED, r"window: \{'ev': 'load-failed', 'code': -20, 'text': 'ERR_BLOCKED_BY_CLIENT'\}", r"the host did not say how many guests there are: (?:ConnectionResetError\(10054, .*\)|URLError\(ConnectionRefusedError\(10061, .*\)\))"],
+    "unsaved": ["closed: Not everything could be saved on: “Pears”\\."],
+    "ports": [r"port \d+ can't be used: OSError\(10048, .*\)"],
+    "unreadable": ["window: page_start failed: PermissionError 13", r"the page's choices were not saved, page\.json can't be read just now: PermissionError\(13, 'Permission denied'\)", r"page\.json was damaged and is kept as page\.json\.damaged: JSONDecodeError"],
+    "files": [r"Traceback \(most recent call last\):\n  File \".*kept\.py\", line \d+, in begin\n    f = open\(beside, \"xb\"\)\nFileNotFoundError: .*\\\\not there\\\\x\.txt\..*\.part'"]}
 
 
 def one(name, tmp):
@@ -797,8 +831,10 @@ def one(name, tmp):
     except Exception as e:
         import traceback
         check("the check itself", False, traceback.format_exc() + repr(e))
-    rest = [x for x in log(tmp) if not any(x.startswith(s) for s in SAYS.get(name, [DROPPED]))]
-    check("nothing else in the log", not rest, "\n".join(rest[-12:]))
+    rest = "\n".join(log(tmp))
+    for s in SAYS.get(name, []):
+        rest = re.sub(rf"(?m)^(?:{s})$\n?", "", rest)
+    check("nothing else in the log", not rest, rest[-3000:])
     f = tmp / "window" / "app.log"
     check("no key in the log", not f.is_file() or not re.search(r"#host=\w", f.read_text(encoding="utf-8")))
     done.set()

@@ -14,7 +14,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const KEY = 'test-key-that-is-long-enough-000000';
 const made = [];
 export const folder = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'commons-test-')); made.push(d); return d; };
-process.on('exit', () => { for (const d of made) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch {} });
+process.on('exit', () => { for (const d of made) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.error(`left in the temp folder: ${d} (${e.code})`); } });
 
 export async function until(f, what = 'something', ms = 20_000) {
   const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error('waited in vain for: ' + (typeof what === 'function' ? what() : what)); await sleep(15); }

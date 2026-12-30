@@ -1,4 +1,4 @@
-// What the independent review of 2026-12-27 found. Each test failed before its fix.
+// Single cases that cross the parts: the host, its data, the pages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';

@@ -19,7 +19,7 @@ export const ordered = frameOrder, slides = () => { const l = ordered().filter((
 const pics = new Map(); // frame -> {canvas, print}
 async function picture(f, hold) {
   const ids = inside(f.id), print = JSON.stringify([f, ids.map(get), look.light, look.back]), had = pics.get(f.id); if (had) hold.replaceChildren(had.canvas); if (had?.print === print || had?.busy) return; const e = { ...had, print, busy: true, canvas: had?.canvas || el('canvas') }; pics.set(f.id, e);
-  try { e.canvas = await render([f.id, ...ids], { scale: Math.min(1, 200 / Math.max(f.w, f.h * 1.6)) }); } catch { /* too big, or a picture is missing */ } e.busy = false; hold.replaceChildren(e.canvas);
+  try { e.canvas = await render([f.id, ...ids], { scale: Math.min(1, 200 / Math.max(f.w, f.h * 1.6)) }); } catch (x) { console.error(x); e.canvas = el('span', 'tip', 'No picture'); } e.busy = false; hold.replaceChildren(e.canvas);
 }
 const setOrder = (l) => edit(l.map((f, i) => [f.id, i + 1]).filter(([id, n]) => get(id)?.no !== n).map(([id, no]) => ['=', id, { no }]), { gesture: gesture() });
 function step(f, d) { const l = ordered(), i = l.findIndex((x) => x.id === f.id), j = i + d; if (j < 0 || j >= l.length) return; l.splice(j, 0, ...l.splice(i, 1)); setOrder(l); }
@@ -69,7 +69,7 @@ function buttons() {
 }
 function grid(b) { const g = el('div', 'slidegrid'); slides().forEach((f, i) => { const n = el('button', 'slidebig' + (f.id === Q()?.id ? ' on' : '')), pic = el('span', 'slidepic'); n.type = 'button'; n.append(pic, el('span', 'cut', `${i + 1}  ${titleOf(f)}`)); n.onclick = () => { closePop(); goto(f.id); }; picture(f, pic); g.append(n); }); pop(b, g, { label: 'All frames' }); }
 function draw() {
-  const q = Q(), m = mine(), f = shown(); if (m && !on1) { on1 = true; finish(); setTool('select'); if (B.follow) loose(); closeSide(); if (known && known.by !== me()) S.toast('You are presenting now'); print = last = ''; } if (!m && on1) { on1 = false; root.classList.remove('showfull'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (B.tool === 'pointer') setTool('select'); if (popped()) closePop(); $('#stage').focus({ preventScroll: true }); }
+  const q = Q(), m = mine(), f = shown(); if (m && !on1) { on1 = true; finish(); setTool('select'); if (B.follow) loose(); closeSide(); if (known && known.by !== me()) S.toast('You are presenting now'); print = last = ''; } if (!m && on1) { on1 = false; root.classList.remove('showfull'); if (document.fullscreenElement) document.exitFullscreen().catch(console.error); if (B.tool === 'pointer') setTool('select'); if (popped()) closePop(); $('#stage').focus({ preventScroll: true }); }
   root.classList.toggle('showing', m); root.classList.toggle('shownto', !m && !!q && !!B.follow && B.sync.peers.get(B.follow)?.m === q.by); bar.hidden = !m; if (m && f && last !== f.id) { last = f.id; select([]); toFrame(f); } buttons();
   if (q && !m) { // the others: taken along when it begins, unless they are writing just now
     const p = here().get(q.by), begun = known !== undefined && (known?.by !== q.by); if (begun) joinTill = performance.now() + 4000; if (B.follow === p) joinTill = 0; if (p && performance.now() < joinTill && !B.editing && !B.dragging && (B.sync.peers.get(p)?.f || '') !== B.sync.me?.peer) { joinTill = 0; if (B.follow !== p) follow(p); }

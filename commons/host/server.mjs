@@ -14,10 +14,12 @@ import { Bucket, HOST } from './limits.mjs';
 import { Peer } from './peer.mjs';
 import { Refused, same } from './room.mjs';
 import { TYPE, look } from './pictures.mjs';
-import { writeWhole } from './disk.mjs';
+import { miss, tell, writeWhole } from './disk.mjs';
+import { Store } from './store.mjs';
 import { Tunnel } from './tunnel.mjs';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const nameOf = (u) => { try { return new URL(/^https?:/.test(u) ? u : 'https://' + u).hostname; } catch { return ''; } }; // '': not an address
 export const homeAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)).map((a) => a.address);
 
 export class Server {
@@ -25,6 +27,7 @@ export class Server {
     Object.assign(this, { root, key, brand, version, settings, saveSettings, listen, port, names, log });
     this.boards = new Boards(data, { log, room, keepOpenMs }); this.my = new Home(this.boards, data); this.searches = new Bucket(5, 20); this.sessions = new Map(); this.peers = new Set(); this.uploads = 0; this.homeServers = [];
     this.tunnel = new Tunnel(root, () => this.port); this.wrong = new Bucket(2, 20); this.doors = new Bucket(5, 60);
+    for (const u of names) if (!nameOf(u)) log(`--name ${u} is not an address: left out`);
     this.page = path.join(root, 'app', 'page'); this.files = new Map();
     const take = (d, at) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) take(p, at + e.name + '/'); else if (MIME[path.extname(e.name)]) this.files.set(at + e.name, p); } };
     take(this.page, '/p/'); this.cache = new Map();
@@ -66,12 +69,11 @@ export class Server {
     if (typeof host !== 'string' || !host || host.length > 260) return false;
     const h = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
     if (net.isIP(h) || h === 'localhost') return true;
-    const own = [this.settings.address, this.tunnel.url, ...this.names].map((u) => { try { return new URL(/^https?:/.test(u) ? u : 'https://' + u).hostname; } catch { return ''; } });
-    return own.includes(h);
+    return !!h && [this.settings.address, this.tunnel.url, ...this.names].some((u) => u && nameOf(u) === h);
   }
   upgrade(q, sock, head) {
     const stop = (n, t) => { sock.end(`HTTP/1.1 ${n} ${t}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
-    sock.on('error', () => {});
+    sock.on('error', () => {}); // 'close' follows
     if (q.url !== '/live') return stop(404, 'Not Found');
     if (!this.known(q.headers.host)) return stop(421, 'Misdirected Request');
     if (q.headers.origin !== undefined) { let o = ''; try { o = new URL(q.headers.origin).host; } catch {} if (o !== q.headers.host) return stop(403, 'Forbidden'); }
@@ -89,6 +91,7 @@ export class Server {
   json(a, code, v) { const b = Buffer.from(JSON.stringify(v)); a.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Content-Length': b.length }); a.end(b); }
   fail(a, e) {
     if (e instanceof Refused) { if (!a.headersSent) this.json(a, e.message === 'busy' ? 503 : 400, { why: e.message }); return; }
+    if (e.unread) { tell(e); if (a.headersSent) a.destroy(); else this.json(a, 503, { why: 'unread' }); return; }
     this.log(e.stack || String(e)); if (!a.headersSent) this.json(a, 500, { why: 'error' }); else a.destroy();
   }
   async body(q, max) {
@@ -102,12 +105,12 @@ export class Server {
     try {
       for await (const c of q) { size += c.length; if (size > max) { q.destroy(); throw new Refused('big'); } sum.update(c); if (small < 2_000_000) { head.push(c); small += c.length; } await h.writeFile(c); }
       await h.sync(); await h.close(); return { file, size, sum: sum.digest('hex'), head: Buffer.concat(head) };
-    } catch (e) { await h.close().catch(() => {}); await fs.promises.rm(file, { force: true }).catch(() => {}); throw e; } finally { clearInterval(look1); }
+    } catch (e) { await h.close().catch(tell); await fs.promises.rm(file, { force: true }).catch(tell); throw e; } finally { clearInterval(look1); }
   }
   async few(q) { let v; try { v = JSON.parse((await this.body(q, 2_000_000)).toString('utf8') || '{}'); } catch (e) { throw e instanceof Refused ? e : new Refused('bad'); } return v && typeof v === 'object' ? v : {}; } // a list of many ids
   async png(q, a, f, post) { // a small picture of a board or a template
     if (post) { const data = await this.body(q, 400_000), info = look(data); if (!info || info.ext !== 'png' || info.w > 1000 || info.h > 1000) throw new Refused('picture'); await writeWhole(f, data); return this.json(a, 200, { ok: true }); }
-    const data = await fs.promises.readFile(f).catch(() => null); if (!data) return this.json(a, 404, { why: 'none' }); a.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': data.length }); return a.end(data);
+    const data = await fs.promises.readFile(f).catch(miss()); if (!data) return this.json(a, 404, { why: 'none' }); a.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': data.length }); return a.end(data);
   }
   file(q, a, name, code = 200) {
     const f = this.files.get(name); if (!f) return this.json(a, 404, { why: 'none' });
@@ -164,7 +167,7 @@ export class Server {
         if (!info || !picFits(info.w, info.h)) throw new Refused('picture');
         if (peer.gone || R.closing) throw new Refused('session');
         return this.json(a, 200, { src: await R.addPicture(peer, f, info), w: info.w, h: info.h });
-      } finally { this.uploads--; each.sending--; if (f) await fs.promises.rm(f.file, { force: true }).catch(() => {}); R.incoming.delete(q); over(); }
+      } finally { this.uploads--; each.sending--; if (f) await fs.promises.rm(f.file, { force: true }).catch(tell); R.incoming.delete(q); over(); }
     }
     return this.json(a, 404, { why: 'none' });
   }
@@ -219,10 +222,15 @@ export class Server {
       const pic = (n) => path.join(B.dir, id, n + '.png'); // thumb: made by the page as it goes; cover: chosen by the host, goes before it until it is taken off again
       if (act === 'cover' && post && arg === 'remove') { await fs.promises.rm(pic('cover'), { force: true }); return this.json(a, 200, { ok: true }); }
       if ((act === 'cover' && post) || act === 'thumb') return this.png(q, a, pic(act === 'cover' || (!post && fs.existsSync(pic('cover'))) ? 'cover' : 'thumb'), post);
-      const R = await B.open(id); try {
+      let R; try { R = await B.open(id); } catch (e) {
+        if (!e.unread || act !== 'versions') throw e; tell(e); // its older states are files of their own: they are there without the board
+        if (!post) return this.json(a, 200, { unread: 1, versions: await this.older(id) }); const m = await small(); if (m.as !== 'new') throw e;
+        return this.json(a, 200, await B.copyUnread(id, m.at, cleanBoardName(m.name)));
+      }
+      try {
       if (act === 'links') { if (post) { const m = await small(); if (m.shut) R.shutLinks(m.shut); else if (typeof m.pass === 'string') R.setPass(m.pass); else if (m.all) R.everyoneAgain(); else R.newLinks(); await R.saveDoor(); } B.left(R); return this.json(a, 200, { links: R.door.links, shut: R.door.shut || [], pass: !!R.door.pass, ...this.reach() }); }
       if (post && act === 'gone') { const l = (await small()).ids; if (!Array.isArray(l) || !l.length || l.length > 5000 || !l.every(isId)) throw new Refused('bad'); const n = await R.forget(l); B.left(R); return this.json(a, 200, { gone: n }); } // things out of this board's bin for good
-      if (act === 'versions' && !post) { B.left(R); return this.json(a, 200, { versions: (await R.store.versions()).map((v) => ({ ...v, name: R.door.named?.[v.at] || '' })) }); }
+      if (act === 'versions' && !post) { B.left(R); return this.json(a, 200, { versions: await this.older(id, R.store) }); }
       if (act === 'versions' && post) { // {keep: name}: keep the board as it is now; {at, name}: name one; {at, as: 'new'}: open it as a board of its own; {at}: go back to it
         const m = await small(), named = (at) => { R.door.named = { ...R.door.named }; const s = cleanBoardName(m.keep ?? m.name); if (s) R.door.named[at] = s; else delete R.door.named[at]; const l = Object.keys(R.door.named).sort(); while (l.length > 50) delete R.door.named[l.shift()]; return R.saveDoor(); };
         if (m.keep !== undefined) { if (!(await R.copy(true))) throw new Refused('disk'); const at = R.store.lastVersion; await named(at); B.left(R); return this.json(a, 200, { at }); }
@@ -236,6 +244,7 @@ export class Server {
     }
     return this.json(a, 404, { why: 'none' });
   }
+  async older(id, store = new Store(path.join(this.boards.dir, id))) { const named = (await this.boards.door(id))?.named; return (await store.versions()).map((v) => ({ ...v, name: named?.[v.at] || '' })); }
   reach() {
     const at = [{ kind: 'pc', url: `http://127.0.0.1:${this.port}` }];
     for (const s of this.homeServers) { const x = s.address(); if (x) at.push({ kind: 'home', url: `http://${x.address}:${this.port}` }); }

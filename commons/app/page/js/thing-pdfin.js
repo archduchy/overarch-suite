@@ -37,7 +37,7 @@ export async function putPdf(file, at) {
   try {
     strip('pdf', 'Opening the PDF'); const m = await load(); task = m.getDocument({ data: new Uint8Array(await file.arrayBuffer()), useWasm: false, wasmUrl: HERE, enableXfa: false, disableWorkerRendering: true, maxImageSize: 60e6, verbosity: 0 }); const doc = await task.promise; strip('pdf', ''); if (!doc.numPages) throw new Error('none');
     const pages = doc.numPages === 1 ? [1] : await choose(doc, name); if (pages?.length) await place(doc, pages, name, at, cleanText(file.name.replace(/\.pdf$/i, ''), LIMITS.title - 12, false) || 'PDF');
-  } catch (e) { fail(e); } finally { strip('pdf', ''); task?.destroy().catch(() => {}); }
+  } catch (e) { fail(e); } finally { strip('pdf', ''); task?.destroy().catch(console.error); }
 }
 async function place(doc, pages, name, at, title) { // side by side in reading order, all undone at once
   const g = gesture(), gap = 40, cols = pages.length < 4 ? pages.length : Math.min(10, Math.ceil(Math.sqrt(pages.length * 1.6))), made = [], lost = []; let stop = false, X = 0, Y = 0, tall = 0, sum = 0, x0 = 0, y0 = 0; const sizes = new Map(); // the first page says how big a page stands on the board

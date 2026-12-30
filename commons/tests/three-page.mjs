@@ -2,7 +2,7 @@
    Everybody works at the same time, one loses the connection, the host is killed without warning, somebody only looks, somebody is removed. After each part all boards are compared.
    Run: node tests/home-lock.mjs --wait 14 node tests/three-page.mjs */
 import assert from 'node:assert/strict';
-import { Browser } from './board-drive.mjs';
+import { Browser, cutOff } from './board-drive.mjs';
 import { HostProgram, sleep, until } from './help.mjs';
 
 const host = await new HostProgram().start(), browsers = [], bad = [], pages = {}; let failed = 0, done = 0, b;
@@ -42,7 +42,7 @@ try {
   await step('one loses the line, both sides go on, then all is the same again', async () => {
     await C.cdp('Network.enable'); await C.cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 }); await C.js('board.sync.ws?.close?.()'); await until(() => C.js("board.sync.state!=='live'"), 'no line');
     await write(C, 500, 500, 'Written without a line'); await write(A, 400, 300, 'Meanwhile'); await has(H, 'Meanwhile'); assert.ok(!(await H.js("board.objects.some(o=>o.tx==='Written without a line')")));
-    await C.cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); await C.live(); for (const p of [H, A, P]) await has(p, 'Written without a line'); await has(C, 'Meanwhile'); await same(H, A, C, P);
+    await C.cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); await C.live(); await C.expected(cutOff('ERR_INTERNET_DISCONNECTED')); for (const p of [H, A, P]) await has(p, 'Written without a line'); await has(C, 'Meanwhile'); await same(H, A, C, P);
   });
   await step('the host is killed without warning while all work, and starts again', async () => {
     const work = Promise.all([A, C].map((p, i) => p.js(`(async()=>{for(let k=0;k<40;k++){board.sync.edit([['+',{id:'crash-${i}-'+String(k).padStart(3,'0'),t:'note',x:k*30,y:${i * 220},w:200,h:200,c:'green',tx:'crash ${i} '+k,z:k+100}]]);await new Promise(r=>setTimeout(r,25))}})()`)));
@@ -50,20 +50,20 @@ try {
     await same(H, A, C, P); assert.equal(await H.js("board.objects.filter(o=>o.id.startsWith('crash-')).length"), 80, 'all 80, none twice');
   });
   await step('who may only look sees all and changes nothing', async () => {
-    const V = await guest('Vic', 'view'); await same(H, V); const n = await H.js('board.sync.view.size'); await V.key('n'); await V.click(500, 400); await V.type('Not allowed'); await V.js("board.sync.edit([['+',{id:'forged-note1',t:'note',x:0,y:0,w:200,h:200,c:'red',tx:'Forged',z:1}]])").catch(() => {}); await sleep(900);
+    const V = await guest('Vic', 'view'); await same(H, V); const n = await H.js('board.sync.view.size'); await V.key('n'); await V.click(500, 400); await V.type('Not allowed'); await V.js("board.sync.edit([['+',{id:'forged-note1',t:'note',x:0,y:0,w:200,h:200,c:'red',tx:'Forged',z:1}]])"); await sleep(900);
     assert.equal(await H.js('board.sync.view.size'), n); assert.ok(!(await A.js("board.objects.some(o=>/Forged|Not allowed/.test(o.tx||''))")));
   });
   await step('a removed guest is out, sees nothing any more and cannot come back with the old link; the others stay', async () => {
     const id = await H.js("[...board.sync.members.values()].find(m=>m.name==='Cem')?.id"); assert.ok(id, 'found'); await H.js(`board.sync.sendAway(${JSON.stringify(id)})`);
-    await until(async () => (await C.js("!window.board||board.sync.state!=='live'").catch(() => true)), 'out'); await sleep(1500); assert.ok(!/Cem keeps this/.test(await C.js("(()=>{try{return JSON.stringify(board.objects)+document.body.innerText}catch{return document.body.innerText}})()")), 'nothing left to read');
-    const x = await fetch(`${host.http}/b/${b.id}`); assert.equal(x.status, 200); await C.open(`${host.http}/b/${b.id}#${b.links.edit}`); await sleep(2500); assert.ok(!(await C.js("window.board?.sync?.state==='live'").catch(() => false)), 'not in again');
+    await until(async () => (await C.js("!window.board||board.sync.state!=='live'").catch(() => false)), 'out'); await sleep(1500); assert.ok(!/Cem keeps this/.test(await C.js("(()=>{try{return JSON.stringify(board.objects)+document.body.innerText}catch{return document.body.innerText}})()")), 'nothing left to read');
+    const x = await fetch(`${host.http}/b/${b.id}`); assert.equal(x.status, 200); await C.open(`${host.http}/b/${b.id}#${b.links.edit}`); await sleep(2500); assert.ok(!(await C.js("window.board?.sync?.state==='live'")), 'not in again');
     await write(A, 600, 200, 'Still here'); await has(P, 'Still here'); await same(H, A, P);
   });
   await step('the program is closed properly and opened again: the same board', async () => {
     const before = await print(H); await host.stop(); await host.start(); for (const p of [H, A, P]) await until(() => p.js("board.sync.state==='live'"), 'the line again', 40_000); await same(H, A, P); assert.equal((await print(H))[0], before[0]);
   });
 } catch (e) { failed++; console.log(String(e.stack || e).slice(0, 900)); } finally {
-  for (const [n, p] of Object.entries(pages)) bad.push(...p.errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|ERR_CONNECTION|WebSocket connection|Failed to load resource/.test(e)).map((e) => n + ': ' + e)); // a line that was cut on purpose is no fault
-  await Promise.all(browsers.map((w) => w.stop())); await host.stop().catch(() => {});
+  for (const [n, p] of Object.entries(pages)) bad.push(...p.errors.filter((e) => !cutOff('ERR_CONNECTION_REFUSED').test(e)).map((e) => n + ': ' + e)); // the host is ended twice on purpose
+  await Promise.all(browsers.map((w) => w.stop())); await host.stop();
 }
 console.log(`${done} steps right, ${failed} wrong, ${browsers.length} browsers, ${bad.length} errors in the console`); for (const e of [...new Set(bad)].slice(0, 20)) console.log('  ' + e.slice(0, 400)); process.exit(failed || bad.length ? 1 : 0);

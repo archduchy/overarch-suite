@@ -10,7 +10,7 @@ let mine = false;
 for (; !mine;) {
   try { fs.mkdirSync(LOCK); mine = true; } catch (e) {
     if (e.code === 'ENOENT') break; // a PC without that folder has nobody to share with
-    if (Date.now() > end) { let who = ''; try { who = fs.readFileSync(LOCK + '/owner.txt', 'utf8').trim(); } catch {} console.log('lock still taken: ' + who); process.exit(75); }
+    if (Date.now() > end) { let who = ''; try { who = fs.readFileSync(LOCK + '/owner.txt', 'utf8').trim(); } catch (e) { who = 'by whom is not written there (' + e.code + ')'; } console.log('lock still taken: ' + who); process.exit(75); }
     await sleep(3000);
   }
 }

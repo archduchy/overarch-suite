@@ -2,8 +2,8 @@
   if (window.testClip) return;
   let had = {}; // {type: text or Blob}
   const KEEP = 'test:clipboard'; // a test may go on to another page with what it copied; in the storage only on the way there
-  try { had = JSON.parse(sessionStorage.getItem(KEEP)) || {}; sessionStorage.removeItem(KEEP); } catch { /* a page without storage */ }
-  addEventListener('pagehide', () => { const t = Object.entries(had).filter(([, v]) => typeof v === 'string'); try { if (t.length) sessionStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(t))); } catch { /* no room */ } });
+  try { had = JSON.parse(sessionStorage.getItem(KEEP)) || {}; sessionStorage.removeItem(KEEP); } catch (e) { if (e.name !== 'SecurityError') console.error(e); } // about:blank has no storage
+  addEventListener('pagehide', () => { const t = Object.entries(had).filter(([, v]) => typeof v === 'string'); try { if (t.length) sessionStorage.setItem(KEEP, JSON.stringify(Object.fromEntries(t))); } catch (e) { console.error(e); } });
   const asBlob = (v, type) => (v instanceof Blob ? v : new Blob([v], { type }));
   const board = {
     async writeText(t) { had = { 'text/plain': String(t) }; },
