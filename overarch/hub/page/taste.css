@@ -1,0 +1,89 @@
+/* The Taste view: boards of pictures to judge. Everything common is suite.css; the lit buttons are those of an open app. */
+#views{grid-column:1;justify-self:start}
+#views .n{display:inline-block;min-width:17px;margin:0 -4px 0 6px;padding:0 5px;border-radius:99px;font:600 11px/17px var(--sans);text-align:center;color:#fff;background:var(--blue);-webkit-text-stroke:0;font-variant-numeric:tabular-nums}
+.boards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
+.bcard{padding:14px;cursor:pointer;display:flex;flex-direction:column}
+.bcard:focus-visible{outline-offset:2px}
+.bcard h2{font-size:17px;margin:14px 6px 0}
+.bcard p{margin:4px 6px 0;overflow-wrap:anywhere}
+.bcard .q{color:var(--ink2);font-size:13.5px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.bcard .where{color:var(--mute);font-size:12.5px;font-variant-numeric:tabular-nums}
+.bcard .foot{display:flex;flex-wrap:wrap;gap:6px;margin:auto 6px 4px;padding-top:12px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;height:132px}
+.strip div{position:relative;min-width:0;border-radius:10px;overflow:hidden;background:var(--soft);display:grid;place-items:center}
+.strip img{display:block;width:100%;height:132px;padding:8px;object-fit:contain}
+.strip .ic{width:22px;height:22px;color:var(--mute)}
+.done .strip,.done .strip img{height:84px}
+.done .strip [data-v]:not([data-v=yes]) img{opacity:.45}
+.more{margin-top:18px}
+
+.btitle{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;padding-bottom:.08em}
+.bhead .titlebox{flex:1 1 260px;min-width:0;display:flex;align-items:baseline;gap:10px}
+.bhead h1{font-size:26px}
+.bhead .count{white-space:nowrap}
+.question{margin:-6px 0 18px;max-width:80ch;font-size:16px;line-height:1.45;color:var(--ink2);overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--least,290px)),1fr));gap:18px;align-items:stretch;position:relative}
+.shot{padding:0;display:flex;flex-direction:column}
+/* the chosen one: a ring that stands off the card; green, red and yellow are answers */
+.shots .shot::after{content:none}
+.shot{scroll-margin:12px 0 96px}
+.shot.sel{outline:2px solid var(--blue);outline-offset:4px}
+.stage{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden;border-radius:var(--r) var(--r) 0 0;aspect-ratio:var(--shape,1.2);max-height:max(180px,calc(100vh - 430px));width:100%}
+.stage[data-bg=dark]{background:#111115}
+.stage[data-bg=light]{background:#f5f5f7}
+.stage[data-bg=checker]{background:repeating-conic-gradient(#c9c9cf 0 25%,#f2f2f4 0 50%) 0 0/20px 20px}
+:root:not(.light) .stage[data-bg=dark]{box-shadow:inset 0 -1px 0 var(--line)}
+:root.light .stage[data-bg=light]{box-shadow:inset 0 -1px 0 var(--line)}
+.pic{position:relative;flex:none;touch-action:none;cursor:crosshair}
+.pic>:is(img,video){display:block;width:100%;height:100%;-webkit-user-drag:none;pointer-events:none}
+.pic.hard>:is(img,video){image-rendering:pixelated}
+.pic .gone{position:absolute;inset:0;display:grid;place-items:center;color:var(--gray);font-size:13px}
+.spot{position:absolute;border-radius:4px;border:2px solid #fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.65),inset 0 0 0 1px rgba(0,0,0,.4);pointer-events:none}
+/* numbers of marks are round and blue, those of pictures square and grey; on a picture they stand above the box */
+.spot b,.said .no{box-sizing:border-box;width:18px;height:18px;border-radius:50%;font:600 11px/18px var(--sans);text-align:center;color:#fff;background:#2563eb}
+.spot b{position:absolute;left:-3px;bottom:calc(100% + 4px);box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px rgba(0,0,0,.6)}
+.spot.new{border-color:var(--blue)}
+.askmark{position:absolute;z-index:3;width:240px;max-width:calc(100vw - 60px);background-color:var(--card)!important;box-shadow:0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.4)!important}
+.cap{display:flex;flex-direction:column;flex:1;padding:14px 18px 16px}
+.cap .name{display:flex;align-items:center;gap:8px;min-width:0}
+.cap h2{font-size:16px}
+.cap .about{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.said{display:grid;gap:4px;margin:10px 0 0;padding:0;list-style:none}
+.said li{display:flex;align-items:flex-start;gap:8px;font-size:13.5px}
+.said span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;-webkit-user-select:text;user-select:text;cursor:text}
+.said .no{flex:none;margin-top:1px;cursor:default}
+.said .x{width:20px;height:20px;opacity:.55}
+.said :is(li:hover .x,.x:focus-visible){opacity:1}
+.votes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:auto;padding-top:14px}
+.votes .btn{width:100%;padding-inline:6px;transition:transform .35s var(--spring),background-color var(--oa-t-exit) var(--oa-ease),color var(--oa-t-exit) var(--oa-ease),filter .2s var(--ease)}
+.votes [data-v=yes]{--lit:var(--green)}.votes [data-v=no]{--lit:var(--red)}.votes [data-v=maybe]{--lit:#febc2e}
+.votes .btn.btn[aria-pressed=true]{background:var(--lit);color:#111115;box-shadow:0 0 14px color-mix(in srgb,var(--lit) 34%,transparent)}
+.votes .btn[aria-pressed=true]:hover{filter:brightness(1.1)}
+.votes .btn[aria-pressed=true]:focus-visible{outline-offset:2px}
+.saybar{position:sticky;bottom:0;z-index:5;margin:18px -6px -40px;padding:10px 6px 20px;background:var(--canvas)}
+.saybar label{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 4px;border-radius:20px;background-color:var(--card);box-shadow:var(--shadow)}
+.saybar label:focus-within{outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
+.saybar textarea{flex:1;min-width:0;field-sizing:content;min-height:31px;max-height:120px;resize:none;background:none;box-shadow:none;outline:0!important;font-size:14px}
+
+/* one picture over the whole view: the stage takes what the rest leaves, never less than 240 px (220 in a low window); then the page scrolls */
+#tasteview.one{min-height:100%;display:flex;flex-direction:column}
+.one .shots{flex:1 0 auto;display:flex}
+.one .shot{flex:1;min-width:0}
+.one .shot.sel{outline:0}
+.one .stage{flex:1 0 240px;min-height:240px;max-height:none;aspect-ratio:auto;contain:size}
+.one .stage.real{overflow:auto;place-items:safe center}
+.one .cap{flex:none;display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:28px}
+.one .cap>:not(.said){grid-column:1}
+.one .votes{align-self:end}
+.one .said{grid-area:1/2/4/3;align-content:start;margin:0;max-height:110px;overflow:auto}
+.one .question{display:none}
+.turn{position:absolute;z-index:2;top:var(--mid,120px);transform:translateY(-50%)}
+.turn.turn:active:not(:disabled){transform:translateY(-50%) scale(.96)}
+.turn.before{left:14px}.turn.after{right:14px}
+.shots>.turn[hidden]{display:none}
+@media (max-width:900px){.bhead .ctrls{flex-basis:100%;justify-content:flex-end}}
+@media (max-width:700px){.one .cap{grid-template-columns:1fr;grid-template-rows:none}.one .said{grid-area:auto;margin-top:10px}}
+/* a low window: the field stands below the pictures instead of over them */
+@media (max-height:640px){.saybar{position:static}.shot{scroll-margin-bottom:12px}#tasteview:not(.one) .stage{max-height:150px}.question{margin-bottom:14px}
+ #tasteview{padding-top:8px}.bhead{margin:0 0 12px}.cap{padding-block:10px 12px}.said{margin-top:6px}.votes{padding-top:10px}.one .stage{flex-basis:220px;min-height:220px}}
+@media (forced-colors:active){.shot.sel{outline-color:Highlight}.votes .btn[aria-pressed=true]{outline:3px solid Highlight}}

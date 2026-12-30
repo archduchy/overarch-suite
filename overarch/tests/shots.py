@@ -57,7 +57,7 @@ def page(look, rows, err="", then=""):
     return build_page(look, info, extra)
 
 
-# every motion ends at once, so a picture on a busy PC never catches one half way
+# every motion ends at once, so a picture never catches one half way
 REST = ("<script>setInterval(()=>{for(const a of document.getAnimations())try{a.finish()}catch(e){}},50)</script></body>")
 
 

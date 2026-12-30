@@ -1,26 +1,17 @@
-#!/bin/sh
-# Every check but the browsers, about 6 minutes. Run from anywhere: sh tests/all.sh
-# Only those without a window: sh tests/all.sh plain   Only the windows: sh tests/all.sh windows (they need the PC's lock for windows)
+#!/bin/bash
+# Every test, each group in a throwaway folder of its own, six at a time. sh tests/all.sh
 cd "$(dirname "$0")" || exit 1
-PY=${LOCALAPPDATA:?}/Programs/Python/Python310/python.exe
-L=$(mktemp -d)
-one() { n=$1; shift; "$PY" -B -W ignore "$@" >"$L/$n" 2>&1; echo $? >"$L/$n.code"; }
-if [ "$1" != windows ]; then
-  for t in test_registry test_window test_control.Opening test_control.Failing test_control.Closing test_control.Restarting test_control.Matching test_control.Betas test_control.Browsers test_control.Leaving; do
-    one $t -m unittest $t & done
-  one window-kit window_check.py kit &
-  wait
-fi
-if [ "$1" != plain ]; then
-  # one after another: several at once on a full PC, and a window's program takes far longer to end
-  for w in closed lost killed signout told front; do one end-$w window_end.py $w; done
-  for w in place signout renew; do one window-$w window_check.py $w; done
-  one window window_check.py
-fi
-bad=0
-for c in "$L"/*.code; do
-  f=${c%.code}; r=$(cat "$c"); echo "$(basename "$f"): $([ "$r" = 0 ] && echo ok || echo FAILED)  $(grep -E '^Ran|failed$|all ok|in step' "$f" | tail -1)  $(grep -c '^ok' "$f") lines ok"
-  [ "$r" = 0 ] || { bad=1; grep -vE '^ok' "$f" | tail -60; }
+out=$(mktemp -d); bad=0; n=0
+for t in "test_question.py" "test_restart.py Works" "test_restart.py Trouble" "test_restart.py Slow" "test_restart.py Files" "test_hide.py" "test_server.py" "test_end.py" "test_emboss.py" "test_armature.py" "test_link.py" "test_base_folders.py" "test_base_link.py" "test_taste.py" "test_taste_page.py" "test_app_marquee.py" "test_app_easel.py" "test_app_keystone.py" "test_app_relay.py" "test_app_commons.py" "test_app_foley.py" "test_app_airtime.py" "test_shelf.py" \
+  "test_pics_tools.py" "test_textures.py" "test_registry.py" "test_control.py" "test_window.py" "test_real.py RealTest.test_commons RealTest.test_airtime" "test_real.py RealTest.test_relay" \
+  "test_real.py RealTest.test_keystone" "test_real.py RealTest.test_open_and_close" "test_real.py RealTest.test_close_never_forces"; do
+  while [ "$(jobs -r | wc -l)" -ge 6 ]; do sleep 0.5; done
+  n=$((n+1)); (python $t > "$out/$n.txt" 2>&1; echo $? > "$out/$n.rc"; echo "$t" > "$out/$n.name") &
 done
-[ -z "$KEEP" ] || cp -r "$L" "$KEEP"
-rm -r "$L"; exit $bad
+wait
+[ -n "$CLAUDE_CODE_EXECPATH" ] || { bad=1; echo "FAIL  the two tests with the real Claude Code did not run (CLAUDE_CODE_EXECPATH is not set)"; }
+for f in test_*.py; do grep -qs "^$f" "$out"/*.name || { bad=1; echo "FAIL  $f did not run"; }; done
+for i in $(seq 1 $n); do
+  if [ "$(cat "$out/$i.rc")" = 0 ] && grep -q '^Ran [1-9]' "$out/$i.txt"; then echo "ok    $(cat "$out/$i.name") $(grep -o 'skipped=[0-9]*' "$out/$i.txt")"; grep '^NOTE' "$out/$i.txt"; else bad=1; echo "FAIL  $(cat "$out/$i.name")"; tail -40 "$out/$i.txt"; fi
+done
+rm -rf "$out"; exit $bad

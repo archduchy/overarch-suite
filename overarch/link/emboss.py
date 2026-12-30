@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -60,6 +61,16 @@ def left_out(tool: dict) -> str:
 def changes(tool: dict) -> bool:
     """Emboss's own mark counts too: the stricter of the two."""
     return tool["name"] not in READS or (tool.get("annotations") or {}).get("readOnlyHint") is not True
+
+
+def far(x, key="") -> bool:
+    """A path to another computer anywhere in the inputs. Only looking whether such a file is there already makes Windows
+    sign in to that computer."""
+    if isinstance(x, dict):
+        return any(far(v, str(k)) for k, v in x.items())
+    if isinstance(x, list):
+        return any(far(v, key) for v in x)
+    return isinstance(x, str) and (key == "files" or key.endswith("path")) and re.match(r"\s*([\\/]{2}|file:)", x, re.I) is not None
 
 
 def new_file(app, name: str, path) -> None:
@@ -118,6 +129,7 @@ class Emboss:
             try:
                 m = json.loads(raw)
             except ValueError:
+                log("Emboss: a line that is no JSON was left out")
                 continue
             if m.get("method") == "notifications/tools/list_changed":
                 self.tools = None
@@ -189,6 +201,8 @@ class Emboss:
             raise Refused(f"“{name}” changes something" + (" when it is given a path" if not changes(t) else "") + ". Use change_app for it.")
         if name == "close_document" and args.get("unsaved") == "discard":
             raise Refused("Throwing unsaved work away is left to the person. Save it, or leave the document open.")
+        if far(args):
+            raise Refused("Only files on this PC: a path cannot begin with two slashes or “file:”.")
         if name in FILES and "path" in args:
             new_file(app, name, args["path"])
         r = self._ask("tools/call", {"name": name, "arguments": args}, SECONDS, cancel)

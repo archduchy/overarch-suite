@@ -65,10 +65,10 @@ class Control:
                 return self._snap
             wanted = {"python.exe", "pythonw.exe"} | {
                 a.exe.name.lower() for app in self.reg.apps for a in (app, app.beta_build) if a}
-            procs = [p for p in (winapi.process(pid) for pid, name in winapi.process_names().items() if name in wanted)
-                     if p]
-            self._snap = {"procs": procs, "wins": winapi.top_windows()}
-            self._snap_at = time.monotonic()  # after the work: on a busy PC that alone can take longer than 0.25 s
+            every = winapi.processes()
+            procs = [p for p in (winapi.process(pid) for pid, (name, _) in every.items() if name in wanted) if p]
+            self._snap = {"procs": procs, "wins": winapi.top_windows(), "parents": {pid: by for pid, (_, by) in every.items()}}
+            self._snap_at = time.monotonic()  # after the work: that alone can take longer than 0.25 s
             return self._snap
 
     def look(self, app: App, fresh=False, snap=None) -> dict:
@@ -153,6 +153,10 @@ class Control:
 
     def state(self) -> dict:
         """What the page draws, for every app."""
+        return self.state_and_snap()[0]
+
+    def state_and_snap(self) -> tuple[dict, dict]:
+        """The same with the snapshot it was read from, for a caller that has more to look up at this moment."""
         with self.lock:
             rev = self.reg.rev
             self.reg.refresh()
@@ -171,7 +175,7 @@ class Control:
                         "why": a.no_beta() if r["state"] == "closed" and not r["busy"] else ""}
             out.append({**row, "beta_build": beta})
         return {"rev": self.reg.rev, "error": self.reg.error, "version": self.reg.version.read(), "apps": out,
-                "opening_all": self.all_running}
+                "opening_all": self.all_running}, snap
 
     def _row(self, a: App, snap: dict) -> dict:
         """What the page is told about one program, an app or its beta: {state, windows, busy, message[, server]}."""
@@ -288,13 +292,16 @@ class Control:
                 for app in list(self.reg.apps):  # one after the other, so four starts do not fight over the PC
                     if self.quit.is_set():
                         return
-                    if self.look(app, fresh=True)["state"] != "closed":
+                    try:
+                        if self.look(app, fresh=True)["state"] != "closed":
+                            continue
+                        t = self._run(app, "open", self._open)
+                    except Exception:
+                        self.log(traceback.format_exc())
+                        self.say(app, "error", f"{app.name} could not be opened. Details are in Overarch's app.log.", until=("open",))
                         continue
-                    t = self._run(app, "open", self._open)
                     if t:
                         t.join(25)
-            except Exception:
-                self.log(traceback.format_exc())
             finally:
                 self.all_running = False
         threading.Thread(target=body, name="open-all", daemon=True).start()
@@ -350,7 +357,8 @@ class Control:
         try:
             try:
                 p = subprocess.Popen(app.command, creationflags=BREAKAWAY, **kw)
-            except PermissionError:  # whatever started the hub does not let its programs go; the app starts all the same
+            except PermissionError:  # no breakaway allowed here
+                self.log(f"{app.name}: started without breakaway, so it can end together with what started Overarch")
                 p = subprocess.Popen(app.command, creationflags=0x200, **kw)
         except OSError as e:
             self.log(traceback.format_exc())

@@ -1,0 +1,12 @@
+## Overarch 2.0.0, 2026-12-30
+- Link your Claude from Overarch: the button restarts Claude for you after your click, then says whether Claude really answered. Further accounts are linked too, and there is a setup prompt to copy if it fails.
+- One command line for all apps: `link/cli.py`, with `batch` and `serve` for many calls.
+- Tools read and write files in your project folder. An old file is kept when a new one replaces it.
+- New under the app `overarch`: guides, one search over all apps, health, feedback, history, news and jobs in the background.
+- `apps` says what each app is for and how much memory it holds.
+- `open_app` no longer covers Roblox Studio.
+- Pictures: `compare`, `icon_check`, `difference`, `measure`, sheets (`sheet_make`, `sheet_split`, `sheet_check`), film strips, videos, `palette`, and `particles`, an effect preview without Studio.
+- Textures: `texture_search` shows what it finds, `texture_similar`, `texture_used`.
+- A shared shelf for each project: `shelf_put`, `shelf_look`, `shelf_take`, `shelf_used`, and its colours by name with `shelf_colours`.
+- A taste board: `taste_ask`, and the owner's verdicts can be searched before drawing.
+- Many new tools for Checkpoint, Easel, Keystone, Relay, Commons, Foley and Airtime: `app_tools` with a word finds them.

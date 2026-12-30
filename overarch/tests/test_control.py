@@ -6,9 +6,10 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from common import HERE, PYW, Bench, wait
-from hub import winapi  # noqa: F401
+from hub import control, winapi  # noqa: F401
 
 
 class Base(unittest.TestCase):
@@ -89,7 +90,38 @@ class Opening(Base):
         self.assertEqual([r["state"] for r in c.state()["apps"]], ["open"] * 3)
 
 
+    def test_open_all_goes_on_after_one_that_breaks(self):
+        for i in ("one", "two"):
+            self.b.app(i)
+        c = self.b.control()
+        real = c.look
+
+        def look(app, fresh=False, snap=None):
+            if app.id == "one" and fresh:
+                raise RuntimeError("made up")
+            return real(app, fresh, snap)
+        c.look = look
+        self.assertTrue(c.do("open_all")["ok"])
+        self.assertTrue(wait(lambda: not c.all_running, 40))
+        one, two = c.state()["apps"]
+        self.assertEqual((one["state"], two["state"]), ("closed", "open"))
+        self.assertIn("One could not be opened", one["message"]["text"])
+        self.assertIn("made up", "".join(self.b.logs))
+
+
 class Failing(Base):
+    def test_a_start_that_stays_tied_is_in_the_log(self):
+        self.b.app("one")
+        c, real = self.b.control(), control.subprocess.Popen
+
+        def start(*a, creationflags=0, **k):
+            if creationflags == control.BREAKAWAY:
+                raise PermissionError(5, "no")
+            return real(*a, creationflags=creationflags, **k)
+        with mock.patch.object(control.subprocess, "Popen", start):
+            self.assertEqual(self.go(c, "open", "one"), "")
+        self.assertIn("without breakaway", "".join(self.b.logs))
+
     def test_ends_at_once(self):
         self.b.app("one", exit=0)
         self.b.app("two", exit=3)
@@ -471,7 +503,7 @@ class Browsers(Base):
         self.assertEqual((c.messages, self.st(c, "one"), len(self.b.pids("one"))), ({}, "open", 2))
         self.assertEqual(self.go(c, "close", "one"), "")
         waits(2)
-        with c.lock:  # its end counts from here: on a full PC the looks above and below ran past its 30 s (they do from 1.4 s a look)
+        with c.lock:  # its end counts from here: the looks above and below can take longer than its 30 s
             c.had_window = dict.fromkeys(c.had_window, time.time())
         self.assertTrue(c.do("open", "one")["ok"])
         waits(2)

@@ -38,12 +38,17 @@ def _norm(p) -> str:
     return os.path.normcase(os.path.abspath(str(p)))
 
 
+def quiet(text: str) -> None:
+    pass
+
+
 class Version:
     """Where a version number is kept: a JSON file and a key in it, from apps.json's "version" block. The file is the
-    app's own and is only read, again whenever it has changed. Anything unexpected gives ""."""
+    app's own and is only read, again whenever it has changed. Anything unexpected gives ""; log is told of a file that is
+    there and can't be read."""
 
-    def __init__(self, block, folder: Path, where: str):
-        self.file, self.key, self._stamp, self._text = None, "", None, ""
+    def __init__(self, block, folder: Path, where: str, log=quiet):
+        self.file, self.key, self._stamp, self._text, self.log = None, "", None, "", log
         if block is None:
             return
         if not (isinstance(block, dict) and all(isinstance(block.get(k), str) and block[k] for k in ("file", "key"))):
@@ -63,9 +68,12 @@ class Version:
                 self._text = v if isinstance(v, str) and VERSION.fullmatch(v) else ""
                 self._stamp = stamp
             return self._text
-        except (OSError, ValueError, KeyError, TypeError, RecursionError):
-            self._stamp = None
-            return ""
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
+            self.log(f"the version in {self.file} can't be read: {_why(e)}")
+        self._stamp = None
+        return ""
 
 
 class Wordmark:
@@ -74,8 +82,8 @@ class Wordmark:
     (left out: at the bottom). The page shows them as pictures, which run nothing and load nothing. None when there is
     none or anything about them is unexpected: the tile then types the name."""
 
-    def __init__(self, block, folder: Path, where: str):
-        self.files, self.baseline = None, None
+    def __init__(self, block, folder: Path, where: str, log=quiet):
+        self.files, self.baseline, self.log = None, None, log
         if block is None:
             return
         if not (isinstance(block, dict) and all(isinstance(block.get(k), str) and block[k] for k in ("dark", "light"))
@@ -92,21 +100,24 @@ class Wordmark:
             for look, path in self.files.items():
                 st = os.stat(path)
                 if not stat.S_ISREG(st.st_mode) or st.st_size > WORDMARK_CAP:
-                    return None
+                    raise ValueError("no file, or too large")
                 raw = path.read_bytes()
                 head = VIEWBOX.search(raw, 0, 500)
                 if not raw.startswith(b"<svg") or not head:
-                    return None
+                    raise ValueError("no <svg> with a viewBox at its start")
                 sizes.add((float(head[1]), float(head[2])))
                 out[look] = "data:image/svg+xml;base64," + base64.b64encode(raw).decode()
             if len(sizes) != 1:
-                return None
+                raise ValueError("the two looks differ in size")
             w, h = sizes.pop()
             base = h if self.baseline is None else self.baseline
-            if not (0 < base <= h <= 3 * base and 0 < w <= 20 * base):  # a picture that could not sit in a tile
-                return None
+            if not (0 < base <= h <= 3 * base and 0 < w <= 20 * base):
+                raise ValueError("a size that does not fit in a tile")
             return {**out, "w": w, "h": h, "base": base}
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:
+            self.log(f"the drawn name {path} can't be read: {_why(e)}")
             return None
 
 
@@ -116,8 +127,8 @@ class Profile:
     can change between two starts. A file that is missing, damaged, too large, or that names anything but a plain
     profile folder counts as not there: then it is `first`."""
 
-    def __init__(self, first: str, file: Path | None):
-        self.first, self.file, self._last = first, file, first
+    def __init__(self, first: str, file: Path | None, log=quiet):
+        self.first, self.file, self._last, self.log = first, file, first, log
 
     def folder(self) -> str:
         if self.file is None:
@@ -130,15 +141,18 @@ class Profile:
             name = d.get("profile") if isinstance(d, dict) else None
         except PermissionError:  # just being replaced by the app: what it said a moment ago still holds
             return self._last
-        except (OSError, ValueError, RecursionError):
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError, RecursionError) as e:
+            self.log(f"the browser's folder in {self.file} can't be read: {_why(e)}")
         ok = isinstance(name, str) and PROFILE.fullmatch(name)
         self._last = os.path.normpath(self.file.parent / name) if ok else self.first
         return self._last
 
 
 class App:
-    def __init__(self, d: dict):
+    def __init__(self, d: dict, log=quiet):
+        self.tell = log
         if not isinstance(d, dict):
             raise ConfigError("every entry under \"apps\" must be a block in { }")
         self.id = d.get("id")
@@ -192,7 +206,7 @@ class App:
         named = text("browser_file")
         if named and not prof:
             raise ConfigError(f"\"browser_file\" needs an \"edge_profile\" beside it {where}")
-        self.profile = Profile(os.path.normpath(self.folder / prof), self.folder / named if named else None) if prof else None
+        self.profile = Profile(os.path.normpath(self.folder / prof), self.folder / named if named else None, log) if prof else None
         self.window_class = d.get("window_class") or (BROWSER_WINDOWS if prof else "WindowsForms10.Window.")
         self.icon = self.folder / text("icon") if d.get("icon") else None
         self.log = self.folder / text("log") if d.get("log") else None
@@ -205,8 +219,8 @@ class App:
         self.updated = d.get("updated") or {}
         if not isinstance(self.updated, dict):
             raise ConfigError(f"\"updated\" must be a block in {{ }} {where}")
-        self.version = Version(d.get("version"), self.folder, where)
-        self.wordmark = Wordmark(d.get("wordmark"), self.folder, where)
+        self.version = Version(d.get("version"), self.folder, where, log)
+        self.wordmark = Wordmark(d.get("wordmark"), self.folder, where, log)
         self._exe, self._script = _norm(self.exe), _norm(self.script) if self.script else ""
         self.beta_build = self._beta(d["beta_build"], where) if d.get("beta_build") is not None else None
 
@@ -217,7 +231,7 @@ class App:
             raise ConfigError(f"\"beta_build\" must be a block with a \"run\" and a \"version\" {where}")
         try:
             b = App({**{k: block[k] for k in BETA_KEYS if k in block}, "id": self.id, "name": self.name,
-                     "folder": str(self.folder)})
+                     "folder": str(self.folder)}, self.tell)
         except ConfigError as e:
             raise ConfigError(f"{e}, under \"beta_build\"") from None
         same_data = self.profile and b.profile and (_norm(self.profile.first) == _norm(b.profile.first) or (
@@ -278,7 +292,10 @@ class App:
     def icon_uri(self) -> str:
         try:
             return _ico_uri(self.icon) if self.icon else ""
-        except (OSError, struct.error, ValueError):
+        except FileNotFoundError:
+            return ""
+        except (OSError, struct.error, ValueError) as e:
+            self.tell(f"the icon {self.icon} can't be read: {_why(e)}")
             return ""
 
     def last_update(self) -> dict | None:
@@ -299,9 +316,15 @@ class App:
                 at = max((os.path.getmtime(f) for pat in u["files"] for f in glob.glob(str(self.folder / pat))
                           if os.path.isfile(f)), default=0)
                 return {"at": at, "note": "", "kind": "files"} if at else None
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            self.tell(f"{self.name}: the last update can't be read: {_why(e)}")
         return None
+
+
+def _why(e: Exception) -> str:
+    return f"{type(e).__name__}: {e}"
 
 
 def _match(path: str, pattern: str) -> bool:
@@ -354,17 +377,23 @@ def _ico_uri(path: Path) -> str:
 
 
 class Registry:
-    """apps.json, read again whenever it changes. A damaged edit keeps the last good list and says what is wrong."""
+    """apps.json, read again whenever it changes. A damaged edit keeps the last good list and says what is wrong.
+    log gets each sentence once: the files behind it are read again every second or so."""
 
-    def __init__(self, path: Path):
-        self.path = Path(path)
+    def __init__(self, path: Path, log=quiet):
+        self.path, self._log, self._told = Path(path), log, set()
         self.apps: list[App] = []
         self.hub: dict = {}
-        self.version = Version(None, self.path.parent, "")  # the hub's own
+        self.version = Version(None, self.path.parent, "", self.tell)  # the hub's own
         self.error = ""
         self.rev = 0
         self._stamp = None
         self.refresh()
+
+    def tell(self, text: str) -> None:
+        if text not in self._told:
+            self._told.add(text)
+            self._log(text)
 
     def reload(self) -> None:
         """The refresh button: read the list again even when it has not changed."""
@@ -388,7 +417,7 @@ class Registry:
             d = json.loads(self.path.read_text(encoding="utf-8-sig"))
             if not isinstance(d, dict) or not isinstance(d.get("apps"), list):
                 raise ConfigError("it needs a list called \"apps\"")
-            apps = [App(x) for x in d["apps"]]
+            apps = [App(x, self.tell) for x in d["apps"]]
             ids = [a.id for a in apps]
             for i in ids:
                 if ids.count(i) > 1:
@@ -396,7 +425,7 @@ class Registry:
             hub = d.get("hub") or {}
             if not isinstance(hub, dict) or not all(isinstance(v, str) for k, v in hub.items() if k != "version"):
                 raise ConfigError("\"hub\" must be a block of texts")
-            own = Version(hub.get("version"), self.path.parent, "under \"hub\"")
+            own = Version(hub.get("version"), self.path.parent, "under \"hub\"", self.tell)
             self.apps, self.hub, self.version, self.error = apps, hub, own, ""
         except json.JSONDecodeError as e:
             self.error = f"apps.json cannot be read: line {e.lineno}, {e.msg}."

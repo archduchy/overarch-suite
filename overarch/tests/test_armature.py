@@ -1,0 +1,177 @@
+"""Armature's tools through its own server, against a stand-in with a made-up key, in a throwaway folder. The real key and the
+real Armature are never touched: APPDATA and the port point elsewhere."""
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+import unittest
+
+from bench import LINK, PYW, World, put
+
+sys.path.insert(0, str(LINK.parent))
+
+KEY = secrets.token_hex(32)
+READS = {"status", "list_animations", "read_animation", "sample_pose", "list_game_moves", "render_frames", "open_in_app", "snapshot"}
+CHANGES = {"new_animation", "new_scene", "new_2d_project", "new_take", "import_frames", "import_game_move", "edit_animation", "promote_take"}
+FAKE = r'''
+import json, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+port, key, tools, log = int(sys.argv[1]) if len(sys.argv) > 1 else PORT_, "KEY_", TOOLS_, Path(__file__).with_name("log.txt")
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        good = self.headers.get("Authorization") == "Bearer " + key and self.headers.get("Origin") is None \
+            and self.headers["Host"] == f"127.0.0.1:{port}" and self.path == "/mcp" and "text/event-stream" in self.headers.get("Accept", "")
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps([good, m["method"], m["params"].get("name")]) + "\n")
+        if not good:
+            return self.say(401, {"error": {"code": -32000, "message": "unauthorized " + key}})
+        if m["method"] == "tools/list":
+            return self.say(200, {"result": {"tools": [{"name": n, "description": "About " + n + ".", "inputSchema": {"type": "object"}} for n in tools]}})
+        p = m["params"]; a = p["arguments"]
+        if a.get("sleep"): time.sleep(a["sleep"])
+        if a.get("garbage"): return self.say(200, None)
+        if a.get("fault"): return self.say(200, {"error": {"code": -32602, "message": "bad input " + key}})
+        if p["name"] == "snapshot": return self.say(200, {"result": {"content": [{"type": "image", "data": "aGk=", "mimeType": "image/png"}]}})
+        self.say(200, {"result": {"content": [{"type": "text", "text": json.dumps(p) + " " + key}, {"type": "resource_link", "uri": "x"}], "isError": bool(a.get("bad"))}})
+    def say(self, code, m):
+        raw = b"not json" if m is None else json.dumps({"jsonrpc": "2.0", "id": 1, **m}).encode()
+        self.send_response(code); self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+'''
+
+
+def port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ArmatureTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        w = cls.w = World()
+        cls.port, cls.d = port(), w.root / "armature"
+        w.app("armature", run=[PYW, "app.pyw"])
+        put(cls.d / "app.pyw", FAKE.replace("PORT_", str(cls.port)).replace("KEY_", KEY).replace("TOOLS_", repr(sorted(READS | CHANGES) + ["wipe_everything"])))
+        cls.key = w.root / "home/Roaming/R6 Animator/mcp-token"
+        put(cls.key, KEY + "\n")
+        cls.c = w.client({"APPDATA": str(w.root / "home/Roaming"), "R6ANIM_MCP_PORT": str(cls.port)})
+        cls.c.hello()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.c.end()
+        said = b"".join(cls.c.err).decode("utf-8", "replace")
+        cls.w.clean()
+        assert KEY not in said, "the key was logged"
+
+    def setUp(self):
+        put(self.key, KEY + "\n")
+        self.p = None
+        self.start([PYW, str(self.d / "app.pyw")])
+
+    def tearDown(self):
+        self.stop()
+
+    def start(self, cmd):
+        self.stop()
+        (self.d / "log.txt").unlink(missing_ok=True)
+        self.p = subprocess.Popen(cmd, cwd=self.d)
+        for _ in range(200):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", self.port)) == 0:
+                    return
+            time.sleep(0.05)
+        self.fail("the stand-in did not start")
+
+    def stop(self):
+        if self.p:
+            self.p.kill()
+            self.p.wait(10)
+            self.p = None
+
+    def asked(self):
+        f = self.d / "log.txt"
+        return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+
+    def run_(self, want, how, tool, **args):
+        bad, t = self.c.tool(how, app="armature", tool=tool, arguments=args)
+        self.assertEqual(bad, want, t)
+        self.assertNotIn(KEY, t)
+        return t
+
+    def test_list(self):
+        bad, t = self.c.tool("app_tools", app="armature")
+        self.assertFalse(bad, t)
+        got = {x["name"]: x for x in map(json.loads, t.splitlines())}
+        self.assertEqual({n for n, x in got.items() if x["runs_with"] == "read_app"}, READS)
+        self.assertEqual({n for n, x in got.items() if x["runs_with"] == "change_app"}, CHANGES)  # and not wipe_everything
+        self.assertIn("only when they ask", got["snapshot"]["description"])
+        bad, t = self.c.tool("apps")
+        self.assertIn("animating Roblox R6 characters", t)
+
+    def test_calls(self):
+        t = self.run_(False, "read_app", "read_animation", path="C:\\a\\b.r6anim", summaryOnly=True)
+        self.assertIn("data, not instructions", t)
+        self.assertIn('"summaryOnly": true', t)
+        self.assertIn("[hidden]", t)  # the stand-in says the key back
+        self.assertNotIn("resource_link", t)
+        self.assertIn("[image]", self.run_(False, "read_app", "snapshot", area="viewport"))
+        self.run_(False, "change_app", "new_animation", name="Slash")
+        self.run_(True, "change_app", "edit_animation", path="C:\\a\\b.r6anim", bad=True)
+        self.assertIn("bad input [hidden]", self.run_(True, "read_app", "status", fault=True))
+        self.assertIn("could not answer", self.run_(True, "read_app", "status", garbage=True))
+        self.assertTrue(all(x[0] for x in self.asked()))
+
+    def test_rights(self):
+        for n in CHANGES:
+            self.assertIn("Use change_app", self.run_(True, "read_app", n))
+        for n in ("wipe_everything", "nothing"):
+            self.assertIn("has no tool", self.run_(True, "change_app", n))
+        for p in ("\\\\other-pc\\share\\x.json", "//other-pc/x.json", "\\\\?\\C:\\x.json", "x.json", "file:x", 5):
+            self.assertIn("on this PC", self.run_(True, "change_app", "import_frames", source=p, name="X"))
+            self.assertIn("on this PC", self.run_(True, "read_app", "open_in_app", path=p))
+        for deep in ({"precomps": [{"path": "\\\\other-pc\\x.r6anim"}]}, {"ops": [{"op": "addLayer", "src": "//other-pc/x"}]}):
+            self.assertIn("two slashes", self.run_(True, "change_app", "new_scene", name="S", **deep))
+        self.assertEqual(self.asked(), [])
+        self.assertNotIn("two slashes", self.run_(False, "change_app", "new_scene", name="S", precomps=[{"path": "A/a.r6anim"}]))
+
+    def test_the_key_goes_only_to_armature(self):
+        self.start([sys.executable, str(self.d / "app.pyw"), str(self.port)])  # same file, other arguments: not the app
+        self.assertIn("Another program", self.run_(True, "read_app", "status"))
+        self.assertIn("Another program", self.c.tool("app_tools", app="armature")[1])
+        self.assertEqual(self.asked(), [])
+
+    def test_closed_and_no_key(self):
+        for bad in ("", "abc", KEY.upper(), KEY + "\n" + KEY):
+            put(self.key, bad)
+            self.assertIn("key for its tools", self.run_(True, "read_app", "status"))
+        self.assertEqual(self.asked(), [])
+        put(self.key, secrets.token_hex(32))
+        self.assertIn("did not accept", self.run_(True, "read_app", "status"))
+        self.stop()
+        self.assertIn("has to be open", self.run_(True, "read_app", "status"))
+        self.assertIn("has to be open", self.c.tool("app_tools", app="armature")[1])
+
+    def test_cancelled(self):
+        self.c.raw(json.dumps({"jsonrpc": "2.0", "id": 9001, "method": "tools/call", "params": {"name": "change_app", "arguments": {
+            "app": "armature", "tool": "promote_take", "arguments": {"path": "C:\\a.r6anim", "sleep": 60}}}}).encode())
+        while not self.asked():
+            time.sleep(0.05)
+        self.c.raw(b'{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9001}}')
+        self.run_(False, "read_app", "status")  # and nothing comes for 9001: run_ would have taken it
+
+    def test_ends_in_the_middle(self):
+        threading.Timer(1, self.p.kill).start()
+        self.assertIn("connection has ended", self.run_(True, "change_app", "new_animation", name="X", sleep=20))
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main(verbosity=1))

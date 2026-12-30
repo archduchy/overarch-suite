@@ -2,6 +2,10 @@
 import ctypes
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -73,6 +77,14 @@ class Files(Base):
         self.hub._write("window.json", {"max": True})
         self.assertEqual((self.hub._read("window.json"), self.log()), ({"max": True}, ""))
 
+    def test_a_save_that_fails_says_so(self):
+        self.assertIs(self.hub._write("settings.json", {"theme": "dark"}), True)
+        with mock.patch.object(hw.os, "replace", side_effect=OSError("disk full")):
+            self.assertIs(self.hub._write("settings.json", {"theme": "light"}), False)
+            self.assertFalse(self.hub.look_save(theme="light"))
+        self.assertIn("disk full", self.log())
+        self.assertEqual(self.hub._read("settings.json"), {"theme": "dark"})
+
     def test_a_damaged_one_is_kept_aside(self):
         (self.data / "settings.json").write_text('{"theme": "li')
         self.assertTrue(self.hub.look_save(theme="light"))
@@ -88,9 +100,37 @@ class Files(Base):
         self.assertEqual((h.look_class(), h.place()), ("light oa-reduced", {"rect": (120, 90, 1180, 850), "max": False}))
 
 
+class Launcher(unittest.TestCase):
+    'Overarch.pyw with a hub that breaks at its start:'
+
+    def box(self, data_is_a_file):
+        t = Path(tempfile.mkdtemp(prefix="hubtest-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        shutil.copy(HERE.parent / "Overarch.pyw", t)
+        (t / "hub").mkdir()
+        (t / "hub/window.py").write_text("def main():\n    raise RuntimeError('made up')\n")
+        if data_is_a_file:
+            (t / "data").write_text("")
+        code = "import ctypes, runpy; ctypes.windll.user32.MessageBoxW = lambda *a: print(a[1]); runpy.run_path('Overarch.pyw')"
+        p = subprocess.run([sys.executable, "-B", "-c", code], cwd=t, capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        return t, p.stdout
+
+    def test_the_log_is_named(self):
+        t, said = self.box(False)
+        self.assertIn("Overarch could not start.", said)
+        self.assertIn(str(t / "data" / "app.log"), said)
+        self.assertIn("made up", (t / "data/app.log").read_text())
+
+    def test_without_a_log_the_box_says_the_fault(self):
+        said = self.box(True)[1]
+        self.assertIn("RuntimeError: made up", said)
+        self.assertIn("The log could not be written", said)
+
+
 class OneAtATime(Base):
     def test_waits_for_the_old_program_to_end(self):
-        """On a full PC the old window's program needs up to 23 seconds after its window has gone; the kit waits 30 s, and 10 s more after stopping it."""
+        """The kit waits 30 s for the old window's program, and 10 s more after stopping it."""
         m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
         t0 = time.monotonic()
         threading.Timer(41, k.CloseHandle, (m,)).start()
@@ -119,17 +159,47 @@ class OneAtATime(Base):
 
 
 class Whose(Base):
-    def test_none_of_the_apps_is_the_hub(self):
-        """The list as it is on this PC, only read: neither Overarch's program nor its window program counts as one of the apps."""
-        reg = Registry(HERE.parent / "apps.json")
-        self.assertGreaterEqual(len(reg.apps), 10)
+    WINDOW = str(HERE.parent / "shell" / "runtime" / "electron.exe")  # where it lies on a PC that has it
+
+    def hub_programs(self, window):
+        """Overarch's program, by its own command and by hand, and its window program."""
         command = hw.launch_command()
-        from hub.shellwin import runtime
+        return [{"exe": exe, "argv": argv} for exe, argv in (
+            (command[0], command), (PYW, [PYW, str(HERE.parent / "Overarch.pyw")]),
+            (window, [window, f"--user-data-dir={self.data / '.window'}", f"--shell-name={self.hub.app_id}"]))]
+
+    def none_is_the_hub(self, reg, window=WINDOW):
         for a in [x for app in reg.apps for x in (app, app.beta_build) if x]:
-            for exe, argv in ((command[0], command), (PYW, [PYW, str(HERE.parent / "Overarch.pyw")]),
-                              (str(runtime()), [str(runtime()), f"--user-data-dir={self.data / '.window'}", f"--shell-name={self.hub.app_id}"])):
-                p = {"exe": exe, "argv": argv}
-                self.assertFalse(a.is_mine(p) or a.may_be_mine(p), (a.id, exe))
+            for p in self.hub_programs(window):
+                self.assertFalse(a.is_mine(p) or a.may_be_mine(p), (a.id, p["exe"]))
+
+    def test_none_of_the_apps_is_the_hub(self):
+        """A made-up list with every kind of app there is, some of them named like parts of the hub."""
+        self.b.app("server", {"server": {"port": 1, "program": "node.exe", "pid_file": "hub.pid"}})
+        self.b.app("commands", {"also_commands": [["Overarch.pyw", "app"]]})
+        self.b.app("versions", {"also_runs_as": ["versions/*/Overarch.pyw"]})
+        self.b.app("namesake", {"run": [PYW, "Overarch.pyw"]})
+        self.b.app("web", {"run": ["Web.exe"], "edge_profile": "data/window-profile", "window_class": "Chrome_WidgetWin_"})
+        self.b.app("shell", {"run": ["electron.exe"], "window_class": "Chrome_WidgetWin_"})
+        self.b.app("inside", {"start_in": "inner", "run": ["inner/Overarch.exe"]})
+        self.b.beta("server")
+        self.b.beta("web", entry={"run": ["beta/Web.exe"], "edge_profile": "beta/window-profile"})
+        reg = Registry(self.b.write())
+        self.assertEqual((len(reg.apps), sum(bool(a.beta_build) for a in reg.apps), reg.error), (8, 2, ""))
+        self.none_is_the_hub(reg)
+        self.b.app("hub", {"run": [PYW, str(HERE.parent / "Overarch.pyw")]})  # the hub in its own list would be found
+        self.assertTrue(Registry(self.b.write()).apps[-1].is_mine(self.hub_programs(self.WINDOW)[1]))
+
+    def test_none_of_the_apps_on_this_pc_is_the_hub(self):
+        """The real list, only read."""
+        real = HERE.parent / "apps.json"
+        if not real.exists():
+            print("\nNOTE  the real apps.json is not here, so only the made-up list was checked", file=sys.stderr)
+            self.skipTest("the real apps.json is not here")
+        reg = Registry(real)
+        self.assertGreaterEqual(len(reg.apps), 10)
+        from hub.shellwin import runtime
+        self.none_is_the_hub(reg, str(runtime()))
 
     def test_its_window_is_left_to_it(self):
         """The hub's window has the class of every app of the new kind, and a title."""
@@ -303,6 +373,10 @@ class Messages(Base):
                            (["folder", "one"], False), (["settings", ""], False)):
             self.assertIs(self.hub.in_order("hub_do", args), want, args)
         self.assertIs(self.hub.in_order("hub_state", []), False)
+        for args in ([], None, {"x": 1}, [None, None], [{"x": 1}, "one"], [["open"], "one"]):  # the call itself refuses these
+            for name in ("hub_do", "hub_taste"):
+                self.assertIs(self.hub.in_order(name, args), False, (name, args))
+                self.assertFalse(self.hub.allowed(name, args), (name, args))
 
     def test_only_the_named_calls(self):
         h = self.hub

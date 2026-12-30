@@ -2,20 +2,22 @@
 <html lang="en" class="THEME">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: media:; media-src media:">
 <title>Overarch</title>
 <style>/*SUITE_CSS*/
-/*CSS*/</style>
+/*CSS*/
+/*TASTE_CSS*/</style>
 </head>
 <body>
 <header class="chrome">
  <div class="tbar"><span class="wtitle two"><span class="wlogo"><svg viewBox="-12 0 2272 320" aria-hidden="true"><g transform="translate(0 70) scale(0.4464) translate(-172 -232)"><path fill="none" stroke="currentColor" stroke-width="128" d="M232,792 V572 A280 280 0 0 1 792,572 V792"/><circle class="dot" cx="512" cy="632" r="112"/></g><g transform="translate(451.5 0)"><g fill="currentColor" fill-rule="evenodd"><path d="M0,210 A110 110 0 1 1 220,210 A110 110 0 1 1 0,210ZM52,210 A58 58 0 1 0 168,210 A58 58 0 1 0 52,210Z"/><path d="M232,100 L290,100 L339,236 L388,100 L446,100 L367,320 L311,320Z"/><path d="M676.52,228 A110 110 0 1 0 638.71,294.26 L605.28,254.43 A58 58 0 0 1 512.86,228ZM512.86,192 A58 58 0 0 1 623.14,192Z"/><path d="M704,100 H756 V320 H704Z"/><path d="M704,210 A110 110 0 0 1 876.78,119.67 L847.1,162.37 A58 58 0 0 0 756,210Z"/><path d="M902.6,210 A110 110 0 1 1 1122.6,210 A110 110 0 1 1 902.6,210ZM954.6,210 A58 58 0 1 0 1070.6,210 A58 58 0 1 0 954.6,210Z"/><path d="M1070.6,100 H1122.6 V320 H1070.6Z"/><path d="M1152.6,100 H1204.6 V320 H1152.6Z"/><path d="M1152.6,210 A110 110 0 0 1 1325.38,119.67 L1295.7,162.37 A58 58 0 0 0 1204.6,210Z"/><path d="M1538.98,132.22 A110 110 0 1 0 1538.98,287.78 L1502.21,251.01 A58 58 0 1 1 1502.21,168.99Z"/><path d="M1564.6,0 H1616.6 V320 H1564.6Z"/><path d="M1564.6,210 A110 110 0 0 1 1784.6,210 V320 H1732.6 V210 A58 58 0 0 0 1616.6,210Z"/></g></g></svg></span><span id="wtitle" class="sr"></span><span class="wsub" id="wver" hidden></span></span></div>
  <div class="top">
+  <nav class="tabs" id="views" aria-label="Views"><button type="button" class="on" data-v="apps" aria-current="true">Apps</button><button type="button" data-v="taste" aria-current="false">Taste<span class="n" id="tasten" hidden></span></button></nav>
   <div class="mid"><label class="search"><svg data-ic="search" class="ic"></svg><input id="q" type="search" placeholder="Search" aria-label="Search your apps, Enter opens the marked one" autocomplete="off" spellcheck="false"><kbd>Ctrl K</kbd></label></div>
   <div class="tright"></div>
  </div>
 </header>
-<main class="scroller"><div class="shell">
+<main class="scroller"><div class="shell" id="appsview">
  <div class="titlerow">
   <h1>Apps</h1><button class="iconbtn" id="refresh" type="button" aria-label="Refresh"><svg data-ic="refresh" class="ic"></svg></button><span class="count" id="count"></span>
   <div class="ctrls"><button class="btn" id="all" type="button">Open all</button></div>
@@ -23,11 +25,12 @@
  <p class="notice" id="banner" role="alert" hidden></p>
  <div class="grid" id="grid"></div>
  <p class="empty" id="empty" hidden>Nothing matches.</p>
-</div></main>
+</div><div class="shell" id="tasteview" hidden></div></main>
 <div class="sr" id="say" role="status" aria-live="polite"></div>
 <script>/*SUITE_ICONS*/</script>
 <script>/*SUITE_JS*/</script>
 <script>window.HUB_INFO=/*DATA*/null;/*EXTRA*/</script>
 <script>/*JS*/</script>
+<script>/*TASTE_JS*/</script>
 </body>
 </html>

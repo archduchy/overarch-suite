@@ -1,0 +1,89 @@
+"""The last look at every answer: what is hidden, and what stays readable."""
+import sys
+import threading
+import time
+import unittest
+
+from bench import CODE, LINK
+
+sys.path.insert(0, str(LINK.parent))
+sys.path.insert(1, str(CODE))
+from link.safe import HIDDEN, Refused, hide, run  # noqa: E402
+from link.tools import Tools  # noqa: E402
+
+SEED = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+GONE = {  # text: what may not be left of it
+    "http://192.168.1.5:4600/b/k3x9#Ab3_Ab3_Ab3_Ab3_Ab3_Ab3_Ab3_Ab3_": "Ab3_", "open /#host=abcdEFGH12345678xyz please": "abcdEFGH",
+    "otpauth://totp/Relay?secret=" + SEED: SEED, "key sk-ant-" + "api03-abcdefghijklmnop": "abcdefgh", "token ghp_" + "a1B2" * 9: "a1B2"}
+TYPED = {
+    f"the seed is {SEED}": SEED, "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP": "EHPK", "Tether PIN 482913": "482913", "pin: 4829": "4829",
+    "the PIN for Tether is 48 29 13": "48 29", "PIN is\n482913": "482913", "482913 is the PIN": "482913", "my password is swordfish.": "swordfish",
+    "Password: hunter2": "hunter2", 'password="a b"': '"a', "passphrase was correct-horse": "horse", "password hunter2": "hunter2",
+    "secret " + "Zx9k" * 8: "Zx9k"}
+STAYS = ("the password is not needed", "password is wrong", "pins 4 and 5 on the board", "Chapter 12, 2026-12-28 10:15 PM", "a 1920x1080 picture",
+         "11111111-2222-4333-8444-555555555555", "http://x/b/k3x9#~thing12345", "UPPERCASE WORDS STAY HERE", "2026-01-01_demo_v1_known-draft-of-a-video")
+
+
+class HideTest(unittest.TestCase):
+    def test_hidden(self):
+        for text, secret in {**GONE, **TYPED}.items():
+            with self.subTest(text):
+                self.assertNotIn(secret, hide(text))
+                self.assertIn(HIDDEN, hide(text))
+
+    def test_stays(self):
+        for text in STAYS:
+            with self.subTest(text):
+                self.assertEqual(hide(text), text)
+
+    def test_books_and_designs(self):
+        for text, secret in GONE.items():
+            self.assertNotIn(secret, hide(text, False))
+        for text in TYPED:
+            self.assertEqual(hide(text, False), text)
+
+    def test_quick(self):
+        for text in ("PIN " * 100_000, "PIN" + " " * 400_000, "a" * 400_000, "ABCD " * 80_000, "password is " * 30_000, "/b/" * 130_000, "aA1-" * 100_000,
+                     "1234 " * 80_000, "password" + " " * 400_000):
+            t = time.monotonic()
+            hide(text)
+            self.assertLess(time.monotonic() - t, 3, text[:12])
+
+    def test_every_way_out(self):
+        class Fake(Tools):
+            def __init__(self):
+                pass
+
+            def _call(self, name, args, cancel):
+                if name == "bad":
+                    raise Refused("No: PIN 482913")
+                return [{"type": "text", "text": "PIN 482913"}, {"type": "image", "data": "x"}], False
+        out, _ = Fake().call("read_app", {"app": "relay"}, None)
+        self.assertEqual(out, [{"type": "text", "text": f"PIN {HIDDEN}"}, {"type": "image", "data": "x"}])
+        with self.assertRaisesRegex(Refused, r"PIN \[hidden\]"):
+            Fake().call("bad", {"app": "relay"}, None)
+
+    def test_a_stopped_helper_takes_its_own_along(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory(prefix="ovlink-h-", ignore_cleanup_errors=True) as d:
+            told = Path(d) / "pid"
+            child = "import time; time.sleep(60)"
+            code = f"import subprocess,sys,time; p=subprocess.Popen([sys.executable,'-c',{child!r}]); open({str(told)!r},'w').write(str(p.pid)); time.sleep(60)"
+            stop = threading.Event()
+
+            def when_there():
+                while not told.is_file() or not told.read_text():
+                    time.sleep(0.05)
+                stop.set()
+            threading.Thread(target=when_there, daemon=True).start()
+            with self.assertRaises(Refused):
+                run([sys.executable, "-c", code], Path(d), 30, cancel=stop)
+            pid = told.read_text()
+            seen = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, creationflags=0x08000000).stdout
+            self.assertNotIn(f" {pid} ", seen)
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main(verbosity=1))

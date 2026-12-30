@@ -13,15 +13,15 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 from common import HERE, Bench, wait
-from hub import winapi
+from hub import control, winapi
 from hub import window as hw
 
 u = ctypes.WinDLL("user32")
 u.GetForegroundWindow.restype = W.HWND
 bad = []
 NO_WINDOW = 0x08000000
-# what the page may call: suite.js's messages and the hub's three
-NAMES = ["hub_do", "hub_info", "hub_link", "hub_state", "win_close", "win_drag", "win_frame", "win_fullscreen", "win_min", "win_motion", "win_state", "win_theme",
+# what the page may call: suite.js's messages and the hub's own
+NAMES = ["hub_do", "hub_info", "hub_link", "hub_state", "hub_taste", "win_close", "win_drag", "win_frame", "win_fullscreen", "win_min", "win_motion", "win_state", "win_theme",
          "win_zoom"]
 
 last = [""]
@@ -68,10 +68,24 @@ def end_session(h, msg, really):
     return got.value if h and u.SendMessageTimeoutW(h, msg, really, 0, 2, 8000, ctypes.byref(got)) else "none"
 
 
+def tied():
+    """Whether Windows lets nothing started here out of the job these tests run in. Then the hub's log has to say so."""
+    try:
+        subprocess.Popen([sys.executable, "-c", ""], creationflags=control.BREAKAWAY | NO_WINDOW).wait()
+        return False
+    except PermissionError:
+        print("      nothing started here can leave its job: the hub's log line about that is allowed", flush=True)
+        return True
+
+
+TIED = tied()
+
+
 def log_of(data):
-    """The entries of a hub's app.log without their time lines."""
+    """The entries of a hub's app.log without their time lines, and without the one that is right where TIED is true."""
     f = Path(data) / "app.log"
-    return [x for x in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []) if x.strip() and not x.startswith("---")]
+    return [x for x in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []) if x.strip() and not x.startswith("---")
+            and not (TIED and ": started without breakaway, so it can end together with what started " in x)]
 
 
 def monitor(hwnd):
@@ -302,7 +316,7 @@ def main():
             js("document.getElementById('gear').click()")
             check("Settings opens out of the tiles", rims() > 0 and js("document.getElementById('grid').offsetParent===null") is True)
             check("Settings is there, nothing left moving", wait(lambda: rims() == 0, 3) and js("[...document.querySelectorAll('h1')].pop().textContent") == "Settings"
-                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Claude,App list,Keys")
+                  and js("[...document.querySelectorAll('.setgrid h3')].map(n=>n.textContent).join()") == "Look,Claude,App list,Keys,Keys in Taste")
             js("document.querySelector('.setgrid .seg [data-v=light]').click()")
             check("theme is kept", wait(lambda: hub._read("settings.json").get("theme") == "light", 5)
                   and js("document.documentElement.className") == "light")
@@ -313,8 +327,8 @@ def main():
             js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
             check("Esc closes Settings, at once", rims() == 0 and js("document.getElementById('grid').offsetParent!==null") is True)
             js("document.getElementById('gear').click();document.querySelector('.setgrid .switch').click();"
-               "[...document.querySelectorAll('.ctrls .btn')].pop().click()")
-            check("full motion again, closed by its button", wait(lambda: hub._read("settings.json").get("reduce_motion") is False, 5)
+               "document.querySelector('#views [data-v=apps]').click()")
+            check("full motion again, closed by the Apps tab", wait(lambda: hub._read("settings.json").get("reduce_motion") is False, 5)
                   and js("document.querySelectorAll('h1').length") == 1)
 
             js("window.said=0;Suite.confirm({title:'Sure',text:'?',ok:'Yes',danger:true}).then(v=>{window.said=v?1:2});1")
@@ -402,7 +416,7 @@ def main():
             try:
                 js("setTimeout(()=>document.getElementById('wclose').click(),200);1")
             except Exception as e:
-                print("the page doesn't answer:", e)
+                check("the page answers its close button", False, repr(e))
             closed = wait(lambda: not u.IsWindow(W.HWND(hub.hwnd)), 20)
             check("closes from its own button", closed)
             if not closed:
@@ -496,8 +510,7 @@ def signout():
     focus = Focus(lambda: hub.hwnd, b.clean)
     try:
         hub.run(drive)
-        log = b.root / "_data" / "app.log"
-        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+        check("nothing in the log", not log_of(b.root / "_data"), log_of(b.root / "_data"))
     finally:
         focus.done.set()
         b.clean()
@@ -563,8 +576,7 @@ hub.run(drive)
         check("and only after the new one was open", said[:2] == ["open", "True"] and len(said) == 4 and float(said[2]) < closed[0], str((said, closed)))
         check("the two never share the window's files", said[3:] == [".window-2"] and hub.shell.proc.args[1].endswith(".window"), str(said))
         time.sleep(8)  # the new one closes by itself
-        log = b.root / "_data" / "app.log"
-        check("nothing in the log", not log.exists(), log.read_text() if log.exists() else "")
+        check("nothing in the log", not log_of(b.root / "_data"), log_of(b.root / "_data"))
         check("its place is kept", bool(hub._read("window.json").get("rect")))
     finally:
         focus.done.set()
@@ -574,11 +586,11 @@ hub.run(drive)
 
 
 def kit():
-    """The shared files are the kit's, unchanged (only where the kit is on this PC)."""
+    """The shared files are the kit's, unchanged."""
     sync = Path(r"D:\claude\claude app\kit\sync.py")
     if not sync.is_file():
-        print("skipped: no kit here")
-        return 0
+        print(f"FAIL  the kit is not at {sync}")
+        return 1
     return subprocess.run([sys.executable, "-B", str(sync), "--check", str(HERE.parent)]).returncode
 
 

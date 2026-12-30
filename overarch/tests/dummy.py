@@ -94,7 +94,7 @@ if mode.get("dialog"):  # a window of its own over it, as unseen as itself
 if mode.get("disabled"):
     u.EnableWindow(W.HWND(win), False)
 u.SetTimer(W.HWND(win), 1, 200, None)
-# not in this thread: on a full PC a new file can take seconds, and a window whose thread waits for it "does not respond"
+# not in this thread: a new file can take seconds, and a window whose thread waits for it "does not respond"
 threading.Thread(target=lambda: ((HERE / "shown~").write_text(str(win)), os.replace(HERE / "shown~", HERE / "shown"))).start()
 if mode.get("hang"):
     time.sleep(mode["hang"])

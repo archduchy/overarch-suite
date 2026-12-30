@@ -16,6 +16,7 @@ from pathlib import Path
 NO_CONSOLE = 0x08000000
 FILE_CAP = 20_000_000
 OUT_CAP = 20_000_000      # what a helper may print
+ERR_CAP = 1_000_000       # and how much of its errors is kept: the end
 ANSWER_CAP = 40_000       # characters of one answer: about a third of what Claude Code takes at most
 HIDDEN = "[hidden]"
 KEYS = (  # what opens something: a board link's secret, Commons' host key, a sign-in secret, keys and tokens
@@ -93,13 +94,14 @@ class Job:
     a program of its own). Closing it does the same, so nothing of a call outlives the call."""
 
     def __init__(self, p):
-        k = self.k = ctypes.WinDLL("kernel32")
+        k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateJobObjectW.restype = ctypes.c_void_p
         self.h = ctypes.c_void_p(k.CreateJobObjectW(None, None))
         info = (ctypes.c_uint64 * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes; the flags are its third field
         info[2] = 0x2000                 # KILL_ON_JOB_CLOSE
-        k.SetInformationJobObject(self.h, 9, ctypes.byref(info), ctypes.sizeof(info))
-        k.AssignProcessToJobObject(self.h, ctypes.c_void_p(int(p._handle)))
+        ok = (self.h and k.SetInformationJobObject(self.h, 9, ctypes.byref(info), ctypes.sizeof(info))
+              and k.AssignProcessToJobObject(self.h, ctypes.c_void_p(int(p._handle))))
+        self.loose = "" if ok else ctypes.WinError(ctypes.get_last_error()).strerror  # why what it starts would outlive it
 
     def close(self) -> None:
         h, self.h = self.h, None
@@ -118,6 +120,8 @@ def run(cmd: list[str], cwd: Path, seconds: float, feed: str | None = None, canc
     except OSError as x:
         raise Refused(f"A part of the app could not be started ({x.strerror or type(x).__name__}).") from None
     job = Job(p)
+    if job.loose and p.poll() is None:
+        log(f"a helper's own programs are not tied to it: {job.loose}")
     done, late = threading.Event(), []
 
     def watch():
@@ -132,21 +136,50 @@ def run(cmd: list[str], cwd: Path, seconds: float, feed: str | None = None, canc
             p.kill()
     t = threading.Thread(target=watch, daemon=True)
     t.start()
+    out, err, big = bytearray(), bytearray(), False
+
+    def give():
+        try:
+            with p.stdin:
+                p.stdin.write((feed or "").encode("utf-8"))
+        except OSError as x:
+            log(f"a helper ended before it had read everything: {x}")
+
+    def hear():
+        with p.stderr:
+            while b := p.stderr.read1(65536):
+                err.extend(b)
+                del err[:-ERR_CAP]
+    others = [threading.Thread(target=f, daemon=True) for f in (give, hear)]
     try:
-        out, err = p.communicate(feed.encode("utf-8") if feed is not None else None)
+        for x in others:
+            x.start()
+        with p.stdout:
+            while b := p.stdout.read1(65536):
+                out += b
+                if len(out) > OUT_CAP:
+                    big = True
+                    job.close()
+                    p.kill()
+                    break
+        p.wait()
+        for x in others:
+            x.join()
     finally:
         done.set()
         t.join()
         job.close()
     if late:
         raise Refused("That took too long, so it was stopped.")
+    if big:
+        raise Refused("The answer is too large.")
     if p.returncode not in codes:
         said = err.decode("utf-8", "replace").strip()
         log(said[-2000:])
         last = [x for x in said.splitlines() if x.strip()][-1:] or [""]
         raise Refused(f"The app could not answer that. {clean(last[0])[:300]}".strip())
-    if len(out) > OUT_CAP:
-        raise Refused("The answer is too large.")
+    if err.strip():
+        log(err.decode("utf-8", "replace").strip()[-2000:])
     return out.decode("utf-8", "replace")
 
 
@@ -195,7 +228,8 @@ def check(schema: dict, v, name="arguments", depth=0) -> None:
         raise Refused(f"{name} is nested too deep.")
     kind = schema.get("type")
     ok = {"object": lambda: isinstance(v, dict), "array": lambda: isinstance(v, list), "string": lambda: isinstance(v, str),
-          "integer": lambda: type(v) is int, "boolean": lambda: type(v) is bool}.get(kind, lambda: False)()
+          "integer": lambda: type(v) is int, "boolean": lambda: type(v) is bool,
+          "number": lambda: type(v) in (int, float) and v == v and abs(v) != float("inf")}.get(kind, lambda: False)()
     if not ok:
         raise Refused(f"{name} has to be {'an' if kind[:1] in 'aio' else 'a'} {kind}.")
     if kind == "object":
@@ -205,13 +239,16 @@ def check(schema: dict, v, name="arguments", depth=0) -> None:
                 raise Refused(f"{name} needs “{k}”.")
         for k, x in v.items():
             if k not in props:
+                if schema.get("additionalProperties") is True:
+                    _any(x, line(k, 40), depth + 1)
+                    continue
                 raise Refused(f"{name} has no “{line(k, 40)}”. It takes: {', '.join(props) or 'nothing'}.")
             check(props[k], x, k, depth + 1)
     elif kind == "array":
         if not schema.get("minItems", 0) <= len(v) <= schema.get("maxItems", 100):
             raise Refused(f"{name} needs {schema.get('minItems', 0)} to {schema.get('maxItems', 100)} entries.")
-        for x in v:
-            check(schema["items"], x, name, depth + 1)
+        for n, x in enumerate(v, 1):
+            check(schema["items"], x, f"{name}, entry {n},", depth + 1)
     elif kind == "string":
         if len(v) > schema.get("maxLength", 200) or len(v) < schema.get("minLength", 0):
             raise Refused(f"{name} has to be {schema.get('minLength', 0)} to {schema.get('maxLength', 200)} characters long.")
@@ -221,8 +258,18 @@ def check(schema: dict, v, name="arguments", depth=0) -> None:
             raise Refused(f"{name} has to be one of: {', '.join(schema['enum'])}.")
         if "pattern" in schema and not re.fullmatch(schema["pattern"], v):
             raise Refused(f"{name} doesn't have the right form.")
-    elif kind == "integer" and not schema.get("minimum", 0) <= v <= schema.get("maximum", 1_000_000):
+    elif kind in ("integer", "number") and not schema.get("minimum", 0) <= v <= schema.get("maximum", 1_000_000):
         raise Refused(f"{name} has to be from {schema.get('minimum', 0)} to {schema.get('maximum', 1_000_000)}.")
+
+
+def _any(v, name: str, depth: int) -> None:
+    """A value nobody described: only its depth and its characters are looked at."""
+    if depth > 8:
+        raise Refused(f"{name} is nested too deep.")
+    if isinstance(v, str) and CONTROL.search(v):
+        raise Refused(f"{name} has a character in it that can't be used.")
+    for x in v.values() if isinstance(v, dict) else v if isinstance(v, list) else ():
+        _any(x, name, depth + 1)
 
 
 def obj(required=(), **props) -> dict:
@@ -237,6 +284,19 @@ def number(about, low=0, high=1_000_000) -> dict:
     return {"type": "integer", "description": about, "minimum": low, "maximum": high}
 
 
+def decimal(about, low=0.0, high=1_000_000.0) -> dict:
+    return {"type": "number", "description": about, "minimum": low, "maximum": high}
+
+
+def path(about) -> dict:
+    """A path a session names. The tool gives it to folders.read_path or folders.write_path."""
+    return text(about, 1000)
+
+
+def many(about, one: dict, most=100, least=1) -> dict:
+    return {"type": "array", "description": about, "items": one, "minItems": least, "maxItems": most}
+
+
 def choice(about, *of) -> dict:
     return {"type": "string", "description": about, "enum": list(of)}
 
@@ -246,10 +306,15 @@ def flag(about) -> dict:
 
 
 class Tool:
-    """One tool of an app. fn(app, args, cancel) -> str. changes: it alters something, so only change_app may run it."""
+    """One tool of an app. fn(app, args, cancel) -> a text, or {"text": short text, "data": {...}, "images": [paths],
+    "problems": [one line per item that failed]}. changes: it alters something, so only change_app may run it.
+    long: it may take minutes, so it can run in the background (True, or its time limit in seconds)."""
 
-    def __init__(self, name: str, about: str, schema: dict, fn, changes=False):
-        self.name, self.about, self.schema, self.fn, self.changes = name, about, schema, fn, changes
+    def __init__(self, name: str, about: str, schema: dict, fn, changes=False, long=False):
+        self.name, self.about, self.schema, self.fn, self.changes, self.long = name, about, schema, fn, changes, long
 
     def listed(self) -> dict:
-        return {"name": self.name, "changes": self.changes, "description": self.about, "inputSchema": self.schema}
+        s = self.schema
+        if self.long:
+            s = {**s, "properties": {**s.get("properties", {}), "background": flag("true: start it, answer a job number at once; see overarch's job_status")}}
+        return {"name": self.name, "changes": self.changes, "description": self.about, "inputSchema": s}

@@ -6,7 +6,6 @@ The server wants a key that Armature keeps in its settings folder. It is read he
 the moment of a call, goes only to the program that is Armature itself, and is never kept, logged or shown."""
 from __future__ import annotations
 
-import http.client
 import json
 import os
 import re
@@ -66,6 +65,7 @@ class Armature:
         port = _port()
         _is_it(app, port)
         key, got = _key(), {}
+        import http.client  # here: it takes long to load, and only an open Armature needs it
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=seconds)  # straight there: no proxy, no redirect
 
         def work():

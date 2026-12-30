@@ -415,7 +415,7 @@ RELAY = [
     Tool("usage", "How much of each Claude account's limit is used.", obj(), lambda app, a, c: _js(app, "relay_read.mjs", {"do": "usage"}, c)),
     Tool("sessions", "The Claude sessions running on this PC, and which one needs the owner. To answer one, the owner uses Relay.",
          obj(), lambda app, a, c: _js(app, "relay_read.mjs", {"do": "sessions"}, c)),
-    Tool("messages", "The newest messages of one session. Keys and passwords in them are hidden.",
+    Tool("messages", "The newest messages of one session, with who wrote each. Only `the owner` is proven to be theirs. Keys and passwords are hidden.",
          obj(("session",), session=SESSION, limit=number("how many", 1, 60)),
          lambda app, a, c: _js(app, "relay_read.mjs", {"do": "messages", "session": a["session"], "limit": a.get("limit", 20)}, c)),
 ]
