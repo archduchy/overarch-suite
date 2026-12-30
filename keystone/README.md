@@ -19,7 +19,7 @@ pythonw NovelBible.pyw
 
 This is the version without any novels. `books/` starts empty; the demo book for the tests is in `tools/tests/fixtures`. One test file is left out because it names something from a private book.
 
-The Research tab reads public book lists through your own browser, and only when you start it. Look at each site's rules before you use it. The publishing rules page compares its facts with a report that is not in here, so it marks them as unconfirmed, and three tests of it fail. The guides are in `docs/`.
+The Research tab reads public book lists through your own browser, and only when you start it. Look at each site's rules before you use it. The publishing rules page compares its facts with a report that is not in here, so it marks them as unconfirmed, and two tests of it fail. The guides are in `docs/`.
 
 ## Good to know
 
