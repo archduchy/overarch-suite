@@ -177,7 +177,10 @@ var keymap_default = {
 	hidePart: "H",
 	showAllParts: "Alt+H",
 	selectOtherSide: "Ctrl+Shift+M",
-	showPath: []
+	showPath: [],
+	openRecent: [],
+	openSave: "Ctrl+Shift+O",
+	addShake: []
 };
 // src/core/curves.ts
 var SAME_TIME = 1e-6;
@@ -2066,6 +2069,8 @@ var COMMAND_MENU = {
 	newScene: file("New Scene"),
 	newDraw: file("New 2D Project…"),
 	open: file("Open…"),
+	openRecent: file("Open Recent"),
+	openSave: file("Open Save…"),
 	save: file("Save"),
 	saveAs: file("Save As…"),
 	saveNextTake: file("Save as Next Take"),
@@ -2179,7 +2184,8 @@ var COMMAND_MENU = {
 	hidePart: view("Hide Selected Part"),
 	showAllParts: view("Show All Parts"),
 	selectOtherSide: layer("Select Other Side"),
-	showPath: view("Path of Selected Part")
+	showPath: view("Path of Selected Part"),
+	addShake: anim("Add Shake")
 };
 // src/main/files.ts
 var EXT = ".r6anim";
@@ -2452,10 +2458,23 @@ function readRecentRaw(file) {
 		return [];
 	}
 }
-function writeRecent(file, list) {
+/** When each recent file was opened or saved last: { path in small letters: ms }. It is the last entry of the list, which older versions pass over because it isn't text. */
+function recentTimes(file) {
 	try {
+		const t = JSON.parse(node_fs.default.readFileSync(file, "utf8")).find((x) => x && typeof x === "object" && x.times && typeof x.times === "object");
+		return Object.fromEntries(Object.entries(t?.times ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms > 0));
+	} catch {
+		return {};
+	}
+}
+/** `used`: the one that is opened or saved right now. */
+function writeRecent(file, list, used = null) {
+	try {
+		const was = recentTimes(file), times = {};
+		if (used !== null) was[used.toLowerCase()] = Date.now();
+		for (const p of list) if (Object.hasOwn(was, p.toLowerCase())) times[p.toLowerCase()] = was[p.toLowerCase()];
 		node_fs.default.mkdirSync(node_path.default.dirname(file), { recursive: true });
-		node_fs.default.writeFileSync(file, JSON.stringify(list, null, 2) + "\n", "utf8");
+		node_fs.default.writeFileSync(file, JSON.stringify(Object.keys(times).length ? [...list, { times }] : list, null, 2) + "\n", "utf8");
 	} catch (e) {
 		console.warn(`recent files: could not write ${file} (${e.message})`);
 	}
@@ -2469,7 +2488,7 @@ function readRecent(file, exists = node_fs.default.existsSync) {
 }
 /** Put a file at the top of the recent list (the last 10). */
 function pushRecent(file, p) {
-	writeRecent(file, [p, ...readRecentRaw(file).filter((x) => !samePath$1(x, p))].slice(0, MAX_RECENT));
+	writeRecent(file, [p, ...readRecentRaw(file).filter((x) => !samePath$1(x, p))].slice(0, MAX_RECENT), p);
 }
 /** True when `p` is on the recent list. */
 function inRecent(file, p) {
@@ -30411,7 +30430,7 @@ async function createOrStop(deps, name, doc) {
 	if (!r.ok) stop(/^refused:/.test(r.error) ? r.error : `refused: ${r.error}`);
 	return r.path;
 }
-var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?} | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there; in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"shake\",layer,amplitude?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amplitude is the whole shake in percent, 0 to 1000, first 100; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100).");
+var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?} | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there; in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100).");
 var pathSchema = string().min(1).describe("Full path of a file in the animations folder: <root>\\<Name>\\<file>.r6anim, a scene <root>\\<Name>\\<Name>.r6scene, or a 2D project <root>\\<Name>\\<Name>.r6draw");
 var animPathSchema = string().min(1).describe("Full path of a .r6anim in the animations folder: <root>\\<Name>\\<file>.r6anim");
 var nameSchema = string().describe("Animation name: becomes <root>\\<Name>\\<Name>.r6anim");
@@ -31551,12 +31570,25 @@ function registerFiles() {
 		} else if (r.existing) grants.allow(r.existing);
 		return r;
 	});
-	handle("files:recent", async () => {
+	/** The recent files that are still there, newest first, and what a look at each gave: { path, seen }. */
+	const recentNow = async () => {
 		const raw = readRecentRaw(recentFile());
 		const seen = await Promise.all(require("./dropped.cjs").lookAtAll(raw, true));
 		const gone = new Set(raw.filter((_, i) => seen[i].gone));
 		if (gone.size) writeRecent(recentFile(), readRecentRaw(recentFile()).filter((p) => !gone.has(p)));
-		return raw.filter((p) => !gone.has(p));
+		return raw.map((path, i) => ({ path, seen: seen[i] })).filter((x) => !gone.has(x.path));
+	};
+	handle("files:recent", async () => (await recentNow()).map((x) => x.path));
+	require("./saves.cjs").registerSaves({
+		handle,
+		root: () => rootDir,
+		recent: async () => {
+			const times = recentTimes(recentFile());
+			return (await recentNow()).map((x) => ({ ...x, used: times[x.path.toLowerCase()] ?? null }));
+		},
+		forget: () => writeRecent(recentFile(), []),
+		open: grantForPage,
+		most: MAX_FILE
 	});
 	/**
 	* File > Import…: the open dialog for a frames .json, read here (on this PC only, under 50 MB: source.ts, the rule

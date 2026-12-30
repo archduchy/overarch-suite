@@ -2,7 +2,7 @@ module.exports = async (h) => {
 	const { K, B, fresh, attempt, track, select, menu, P } = require("./lib.cjs")(h);
 	await attempt("alt", async () => {
 		await fresh({}); const y = await h.js("__animator.timeline.rulerY()"), x = await h.js("__animator.timeline.timeX(0.5)");
-		await h.drag([x, y], [x + 60, y], { steps: 6, during: async () => { await h.key("Alt"); } }); const open = await h.js(`document.querySelectorAll(".menu-title.open,.menu-title.on,[aria-expanded=true]").length`);
+		await h.drag([x, y], [x + 60, y], { steps: 6, during: async () => { await h.key("Alt"); } }); const open = await h.js(`document.querySelectorAll(".menu-title.open,.menu-title.on,#menubar [aria-expanded=true],#menus [aria-expanded=true]").length`);
 		h.check("Alt during a drag opens no menu", open === 0, open); await h.key("Escape");
 	});
 	await attempt("scrub edge", async () => {

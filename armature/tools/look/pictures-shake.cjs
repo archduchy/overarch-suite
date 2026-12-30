@@ -7,6 +7,6 @@ module.exports = async (h) => {
 	for (const [name, w, ht] of [["wide", 1600, 1000], ["narrow", 640, 700]]) {
 		await size(w, ht);
 		await fresh({ "RightShoulder.rotation.pitch": [K(0, 0), K(1, 60)] });
-		for (const theme of ["dark", "light"]) { await h.js(`Look.theme(${J(theme)})`); await h.nap(700); await choose("RightShoulder"); await shot(`${name}-${theme}-1-none`); await press("add"); await type("amplitude", 1000); await press("amplitude-keys"); await shot(`${name}-${theme}-2-added`); await out(`${name} ${theme}`); await press("axes"); await type("frequency", 25); await type("rotation-X-size", 359.9); await shot(`${name}-${theme}-3-axes`); await out(`${name} ${theme}, open`); await press("axes"); await press("remove"); }
+		for (const theme of ["dark", "light"]) { await h.js(`Look.theme(${J(theme)})`); await h.nap(700); await choose("RightShoulder"); await shot(`${name}-${theme}-1-none`); await press("add"); await type("amplitude", 10); await press("amplitude-keys"); await shot(`${name}-${theme}-2-added`); await out(`${name} ${theme}`); await press("axes"); await type("frequency", 25); await type("rotation-X-size", 359.9); await shot(`${name}-${theme}-3-axes`); await out(`${name} ${theme}, open`); await press("axes"); await press("remove"); }
 	}
 };

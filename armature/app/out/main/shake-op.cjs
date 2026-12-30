@@ -1,7 +1,7 @@
 "use strict";
 // Claude's ops "shake" and "removeShake": random movement on top of a part's keyframes (shared/shake.mjs), as the Shake panel makes it. Every number is checked.
 const shake = require("../shared/shake.mjs");
-const { LIMITS, ampOf, freqOf } = shake, FIELDS = ["op", "layer", "on", "seed", "loop", "amplitude", "frequency", "position", "rotation"], within = (v, [a, b]) => v >= a && v <= b;
+const { LIMITS, ampOf, freqOf } = shake, FIELDS = ["op", "layer", "on", "seed", "loop", "amp", "amplitude", "frequency", "position", "rotation"], within = (v, [a, b]) => v >= a && v <= b, AMP = ampOf("x");
 
 /** Checks the shape of the op. Whether the part is there and can move that way is seen when it runs. */
 function check(raw, { refuse, only, finite }) {
@@ -10,6 +10,10 @@ function check(raw, { refuse, only, finite }) {
 	op.layer = o.layer;
 	for (const k of ["on", "loop"]) if (o[k] !== undefined) { if (typeof o[k] !== "boolean") refuse(`${k} must be true or false`); op[k] = o[k]; }
 	if (o.seed !== undefined) { if (!Number.isSafeInteger(o.seed) || !within(o.seed, LIMITS.seed)) refuse(`seed must be a whole number from 0 to ${LIMITS.seed[1]}`); op.seed = o.seed; }
+	if (o.amp !== undefined) {
+		if (o.amplitude !== undefined) refuse("give amp or amplitude, not both: amplitude is the older name, in percent (amplitude 100 is amp 1)");
+		const [a, b] = LIMITS.amplitude.map((v) => shake.toShown(AMP, v)), v = finite(o.amp, "amp"); if (!within(v, [a, b])) refuse(`amp must be from ${a} to ${b}`); op.amplitude = shake.toFile(AMP, v);
+	}
 	for (const k of ["amplitude", "frequency"]) if (o[k] !== undefined) { op[k] = finite(o[k], k); if (!within(op[k], LIMITS[k])) refuse(`${k} must be from ${LIMITS[k][0]} to ${LIMITS[k][1]}`); }
 	for (const g of ["position", "rotation"]) if (o[g] !== undefined) {
 		if (!Array.isArray(o[g]) || o[g].length !== 3) refuse(`${g} must be a list for X, Y and Z: each an amplitude, [amplitude, frequency], or null to leave it`);
@@ -23,7 +27,8 @@ function check(raw, { refuse, only, finite }) {
 /** A value for one of the two properties of a shaken part: only where there is a shake, and within the limits. */
 function value(doc, op, refuse) {
 	if (!shake.has(doc, op.prop)) refuse(`${op.prop.slice(0, op.prop.lastIndexOf(".")).slice(0, 100)} has no shake: add one with the op shake first`);
-	const f = shake.fieldOf(op.prop); if (op.v !== undefined && !within(op.v, [f.min, f.max])) refuse(`${op.prop} must be from ${f.min} to ${f.max}`);
+	const percent = op.prop === ampOf(op.prop.slice(0, op.prop.lastIndexOf("."))), most = percent ? LIMITS.amplitude : LIMITS.frequency; // as in the file: these ops have always taken percent
+	if (op.v !== undefined && !within(op.v, most)) refuse(`${op.prop} must be from ${most[0]} to ${most[1]}${percent ? ", in percent (100 is the normal strength)" : ""}`);
 }
 function apply(doc, op, refuse) {
 	const row = shake.rowFor(doc, op.layer), flat = doc.stage !== undefined;
@@ -45,6 +50,9 @@ function apply(doc, op, refuse) {
 }
 /** What the op can change, as text, to tell whether it did. */
 const text = (doc, op) => { const row = shake.rowFor(doc, op.layer); return JSON.stringify([shake.has(doc, ampOf(row)) ? doc.shakes[row] : null, ...[ampOf(row), freqOf(row)].flatMap((id) => [doc.tracks[id] ?? null, doc.statics[id] ?? null])]); };
-/** For read_animation's summary: nothing when nothing is shaken. */
-const summary = (doc) => doc.shakes === undefined ? {} : { shakes: shake.out(doc.shakes) };
+/** For read_animation's summary: nothing when nothing is shaken. The strength under both names, each with its unit; one with keys is in the tracks. */
+const summary = (doc) => doc.shakes === undefined ? {} : {
+	shakes: Object.fromEntries(Object.entries(shake.out(doc.shakes)).map(([row, s]) => { const id = ampOf(row), v = doc.statics[id]; return [row, doc.tracks[id]?.length ? { ...s, amp: "has keyframes" } : { ...s, amp: shake.toShown(id, v ?? shake.FIRST.amplitude), amplitude: v ?? shake.FIRST.amplitude }]; })),
+	shakeUnits: "amp is the strength as a plain number (1 is normal); amplitude, and the values of the props <layer>.shakeAmplitude, are the same strength in percent (100 is normal)"
+};
 module.exports = { check, value, apply, text, summary };

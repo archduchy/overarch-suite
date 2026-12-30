@@ -1,15 +1,29 @@
 // Shake: random movement on top of a part's keyframes, for both sides. The keys stay as they are; what is seen is the value plus the shake.
 // `doc.shakes` (there only when something is shaken) is { "<row>": { on, seed, loop, position: [[amplitude, frequency] for X, Y, Z], rotation: the same } }.
-// The amplitude and frequency of the whole shake are two ordinary properties of the row, so they can have keys: `<row>.shakeAmplitude` in percent and
+// The amplitude and frequency of the whole shake are two ordinary properties of the row, so they can have keys: `<row>.shakeAmplitude` in percent (shown and typed as a plain number, 1 for 100: see PER) and
 // `<row>.shakeFrequency` in shakes a second. `skips` (only after frames were put in or taken out before a shake) keeps its movement: see settle(). How it works and why: docs/shake.md. Numbers only, no Math.random: the same file always moves the same.
 let app = null;
-export const LIMITS = { amplitude: [0, 1000], frequency: [0, 60], times: [0, 10], seed: [0, 999999], position: 100, pixels: 10000, rotation: 360, keys: 200000, skips: 10000, skipped: 1e6 };
+export const LIMITS = { amplitude: [0, 10000], frequency: [0, 60], times: [0, 10], seed: [0, 999999], position: 100, pixels: 10000, rotation: 360, keys: 200000, skips: 10000, skipped: 1e6 };
 export const FIRST = { amplitude: 100, frequency: 6 };
 const AMP = "shakeAmplitude", FREQ = "shakeFrequency", GROUPS = ["position", "rotation"], XYZ = ["x", "y", "z"], NONE = Object.freeze([null, null, null]);
 export const ampOf = (row) => `${row}.${AMP}`, freqOf = (row) => `${row}.${FREQ}`;
 export const isShakeId = (id) => id.endsWith(`.${AMP}`) || id.endsWith(`.${FREQ}`);
-/** How the two are shown and dragged, and what they may be. */
-export const fieldOf = (id) => id.endsWith(`.${AMP}`) ? { step: 1, decimals: 0, suffix: "%", unit: "%", min: LIMITS.amplitude[0], max: LIMITS.amplitude[1] } : { step: .05, decimals: 2, suffix: "", unit: "a second", min: LIMITS.frequency[0], max: LIMITS.frequency[1] };
+/** A file keeps the amplitude in percent; everywhere it is seen or typed it is a plain number, 1 for 100 percent. This is the one place that says so: how many of the file's units one shown unit is. */
+const PER = 100;
+export const perOf = (id) => id.endsWith(`.${AMP}`) ? PER : 1;
+/** A shown number as the file has it, without the last digits that a multiplication brings (0.07 is 7, not 7.000000000000001), and back. */
+export const toFile = (id, v) => perOf(id) === 1 ? v : Number((v * PER).toPrecision(12)) + 0;
+export const toShown = (id, v) => perOf(id) === 1 ? v : v / PER;
+const shownTracks = new WeakMap(), eased = (k, f) => ({ ...k, inEase: { ...k.inEase, speed: k.inEase.speed * f }, outEase: { ...k.outEase, speed: k.outEase.speed * f } });
+/** A track in shown units, for the graph; the same track gives the same one again. */
+export function shownTrack(id, track) {
+	if (!track || perOf(id) === 1) return track;
+	let t = shownTracks.get(track); if (!t) shownTracks.set(track, t = track.map((k) => ({ ...eased(k, 1 / PER), v: k.v / PER }))); return t;
+}
+/** The track `next` that was made from shownTrack(id, start) by changing eases only, as the file has it: the values, and keys that weren't touched, stay exactly as they were. */
+export const fileTrack = (id, start, next) => { if (perOf(id) === 1) return next; const was = shownTrack(id, start); return next.map((k, i) => JSON.stringify(k) === JSON.stringify(was[i]) ? start[i] : { ...eased(k, PER), v: start[i].v }); };
+/** How the two are shown and dragged, and what they may be, in shown units; `file`: see PER. */
+export const fieldOf = (id) => id.endsWith(`.${AMP}`) ? { step: .01, decimals: 2, suffix: "", unit: "", file: PER, min: LIMITS.amplitude[0] / PER, max: LIMITS.amplitude[1] / PER } : { step: .05, decimals: 2, suffix: "", unit: "a second", min: LIMITS.frequency[0], max: LIMITS.frequency[1] };
 const clamp = (v, [a, b]) => Math.min(b, Math.max(a, v)), own = (o, k) => o !== undefined && Object.hasOwn(o, k);
 const isScene = (doc) => doc.kind === "scene", isFlat = (doc) => doc.stage !== undefined;
 
@@ -118,7 +132,7 @@ function planOf(rec, row) {
 	const h = mix(text(row) ^ Math.imul(rec.seed + 1, 0x9e3779b1)); plans.set(rec, p = { row, axis: Array.from({ length: 6 }, (_, n) => { const base = mix(h + Math.imul(n + 1, 0x27d4eb2f) | 0) | 0; return { base, from: 2 * at(base, 0, 0x7a11) }; }) }); return p;
 }
 let last = { doc: null, row: "", t: NaN, a: 0 };
-const strength = (doc, row, t) => { if (last.doc !== doc || last.row !== row || last.t !== t) last = { doc, row, t, a: clamp(app.valueAt(doc, ampOf(row), t), LIMITS.amplitude) / 100 }; return last.a; };
+const strength = (doc, row, t) => { if (last.doc !== doc || last.row !== row || last.t !== t) last = { doc, row, t, a: clamp(app.valueAt(doc, ampOf(row), t), LIMITS.amplitude) / PER }; return last.a; };
 /** How much the shake adds to this number at t: 0 when it isn't shaken. */
 export function offsetAt(doc, id, t) {
 	if (doc.shakes === undefined) return 0;

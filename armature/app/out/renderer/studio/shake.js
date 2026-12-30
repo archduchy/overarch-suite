@@ -1,6 +1,7 @@
 // The Shake panel: random movement on top of the chosen parts' keyframes. What it does is in shared/shake.mjs, how and why in docs/shake.md.
 import { app } from "./app.js";
 import { restOf } from "./numbers.js";
+import { reveal } from "./fold.js";
 import { LIMITS, add, ampOf, edit, fieldOf, firstOf, freqOf, has, mostAt, mostOf, partOf, remove, setAxis, shakable, toKeys } from "../../shared/shake.mjs";
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const AXES = ["X", "Y", "Z"], GROUPS = [["position", "Position"], ["rotation", "Rotation"]], shown = (v) => Number(v.toFixed(2));
@@ -10,19 +11,21 @@ export function chosenRows(store) {
 	const { doc, selection: s } = store, rows = [...s.layer === null ? [] : [s.layer], ...s.layers ?? [], ...s.props ?? [], ...(s.keys ?? []).map((k) => k.id)].map((id) => id.split(".")[0]);
 	return shakable(doc, rows);
 }
+const newSeed = () => 1 + Math.floor(Math.random() * LIMITS.seed[1]); // which numbers a new shake has is chance; from then on nothing is
+/** A shake on every chosen part that has none; nothing, and no step to undo, when all have one. */
+function addHere() { const { store } = app, list = chosenRows(store); if (list.some((r) => !has(store.doc, ampOf(r)))) store.apply((d) => add(d, list, { seed: newSeed() }), "Add Shake"); }
+export const canShake = () => chosenRows(app.store).length > 0;
+/** Animation > Add Shake: what the panel's button does, and then the panel, with the strength and the speed. */
+export function addShake() { if (!canShake()) return; addHere(); reveal("shake"); }
 /** Puts the panel above the Note. */
 export function createShake(host, notice) {
 	const store = app.store, panel = el("section", "panel"), head = el("div", "shake-head"), name = el("span", "shake-name"), body = el("div"); panel.dataset.panel = "shake";
 	const button = (action, text, tip, run) => { const b = el("button", "btn", text); b.type = "button"; b.dataset.shake = action; b.title = tip; b.addEventListener("click", () => { b.blur(); run(); }); return b; };
 	const knob = (action, label, press) => { const b = el("button", "switch"); b.type = "button"; b.dataset.shake = action; b.setAttribute("role", "switch"); b.setAttribute("aria-label", label); b.addEventListener("click", () => { press(b.getAttribute("aria-checked") !== "true"); b.blur(); }); return b; };
 	const rows = () => chosenRows(store), shaken = () => rows().filter((r) => has(store.doc, ampOf(r)));
-	const adding = button("add", "Add Shake", "Random movement on top of the keyframes of the chosen part. The keyframes stay as they are", () => {
-		const list = rows(); if (list.length) store.apply((d) => add(d, list, { seed: newSeed() }), "Add Shake");
-	});
+	const adding = button("add", "Add Shake", "Random movement on top of the keyframes of the chosen part. The keyframes stay as they are", addHere);
 	const on = knob("on", "Shake on or off", (v) => { const list = shaken(); store.apply((d) => edit(d, list, (s) => s.on === v ? s : { ...s, on: v }), v ? "Shake on" : "Shake off"); });
 	head.append(el("h2", undefined, "Shake"), name, adding, on); panel.append(head, body); host.insertBefore(panel, host.querySelector('[data-panel="note"]'));
-	/** Which numbers a new shake has is chance; from then on nothing is. */
-	const newSeed = () => 1 + Math.floor(Math.random() * LIMITS.seed[1]);
 
 	/** A number field that changes all chosen shakes; one movement of the mouse is one step to undo, and it stays with the file it began in. */
 	const number = (o, label, change) => {
@@ -38,7 +41,7 @@ export function createShake(host, notice) {
 	const line = (text, tip, ...parts) => { const row = el("div", "row"), label = el("label", "lbl", text), group = el("div", "fields"); label.title = group.title = tip; group.append(...parts); row.append(label, group); body.appendChild(row); return row; };
 
 	// the whole shake
-	const whole = [[ampOf, "Amplitude", "How strong the whole shake is. 100% is what the single axes say", "amplitude"], [freqOf, "Frequency", "How many shakes there are in a second", "frequency"]].map(([idOf, label, tip, key]) => {
+	const whole = [[ampOf, "Amplitude", "How strong the whole shake is. 1 is what the single axes say, 0.5 is half of it, 100 is the most", "amplitude"], [freqOf, "Frequency", "How many shakes there are in a second", "frequency"]].map(([idOf, label, tip, key]) => {
 		const f = number({ ...fieldOf(idOf("x")), rest: first((d, r) => restOf(d, idOf(r))) }, `Shake ${label}`, (d, list, v, t) => app.recorded(d, list.reduce((n, r) => app.setValue(n, idOf(r), t, v), d), t)); f.el.dataset.shake = key;
 		const watch = el("button", "stopwatch ico"); watch.type = "button"; watch.dataset.shake = `${key}-keys`; watch.setAttribute("aria-label", `Keyframes for ${label}`);
 		watch.addEventListener("click", () => {
@@ -60,7 +63,7 @@ export function createShake(host, notice) {
 	body.append(fold, axes);
 	const cells = GROUPS.flatMap(([group, title]) => [0, 1].map((which) => {
 		const row = el("div", which ? "row speed" : "row"), label = el("label", "lbl", which ? "Speed" : title), box = el("div", "fields");
-		label.title = which ? `${title}: how fast each axis shakes, as a multiple of Frequency` : `${title}: how far each axis goes to either side at an Amplitude of 100%, X, Y and Z`;
+		label.title = which ? `${title}: how fast each axis shakes, as a multiple of Frequency` : `${title}: how far each axis goes to either side at an Amplitude of 1, X, Y and Z`;
 		const fields = AXES.map((axis, i) => {
 			const rest = () => { const r = shaken().find((x) => partOf(store.doc, x)[group][i] !== null); return r && firstOf(store.doc, r)[group][i][which]; }, f = number(which ? { rest, step: .01, decimals: 2, suffix: "×", min: LIMITS.times[0], max: LIMITS.times[1] } : { rest, step: group === "rotation" ? .1 : .002, decimals: group === "rotation" ? 1 : 3, suffix: group === "rotation" ? "°" : "", min: 0, max: mostOf(true, group) }, `Shake ${title} ${axis}`,
 				(d, list, v) => setAxis(d, list, group, i, which, Math.min(v, which ? LIMITS.times[1] : mostOf(app.isFlat(d), group))));

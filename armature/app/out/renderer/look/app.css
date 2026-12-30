@@ -42,7 +42,7 @@ body{will-change:transform}
 body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 #menus{display:contents}
 /* an icon of look/icons.css, in the colour of the text */
-.ico::before,.menu-check.on::before,.preset-tool::before{content:"";flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.ico::before,.menu-more::before,.fold::before,.menu-check.on::before,.preset-tool::before{content:"";flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
 .ico{display:inline-grid;place-items:center}
 
 /* ---- title bar: the open files, then the suite's logo and buttons */
@@ -73,18 +73,40 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .menu-title:hover{background:var(--menuh);color:var(--ink)}
 .menu-title.open{background:var(--ctlh);color:var(--ink)}
 .menu-list,.key-menu{position:fixed;z-index:310;min-width:260px;padding:5px;border-radius:13px;overflow-y:auto;overflow-x:hidden;font:13px/1.35 var(--sans);background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
+.menu-list.tall,.key-menu.tall{scroll-padding-block:24px;scrollbar-width:none}
+.menu-list .more,.key-menu .more{position:sticky;z-index:3;display:block;height:0;pointer-events:none}
+.more.up{top:-5px}.more.down{bottom:-5px}
+.more::before{content:"";position:absolute;left:-5px;right:-5px;height:26px;pointer-events:auto;background:linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu))}
+.more.up::before{top:0;box-shadow:0 .5px 0 var(--tl-line)}.more.down::before{bottom:0;box-shadow:0 -.5px 0 var(--tl-line)}
+.more::after{content:"";position:absolute;left:calc(50% - 6px);width:12px;height:12px;background:var(--mute);-webkit-mask:var(--i-open) center/contain no-repeat;mask:var(--i-open) center/contain no-repeat}
+.more.up::after{top:7px;transform:scaleY(-1)}.more.down::after{bottom:7px}
 .menu-item{position:relative;z-index:1;display:flex;align-items:center;gap:8px;padding:6px 10px 6px 8px;border-radius:8px;white-space:nowrap}
 .menu-item[aria-disabled=true]{opacity:.45}
 .menu-list .hl{position:absolute;z-index:0;left:0;top:0;border-radius:8px;pointer-events:none;background:var(--menuh);transition:transform var(--oa-t-warp) var(--oa-ease)}
 .menu-check{--i:var(--i-check);display:grid;place-items:center;width:14px;height:14px;flex:none;color:var(--blue)}
 .menu-label{flex:1}
+/* the sections of the right column: a click on the heading folds them */
+.fold-bar{cursor:pointer}
+.fold{--i:var(--i-open);display:flex;align-items:center;gap:3px;margin-inline:-4px -5px;padding-right:5px;border-radius:7px}
+.fold::before{width:14px;color:var(--mute)}
+.fold-bar:hover .fold::before{color:var(--ink)}
+.folded .fold{--i:var(--i-closed)}
+.folded:not([data-panel=shake])>h2{margin-bottom:0}
+.panel.folded>:not(h2,.shake-head){display:none!important}
+.menu-more{--i:var(--i-closed);display:inline-grid;place-items:center;flex:none;margin-right:-3px;color:var(--mute)}
+.menu-sub-list{min-width:230px;box-sizing:border-box}
+.menu-sub-list .menu-label{min-width:0;padding-left:2px}
+.menu-name,.menu-says{display:block;overflow:hidden;text-overflow:ellipsis;unicode-bidi:isolate}
+.menu-says{margin-top:1px;font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.menu-clear{margin-top:9px}
+.menu-clear::before{content:"";position:absolute;left:8px;right:8px;top:-5px;height:1px;background:var(--tl-line)}
 .menu-key{margin-left:28px;font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .menu-help-list{width:min(780px,calc(100vw - 16px))}
 .menu-head{padding:8px 10px 3px 8px;font-size:11.5px;color:var(--mute)}
 .menu-help{display:flex;gap:12px;padding:3px 10px 3px 8px;white-space:normal}
 .menu-help-input{width:270px;flex:none}
 .menu-help-does{color:var(--mute)}
-.key-menu{min-width:190px;overflow:hidden}
+.key-menu{min-width:190px;max-height:calc(100vh - 8px)}
 .key-menu button{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:16px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:left}
 .key-menu button:hover:not(:disabled){background:var(--menuh)}
 .key-menu button:disabled{opacity:.45;cursor:default}
@@ -445,6 +467,15 @@ body.snap .toasts{visibility:hidden}
 .dialog .row[hidden],.dialog .colour[hidden]{display:none}
 .dialog .meter{margin-top:6px}
 /* What an earlier run left unsaved */
+.open-saves .hk-list{height:calc(82vh - 210px)}
+.save-row{display:flex;align-items:center;gap:14px;padding:7px 14px;font-size:13px;cursor:default}
+.save-row[aria-selected=true]{background:var(--on)}
+.save-says{flex:1;min-width:0}
+.save-name,.save-place{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
+.save-place{margin-top:1px;font-size:12px;color:var(--mute)}
+.save-time{flex:none;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.save-none{padding:18px 14px;font-size:13px;color:var(--mute)}
+.open-saves>.hint{margin-top:10px}
 .left-list{max-height:360px;overflow-y:auto;margin:10px 0;border-radius:12px;background:var(--soft)}
 .left-list:empty{display:none}
 .left-row{display:flex;align-items:center;gap:14px;padding:10px 14px}

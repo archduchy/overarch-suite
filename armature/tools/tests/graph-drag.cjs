@@ -42,7 +42,7 @@ module.exports = async (h) => {
 		h.win.setContentSize(...was); await h.nap(300); h.check("every button is whole, from end to end, in all three graphs from 940 to 1600 wide", !bad.length, bad);
 		await h.press("[data-graph=value]"); const tip = async (id) => { const p = await h.js(`__animator.graph.keyXY(${J(id)},0)`); if (!p) return null; await h.mouse("mouseMoved", p[0] + 1, p[1]); await frames(); return h.js(`document.querySelector("#graph-tip")?.textContent`); };
 		await require("./lib-shake.cjs")(h).shake(["RightShoulder"]); const ids = ["RightShoulder.shakeAmplitude", "RightShoulder.shakeFrequency"]; await h.store(`s.apply(d=>({...d,tracks:{...d.tracks,[${J(ids[0])}]:${J([K(0, 80), K(1, 20)])},[${J(ids[1])}]:${J([K(0, 6), K(1, 12)])}}}),"k")`); await h.press("[data-graph=fit]"); await frames();
-		const said = [await tip(P), await tip(ids[0]), await tip(ids[1])]; h.check("the values of a shake have their unit, as an angle has", /: 0°$/.test(said[0]) && /: 80%$/.test(said[1]) && /: 6\/s$/.test(said[2]), said);
+		const said = [await tip(P), await tip(ids[0]), await tip(ids[1])]; h.check("the values of a shake say what they are: the strength a plain number, the speed so many a second", /: 0°$/.test(said[0]) && /: 0.8$/.test(said[1]) && /: 6\/s$/.test(said[2]), said);
 		await h.key("Shift+F3"); await h.nap(100);
 	});
 	await attempt("one key of 6,300", async () => {
@@ -65,7 +65,7 @@ module.exports = async (h) => {
 	await attempt("sideways", async () => {
 		const p = await at(10), t = await timeOf(10), g = await h.js("__animator.graph.view()"), fps = (await h.doc()).comp.fps, dx = Math.round(g.pxPerSec * 3 / fps), dt = Math.round(dx / g.pxPerSec * fps) / fps; await h.js(frozen); await pull(p, dx, 0);
 		const r = await h.js(`({k:__animator.store.doc.tracks["${one()}"][10],sel:__animator.store.selection.keys,same:JSON.stringify(__was)===__text})`); h.check("sideways the key moves by whole frames and the selection goes with it", dt > 0 && near(r.k.t, t + dt) && r.sel.length === 1 && near(r.sel[0].t, r.k.t) && r.same, [r, dt]);
-		await h.key("Ctrl+z"); await keep("undone"); await anew(); await keep("anew"); h.check("undone, the graph shows it as it was", await differ("undone", "anew") === 0 && await h.js("__animator.store.doc===__was"));
+		await h.key("Ctrl+z"); await frames(); await keep("undone"); await anew(); await keep("anew"); h.check("undone, the graph shows it as it was", await differ("undone", "anew") === 0 && await h.js("__animator.store.doc===__was"));
 	});
 	await attempt("all keys", async () => {
 		await h.store(`s.setSelection({...s.selection,keys:Object.entries(s.doc.tracks).flatMap(([id,l])=>l.map(k=>({id,t:k.t})))})`); await frames(); await h.js(frozen); const u = await steps(), per = (await h.js("__animator.graph.view()")).pxPerUnit, n = await pull(await at(10), 0, -20);
