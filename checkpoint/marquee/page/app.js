@@ -391,7 +391,7 @@
   const turn = $('refresh'); let again = 0;
   turn.onclick = async () => { if (again) return; again = Date.now(); await act('', 'refresh'); setTimeout(poll, 750); };
   $('bfix').onclick = () => act('', 'settings');
-  $('sort').value = info.sort || 'updated'; $('sort').onchange = () => { redraw(); call('mq_set', 'sort', $('sort').value); };
+  $('sort').value = info.sort || 'updated'; $('sort').onchange = () => { redraw(); call('mq_set', 'sort', $('sort').value).then((r) => { if (!r || !r.ok) toast('This sorting could not be kept for the next start.', { kind: 'error' }); }); };
   q.addEventListener('input', () => { Suite.settings(false); if (view !== 'all') goAll(); else sift(); });
   const goBack = () => { if (view === 'file') show('game'); else if (view === 'game') goAll(); };
   function beside(l, k, down) { // the next row up or down, and there the card that stands nearest: the line of the retired games makes rows uneven

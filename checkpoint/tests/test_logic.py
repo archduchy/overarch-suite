@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -138,6 +141,53 @@ class Reading(Base):
         n("empty/x/readme.txt", "x")
         self.assertEqual({u["folder"] for u in self.look().list()["unsorted"]}, {"newone", "noted", "ided", "placed"})
 
+    def test_a_missing_folder_does_not_end_the_search(self):
+        self.b.games += [game("deep", "aaa/deep"), game("other", "zzz/other")]  # aaa is not there at all
+        self.b.note("zzz/other/CLAUDE.md", "# Other\n")
+        self.b.note("zzz/fresh/default.project.json", "{}")
+        self.assertEqual({u["folder"] for u in self.look().list()["unsorted"]}, {"newone", "zzz/fresh"})
+        self.assertEqual([("aaa" in x, "FileNotFoundError" in x) for x in self.b.logs if "new games" in x], [(True, True)])
+
+    def fails(self, c, broken):
+        real = c.reader.game
+
+        def game_(root, g, shared):
+            if g["id"] in broken:
+                raise RuntimeError("odd notes")
+            return real(root, g, shared)
+        c.reader.game = game_
+
+    def test_one_game_that_fails_does_not_end_the_look(self):
+        c, broken = self.b.control(), {"alpha"}
+        self.fails(c, broken)
+        self.look(c)
+        s = c.state()
+        self.assertEqual((s["reading"], s["looked"] > 0), (False, True))
+        self.assertIn("Could not be read: Alpha.", s["error"])
+        self.assertEqual([self.card(c, i)["status"]["is"] or self.card(c, i)["status"]["why"] for i in ("alpha", "beta")], ["Not read yet.", "paused"])
+        self.assertEqual([u["folder"] for u in c.list()["unsorted"]], ["newone"])
+        said = [x for x in self.b.logs if "Alpha could not be read" in x]
+        self.assertEqual((len(said), "Traceback" in said[0], "RuntimeError: odd notes" in said[0]), (1, True, True))
+        broken.clear()
+        self.look(c)
+        self.assertEqual((c.state()["error"], self.card(c, "alpha")["status"]["is"]), ("", "live"))
+        broken.add("alpha")  # what was read stays
+        self.look(c)
+        self.assertEqual(self.card(c, "alpha")["status"]["is"], "live")
+
+    def test_a_look_that_breaks_off_is_over_and_said(self):
+        c = self.look()
+        with mock.patch.object(reader, "shared_ids", side_effect=RuntimeError("odd")), self.assertRaises(RuntimeError):
+            c.look()
+        s = c.state()
+        self.assertEqual((s["reading"], "broke off" in s["error"]), (False, True))
+        self.look(c)
+        self.assertEqual(c.state()["error"], "")
+        with mock.patch.object(reader, "unsorted", side_effect=RuntimeError("odd folder")):
+            self.look(c)
+        self.assertEqual((c.state()["error"], [u["folder"] for u in c.list()["unsorted"]]), ("", ["newone"]))
+        self.assertTrue(any("RuntimeError: odd folder" in x for x in self.b.logs))
+
     def test_only_reads_and_reads_once(self):
         def state():
             return {str(p): (hashlib.md5(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in self.b.root.rglob("*") if p.is_file()}
@@ -176,8 +226,12 @@ class Settings(Base):
                            (json.dumps({"root": "x", "games": [game("a", "../../x")]}), "not a folder"),
                            (json.dumps({"root": "x", "games": [game("a", "C:/Windows")]}), "not a folder"),
                            (json.dumps({"root": "x", "games": [game("a", "x", places=[{"id": "1+launch", "name": "x"}])]}), "plain number"),
+                           (json.dumps({"root": "x", "games": [game("a", "x", places=5)]}), "“a” “places” has to be a list"),
+                           (json.dumps({"root": "x", "games": [game("a", "x", also=5)]}), "“a” “also” has to be a list"),
+                           (json.dumps({"root": "x", "games": [game("a", "x", also="Other")]}), "“a” “also” has to be a list"),
                            (json.dumps({"root": "x", "games": [game("a", "x"), game("a", "y")]}), "two games")):
-            c.reg.path.write_text(bad)
+            c.reg.path.write_text(bad, encoding="utf-8")
+            self.assertEqual(Registry(c.reg.path).games, [], "a start with this file still opens")
             self.look(c)
             self.assertIn(words, c.state()["error"])
             self.assertEqual(len(c.list()["games"]), 3)
@@ -323,7 +377,9 @@ class Saving(Base):
                     d, m = self.two()
                     with broken(at, error, again):
                         ok = m.save("alpha", {"name": "Three"})
-                    self.assertEqual(ok, isinstance(error, PermissionError) and not again and at in (4, 8), at)  # a held file is tried again
+                    spare_fails = not (isinstance(error, PermissionError) and at == 4) and at <= 4  # a held file is tried again
+                    self.assertEqual(ok, not again and (at <= 4 or (isinstance(error, PermissionError) and at == 8)), at)
+                    self.assertEqual("so it is older" in m.notice, ok and spare_fails, at)
                     self.assertEqual((self.name(m), self.name(Mine(d))), ("Three",) * 2 if ok else ("Two",) * 2, at)
                     self.assertIn(self.name(d / "mine-before.json"), ("One", "Two"), at)
 
@@ -342,6 +398,43 @@ class Saving(Base):
         (d / "mine.json").write_text("{ broken")
         self.assertTrue(m.save("alpha", {"name": "Three"}))
         self.assertEqual((self.name(Mine(d)), self.name(d / "mine-before.json")), ("Three", "One"))
+
+        kept = [p.read_text() for p in d.glob("mine-damaged-*.json")]
+        self.assertEqual((kept, "mine-damaged-" in m.notice), (["{ broken"], True))  # the damaged one is kept, and named
+
+    def test_a_damaged_file_is_named_when_the_spare_is_held(self):
+        d, _ = self.two()
+        (d / "mine.json").write_text("{ broken")
+        with held(d / "mine-before.json"):
+            m = Mine(d)
+            self.assertFalse(m.save("alpha", {"note": "x"}))
+            self.assertEqual((d / "mine.json").read_text(), "{ broken")  # nothing is moved until the spare could be read
+        self.assertTrue(m.save("alpha", {"note": "x"}))
+        kept = [p.name for p in d.glob("mine-damaged-*.json")]
+        self.assertEqual(len(kept), 1)
+        self.assertIn(kept[0], m.error)
+        self.assertEqual((self.name(Mine(d)), (d / kept[0]).read_text()), ("One", "{ broken"))
+
+    def test_a_held_spare_does_not_lose_an_entry(self):
+        self.assertTrue(Mine(self.b.data).save("alpha", {"name": "One"}) and Mine(self.b.data).save("alpha", {"name": "Two"}))
+        c = self.look()
+        with held(self.b.data / "mine-before.json"):
+            self.assertTrue(c.save("alpha", {"name": "Three"})["ok"])
+            self.assertIn("mine-before.json) could not be renewed, so it is older", c.state()["error"])
+        self.assertEqual((self.name(self.b.data / "mine.json"), self.name(self.b.data / "mine-before.json")), ("Three", "One"))
+        self.assertTrue(any("mine-before.json was not renewed: PermissionError" in x for x in self.b.logs))
+        self.assertTrue(c.save("alpha", {"name": "Four"})["ok"])
+        self.assertEqual((c.state()["error"], self.name(self.b.data / "mine-before.json")), ("", "Three"))
+
+    def test_two_damaged_files_are_both_kept(self):
+        d, _ = self.two()
+        for n in ("mine.json", "mine-before.json"):
+            (d / n).write_text("{ broken " + n)
+        m = Mine(d)
+        self.assertTrue(m.save("alpha", {"name": "New"}) and m.save("alpha", {"name": "Newer"}))
+        kept = {p.name: p.read_text() for p in d.glob("*-damaged-*.json")}
+        self.assertEqual(sorted(kept.values()), ["{ broken mine-before.json", "{ broken mine.json"])
+        self.assertTrue(all(n in m.error for n in kept), m.error)
 
     def test_a_held_file_is_not_an_empty_one(self):
         d, _ = self.two()
@@ -706,6 +799,22 @@ class Figures(unittest.TestCase):
         self.assertTrue(c.looked and any("player numbers" in t for t in b.logs))
 
 
+class Summary(unittest.TestCase):
+    def test_a_folder_left_behind_shows_in_a_green_run(self):
+        """tests/all.sh itself, with stand-ins for the checks."""
+        d = Path(tempfile.mkdtemp(prefix="mqtest-"))
+        self.addCleanup(shutil.rmtree, d)
+        shutil.copy2(Path(__file__).with_name("all.sh"), d)
+        (d / "test_logic.py").write_text("import unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n"
+                                         "        print('left behind, a file in it is still held: X:/one')\n")
+        (d / "window_check.py").write_text("import sys\nprint('ok    a check')\n"
+                                           "if 'words' in sys.argv:\n    print('left behind, a file in it is still held: X:/two')\nprint('all ok')\n")
+        sh = shutil.which("sh") or r"C:\Program Files\Git\bin\sh.exe"
+        r = subprocess.run([sh, (d / "all.sh").as_posix()], capture_output=True, text=True, timeout=120, creationflags=0x08000000)
+        self.assertEqual((r.returncode, r.stdout.count("FAILED")), (0, 0), r.stdout + r.stderr)
+        self.assertEqual([x for x in ("X:/one", "X:/two") if f"left behind, a file in it is still held: {x}" in r.stdout], ["X:/one", "X:/two"], r.stdout)
+
+
 class SecondStartTest(unittest.TestCase):
     """Closed and opened again at once: the program that is just ending still holds the lock."""
 
@@ -751,7 +860,7 @@ class SecondStartTest(unittest.TestCase):
     def test_says_plainly_when_the_way_never_gets_free(self):
         ok, took, said, logs = self.start(10 ** 6)
         self.assertFalse(ok)
-        self.assertTrue(44 < took < 50, took)
+        self.assertTrue(window.ENDING - 1 < took < window.ENDING + 5, took)
         self.assertEqual(len(said), 1)
         self.assertIn("is still ending, or it is not responding. Try again", said[0])
 

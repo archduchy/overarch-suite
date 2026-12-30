@@ -203,6 +203,17 @@ def items(body) -> list[dict]:
             and not re.fullmatch(r"(none|nothing)( open)?\.?", i["text"], re.I)]
 
 
+TELL = lambda text: None  # the app's log; Control sets it
+TOLD: set[str] = set()
+
+
+def trouble(text: str) -> None:
+    """Writes each different fault once, not at every look."""
+    if text not in TOLD:
+        TOLD.add(text)
+        TELL(text)
+
+
 class Reader:
     """Readings of all games, kept until a file they came from changes."""
 
@@ -216,8 +227,10 @@ class Reader:
                 d = json.loads(cache.read_text(encoding="utf-8"))
                 if d.get("version") == VERSION and type(d.get("games")) is dict:
                     self.kept = {k: v for k, v in d["games"].items() if type(v) is dict and type(v.get("reading")) is dict}
-            except (OSError, ValueError, AttributeError):
+            except FileNotFoundError:
                 pass
+            except (OSError, ValueError, AttributeError) as e:
+                trouble(f"{cache.name} was not read, so every note is read anew: {e!r}")
 
     def save(self) -> None:
         if not self.cache:
@@ -228,8 +241,8 @@ class Reader:
                 tmp = self.cache.with_suffix(".tmp")
                 tmp.write_text(s, encoding="utf-8")
                 os.replace(tmp, self.cache)
-        except OSError:
-            pass  # only a quicker start is lost
+        except OSError as e:
+            trouble(f"{self.cache.name} was not saved: {e!r}")
 
     # ---- files -------------------------------------------------------------------------------------------------------
     def listing(self, root: Path, game: dict) -> tuple[list[dict], list[str]]:
@@ -252,8 +265,10 @@ class Reader:
                 try:
                     s = os.stat(root / rel)
                     found[rel] = {"rel": rel, "size": s.st_size, "mtime": s.st_mtime_ns}
-                except OSError:
+                except FileNotFoundError:
                     pass
+                except OSError as e:
+                    trouble(f"{rel} can't be looked at: {type(e).__name__}")
         return sorted(found.values(), key=lambda f: f["rel"].lower()), missing
 
     @staticmethod
@@ -456,7 +471,8 @@ def roblox_game(folder: str) -> bool:
 
 
 def unsorted(root: Path, games: list[dict], ignored: dict) -> list[dict]:
-    'Roblox games that games.json knows nothing about:'
+    """Roblox games that games.json knows nothing about: straight under the root, or beside a game that sits one level
+    down. Only Roblox games are named."""
     known = {k.replace("\\", "/").lower() for k in ignored} | {f.lower() for g in games for f in g["folders"]}
     parents = {f.split("/")[0] for g in games for f in g["folders"] if "/" in f}
     out = []
@@ -465,19 +481,18 @@ def unsorted(root: Path, games: list[dict], ignored: dict) -> list[dict]:
         with os.scandir(root / base if base else root) as it:
             for e in it:
                 rel = f"{base}/{e.name}" if base else e.name
-                if e.name.startswith((".", "$")) or rel.lower() in known or rel in parents or not e.is_dir(follow_symlinks=False):
+                if e.name.startswith((".", "$")) or rel.lower() in known or rel in parents:
                     continue
                 try:
-                    if roblox_game(e.path):
+                    if e.is_dir(follow_symlinks=False) and roblox_game(e.path):
                         out.append({"folder": rel, "at": e.stat().st_mtime})
-                except OSError:  # one folder that can't be read does not hide the others
-                    continue
-    try:
-        look("")
-        for p in sorted(parents):
+                except OSError as e:  # the other folders are still looked at
+                    trouble(f"{rel} can't be read, so it is not offered as a new game: {type(e).__name__}")
+    for p in ("", *sorted(parents)):
+        try:
             look(p)
-    except OSError:
-        pass
+        except OSError as e:  # the other places are still searched
+            trouble(f"{root / p} can't be searched for new games: {e!r}")
     return sorted(out, key=lambda f: -f["at"])
 
 

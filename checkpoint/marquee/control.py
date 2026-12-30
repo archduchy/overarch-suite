@@ -33,20 +33,20 @@ def studio_link(place: int, universe: int = 0) -> str:
 
 def web_page(what: str, n: int) -> str:
     """One of the two Roblox pages: fixed text and one checked number. The Creator Hub's goes by the universe id, a game's
-    own page by a place id (both checked on 2026-12-28 with public games: docs/design.md)."""
+    own page by a place id (docs/design.md)."""
     if type(n) is not int or not 10 ** 5 <= n < 10 ** 18:
         raise ValueError("not an id")
     return {"hub": f"https://create.roblox.com/dashboard/creations/experiences/{n}/overview", "page": f"https://www.roblox.com/games/{n}"}[what]
 
 
 def edge_default() -> bool:
-    """Whether web pages would open in Microsoft Edge. He never wants that one."""
+    """Whether web pages would open in Microsoft Edge, which this app never opens. Unknown counts as yes."""
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k:
             return "edge" in str(winreg.QueryValueEx(k, "ProgId")[0]).lower()
     except OSError:
-        return False
+        return True
 
 
 def studio_there() -> bool:
@@ -70,12 +70,15 @@ class Control:
         self.open_folder = open_folder or (lambda p: subprocess.Popen([windows("explorer.exe"), str(p)], close_fds=True))
         self.open_text = open_text or (lambda p: subprocess.Popen([windows("notepad.exe"), str(p)], close_fds=True))
         self.mine, self.last, self.opening = Mine(self.data, log), Last(self.data, log), threading.Lock()
+        reader.TELL = self.log
         self.reader = reader.Reader(self.data / "read.json")
         self.lock, self.wake, self.stop = threading.Lock(), threading.Event(), threading.Event()
         self.readings: dict[str, dict] = {}
         self.unsorted: list[dict] = []
         self.figures: dict = {}
         self.rev, self.looked, self.reading, self.root_gone = 1, 0.0, True, False
+        self.tried, self.broke_off = 0.0, False  # when the last look ended, and whether an error ended it
+        self.unread: list[str] = []  # names of the games the last look could not read
         self.seen, self.opened = time.time(), {}
         self.dropped: dict[str, dict] = {}  # next steps of his that "Use the notes" took out, for Undo
         self.renamed = lambda: None  # called when a name of a game may be another now
@@ -113,6 +116,15 @@ class Control:
     def look(self) -> None:
         with self.lock:
             self.reading = True
+        broke = True
+        try:
+            self._look()
+            broke = False
+        finally:
+            with self.lock:
+                self.reading, self.tried, self.broke_off = False, time.time(), broke
+
+    def _look(self) -> None:
         new = self.reg.load()
         if new:
             self.renamed()
@@ -123,26 +135,37 @@ class Control:
         shared, changed = reader.shared_ids(games), new or gone != self.root_gone
         kept = {i: (e.get("sig"), None) for i, e in self.reader.kept.items()}
         if not gone:
+            unread = []
             for g in games:
                 if self.stop.is_set():
                     return
-                r = self.reader.game(root, g, g["id"] in shared)
+                try:
+                    r = self.reader.game(root, g, g["id"] in shared)
+                except Exception:  # the other games are still read; this one keeps its last reading
+                    unread.append(g["name"])
+                    reader.trouble(f"{g['name']} could not be read:\n{traceback.format_exc()}")
+                    continue
                 if r != self.readings.get(g["id"]):
                     with self.lock:
                         self.readings[g["id"]] = r
                         self.rev += 1
-            un = reader.unsorted(root, games, self.reg.ignored)
+            self.unread = unread
+            try:
+                un = reader.unsorted(root, games, self.reg.ignored)
+            except Exception:  # the last list stays
+                un = self.unsorted
+                reader.trouble(f"the search for new games broke off:\n{traceback.format_exc()}")
             changed |= [u["folder"] for u in un] != [u["folder"] for u in self.unsorted]
             self.unsorted = un
         try:
             fig = figures.read(self.reg.figures)
-        except Exception as e:  # another tool's file: whatever is wrong with it, only the numbers are missing
+        except Exception as e:  # another tool's file; the last numbers stay
             fig = self.figures
-            self.log(f"stored player numbers not read: {e!r}")
+            reader.trouble(f"stored player numbers not read: {e!r}")
         changed |= fig != self.figures
         self.figures, self.root_gone = fig, gone
         with self.lock:
-            self.looked, self.reading = time.time(), False
+            self.looked = time.time()
             self.rev += bool(changed)
         if kept != {i: (e.get("sig"), None) for i, e in self.reader.kept.items()}:
             self.reader.save()
@@ -153,12 +176,14 @@ class Control:
 
     def error(self) -> str:
         parts = [self.reg.error and self.reg.error + (" The list from before is still shown." if self.reg.games else ""),
-                 self.root_gone and f"The games folder {self.reg.root} can't be found. What was read last is shown.", self.mine.error]
+                 self.root_gone and f"The games folder {self.reg.root} can't be found. What was read last is shown.",
+                 self.unread and f"Could not be read: {', '.join(self.unread)}. What was read last is shown. The details are in data/app.log.",
+                 self.broke_off and "The last look at your games broke off. The details are in data/app.log.", self.mine.error, self.mine.notice]
         return " ".join(p for p in parts if p)
 
     def state(self) -> dict:
         self.seen = time.time()
-        if self.looked and time.time() - self.looked > self.every * 2 and not self.reading:
+        if self.tried and time.time() - self.tried > self.every * 2 and not self.reading:
             self.wake.set()  # the page is back after a pause
         with self.lock:
             return {"rev": self.rev, "reading": self.reading, "looked": self.looked, "error": self.error()}
@@ -340,7 +365,7 @@ class Control:
         if not n:
             return {"ok": False, "say": "The id this page needs isn't in games.json."}
         if self.edge():
-            return {"ok": False, "say": "Not opened: Windows would use Microsoft Edge. Choose another default browser first."}
+            return {"ok": False, "say": "Not opened: Windows would use Microsoft Edge, or does not say which browser it uses. Choose another default browser first."}
         self.open_link(web_page(what, n))
         return {"ok": True, "say": "Opening it in your browser."}
 

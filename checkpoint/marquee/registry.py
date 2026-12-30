@@ -34,11 +34,18 @@ def inside(v, what: str) -> str:
     return v
 
 
+def listed(v, what: str) -> list:
+    if v is None:
+        return []
+    if type(v) is not list:
+        raise Bad(f"{what} has to be a list")
+    return v
+
+
 def pointers(v, what: str) -> list | None:
     if v is None:
         return None
-    if type(v) is not list:
-        raise Bad(f"{what} has to be a list")
+    v = listed(v, what)
     out = []
     for p in v:
         if type(p) is not dict or ("section" in p) == ("starts" in p):
@@ -66,7 +73,7 @@ def one_game(g) -> dict:
         st = {"is": st["is"], "file": inside(st.get("file"), f"{who} status file"), "quote": text(st.get("quote"), f"{who} status quote")}
     uni = number(g["universe"], f"{who} universe") if g.get("universe") is not None else 0
     places, seen = [], set()
-    for p in g.get("places") or []:
+    for p in listed(g.get("places"), f"{who} “places”"):
         if type(p) is not dict:
             raise Bad(f"{who}: a place has to look like {{\"id\": …, \"name\": …}}")
         pid = number(p.get("id"), f"{who} place id")
@@ -77,7 +84,7 @@ def one_game(g) -> dict:
                        "universe": number(p["universe"], f"{who} universe") if p.get("universe") is not None else uni,
                        "start": bool(p.get("start"))})
     notes = g.get("folder_notes") or {}
-    return {"id": g["id"], "name": text(g.get("name"), f"{who} name", 80), "also": [text(a, f"{who} other name", 80) for a in g.get("also") or []],
+    return {"id": g["id"], "name": text(g.get("name"), f"{who} name", 80), "also": [text(a, f"{who} other name", 80) for a in listed(g.get("also"), f"{who} “also”")],
             "about": text(g.get("about"), f"{who} about"), "folders": folders, "status": st, "universe": uni, "places": places,
             "places_note": str(g.get("places_note") or "")[:300],
             "folder_notes": {str(k): str(v)[:200] for k, v in notes.items()} if type(notes) is dict else {},
