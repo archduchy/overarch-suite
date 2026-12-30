@@ -81,7 +81,7 @@ pub.deals pub.export_info pub.export_text pub.link_check pub.links pub.rivals_su
 reading.blind reading.compare reading.continue reading.diary reading.drafts reading.name_card reading.notes
 reading.search reading.versions release.diff release.extras_info release.glossary release.note_fill release.notes release.state
 release.story revise.check revise.clashes revise.pane revise.repeats revise.rests revise.scenes revise.spelling safety.compare
-safety.diff safety.move_check safety.novels safety.overview safety.rescue_get settings.errors settings.get spell.wrong
+safety.diff safety.move_check safety.novels safety.overview safety.rescue_get settings.errors settings.get spell.near spell.wrong
 stats.feedback stats.import_preview stats.track_status stats.works terms.check terms.state whatif.list whatif.preview
 workflow.cli workflow.job_changes workflow.job_log workflow.job_status workflow.jobs workflow.pipeline workflow.today
 world.cardinfo world.depth world.map_get world.name_check world.names world.portraits world.power world.relations world.screen
@@ -177,6 +177,8 @@ def message_box(text: str, title: str) -> None:
 class Window(suitewin.Window):
     """page() -> the page's text. data: the window's own folder (its place, the browser profile). hidden: for the self-test,
     not to be seen, never active, no taskbar button. dirty() -> bool: something typed is not saved."""
+
+    parts = {"text": True}  # win_edit for the page's own text menu (page/94-textmenu.js); the red marks are Keystone's own
 
     def __init__(self, page, *, data: Path, title: str = "Keystone", app_id: str, log, icon: Path | None = None, hidden: bool = False,
                  dirty=lambda: False, closed=lambda: None, relaunch: Path | None = None):

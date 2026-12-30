@@ -345,21 +345,21 @@ kbd{font:11px ui-monospace,"SF Mono",Consolas,monospace;color:var(--mute);backgr
 #dpmenu .dpt{display:flex;align-items:center;gap:8px;justify-content:center}#dpmenu .dpc{height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:0 4px}#dpmenu .dpc::-webkit-scrollbar{width:0}#dpmenu .dpc button{flex:none;min-width:48px}
 #dpmenu .dpf{display:flex;justify-content:space-between;gap:8px;margin-top:8px}
 @media (prefers-reduced-transparency:reduce){#dpmenu{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--card);color:var(--ink)}}
-/* custom dropdown (replaces the native <select> popup) */
-#ddmenu{position:fixed;z-index:310;display:none;flex-direction:column;gap:1px;padding:5px;border-radius:13px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+/* custom dropdown (replaces the native <select> popup), and the menu in text (page/94-textmenu.js) */
+:is(#ddmenu,#oatm){position:fixed;z-index:310;display:none;flex-direction:column;gap:1px;padding:5px;border-radius:13px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
  background:rgba(30,30,36,.74);color:#f2f2f5;-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
  box-shadow:0 0 0 .5px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.12),0 18px 50px rgba(0,0,0,.45);font:13px/1.35 var(--sans);transform-origin:var(--ddx,50%) var(--ddo,top)}
-#ddmenu.on{display:flex;animation:ddin .22s var(--spring)}
+:is(#ddmenu,#oatm).on{display:flex;animation:ddin .22s var(--spring)}
 @keyframes ddin{from{opacity:0;transform:scale(.94)}}
-:root.light #ddmenu{background:rgba(255,255,255,.8);color:#1d1d1f;box-shadow:0 0 0 .5px rgba(0,0,0,.12),inset 0 1px 0 #fff,0 14px 40px rgba(0,0,0,.18)}
-#ddmenu .ddi{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 8px;border-radius:8px;cursor:default;white-space:nowrap;flex:none}
-#ddmenu .ddi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-#ddmenu .ddi i{width:14px;flex:none;text-align:center;font-style:normal;font-size:12px;opacity:0}
-#ddmenu .ddi.sel i{opacity:1;color:var(--blue)}
-#ddmenu .ddi.sel{background:color-mix(in srgb,var(--blue) 22%,transparent)}
-#ddmenu .ddi.act{background:rgba(255,255,255,.12)}:root.light #ddmenu .ddi.act{background:rgba(0,0,0,.07)}
-#ddmenu .ddi.sel.act{background:color-mix(in srgb,var(--blue) 34%,transparent)}
-@media (prefers-reduced-transparency:reduce){#ddmenu{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--card);color:var(--ink)}}
+:root.light :is(#ddmenu,#oatm){background:rgba(255,255,255,.8);color:#1d1d1f;box-shadow:0 0 0 .5px rgba(0,0,0,.12),inset 0 1px 0 #fff,0 14px 40px rgba(0,0,0,.18)}
+:is(#ddmenu,#oatm) .ddi{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 8px;border-radius:8px;cursor:default;white-space:nowrap;flex:none}
+:is(#ddmenu,#oatm) .ddi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+:is(#ddmenu,#oatm) .ddi i{width:14px;flex:none;text-align:center;font-style:normal;font-size:12px;opacity:0}
+:is(#ddmenu,#oatm) .ddi.sel i{opacity:1;color:var(--blue)}
+:is(#ddmenu,#oatm) .ddi.sel{background:color-mix(in srgb,var(--blue) 22%,transparent)}
+:is(#ddmenu,#oatm) .ddi.act{background:rgba(255,255,255,.12)}:root.light :is(#ddmenu,#oatm) .ddi.act{background:rgba(0,0,0,.07)}
+:is(#ddmenu,#oatm) .ddi.sel.act{background:color-mix(in srgb,var(--blue) 34%,transparent)}
+@media (prefers-reduced-transparency:reduce){:is(#ddmenu,#oatm){-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--card);color:var(--ink)}}
 /* reader */
 #reader{display:none;position:fixed;left:0;right:0;bottom:0;top:var(--rtop,0px);z-index:50;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);overflow:hidden;padding:24px 28px}
 #reader.on{display:flex;flex-direction:column}
@@ -1174,7 +1174,7 @@ function render(){if(rq){cancelAnimationFrame(rq);rq=0}const n=+at.value;$("atv"
  $("pageTitle").textContent=tab;const oc=!glob&&D&&tab==="Graph"?$("gcv"):null,html=glob?views[tab](n):D?views[tab](n):LERR||'<div class="empty">Loading…</div>';
  /* same tab, same HTML (e.g. Problems while the slider moves): keep the DOM instead of re-parsing it */
  if(!glob&&D&&!oc&&!pending&&MH.h===html&&MH.el&&main.firstChild===MH.el&&!main.querySelector("details[open],#bars")){after();tabStrip();return}
- const mk=manyKeep(),stay=mk&&mk.tab===window.__lastTab&&mk.tab===tab&&!pending;main.innerHTML=html;MH={h:html,el:main.firstChild};if(mk&&mk.h.size)manySize(manyCards(),mk.h);
+ const mk=manyKeep(),same=PLC.key===plcKey(),stay=mk&&same&&!pending,left=!same&&PLC.m.get(PLC.key);if(left&&mk)left.mk=mk;main.innerHTML=html;MH={h:html,el:main.firstChild};if(mk&&mk.h.size)manySize(manyCards(),mk.h);
  if(oc){const nc=$("gcv");if(nc&&nc!==oc&&!nc.attributes[1]){oc.removeAttribute("style");nc.replaceWith(oc)}}after();if(stay)manyBack(mk);tabStrip()}
 /* "2026-12-22T18:00" as "2026-12-22 6:00 PM" (this page also runs without the app, so OA.when is not at hand) */
 function clock(s){return String(s).replace(/[T ](\d\d):(\d\d)/,(m,h,mi)=>` ${+h%12||12}:${mi} ${+h<12?"AM":"PM"}`)}
@@ -1203,8 +1203,20 @@ function placeTip(col){const bars=$("bars"),tip=$("tip");if(!bars||!tip)return;c
  const b=bars.getBoundingClientRect(),r=col.querySelector(".bar").getBoundingClientRect(),half=tip.offsetWidth/2;
  tip.style.left=Math.max(half,Math.min(b.width-half,r.left-b.left+r.width/2))+"px";tip.style.top=Math.max(r.top-b.top,40)+"px"}
 let defCol=null;
+/* every screen keeps its place while the window is open, each novel its own. What is asked for again but still loading
+   comes back as soon as it is long enough, unless something was pressed meanwhile. Searching starts at the top */
+const PLC={m:new Map(),key:null,want:null,free(){PLC.want=null}};
+const plcKey=()=>(GLOBAL.has(tab)?"":cur||"")+"|"+tab;
+function plcTo(sc,o){if(o.mk)manySize(manyCards(),o.mk.h);sc.scrollTop=o.y;const there=Math.abs(sc.scrollTop-o.y)<2;if(o.mk)manyBack(o.mk);return there}
+function plcAfter(sc){const k=plcKey(),find=!!q.value.trim();
+ if(pending||find&&k===PLC.key)PLC.want=null;
+ else if(k!==PLC.key){const o=!find&&PLC.m.get(k);PLC.want=null;if(!o||!o.y)sc.scrollTop=0;else if(!plcTo(sc,o))PLC.want={o,t:performance.now()}}
+ else if(PLC.want&&(performance.now()-PLC.want.t>8000||plcTo(sc,PLC.want.o)))PLC.want=null;
+ PLC.key=k}
+{const sc=$("scroller");if(sc)sc.addEventListener("scroll",()=>{if(!PLC.want&&PLC.key===plcKey()&&!q.value.trim())PLC.m.set(PLC.key,{y:sc.scrollTop})},{passive:true});
+ for(const k of["wheel","pointerdown","keydown"])window.addEventListener(k,PLC.free,{passive:true,capture:true})}
 function after(){gMount(+at.value);const rb=$("rboard");if(rb)rb.onchange=()=>{RB=rb.value;render()};document.querySelectorAll("select.clf").forEach(s=>s.onchange=()=>{if(s.dataset.clf==="g")CLG=s.value;else CLL=s.value;render()});const bars=$("bars");defCol=bars?bars.querySelector(".col.sel"):null;placeTip(defCol);
- {const sc=$("scroller");if(sc){if(!pending&&window.__lastTab!==tab)sc.scrollTop=0;window.__lastTab=tab;if(document.activeElement===document.body)sc.focus({preventScroll:true})}}
+ {const sc=$("scroller");if(sc){plcAfter(sc);window.__lastTab=tab;if(document.activeElement===document.body)sc.focus({preventScroll:true})}}
  if(pending){const el=main.querySelector(pending);pending=null;if(el){const mw=el.closest(".many");if(mw)mw.classList.remove("many"); /* a jump needs the true heights */
   el.scrollIntoView({block:"center",behavior:mw?"auto":"smooth"});el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1900)}}}
 {let rr=0;window.addEventListener("resize",()=>{if(!rr)rr=requestAnimationFrame(()=>{rr=0;placeTip(document.querySelector("#bars .col.sel"));tabStrip()})})}

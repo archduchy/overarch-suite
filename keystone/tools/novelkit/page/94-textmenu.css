@@ -1,0 +1,7 @@
+/* The menu in text (94-textmenu.js). Its panel and rows are the dropdown's (bible_page.html, #ddmenu and #oatm). */
+#oatm{min-width:190px;max-width:360px}
+#oatm .ddi{padding:6px 10px}
+#oatm .ddi em{font-style:normal;font-size:12px;color:var(--mute);flex:none;margin-left:18px}
+#oatm .ddi.off{opacity:.45}
+#oatm .ddi.word span{font-weight:600}
+#oatm .oatmline{height:1px;margin:4px 8px;background:color-mix(in srgb,currentColor 16%,transparent);flex:none}

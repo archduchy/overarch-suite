@@ -235,6 +235,8 @@ function modal(html,o){o=o||{};const wrap=document.createElement("div"),from=doc
  MODALS.push(m);requestAnimationFrame(()=>{if(!wrap.isConnected)return;nameAll(wrap);if(wrap.contains(document.activeElement))return;const f=wrap.querySelector("[autofocus],input,textarea,select,.oaprimary")||wrap.querySelector(".oampanel");f.focus()});return m}
 function confirm_(text,o){o=o||{};const m=modal(`<p class="oaq">${esc(text)}</p><div class="oabtns"><button class="pbtn" data-oaclose="no">${esc(o.cancel||"Cancel")}</button><button class="pbtn pri oaprimary${o.danger?" danger":""}" data-oaclose="yes">${esc(o.ok||"OK")}</button></div>`,{title:o.title,sticky:false});
  return m.done.then(v=>v==="yes")}
+/* an open menu over everything else hears the keys before all others (94-textmenu.js) */
+let KEYS1=null;window.addEventListener("keydown",e=>{if(KEYS1)KEYS1(e)},true);
 window.addEventListener("keydown",e=>{if(e.key==="Escape"&&MODALS.length&&!DD.sel&&!DP.inp){e.preventDefault();e.stopImmediatePropagation();MODALS[MODALS.length-1].leave()}},true);
 
 /* ---------- commands ---------- */
@@ -244,10 +246,11 @@ let USER={};
 function normKeys(k){const p=String(k||"").toLowerCase().split("+").map(s=>s.trim()).filter(Boolean);if(!p.length)return"";
  const last=p.pop(),key=ARROWS[last]||last,mods=["ctrl","alt","shift","meta"].filter(m=>p.includes(m)||(m==="ctrl"&&p.includes("control"))||(m==="meta"&&p.includes("cmd")));return[...mods,key].join("+")}
 function evKeys(e){const k=e.key.length===1?e.key.toLowerCase():e.key.toLowerCase();return[e.ctrlKey&&"ctrl",e.altKey&&"alt",e.shiftKey&&"shift",e.metaKey&&"meta"].filter(Boolean).concat(k).join("+")}
+/* when(e): only while it says yes do the keys belong to the command; else they do what they always did */
 function command(c){if(!c||!c.title||typeof c.run!=="function")throw Error("OA.command needs a title and run()");
  const k=normKeys(c.keys);if(k&&RESERVED.has(k))throw Error(`command ${c.title}: ${c.keys} is taken`);
  if(k&&CMDS.some(x=>x.k===k))throw Error(`command ${c.title}: ${c.keys} is already used`);
- const cmd={title:String(c.title),keys:c.keys?String(c.keys):"",k,run:c.run,mod:OA_CUR||"page"};CMDS.push(cmd);return cmd}
+ const cmd={title:String(c.title),keys:c.keys?String(c.keys):"",k,run:c.run,when:c.when,mod:OA_CUR||"page"};CMDS.push(cmd);return cmd}
 const keysFor=(title,def)=>Object.prototype.hasOwnProperty.call(USER,title)?USER[title]:def;
 function rebind(map){USER={};const used=new Set();for(const [t,v] of Object.entries(map||{})){const k=normKeys(v);if(typeof v!=="string"||k&&(RESERVED.has(k)||used.has(k)))continue;if(k)used.add(k);USER[t]=v}}
 /* all: also "Go to" the view on screen (the shortcut list) */
@@ -255,7 +258,7 @@ function commands(all){return[...[...V.values()].filter(v=>all||v.name!==tab).ma
 function runCommand(title){const c=commands().find(x=>x.title===title);if(!c)return false;try{c.run()}catch(e){report("command "+title,e);toast(title+": "+(e&&e.message||e),"error")}return true}
 document.addEventListener("keydown",e=>{if(e.repeat||MODALS.length||!CMDS.length)return;const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName||"");
  if(typing&&!(e.ctrlKey||e.altKey||e.metaKey))return;const k=evKeys(e),mine=Object.keys(USER).find(t=>USER[t]&&normKeys(USER[t])===k);
- const c=mine?CMDS.find(x=>x.title===mine)||commands().find(x=>x.title===mine):CMDS.find(x=>keysFor(x.title,null)===null&&x.k===k);if(!c)return;e.preventDefault();
+ const c=mine?CMDS.find(x=>x.title===mine)||commands().find(x=>x.title===mine):CMDS.find(x=>keysFor(x.title,null)===null&&x.k===k);if(!c||c.when&&!c.when(e))return;e.preventDefault();
  try{c.run()}catch(err){report("command "+c.title,err,c.mod)}});
 
 /* ---------- charts (SVG/HTML strings in the page's look; hover tips via data-oatip) ---------- */
@@ -379,7 +382,7 @@ window.OA={version:1,q:qNil,view,go,call,cur:()=>cur,book:()=>D,n:()=>+at.value,
  /* text typed on the page and not saved yet (85-edit.js asks about it before the window closes) */
  unsaved:()=>[...DRAFT.values()].some(d=>/^(text|textarea)$/.test(d.el.type)&&d.v.trim()!==""&&d.v!==d.def),loading,data:name=>{const v=V.get(name||tab);return v?dataFor(v):undefined},
  views:()=>[...V.values()].map(v=>({name:v.name,group:v.group,global:v.global,order:v.order,builtin:v.builtin,module:v.mod})),groupOf,groups,leaves,
- when,toast,undoToast,undoClear,undoLast,modal,confirm:confirm_,shownTabs:shown,command,commands,runCommand,normKeys,errors:()=>OA_ERR.slice(),applySettings,settings:null,
+ when,keysFirst:f=>{KEYS1=f},toast,undoToast,undoClear,undoLast,modal,confirm:confirm_,shownTabs:shown,command,commands,runCommand,normKeys,errors:()=>OA_ERR.slice(),applySettings,settings:null,
  reader:{on(ev,fn){if(!RL[ev])throw Error("reader events are open and close");if(typeof fn!=="function")throw Error("reader.on needs a function");fn.mod=OA_CUR||"page";RL[ev].push(fn)},
   tool(t){if(!t||!t.title||typeof t.run!=="function")throw Error("reader.tool needs a title and run()");const x={title:String(t.title),icon:t.icon||"",run:t.run,when:typeof t.when==="function"?t.when:null,mod:OA_CUR||"page"};RTOOLS.push(x);if(RSTATE)paintTools();return x},
   guard(fn){if(typeof fn!=="function")throw Error("reader.guard needs a function");fn.mod=OA_CUR||"page";RGUARD.push(fn)},

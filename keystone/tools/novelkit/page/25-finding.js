@@ -95,7 +95,8 @@ async function jumpTo(p){const now=snap(),same=p.book===now.book&&p.view===now.v
  if(p.book&&p.book!==OA.cur()&&!GLOBAL.has(p.view)){await loadBook(p.book,false);if(OA.cur()!==p.book)return false}
  if(!same){if(!await OA.go(p.view,{at:p.at==null?1e9:p.at}))return false}
  if(p.ch!=null){if(!(OA.reader.isOpen()&&now.ch===p.ch&&same))await OA.readerAt(p.book,p.ch,{scroll:p.scroll});else $("rbody").scrollTop=p.scroll}
- else for(let k=0;k<20;k++){const sc=$("scroller");sc.scrollTop=p.scroll;if(Math.abs(sc.scrollTop-p.scroll)<2)break;await nap(60)}
+ else for(let k=0;k<20;k++){const sc=$("scroller");PLC.free();   /* the place of that step, not the screen's last one */
+  sc.scrollTop=p.scroll;if(Math.abs(sc.scrollTop-p.scroll)<2)break;await nap(60)}
  return true}
 async function move(d){if(HS.busy||document.querySelector(".oamodal"))return;if(HS.timer)commit();const j=HS.i+d;if(j<0||j>=HS.list.length)return;
  HS.busy=true;try{if(await jumpTo(HS.list[j]))HS.i=j;await nap(500)}finally{HS.busy=false}}
@@ -108,7 +109,7 @@ OA.command({title:"Back",keys:"Alt+Left",run:()=>move(-1)});
 OA.command({title:"Forward",keys:"Alt+Right",run:()=>move(1)});
 
 /* ---------- keyboard shortcuts ---------- */
-const FIXED=[["Ctrl+K or /","Search this novel's story"],["Ctrl+F","Find in the open chapter, or search every novel"],["Enter and Shift+Enter","Next and previous match in the find bar"],["Escape","Close a dialog, the find bar or the reader"],["F11","Full screen"],["?","This list"],["Ctrl+S","Save in an editor"],["Ctrl+Enter","Save a new note"],["Tab and arrow keys","Move between controls and along lists"],["Mouse back and forward buttons","Back and forward"]];
+const FIXED=[["Ctrl+K or /","Search this novel's story"],["Ctrl+F","Find in the open chapter, or search every novel"],["Enter and Shift+Enter","Next and previous match in the find bar"],["Escape","Close a dialog, the find bar or the reader"],["F11","Full screen"],["?","This list"],["Ctrl+S","Save in an editor"],["Ctrl+Enter","Save a new note (Enter alone for Love it)"],["Tab and arrow keys","Move between controls and along lists"],["Right-click in text","Cut, copy, paste, and what a red-marked word could have been"],["Mouse back and forward buttons","Back and forward"]];
 const TAKEN={"ctrl+k":"searches the story","ctrl+f":"is Find","f11":"is full screen","escape":"closes things","/":"searches the story","?":"opens this list","shift+?":"opens this list","ctrl+s":"saves in an editor","ctrl+enter":"saves a note",
  "ctrl+c":"copies","ctrl+v":"pastes","ctrl+x":"cuts","ctrl+a":"selects all","ctrl+z":"undoes","ctrl+y":"redoes","alt+f4":"closes the window","ctrl+w":"belongs to the window","ctrl+r":"belongs to the window","ctrl+p":"belongs to the window","f5":"belongs to the window"};
 const PRETTY={arrowleft:"Left",arrowright:"Right",arrowup:"Up",arrowdown:"Down"," ":"Space"};
