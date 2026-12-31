@@ -260,19 +260,34 @@ function paintClip(ctx, v, row, c, b) {
 /**
  * All that changes only with the document, the zoom or the scrolling. `v`: { lay, g, fps, dpr, col, font, timecode, length (samples of the animation), workArea [a, b], markers [{ at, name, length }], keys { all, chosen, marks: the markers } (samples, in order), guides: whether they run down through the tracks,
  * waves: false hides the waveforms, selection, silent: Set of tracks that aren't heard, focus: a track's id, lanes: Map(track -> key), line, hover, dot, audioFor(file) }.
+ * `bands`: only these stretches of height of the tracks, [[from, to], ...]; the rest stays as it was painted before.
  */
-export function paint(ctx, v) {
-	const { g, col, lay, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = col.bg; ctx.fillRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`;
-	const zero = xOf(g, 0), end = xOf(g, v.length), a = sOf(g, 0), z = sOf(g, g.w);
-	ctx.save(); ctx.beginPath(); ctx.rect(0, FLOOR, g.w, g.h - FLOOR); ctx.clip();
-	const first = rowAt(lay, g, FLOOR), rows = first ? lay.rows.slice(lay.rows.indexOf(first)) : [];
+export function paint(ctx, v, bands = null) {
+	const { g, col, lay, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = `11px ${v.font}`; const marks = ticksOf(g, v.fps, v.timecode);
+	if (bands) { for (const [from, to] of bands) paintRows(ctx, v, marks, from, to); return; }
+	ctx.clearRect(0, 0, g.w + 1, FLOOR); paintRows(ctx, v, marks, FLOOR, g.h);
+	// ruler
+	ctx.fillStyle = col.ruler; ctx.fillRect(0, 0, g.w, FLOOR); ctx.textBaseline = "middle"; ctx.textAlign = "center";
+	for (const t of marks) { ctx.fillStyle = col.tick; ctx.globalAlpha = t.inside ? .6 : 1; const x = crisp(t.x, dpr), h = t.big ? 7 : 4; ctx.fillRect(x, 19 - h, 1, h); if (t.text !== null) { ctx.fillStyle = col.label; ctx.fillText(t.text, x, 6.5); } } ctx.globalAlpha = 1;
+	const a = sOf(g, 0), wa = xOf(g, v.workArea[0]), wz = xOf(g, v.workArea[1]); ctx.fillStyle = col.wa; ctx.fillRect(wa, 24, Math.max(1, wz - wa), 7); ctx.fillStyle = col.waEnd; ctx.fillRect(wa, 24, 3, 7); ctx.fillRect(wz - 3, 24, 3, 7);
+	ctx.textAlign = "left"; for (const m of v.markers) { const x = xOf(g, m.at); if (x > g.w + 8 || xOf(g, m.at + m.length) < -200) continue; ctx.fillStyle = col.marker; if (m.length > 0) { ctx.globalAlpha = .4; ctx.fillRect(x, 20, m.length * g.px, 2); ctx.globalAlpha = 1; } ctx.beginPath(); ctx.moveTo(x - 4, 12); ctx.lineTo(x + 4, 12); ctx.lineTo(x + 4, 17); ctx.lineTo(x, 22); ctx.lineTo(x - 4, 17); ctx.fill(); }
+	// the picture's keyframes, those of the chosen rows on top of the others
+	ctx.fillStyle = col.line; ctx.fillRect(0, RULER - 1, g.w, 1); ctx.fillRect(0, FLOOR - 1, g.w, 1);
+	for (const [list, colour, r] of [[v.keys.all, col.key, 2.5], [v.keys.chosen, col.keyOn, 3.5]]) { ctx.fillStyle = colour; let last = -9; ctx.beginPath(); for (let i = firstFrom(list, a - 10 / g.px); i < list.length; i++) { const x = xOf(g, list[i]), y = RULER + (KEYS - 1) / 2; if (x > g.w + 5) break; if (x - last < 1) continue; last = x; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); } ctx.fill(); }
+}
+/** The tracks between two heights of the canvas, with all that lies on them. */
+function paintRows(ctx, v, marks, from, to) {
+	const { g, col, lay, dpr } = v, zero = xOf(g, 0), end = xOf(g, v.length), a = sOf(g, 0), z = sOf(g, g.w), top = Math.max(FLOOR, Math.floor(from * dpr) / dpr), low = Math.ceil(to * dpr) / dpr; if (low <= top) return;
+	ctx.clearRect(0, top, g.w + 1, low - top); // the last pixels are only partly covered: nothing of the picture before may shine through them
+	ctx.save(); ctx.beginPath(); ctx.rect(0, top, g.w + 1, low - top); ctx.clip(); ctx.fillStyle = col.bg; ctx.fillRect(0, top, g.w, Math.min(low, g.h) - top);
+	const rows = lay.rows.filter((row) => { const y = rowTop(g, row); return y <= low + EDGE && y + row.height >= top - EDGE; });
 	for (const row of rows) {
-		const y = rowTop(g, row); if (y > g.h) break; ctx.fillStyle = row.track.kind === "bus" ? col.bus : row.track.id === v.focus ? col.focus : col.row; ctx.fillRect(0, y, g.w, row.height - 1); ctx.fillStyle = col.line; ctx.fillRect(0, y + row.height - 1, g.w, 1);
+		const y = rowTop(g, row); ctx.fillStyle = row.track.kind === "bus" ? col.bus : row.track.id === v.focus ? col.focus : col.row; ctx.fillRect(0, y, g.w, row.height - 1); ctx.fillStyle = col.line; ctx.fillRect(0, y + row.height - 1, g.w, 1);
 	}
 	// lines of the ruler go on faintly through the tracks
-	const marks = ticksOf(g, v.fps, v.timecode); ctx.fillStyle = col.line; for (const t of marks) if (t.big) ctx.fillRect(crisp(t.x, dpr), FLOOR, 1, Math.min(g.h, FLOOR + lay.total - g.y) - FLOOR);
+	ctx.fillStyle = col.line; for (const t of marks) if (t.big) ctx.fillRect(crisp(t.x, dpr), FLOOR, 1, Math.min(g.h, FLOOR + lay.total - g.y) - FLOOR);
 	for (const row of rows) {
-		const y = rowTop(g, row); if (y > g.h) break; const seen = clipsIn(row, a, z);
+		const y = rowTop(g, row), seen = clipsIn(row, a, z);
 		for (const c of seen) if (!v.selection.has(c.id)) paintClip(ctx, v, row, c, boxOf(g, row, c)); for (const c of seen) if (v.selection.has(c.id)) paintClip(ctx, v, row, c, boxOf(g, row, c));
 		const key = v.lanes.get(row.track.id); if (key) paintLine(ctx, g, laneBox(g, row), key, row.track, 0, Math.max(v.length, lay.end, z), key === "pan" ? col.pan : col.sel, { dot: v.dot?.track === row.track.id ? v.dot.point : -1, dpr });
 		if (row.track.lock) { ctx.strokeStyle = col.outside; ctx.lineWidth = 2; ctx.beginPath(); for (let x = -row.height; x < g.w; x += 12) { ctx.moveTo(x, y + row.height); ctx.lineTo(x + row.height, y); } ctx.save(); ctx.clip(new Path2D(`M0 ${y}H${g.w}V${y + row.height}H0Z`)); ctx.stroke(); ctx.restore(); }
@@ -280,14 +295,17 @@ export function paint(ctx, v) {
 	if (v.guides) for (const [list, colour] of [[v.keys.all, col.guide], [v.keys.marks, col.guideMark]]) { ctx.fillStyle = colour; for (const x of guidesOf(g, list)) ctx.fillRect(crisp(x, dpr), FLOOR, 1 / dpr, g.h); }
 	ctx.fillStyle = col.outside; if (zero > 0) ctx.fillRect(0, FLOOR, zero, g.h); if (end < g.w) ctx.fillRect(Math.max(0, end), FLOOR, g.w, g.h);
 	ctx.restore();
-	// ruler
-	ctx.fillStyle = col.ruler; ctx.fillRect(0, 0, g.w, FLOOR); ctx.textBaseline = "middle"; ctx.textAlign = "center";
-	for (const t of marks) { ctx.fillStyle = col.tick; ctx.globalAlpha = t.inside ? .6 : 1; const x = crisp(t.x, dpr), h = t.big ? 7 : 4; ctx.fillRect(x, 19 - h, 1, h); if (t.text !== null) { ctx.fillStyle = col.label; ctx.fillText(t.text, x, 6.5); } } ctx.globalAlpha = 1;
-	const wa = xOf(g, v.workArea[0]), wz = xOf(g, v.workArea[1]); ctx.fillStyle = col.wa; ctx.fillRect(wa, 24, Math.max(1, wz - wa), 7); ctx.fillStyle = col.waEnd; ctx.fillRect(wa, 24, 3, 7); ctx.fillRect(wz - 3, 24, 3, 7);
-	ctx.textAlign = "left"; for (const m of v.markers) { const x = xOf(g, m.at); if (x > g.w + 8 || xOf(g, m.at + m.length) < -200) continue; ctx.fillStyle = col.marker; if (m.length > 0) { ctx.globalAlpha = .4; ctx.fillRect(x, 20, m.length * g.px, 2); ctx.globalAlpha = 1; } ctx.beginPath(); ctx.moveTo(x - 4, 12); ctx.lineTo(x + 4, 12); ctx.lineTo(x + 4, 17); ctx.lineTo(x, 22); ctx.lineTo(x - 4, 17); ctx.fill(); }
-	// the picture's keyframes, those of the chosen rows on top of the others
-	ctx.fillStyle = col.line; ctx.fillRect(0, RULER - 1, g.w, 1); ctx.fillRect(0, FLOOR - 1, g.w, 1);
-	for (const [list, colour, r] of [[v.keys.all, col.key, 2.5], [v.keys.chosen, col.keyOn, 3.5]]) { ctx.fillStyle = colour; let last = -9; ctx.beginPath(); for (let i = firstFrom(list, a - 10 / g.px); i < list.length; i++) { const x = xOf(g, list[i]), y = RULER + (KEYS - 1) / 2; if (x > g.w + 5) break; if (x - last < 1) continue; last = x; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); } ctx.fill(); }
+}
+const EDGE = 8; // no line of a row reaches farther out of it
+/**
+ * Moves the painted tracks up by `dy` (down when it is negative) and gives the stretches that have to be painted then; null when that can't be done in whole pixels: paint everything. The lowest two pixels are painted
+ * again too, because the picture's edge may lie inside of one.
+ */
+export function shiftRows(ctx, g, dpr, dy) {
+	if (!Number.isInteger(dpr)) return null; // at 125 or 150 % shapes start between two pixels, and their smooth edges come out differently when only a part is painted
+	const c = ctx.canvas, whole = (v) => Math.abs(v - Math.round(v)) < 1e-6 ? Math.round(v) : null, top = whole(FLOOR * dpr), d = whole(dy * dpr), room = c.height - top, long = Math.abs(d); if (top === null || d === null || long >= room) return null; if (d === 0) return [];
+	const to = top + Math.max(-d, 0); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(0, to, c.width, room - long); ctx.clip(); ctx.globalCompositeOperation = "copy"; ctx.drawImage(c, 0, top + Math.max(d, 0), c.width, room - long, 0, to, c.width, room - long); ctx.restore();
+	return d > 0 ? [[g.h - dy - 2, g.h]] : [[FLOOR, FLOOR - dy], [g.h - 2, g.h]];
 }
 /** The value of a sorted list next to `s`, when it is no farther than `within`; else null. */
 export function nearest(list, s, within = Infinity) { const i = firstFrom(list, s), a = list[i - 1], b = list[i], v = a === undefined ? b : b === undefined || s - a <= b - s ? a : b; return v === undefined || Math.abs(v - s) > within ? null : v; }

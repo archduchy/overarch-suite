@@ -31972,7 +31972,11 @@ function registerFiles() {
 		notes: () => node_path.default.join(electron.app.getPath("userData"), "export.json"),
 		memory: () => node_path.default.join(electron.app.getPath("userData"), "exports.json"),
 		granted: (p) => grants.has(p),
-		reveal: (p) => electron.shell.showItemInFolder(p)
+		reveal: (p) => electron.shell.showItemInFolder(p),
+		page: {
+			pid: () => win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents.getOSProcessId() : 0,
+			hidden: () => !win || win.isDestroyed() || win.isMinimized() || !win.isVisible()
+		}
 	});
 	/** A precomp's animation for an open scene: read only, `.r6anim` inside the animations folder (library.ts readPrecomp). */
 	handle("files:readAnim", async (rel) => readPrecomp(rootDir, rel));

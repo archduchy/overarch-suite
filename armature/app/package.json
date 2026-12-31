@@ -1,7 +1,7 @@
 {
   "name": "r6-animator",
   "productName": "R6 Animator",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "description": "Hand-animate Roblox R6 characters with After Effects-style tools",
   "main": "out/main/index.js",

@@ -1,7 +1,7 @@
 // The Sound view (docs/130-contract.md, part D): track heads, ruler, clips and the strip for the panels. It takes the size of its host, wherever that lies, and draws nothing while it can't be seen.
 // Sums and painting: sound-draw.js. The mouse: sound-hand.js. Keys and menus: sound-keys.js.
 import { app } from "./app.js";
-import { COLOURS, FLOOR, FREE, boxOf, clamp, edge, fitPx, follow, layoutOf, maxScroll, paint, paintOver, rowTop, sOf, widths, wordsOf, xOf, zoomed } from "./sound-draw.js";
+import { COLOURS, FLOOR, FREE, boxOf, clamp, edge, fitPx, follow, layoutOf, maxScroll, paint, paintOver, rowTop, sOf, shiftRows, widths, wordsOf, xOf, zoomed } from "./sound-draw.js";
 import { autoSpeed, createHand } from "./sound-hand.js";
 import { createActions, keyAction } from "./sound-keys.js";
 import { onlySound } from "./sound-clock.js";
@@ -34,17 +34,22 @@ export function createSoundView(host, hub) {
 	const silent = () => { const s = hub.sound(); if (quietFor.sound !== s) quietFor = { sound: s, set: new Set(s.tracks.filter((t) => !heard(s, t)).map((t) => t.id)) }; return quietFor.set; };
 
 	// ---- drawing: at most once for each picture of the screen, and only what changed
-	let turn = 0, again = false;
+	let turn = 0, again = false, moved = false, last = null;
 	/** The note of an empty view goes while something is held over it. */
 	const emptyNow = () => { empty.hidden = !!S.ghosts || hub.sound().clips.length > 0 || hub.sound().tracks.length > 0; };
 	const queue = () => { turn ||= requestAnimationFrame(flush); }, draw = () => { again = true; queue(); }, drawOver = queue;
+	/** For a scroll up or down and for what the mouse is over: only the tracks that come into sight, and the rows whose clip changes. */
+	const drawMoved = () => { moved = true; queue(); };
 	const shared = () => ({ g: S.g, col, dpr, font: window.Look.font });
 	function flush() {
 		turn = 0; if (!shown || S.g.w <= 0 || S.g.h <= 0) return; if ((window.devicePixelRatio || 1) !== dpr) sized();
-		if (again) {
-			again = false; S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp;
-			paint(ctx, { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, waves: hub.prefs.waves, audioFor: hub.audioFor });
-			drawHeads();
+		if (again || moved) {
+			if (last === null) ctx.reset(); // the first picture, or the one before broke off: what it cut out of the canvas would go on
+			const had = again ? null : last; again = moved = false; last = null; // first of all: what is asked for while the heads are drawn comes with the next picture, and after a fault everything is painted
+			S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp, { g } = S, v = { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, waves: hub.prefs.waves, audioFor: hub.audioFor };
+			const same = [hub.doc(), v.keys, v.selection, v.silent, v.focus, v.line, v.guides, v.waves, v.timecode, g.t0, g.px, g.w, g.h, dpr], bands = had && same.every((x, i) => x === had.same[i]) && [g.y, had.y].every((y) => Number.isInteger(y * dpr)) ? shiftRows(ctx, g, dpr, g.y - had.y) : null; // from between two pixels rows are painted with other edges
+			if (bands) for (const s of [had, S]) for (const t of [s.hover && lay().byClip.get(s.hover)?.track, s.dot?.clip && lay().byClip.get(s.dot.clip)?.track, s.dot?.track]) { const row = t && lay().byTrack.get(t); if (row && (had.hover !== S.hover || JSON.stringify(had.dot) !== JSON.stringify(S.dot))) bands.push([rowTop(g, row), rowTop(g, row) + row.height]); }
+			paint(ctx, v, bands); last = { same, y: g.y, hover: S.hover, dot: S.dot }; if (!bands || had.y !== g.y) drawHeads();
 		}
 		emptyNow(); freshNow(); paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide, lay: lay(), fps: fps(), line: S.line, waves: hub.prefs.waves });
 	}
@@ -59,9 +64,10 @@ export function createSoundView(host, hub) {
 	}
 	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n);
 	window.Look.onTheme(draw, false);
+	for (const c of [canvas, above]) c.addEventListener("contextrestored", draw); // it comes back empty
 
 	// ---- where the view is
-	const scroll = (dx, dy) => { const { t0, y } = S.g; S.g.t0 = edge(S.g, t0 + dx / S.g.px, extent()); S.g.y = clamp(y + dy, 0, maxScroll(lay(), S.g.h)); if (S.g.t0 === t0 && S.g.y === y) return false; if (dx) fitted = false; draw(); return true; };
+	const scroll = (dx, dy) => { const { t0, y } = S.g; S.g.t0 = edge(S.g, t0 + dx / S.g.px, extent()); S.g.y = clamp(y + dy, 0, maxScroll(lay(), S.g.h)); if (S.g.t0 === t0 && S.g.y === y) return false; if (dx) fitted = false; if (S.g.t0 === t0) drawMoved(); else draw(); return true; };
 	const zoomAt = (factor, x) => { S.g = zoomed(S.g, S.g.px * factor, x, extent()); fitted = false; draw(); }, fit = () => { fitted = true; S.g.px = fitPx(S.g.w, extent()); S.g.t0 = 0; draw(); };
 	const zoom = (kind) => { if (kind === "fit") return fit(); const x = xOf(S.g, hub.sample()); zoomAt(kind === "in" ? 1.5 : 1 / 1.5, x >= 0 && x <= S.g.w ? x : S.g.w / 2); };
 	/** Brings a place into the window when it isn't in it. */
@@ -85,7 +91,7 @@ export function createSoundView(host, hub) {
 	};
 
 	const see = {
-		lay, draw, over: drawOver, scroll, zoomAt, tip, keys, fps, timecode, points, brush, placeAt, reveal, fit, chosen: picked, workArea: () => hub.doc().comp.workArea.map(toSample), nameOf: (c) => wordsOf(lay(), c, c.file !== null ? hub.audioFor(lay().files.get(c.file)) : null).join("  ·  "),
+		lay, draw, moved: drawMoved, over: drawOver, scroll, zoomAt, tip, keys, fps, timecode, points, brush, placeAt, reveal, fit, chosen: picked, workArea: () => hub.doc().comp.workArea.map(toSample), nameOf: (c) => wordsOf(lay(), c, c.file !== null ? hub.audioFor(lay().files.get(c.file)) : null).join("  ·  "),
 		open: (c) => hub.panel(c.pattern !== null ? "pattern" : "clip"), menu: (at, place, sample) => actions.menu(at, place, sample), nextShape: (at) => actions.nextShape(at), rename: (id) => { rename(id); }, setGuides(on) { S.guides = on; keep("guides", on); tools(); draw(); }
 	};
 	const actions = createActions(hub, S, see), hand = createHand(canvas, hub, S, see), { act } = actions;

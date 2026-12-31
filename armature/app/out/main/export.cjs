@@ -1,7 +1,7 @@
 // The main process's part of File > Export…: where the result goes, and writing it. The page never names a path: it asks for a kind of file and a name, the
 // owner picks the place in Windows' own dialog, and the page gets a number to write under. Everything goes to a half file (a half folder for a picture
 // series) beside the place; it gets its real name only when all of it is written, so a stopped or failed export leaves nothing and an old file stays whole.
-const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), crypto = require("node:crypto");
 
 const KINDS = {
 	mp4: { ext: ".mp4", title: "Export Video", filter: "MP4 video", home: "videos" },
@@ -78,9 +78,29 @@ function exportMemory(file) {
 	};
 }
 
+/** The page writes an export, and while its window is out of sight it runs at Windows' lowest priority: on a busy PC the export took seven times as long. While one runs the page
+ * is kept at the normal priority. Looked at again and again, because it is taken away each time the window goes out of sight. */
+function pagePriority({ pid, hidden }, every = 300) {
+	let timer = null, found = null; // found: { id, was }, the priority the page had before it was raised
+	const end = () => { clearInterval(timer); timer = null; };
+	const look = () => {
+		const id = pid();
+		try { if (!id) throw new Error("its process is gone"); const was = os.getPriority(id); if (was > os.constants.priority.PRIORITY_NORMAL) { os.setPriority(id, os.constants.priority.PRIORITY_NORMAL); found = { id, was }; } return true; } catch (e) { end(); console.warn("the priority of the page while exporting:", e.message); return false; }
+	};
+	return {
+		raise() { end(); found = null; if (look()) { timer = setInterval(look, every); timer.unref(); } },
+		/** A page in sight has the normal priority from the browser itself; one that is still out of sight gets back what it had. */
+		giveBack() {
+			end(); const was = found; found = null; if (!was || pid() !== was.id || !hidden()) return;
+			try { os.setPriority(was.id, was.was); } catch (e) { console.warn("the priority of the page after exporting:", e.message); }
+		}
+	};
+}
+
 /** `showSave`, `showOpen`: Windows' dialogs, a path or null. `ask`: a question in the window. `named`: a name Windows takes. `notes`: the file that keeps the last folder.
- * `memory`: the one for Export Again. `granted`: whether the page has this file open. */
-function registerExport({ handle, showSave, showOpen, ask, named, folder, notes, memory, granted, reveal }) {
+ * `memory`: the one for Export Again. `granted`: whether the page has this file open. `page`: { pid(), its process (0: gone), hidden(), whether its window is out of sight }; without it no priority is touched. */
+function registerExport({ handle, showSave, showOpen, ask, named, folder, notes, memory, granted, reveal, page = null }) {
+	const priority = page && pagePriority(page);
 	const kept = exportMemory(memory), from = (s) => ({ path: typeof s?.path === "string" && granted(s.path) ? s.path : null, tab: Number.isSafeInteger(s?.tab) ? s.tab : 0 });
 	let job = null, count = 0, last = null, stops = 0;
 	const read = () => { try { const j = JSON.parse(fs.readFileSync(notes(), "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
@@ -95,7 +115,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	/** Ends the job without a result. Also from inside a "quit", so it does not wait for anything. */
 	function stop() {
 		stops++; const j = job; if (!j) return;
-		job = null; j.gone = true;
+		job = null; j.gone = true; priority?.giveBack();
 		const away = () => { clear(j.half, j.sounds); if (!there(j.half)) { note({ half: null }); if (j.sounds.length) unlist(); } };
 		away(); j.handle?.close().then(away, away);
 	}
@@ -133,7 +153,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		if (stops !== before) return null; // the page started again while Windows' dialog was open: nobody waits for this one
 		if (job) throw new Error("Another export is still running.");
 		const half = `${to}.${crypto.randomBytes(4).toString("hex")}.half`, j = { id: ++count, kind, to, half, ext: KINDS[kind].ext, memo, handle: null, size: 0, pictures: 0, part: null, sounds: [], line: Promise.resolve(), gone: false, replace: !isFolder(kind) && there(to) };
-		job = j; note({ half }); if (isSounds(kind)) unlist();
+		job = j; priority?.raise(); note({ half }); if (isSounds(kind)) unlist();
 		try { if (isFolder(kind)) await fs.promises.mkdir(half); else j.handle = await fs.promises.open(half, "wx"); } catch (e) { stop(); throw plain(e, to); }
 		if (j.gone) { await j.handle?.close(); clear(half); throw new Error("This export was stopped."); }
 		if (memo) note({ folder: path.dirname(to) });
@@ -193,7 +213,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		}
 		if (j.kind === "easel" && to !== j.to) for (const end of Object.values(EASEL)) { const was = path.join(to, path.basename(j.to) + end); if (there(was)) fs.renameSync(was, path.join(to, path.basename(to) + end)); }
 		if (j.kind === "easel" && to !== j.to) rename(path.join(to, path.basename(to) + EASEL.json), path.basename(to));
-		job = null; if (j.memo) last = to; note({ half: null }); if (j.sounds.length) unlist();
+		job = null; priority?.giveBack(); if (j.memo) last = to; note({ half: null }); if (j.sounds.length) unlist();
 		// the name the owner picked, not the one it got because that was in use
 		if (j.memo) kept.put(j.memo.from, { kind: j.kind, dir: path.dirname(j.to), name: path.basename(j.to), set: j.memo.set });
 		return { name: path.basename(to), other: to !== j.to, folder: path.dirname(to) };

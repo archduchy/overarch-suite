@@ -37,7 +37,7 @@ export const cursorOf = (at, tool, chosen, ctrl) => tool === "razor" && at.clip 
 
 // --- the hand --------------------------------------------------------------------------------------------------------------------------------------
 /**
- * `S`: the view's state (g, hover, dot, box, snap, cut, ghosts, guide, focus, lanes, line). `see`: { lay(), draw(), over(), scroll(dx, dy), zoomAt(factor, x), tip(text, x, y), keys(), fps(), timecode(), workArea(), menu(at, place, sample), open(clip),
+ * `S`: the view's state (g, hover, dot, box, snap, cut, ghosts, guide, focus, lanes, line). `see`: { lay(), draw(), moved(): draw() after a scroll up or down or another hover, over(), scroll(dx, dy), zoomAt(factor, x), tip(text, x, y), keys(), fps(), timecode(), workArea(), menu(at, place, sample), open(clip),
  * brush(): what is painted, { fields, length, hit, name } or { far: true } for a sound that has yet to be fetched, placeAt(sample, track), points(): what to snap to while nothing is dragged, nameOf(clip) }.
  */
 export function createHand(canvas, hub, S, see) {
@@ -193,7 +193,7 @@ export function createHand(canvas, hub, S, see) {
 		if (hub.tool === "razor" && at.clip) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt), y = rowTop(S.g, at.row); S.cut = m.shift ? { at: to } : { at: to, y: Math.max(FLOOR, y), h: at.row.height - Math.max(0, FLOOR - y) }; }
 		if (hub.tool === "draw" && !at.clip && (at.row || at.zone === "free") && p.y > FLOOR) { const b = see.brush(); if (b) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt); S.ghosts = [ghost(at, to, b)]; } }
 		if (at.zone === "key") see.tip(`${words(at.at)}  ·  double click puts the chosen sound here`, p.x, p.y); else if (at.zone === "clip" && id !== null && at.box.right - at.box.x < 60) see.tip(see.nameOf(at.clip), p.x, p.y); else see.tip(null);
-		const dot = at.zone === "point" ? { clip: id, point: at.point } : at.zone === "lane-point" ? { track: at.row.track.id, point: at.point } : null; if (S.hover !== id || JSON.stringify(S.dot) !== JSON.stringify(dot)) { S.hover = id; S.dot = dot; see.draw(); } see.over();
+		const dot = at.zone === "point" ? { clip: id, point: at.point } : at.zone === "lane-point" ? { track: at.row.track.id, point: at.point } : null; if (S.hover !== id || JSON.stringify(S.dot) !== JSON.stringify(dot)) { S.hover = id; S.dot = dot; see.moved(); } see.over();
 	};
 	/** The shape of something that is about to come in, with its hit on `to`. */
 	const ghost = (at, to, b) => { const row = at.row ?? null, y = row ? rowTop(S.g, row) + 1 : FLOOR + see.lay().total - S.g.y + 2; return { at: to - (b.hit ?? 0), length: b.length, hit: b.hit ?? 0, y, h: row ? row.height - 3 : 40, text: row ? b.name : `${b.name}  ·  new track` }; };
@@ -208,7 +208,7 @@ export function createHand(canvas, hub, S, see) {
 		e.preventDefault(); if (erased || now) { erased = false; return; } const p = spot(e), at = under(p.x, p.y); if (at.clip && !hub.selection.has(at.clip.id)) hub.select(edits.family(hub.doc(), [at.clip.id])); if (at.row) S.focus = at.row.track.id; see.tip(null); see.menu(at, { x: e.clientX, y: e.clientY }, Math.max(0, Math.round(sOf(S.g, p.x))));
 	});
 	canvas.addEventListener("pointermove", (e) => { if (!now) hover(spot(e), mods(e)); });
-	canvas.addEventListener("pointerleave", () => { if (now) return; over = null; S.hover = null; clear(); see.draw(); });
+	canvas.addEventListener("pointerleave", () => { if (now) return; over = null; S.hover = null; clear(); see.moved(); });
 	canvas.addEventListener("dblclick", (e) => { const p = spot(e), at = under(p.x, p.y); if (at.zone === "key") void see.placeAt(at.at); else if (at.zone === "point" || at.zone === "lane-point") see.nextShape(at); else if (at.clip && hub.tool === "select" && ["clip", "line"].includes(at.zone)) see.open(at.clip); });
 	canvas.addEventListener("wheel", (e) => {
 		e.preventDefault(); const p = spot(e), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, s = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
