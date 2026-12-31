@@ -96,6 +96,19 @@ class Gui(Fx):
             self.assertAlmostEqual(f_gui.eased(style, "Out", 1), 1)
             self.assertAlmostEqual(f_gui.eased(style, "In", 0), 0)
 
+    def test_a_colour_that_swings_past_its_end(self):
+        """Back and Elastic go below 0 and above 1 for a moment; the script stops the colour there, and so does the preview."""
+        size = {"x": 20, "y": 20, "w": 40, "h": 40}
+        for style, way in (("Back", "In"), ("Back", "Out"), ("Elastic", "In"), ("Elastic", "Out")):
+            spec, past = f_gui.ready({"milliseconds": 1000, "canvas": {"w": 40, "h": 40}, "layers": [
+                {"name": "Box", "keys": [{"ms": 0, **size, "colour": "#ff0000"}, {"ms": 1000, "colour": "#00ff00", "ease": style, "way": way}]}]}), 0
+            for ms in range(0, 1001, 50):
+                colour = f_gui.state(spec["layers"][0], ms)["colour"]
+                past += min(colour) < -0.01 or max(colour) > 1.01
+                got = f_gui.draw(spec, ms, Image.new("RGB", (40, 40)), 1).getpixel((20, 20))[:3]
+                np.testing.assert_allclose(got, [255 * min(1, max(0, c)) for c in colour], atol=1.01, err_msg=f"{style} {way} at {ms} ms")
+            self.assertGreater(past, 0)
+
     @unittest.skipUnless(LUNE, "lune is not on this PC, so the written Luau can't be run")
     def test_luau_plays_what_the_preview_shows(self):
         self.put("play.luau", PLAY)

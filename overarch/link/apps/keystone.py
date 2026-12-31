@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, flag, inside, many, number, obj, path, python_exe, run, text
+from ..safe import Refused, choice, flag, inside, many, number, obj, path, python_exe, run, text
 from ..small import AT, BOOK, RANGE, _books
+from ..tool import Tool
 
 HERE = Path(__file__).resolve().parent
 CH = number("chapter", 1, 99999)

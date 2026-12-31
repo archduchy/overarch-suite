@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 sys.dont_write_bytecode = True
 from link import folders  # noqa: E402
-from link.safe import WRITTEN, Refused, Tool, flag, obj, text  # noqa: E402
+from link.safe import Refused, flag, obj, text  # noqa: E402
+from link.tool import WRITTEN, Tool  # noqa: E402
 from link.tools import Tools  # noqa: E402
 import desk_base  # noqa: E402
 import test_app_airtime as airtime_  # noqa: E402
@@ -60,7 +61,7 @@ def gaps(every: dict, covered: set, files: dict) -> list:
     for name, t in every.items():
         app, tool = name.split(".")
         if t.now is None:
-            out.append(f"{name} doesn't say what stands there after it: give it now=, see safe.Tool")
+            out.append(f"{name} doesn't say what stands there after it: give it now=, see tool.Tool")
         elif t.now is WRITTEN:
             if tool not in files.get(app, ()):
                 out.append(f"{name} says that it changes nothing but its files: if so, add it to FILES_ONLY")

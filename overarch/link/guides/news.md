@@ -1,3 +1,9 @@
+## Overarch 2.3.1, 2026-12-31
+- Mended: a session that was open while Overarch was updated said that Overarch's own tools (pictures, effects, models, shelf ...) can't be loaded. Such a session works again. If it said so already, those tools come back only in a new session or on the command line (`link/cli.py`).
+- An open session now takes over an update by itself, between two calls. If that isn't possible it goes on with the old version, and `health` says why.
+- Mended: in `gui_effect_sheet` a colour with the ease Back or Elastic flashed in a wrong colour; the written script was right.
+- Mended: a SpecialMesh with a mesh of its own keeps its type in the script of `effect_write`.
+
 ## Overarch 2.3.0, 2026-12-31
 - A call that changes something says at the end how it stands now, read back ("As it stands now: ...").
 - An answer of Emboss or Armature that is too long is no longer lost: the whole of it lies in a file, named at the end.

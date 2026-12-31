@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
 from link import folders, whole  # noqa: E402
-from link.safe import ANSWER_CAP, HIDDEN, Tool, obj  # noqa: E402
+from link.safe import ANSWER_CAP, HIDDEN, obj  # noqa: E402
+from link.tool import Tool  # noqa: E402
 from link.tools import Tools  # noqa: E402
 
 KEY = "sk-" + "a1B2" * 8

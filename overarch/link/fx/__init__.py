@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .. import folders, pics
 from ..pics import DETAIL, GROUND, LONG, OVER, SOURCE, STILL, TITLE, TO
-from ..safe import WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
+from ..safe import Refused, choice, decimal, flag, line, many, number, obj, path, text
+from ..tool import WRITTEN, Tool
 
 HERE = Path(__file__).resolve().parent
 EFFECT = (".rbxm", ".rbxmx", ".rbxl", ".rbxlx", ".json")

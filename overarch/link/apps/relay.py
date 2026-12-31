@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, flag, hide, line, log, many, number, obj, path, run, text, when
+from ..safe import Refused, choice, flag, hide, line, log, many, number, obj, path, run, text, when
+from ..tool import Tool
 from . import relay_store as store
 
 HERE = Path(__file__).resolve().parent

@@ -9,8 +9,9 @@ import time
 from pathlib import Path
 
 from . import folders
-from .safe import Refused, Tool, choice, flag, line, number, obj, read_json, run, text, when
+from .safe import Refused, choice, flag, line, number, obj, read_json, run, text, when
 from .tastekit import store as kit
+from .tool import Tool
 
 LOOK = Path(__file__).resolve().parent / "tastekit" / "look.py"
 MOST_SECONDS = 180          # a film or a sound longer than this is not a short one

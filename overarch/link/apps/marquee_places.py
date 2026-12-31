@@ -10,7 +10,8 @@ import secrets
 import time
 from pathlib import Path
 
-from ..safe import Refused, Tool, choice, flag, line, number, obj, text
+from ..safe import Refused, choice, flag, line, number, obj, text
+from ..tool import Tool
 from .marquee_store import Turn, ago, clock, folder_of, full, game_of, games, known, load, place_of, save, store, words
 
 LONGEST = 60         # minutes one lock or refresh can last

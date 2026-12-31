@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import MEDIA_MEMORY, Refused, Tool, flag, inside, line, log, many, number, obj, path, run, text, when
+from ..safe import MEDIA_MEMORY, Refused, flag, inside, line, log, many, number, obj, path, run, text, when
+from ..tool import Tool
 
 ENDINGS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga")
 QUESTIONS = (("what", "What is it? Name the thing or scene in a few words."), ("first", "What is the first thing you see?"),

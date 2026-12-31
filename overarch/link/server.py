@@ -2,7 +2,10 @@
 It listens on no port, needs no key and ends when Claude closes the connection.
 
     python server.py            for Claude
-    python server.py --check    says whether it works and how many apps it sees"""
+    python server.py --check    says whether it works and how many apps it sees
+
+When Overarch is updated while a session is open, the link takes over the new files by itself between two calls (Server.renew).
+Only this file stays the old one until the session ends."""
 from __future__ import annotations
 
 import os
@@ -12,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))  # not this folder, and before the first library is
 # loaded (os is there from the start): nothing in here can stand in for one
 
+import importlib
 import json
 import threading
 import time
@@ -25,6 +29,20 @@ VERSIONS = (NEWEST, "2025-06-18", "2025-03-26", "2024-11-05")
 LINE_CAP = 48_000_000  # a picture for Emboss comes inside one line
 TOO_MANY = 32
 STOP = ROOT / "data" / "link.stop"
+CALM, LOOKS = 1.0, 6  # an update is finished when nothing has changed for so many seconds; so often a call looks before it goes on with the old code
+WARY = 600  # seconds after a take-over in which files that still change are taken too: version.json may have been copied first
+
+
+def marks(root: Path, every=False) -> tuple:
+    """Time and size of version.json, or of all the code with it: another version has other ones."""
+    found = []
+    for p in [root / "version.json", *(sorted(q for d in ("hub", "link") for q in (root / d).rglob("*.py")) if every else ())]:
+        try:
+            s = p.stat()
+            found.append((str(p), s.st_mtime_ns, s.st_size))
+        except FileNotFoundError:
+            found.append((str(p), 0, 0))
+    return tuple(found)
 
 
 class Server:
@@ -36,6 +54,9 @@ class Server:
         self.rooted = threading.Event()
         self.rooted.set()
         self.pool = None  # made at the first call: loading it takes long, and the hello to Claude and the command line need none
+        self.gate, self.running = threading.Lock(), 0  # calls under way; they end with the code they began with
+        self.root, self.has, self.refused, self.whole, self.wary = None, (), (), False, 0.0  # see renew; without a root nothing is taken over
+        self.named = None  # the session's folders as Claude gave them last
         self.client, self.noted = "", None  # who is on the other side, and the data folder where that is noted
 
     def send(self, m: dict) -> None:
@@ -110,7 +131,8 @@ class Server:
         r = m.get("result")
         every = r.get("roots") if isinstance(r, dict) else None
         if isinstance(every, list):
-            self.tools.roots([x.get("uri") for x in every if isinstance(x, dict)])
+            self.named = [x.get("uri") for x in every if isinstance(x, dict)]
+            self.tools.roots(self.named)
         self.rooted.set()
 
     def note(self) -> None:
@@ -121,11 +143,72 @@ class Server:
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
+    def renew(self) -> None:
+        """Before a call, when no other one is under way: has Overarch become another version? Then everything but this file is read
+        in anew, and what belongs to the session goes along. The first time it loads all the code, so what is in memory stays one
+        version, whatever happens to the files."""
+        now = marks(self.root, not self.whole or time.monotonic() < self.wary)
+        if now == self.has[:len(now)]:
+            self.refused, self.tools.behind = (), ""
+            if not self.whole:
+                self.whole, self.wary = True, time.monotonic() + WARY
+                self.tools.load()
+            return
+        now = marks(self.root, True)
+        for _ in range(LOOKS):
+            if now == self.refused:
+                return
+            time.sleep(CALM)
+            then, now = now, marks(self.root, True)
+            if then == now:
+                break
+        else:
+            return  # an update is still under way
+        mine = lambda: {k: m for k, m in sys.modules.items() if k.partition(".")[0] in ("hub", "link")}  # noqa: E731
+        old, before = self.tools, mine()
+        for k in before:
+            del sys.modules[k]
+        importlib.invalidate_caches()
+        try:
+            new, version = build(self.root)
+            if version == "0":
+                raise ValueError("version.json can't be read")
+            if wrong := new.load():
+                raise ImportError("; ".join(wrong))
+        except (Exception, SystemExit) as e:
+            traceback.print_exc(file=sys.stderr)
+            for k in mine():
+                del sys.modules[k]
+            sys.modules.update(before)
+            self.refused = now
+            old.behind = f"Overarch's files are another version now, and the link can't load it, so this session goes on with {self.version}: {type(e).__name__}: {str(e)[:500]}"
+            return
+        new.session, new.failed = old.session, old.failed
+        self.tools, self.version, self.whole, self.refused = new, version, True, ()
+        self.has, self.wary = now, time.monotonic() + WARY
+        if self.named is not None:
+            new.roots(self.named)
+        old.close()
+
     def call(self, i, name: str, args: dict, flag) -> None:
+        if not self.rooted.wait(3):
+            self.rooted.set()  # no answer: the calls wait for it once only, and a late one still counts
+        with self.gate:
+            if not self.running and self.root:
+                try:
+                    self.renew()
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)  # the call goes on with the code that is there
+            self.running += 1
+        try:
+            self.answer(i, name, args, flag)
+        finally:
+            with self.gate:
+                self.running -= 1
+
+    def answer(self, i, name: str, args: dict, flag) -> None:
         from link.safe import Refused
         try:
-            if not self.rooted.wait(3):
-                self.rooted.set()  # no answer: the calls wait for it once only, and a late one still counts
             if flag.is_set():
                 return
             content, bad = self.tools.call(name, args, flag)
@@ -185,6 +268,7 @@ def main() -> int:
     sys.stdout = sys.stderr  # nothing but MCP goes out there
     if sys.stderr is not None and hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    has = marks(ROOT, True)
     try:
         tools, version = build()
     except Exception:
@@ -197,7 +281,7 @@ def main() -> int:
         return 0 if n else 1
     threading.Thread(target=watch, daemon=True).start()
     server = Server(tools, out, version)
-    server.noted = ROOT / "data"
+    server.noted, server.root, server.has = ROOT / "data", ROOT, has
     server.run(source)
     return 0
 

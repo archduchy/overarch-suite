@@ -8,8 +8,9 @@ import secrets
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, flag, line, many, number, obj, path, text
+from ..safe import Refused, choice, flag, line, many, number, obj, path, text
 from ..shelfkit import store as st
+from ..tool import Tool
 
 FILE = "project.json"
 CAP = 1_000_000

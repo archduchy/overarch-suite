@@ -8,7 +8,8 @@ import secrets
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, decimal, flag, hide, line, many, number, obj, path, python_exe, run, text
+from ..safe import Refused, choice, decimal, flag, hide, line, many, number, obj, path, python_exe, run, text
+from ..tool import Tool
 
 HERE = Path(__file__).resolve().parent
 PAGE = 25

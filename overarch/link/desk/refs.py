@@ -14,9 +14,10 @@ import tempfile
 from pathlib import Path
 
 from .. import folders, shelf as sh, study, taste
-from ..safe import Refused, Tool, choice, flag, line, many, number, obj, path, run, text, when
+from ..safe import Refused, choice, flag, line, many, number, obj, path, run, text, when
 from ..shelfkit import forms, store as st
 from ..tastekit import store as kit
+from ..tool import Tool
 
 PICTURES, CLIPS = (".png", ".jpg", ".jpeg", ".webp", ".gif"), (".mp4", ".webm", ".mov", ".mkv", ".avi")
 FACTS = {"about": 600, "source": 300, "licence": 200, "author": 200, "link": 500}

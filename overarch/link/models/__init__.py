@@ -10,7 +10,8 @@ from pathlib import Path
 
 from .. import folders, pics
 from ..pics import DETAIL, GROUND, LONG, TITLE, TO
-from ..safe import Refused, Tool, choice, decimal, flag, many, number, obj, path, run, text
+from ..safe import Refused, choice, decimal, flag, many, number, obj, path, run, text
+from ..tool import Tool
 
 HERE = Path(__file__).resolve().parent
 KINDS = (".glb", ".gltf", ".obj", ".fbx", ".rbxm", ".rbxmx")

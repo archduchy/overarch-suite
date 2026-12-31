@@ -334,7 +334,7 @@ def to_luau(nodes: list, title: str, notes: list[str]) -> str:
         rows.append(f'\tn[{top}] = new("Folder", {word(title[:100])}, {{}})')
     odd, meshes = set(), []
     for n in nodes:
-        cls, props = n["class"], []
+        cls, props, then = n["class"], [], ""
         if cls not in V.PROPS:
             odd.add(cls)
             cls = "Folder"
@@ -343,6 +343,8 @@ def to_luau(nodes: list, title: str, notes: list[str]) -> str:
             if kind == V.REF:
                 if v is not None:
                     refs.append(f"\tn[{n['id']}].{k} = n[{v}]")
+            elif cls == "SpecialMesh" and k == "MeshType" and n["props"].get("MeshId"):
+                then = f"\tn[{n['id']}].{k} = {luau(kind, v)}"  # after its mesh, which makes it a FileMesh; `new` sets the values in no order
             elif cls == "MeshPart" and k in ("MeshId", "DoubleSided", "TextureID"):
                 continue
             else:
@@ -359,6 +361,8 @@ def to_luau(nodes: list, title: str, notes: list[str]) -> str:
             extra.append(f"\t\t[{word(k)}] = {luau(kind, v['value'] if isinstance(v, dict) else v)},")
         inner = "{\n" + "\n".join(props) + "\n\t}" if props else "{}"
         rows.append(f"\tn[{n['id']}] = new({word(cls)}, {word(n['name'])}, {inner}" + (", {\n" + "\n".join(extra) + "\n\t})" if extra else ")"))
+        if then:
+            rows.append(then)
         if n["parent"] or len(roots) != 1:
             rows.append(f"\tn[{n['id']}].Parent = n[{n['parent'] or top}]")
     if odd:

@@ -147,7 +147,7 @@ def draw(spec: dict, ms: float, back: Image.Image, k: float) -> Image.Image:
                 ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), radius=min(w, h) * (y["round"] or 1) / 2, fill=255)
                 im.putalpha(mask.resize((w, h), Image.BOX))
             im = im.convert("RGBa")
-        x = np.asarray(im).astype(np.float32) * np.array([*s["colour"], 1.0], dtype=np.float32) * clear
+        x = np.asarray(im).astype(np.float32) * np.array([*np.clip(s["colour"], 0, 1), 1.0], dtype=np.float32) * clear
         im = Image.frombytes("RGBa", im.size, (x + 0.5).astype(np.uint8).tobytes())
         mx, my = (s["x"] + (0.5 - y["anchor"][0]) * s["w"]) * k, (s["y"] + (0.5 - y["anchor"][1]) * s["h"]) * k
         if s["turn"] % 360:

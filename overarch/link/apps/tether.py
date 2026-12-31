@@ -11,7 +11,8 @@ from hub import winapi
 from hub.registry import script_of
 
 from .. import system
-from ..safe import Tool, log, obj
+from ..safe import log, obj
+from ..tool import Tool
 
 UNKNOWN = "can't be told from here"
 

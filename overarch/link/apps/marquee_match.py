@@ -12,7 +12,8 @@ import time
 
 from .. import folders, pics
 from ..placekit import luau
-from ..safe import Refused, Tool, check, choice, decimal, flag, line, many, number, obj, path, text, when
+from ..safe import Refused, check, choice, decimal, flag, line, many, number, obj, path, text, when
+from ..tool import Tool
 from .marquee_games import playtest_note
 from .marquee_places import GAME, PLACE
 from .marquee_store import Turn, full, listed, load, place_of, save, store, words

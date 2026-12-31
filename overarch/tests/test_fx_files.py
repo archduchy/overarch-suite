@@ -2,6 +2,7 @@
 With lune on this PC the written Luau is also run, and the model it builds is compared value by value."""
 import json
 import random
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -172,6 +173,19 @@ class Files(Fx):
             self.go("effect_sheet", file="fx.json", texture_folders=[str(self.t)])
         with self.assertRaises(NotHere):
             self.go("effect_write", file="fx.json", to="x.exe")
+
+    def test_a_mesh_keeps_its_type(self):
+        """Roblox makes a SpecialMesh a FileMesh when its MeshId is set, and a table has no order: the type comes in a line of its own after it."""
+        nodes = [{"id": 1, "parent": 0, "class": "Part", "name": "Core", "props": {}}]
+        nodes += [{"id": i, "parent": 1, "class": "SpecialMesh", "name": f"Mesh {i}", "props": p} for i, p in (
+            (2, {"MeshType": "Sphere", "MeshId": "rbxassetid://5", "Scale": [2, 2, 2]}), (3, {"MeshType": "Cylinder"}), (4, {"MeshId": "rbxassetid://6"}))]
+        code = Path(self.go("effect_write", file=self.put("mesh.json", B.effect(nodes)), to="mesh.luau")["data"]["files"][0]).read_text(encoding="utf-8")
+        inside = {i: re.search(rf"\tn\[{i}\] = new\(.*?\n\t}}\)\n", code, re.S) for i in (2, 3, 4)}
+        self.assertIn("MeshId = ", inside[2][0])
+        self.assertNotIn("MeshType", inside[2][0])
+        self.assertTrue(code[inside[2].end():].startswith("\tn[2].MeshType = Enum.MeshType.Sphere\n"), code)
+        self.assertIn("MeshType = Enum.MeshType.Cylinder", inside[3][0])
+        self.assertEqual(code.count("MeshType"), 4)
 
     @unittest.skipUnless(LUNE, "lune is not on this PC, so the written Luau can't be run")
     def test_luau_builds_the_same_effect(self):

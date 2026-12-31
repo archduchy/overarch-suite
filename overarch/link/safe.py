@@ -317,19 +317,12 @@ def flag(about) -> dict:
     return {"type": "boolean", "description": about}
 
 
-WRITTEN = "files"
-
-
 class Tool:
-    """One tool of an app. fn(app, args, cancel) -> a text, or {"text": short text, "data": {...}, "images": [paths],
-    "problems": [one line per item that failed]}. changes: it alters something, so only change_app may run it.
-    long: it may take minutes, so it can run in the background (True, or its time limit in seconds).
-    now: every changing tool has one. It says what stands there after the change, and Tools puts it at the end of the answer:
-    now(app, args, the answer) -> text reads the store again ("" when nothing was to be written), or WRITTEN, when files are all
-    it changes: Tools looks at each of them again and names it with its size."""
+    """What every tool of an app is made of. Tools make theirs with tool.Tool, which adds `now`; this part stays as it is, see there."""
+    now = None
 
-    def __init__(self, name: str, about: str, schema: dict, fn, changes=False, long=False, now=None):
-        self.name, self.about, self.schema, self.fn, self.changes, self.long, self.now = name, about, schema, fn, changes, long, now
+    def __init__(self, name: str, about: str, schema: dict, fn, changes=False, long=False):
+        self.name, self.about, self.schema, self.fn, self.changes, self.long = name, about, schema, fn, changes, long
 
     def listed(self) -> dict:
         s = self.schema

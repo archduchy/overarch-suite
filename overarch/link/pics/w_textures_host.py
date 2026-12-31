@@ -9,7 +9,8 @@ import tempfile
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import MEDIA_MEMORY, Refused, Tool, choice, flag, line, many, number, obj, path, text
+from ..safe import MEDIA_MEMORY, Refused, choice, flag, line, many, number, obj, path, text
+from ..tool import Tool
 
 SECONDS = 170
 CLOSED = {"dirs": sorted(folders.CLOSED_DIRS), "files": folders.CLOSED_FILES.pattern}

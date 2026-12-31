@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import folders, jobs
-from .safe import Refused, Tool, choice, flag, hide, line, log, many, number, obj, text, when
+from .safe import Refused, choice, flag, hide, line, log, many, number, obj, text, when
+from .tool import Tool
 
 ME = "overarch"
 USE = {  # the one list "use this app for ...": apps, the guides, use_for and Claude's instructions all take it from here
@@ -151,6 +152,8 @@ def make(t) -> list[Tool]:
         lines = [f"- {d['app']} {d['version']}: " + ("not installed" if not d["installed"] else "; ".join(d["missing"]) or f"works, {d['tools']}")
                  for d in found]
         there = sum(d["installed"] for d in found)
+        if t.behind:
+            lines.append(t.behind)
         if not want:
             lines.append("Folders I may use: " + "; ".join(p.as_posix() for p in folders.allowed()))
         return {"text": f"{there - len(bad)} of {there} installed work.\n" + "\n".join(lines), "data": {"apps": found, "ok": not bad}}

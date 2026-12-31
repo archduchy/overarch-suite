@@ -8,7 +8,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from ..safe import Refused, Tool, choice, flag, line, number, obj, read_json, text, when
+from ..safe import Refused, choice, flag, line, number, obj, read_json, text, when
+from ..tool import Tool
 from .marquee_places import DOES, GAME, PLACE, held_places, own_locks_or_why
 from .marquee_store import Turn, ago, clock, game_of, listed, load, place_of, save, store, words
 

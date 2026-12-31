@@ -20,7 +20,8 @@ from .. import folders
 from ..placekit import luau
 from ..placekit.finder import found_in
 from ..rbxfile import zstd
-from ..safe import FILE_MEMORY, Refused, Tool, TooLong, flag, line, many, number, obj, path, python_exe, run, text, when
+from ..safe import FILE_MEMORY, Refused, TooLong, flag, line, many, number, obj, path, python_exe, run, text, when
+from ..tool import Tool
 from .marquee_places import GAME, PLACE
 from .marquee_store import full, listed, place_of, store, words
 from .marquee_studio import kept_versions

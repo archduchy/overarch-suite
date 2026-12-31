@@ -22,7 +22,8 @@ TOOLS = '''
 import base64, os, sys, time
 from pathlib import Path
 from ..  import folders, jobs
-from ..safe import Refused, Tool, flag, number, obj, path, run, text
+from ..safe import Refused, flag, number, obj, path, run, text
+from ..tool import Tool
 
 def echo(app, a, cancel): return "you said " + a["text"]
 def boom(app, a, cancel): return {}["gone"]

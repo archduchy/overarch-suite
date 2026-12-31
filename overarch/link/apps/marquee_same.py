@@ -7,7 +7,8 @@ import time
 from collections import Counter
 
 from .. import folders
-from ..safe import Refused, Tool, choice, flag, line, many, number, obj, path, text, when
+from ..safe import Refused, choice, flag, line, many, number, obj, path, text, when
+from ..tool import Tool
 from .marquee_copies import Copy, db, diff, looked, pick, stop, value
 from .marquee_games import _next
 from .marquee_places import GAME, PLACE

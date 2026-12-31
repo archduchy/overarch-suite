@@ -3,7 +3,7 @@ background use the same Tools.
 
 An app's tools come from three places: small.py or the app's own connection (emboss.py, armature.py), then link/apps/<app>.py.
 The shared ones (app id `overarch`) come from shared.py and the modules in GROUPS. Such a module gives TOOLS, a list of
-safe.Tool, and if it wants health(app) -> [what is missing] and
+tool.Tool, and if it wants health(app) -> [what is missing] and
 search(app, words, cancel) -> [lines]. One that is broken is left out and named by `health`."""
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ from types import SimpleNamespace
 from hub.registry import Registry, Version
 
 from . import folders, jobs, whole
-from .safe import ANSWER_CAP, WRITTEN, Refused, Tool, check, cut, flag, hide, line, log, obj, text
+from .safe import ANSWER_CAP, Refused, check, cut, flag, hide, line, log, obj, text
 from .shared import HISTORY_CAP, ME, PLAIN, USE, add, make
+from .tool import WRITTEN, Tool
 
 SMALL = {"easel": "EASEL", "keystone": "KEYSTONE", "marquee": "CHECKPOINT", "foley": "FOLEY", "airtime": "AIRTIME", "commons": "COMMONS", "relay": "RELAY"}
 GROUPS = {"pics": "Pictures, film strips, videos, textures", "taste": "The owner's taste", "shelf": "The project's shelf and colours",
@@ -62,6 +63,7 @@ class Tools:
         self._own: dict = {}
         self._broken: dict = {}
         self._asks: dict = {}
+        self.behind = ""  # why a newer version on the disk could not be taken over (server.py)
         self.studio = None  # a test puts its own look for Studio here
         self.me = SimpleNamespace(id=ME, name="Overarch", about="", folder=self.root, python=False, exe=Path(sys.executable), missing=lambda: "",
                                   version=Version({"file": "version.json", "key": "version"}, self.root, ""))
@@ -95,7 +97,7 @@ class Tools:
             m = importlib.import_module(name)
             tools = m.TOOLS
             if not isinstance(tools, (list, tuple)) or not all(isinstance(t, Tool) for t in tools):
-                raise TypeError("TOOLS has to be a list of safe.Tool")
+                raise TypeError("TOOLS has to be a list of tool.Tool")
             for t in tools:
                 if not re.fullmatch(r"[a-z][a-z0-9_]{0,60}", t.name) or t.schema.get("type") != "object" or not callable(t.fn):
                     raise TypeError(f"the tool {t.name!r} is not made right")
@@ -106,8 +108,14 @@ class Tools:
         self._asks.setdefault(id, []).append((name, m))
         return list(tools)
 
+    def load(self) -> list[str]:
+        """Reads in all that a call can need, so the files may be replaced afterwards. Gives back what is wrong with them."""
+        for name in ("start", "study", "system", "seen", *self.PASSED):
+            importlib.import_module(f"link.{name}")
+        return [x for id in dict.fromkeys([ME, *SMALL, *(a.id for a in self.reg.apps)]) for x in self.broken_of(id)]
+
     def own(self, id: str) -> list[Tool]:
-        """The tools that run in here. Loaded at the first use, so a call for one app never waits for the others."""
+        """The tools that run in here. Loaded at the first use; a session's link loads them all at its first call (server.py)."""
         if id not in self._own:
             here = self.root / "link"
             if id == ME:
@@ -168,7 +176,7 @@ class Tools:
                 try:
                     r = self._do(app, name, args, may_change, cancel)
                     files = r["files"] = _files(r, call)
-                    if r.pop("now", None) is WRITTEN and not files:
+                    if r.pop("now", None) == WRITTEN and not files:
                         r["text"] += "\nAs it stands now: no file was written."
                 except Refused:
                     files = call.files()  # what it wrote before it stopped

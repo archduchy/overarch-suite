@@ -13,7 +13,8 @@ from collections import Counter
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import FILE_MEMORY, MEDIA_MEMORY, WRITTEN, Refused, Tool, choice, flag, line, log, many, number, obj, path, run, text
+from ..safe import FILE_MEMORY, MEDIA_MEMORY, Refused, choice, flag, line, log, many, number, obj, path, run, text
+from ..tool import WRITTEN, Tool
 from . import settings, spell, textread as tr
 
 MOST_FILES = 400

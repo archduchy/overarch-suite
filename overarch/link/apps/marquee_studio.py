@@ -15,7 +15,8 @@ import time
 from ctypes import wintypes as W
 from pathlib import Path
 
-from ..safe import NO_CONSOLE, Job, Refused, Tool, choice, flag, line, log, obj, when
+from ..safe import NO_CONSOLE, Job, Refused, choice, flag, line, log, obj, when
+from ..tool import Tool
 from .marquee_places import GAME, PLACE, own_locks_or_why, held_places, own_rule
 from .marquee_store import Turn, ago, clock, full, game_of, load, place_of, save, store
 

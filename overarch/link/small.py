@@ -10,7 +10,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from .safe import (Refused, Tool, choice, flag, inside, line, number, obj, python_exe, read_json, read_text, run, text, when)
+from .safe import (Refused, choice, flag, inside, line, number, obj, python_exe, read_json, read_text, run, text, when)
+from .tool import Tool
 
 HERE = Path(__file__).resolve().parent
 

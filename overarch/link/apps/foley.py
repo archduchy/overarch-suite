@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 from .. import folders
-from ..safe import WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
+from ..safe import Refused, choice, decimal, flag, line, many, number, obj, path, text
+from ..tool import WRITTEN, Tool
 from . import foley_store as st
 from . import foley_words as fw
 

@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 from . import folders, pics
-from .safe import MEDIA_MEMORY, Refused, Tool, choice, flag, line, log, many, number, obj, path, text, when
+from .safe import MEDIA_MEMORY, Refused, choice, flag, line, log, many, number, obj, path, text, when
+from .tool import Tool
 from . import study
 from .shelfkit import forms, hand
 from .shelfkit import store as st

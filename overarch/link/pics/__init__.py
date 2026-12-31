@@ -18,7 +18,8 @@ import tempfile
 from pathlib import Path
 
 from .. import folders
-from ..safe import FILE_MEMORY, MEDIA_MEMORY, WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
+from ..safe import FILE_MEMORY, MEDIA_MEMORY, Refused, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
+from ..tool import WRITTEN, Tool
 
 HERE = Path(__file__).resolve().parent
 STILL = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".tif", ".tiff")

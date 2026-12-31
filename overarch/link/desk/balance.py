@@ -8,8 +8,9 @@ import time
 from pathlib import Path
 
 from .. import folders
-from ..safe import WRITTEN, Refused, Tool, flag, line, many, number, obj, path, text
+from ..safe import Refused, flag, line, many, number, obj, path, text
 from ..shelfkit import store as st
+from ..tool import WRITTEN, Tool
 from . import simulate as sim
 from .tables import ENDINGS, Doc, say, show, split, text_table
 
