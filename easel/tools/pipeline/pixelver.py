@@ -71,10 +71,6 @@ def vdir(root):
     return Path(root).joinpath(*VDIR)
 
 
-def _rel(root, p):
-    return Path(p).resolve().relative_to(Path(root).resolve()).as_posix()
-
-
 def versions(root, damaged=None):
     """Every readable version, newest first. The ids of the others go into the list `damaged`."""
     out = []
