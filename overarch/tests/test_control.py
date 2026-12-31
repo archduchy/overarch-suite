@@ -214,6 +214,27 @@ class Restarting(Base):
         self.assertEqual(self.go(c, "restart", "one"), "")
         self.assertEqual((self.st(c, "one"), len(self.b.pids("one")), len(self.b.alive("one"))), ("open", 2, 1))
 
+    def test_an_older_picture_never_says_closing(self):
+        """The page draws from a picture that can be a moment old. When the new window came right after it was taken, the
+        card said "Closing" in the middle of a restart (seen 2026-12-30 on a busy PC)."""
+        self.b.app("one", delay=2)
+        c = self.b.control()
+        a = c.reg.get("one")
+        self.go(c, "open", "one")
+        old = {p["key"] for p in c.snapshot(True)["procs"] if a.is_mine(p)}
+        self.assertTrue(c.do("restart", "one")["ok"])
+
+        def begun():  # the new copy runs and has no window yet
+            s = c.snapshot(True)
+            mine = [p for p in s["procs"] if a.is_mine(p)]
+            return s if mine and not old & {p["key"] for p in mine} and not c.look(a, snap=s)["wins"] else None
+        self.assertTrue(wait(lambda: self.__dict__.update(pic=begun()) or self.pic, 30))
+        self.assertTrue(wait(lambda: "one" not in c.busy, 40))
+        row = c._row(a, self.pic)
+        self.assertEqual((row["state"], row["busy"]), ("starting", "restart"))
+        row = c._row(a, c.snapshot(True))
+        self.assertEqual((row["state"], row["busy"]), ("open", ""))
+
     def test_late_answer(self):
         self.b.app("one", refuse=True)
         c = self.b.control()

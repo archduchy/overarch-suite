@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from easel_base import Bad, Out, items, keys, num, numbers, post, pre, rgb, rgba, shrink, smooth, spec, whole
+from easel_near import area, blur, wider
 from easel_shape import outline
 
 BLENDS = {
@@ -149,8 +150,7 @@ class Paper:
             m ^= np.asarray(im)
         m = shrink(m.astype(np.float32), q)
         if s := num(o.get("soft", 0), "soft", 0, 500) * k:
-            from scipy.ndimage import gaussian_filter
-            m = gaussian_filter(m, s / 2)
+            m = blur(m, s / 2)
         c = rgb(o.get("colour", "#808088"), "colour")
         if o.get("to_colour"):  # a run of colour across the shape
             ys, xs = np.where(m > 0)
@@ -167,16 +167,14 @@ class Paper:
                 self.stroke({"points": [*r.tolist(), r[0].tolist()], "smooth": False, "size": w, "hardness": 100, "opacity": op * 100, "colour": o.get("line_colour", "#202028")})
 
     def fill(self, o):
-        from scipy.ndimage import binary_dilation, label
         x, y = (int(v * self.k) for v in numbers(o.get("at"), 2, "at"))
         if not (0 <= x < self.W and 0 <= y < self.H):
             raise Bad(f"fill: the place {o.get('at')} lies outside the picture.")
         tol = num(o.get("tolerance", 12), "tolerance", 0, 100) / 100
         same = np.abs(self.a - self.a[y, x]).max(-1) <= tol
-        parts, _ = label(same)
-        m = parts == parts[y, x]
+        m = area(same, y, x)
         if self.k > 1 or tol:  # under the soft edge of a line, so no gap shows
-            m = binary_dilation(m, iterations=max(1, self.k))
+            m = wider(m, max(1, self.k))
         m = m.astype(np.float32) * num(o.get("opacity", 100), "opacity", 0, 100) / 100
         c, under = rgb(o.get("colour", "#808088"), "colour"), self.a
         hold = ~same & (m > 0)  # the line itself stays on top

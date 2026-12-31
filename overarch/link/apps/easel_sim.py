@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from easel_base import TAU, Bad, Out, items, loop_words, mix, page, post, rgb, seam, shrink, smooth
+from easel_near import distance
 
 SHAPES = {"smoke": ("column", "burst"), "fire": ("flame", "ball"), "water": ("surface", "fountain"), "lightning": ("bolt", "orb")}
 COLOURS = {  # from the outermost, darkest tone to the innermost, lightest one
@@ -154,9 +155,11 @@ def strike(seed: int, kind: str) -> list:
     return out
 
 
+GLOW = 2      # from here on, in lengths of the glow, nothing of a bolt is seen, however soft its edge
+
+
 def lightning(n: int, S: int, seed: int, kind: str, speed: int) -> list[np.ndarray]:
     """Fields for all frames: a new strike every few frames, thick at first and then thin."""
-    from scipy.ndimage import distance_transform_edt
     hold = max(1, round(n / (speed * 4)))
     fields = []
     for i in range(n):
@@ -169,9 +172,9 @@ def lightning(n: int, S: int, seed: int, kind: str, speed: int) -> list[np.ndarr
             for q in range(len(p) - 1):  # thinner towards the end
                 w2 = max(1, round(S * .017 * w * thick * (1 - .62 * q / len(p))))
                 d.line([tuple(p[q] * S), tuple(p[q + 1] * S)], fill=255, width=w2)
-        far = distance_transform_edt(np.asarray(im) == 0) / S
-        inside = distance_transform_edt(np.asarray(im) > 0) / S
         reach = .020 * (.45 + .55 * thick)
+        far = distance(np.asarray(im) == 0, most=GLOW * reach * S) / S
+        inside = distance(np.asarray(im) > 0) / S
         f = np.where(far > 0, -far / reach, inside / (.0085 * thick)).astype(np.float32)  # -1 at the end of the glow, 0 at the edge, 1 in the core
         if kind == "orb":
             y, x = np.mgrid[0:S, 0:S] / S - .5

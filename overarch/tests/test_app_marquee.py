@@ -305,6 +305,7 @@ class OwnLocks(Base):
         self.assertTrue(self.lock(place="town", who="farm-1")["data"]["got"])
         self.assertFalse(self.lock(place="town", who="x")["data"]["got"])
         self.rpg(combat="other")
+        self.assertFalse(self.lock(place="Arena Lab", who="other (part 2)")["data"]["got"])  # the same first word is not the same holder
         self.assertTrue(self.lock(place="Arena Lab", who="me", own_lock_is_mine=True)["data"]["got"])
 
     def test_a_games_own_lines(self):
@@ -319,7 +320,8 @@ class OwnLocks(Base):
         self.assertNotIn("“ann", t)
         self.assertIn("may be left over", t)
         self.assertFalse(self.lock(place="map 1", who="me")["data"]["got"])
-        self.assertTrue(self.lock(place="map 1", who="maps", mode="read")["data"]["got"])  # its own line there
+        self.assertFalse(self.lock(place="map 1", who="maps", mode="read")["data"]["got"])  # not letter for letter the name in that line
+        self.assertTrue(self.lock(place="map 1", who="maps", mode="read", own_lock_is_mine=True)["data"]["got"])
         r = self.lock(place="Harbor", who="me")
         self.assertTrue(r["data"]["got"])
         self.assertIn("Careful", r["text"])
@@ -554,7 +556,7 @@ class Records(Base):
 
     def test_marks(self):
         for t in marquee.TOOLS:  # what writes says so
-            self.assertEqual(t.changes, t.name.endswith("_note") or t.name in ("place_lock", "place_refresh", "place_release"), t.name)
+            self.assertEqual(t.changes, t.name.endswith("_note") or t.name in ("place_lock", "place_refresh", "place_release", "copy_keep", "same_rule", "view_camera", "view_shoot", "view_take", "match_start", "match_result"), t.name)
 
 
 class Through(unittest.TestCase):

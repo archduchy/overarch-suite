@@ -1,3 +1,16 @@
+## Overarch 2.1.0, 2026-12-30
+- Roblox effects from files, without Studio: read, change, see from several sides, cost, checks, timing (`effect_read` and its neighbours), and 2D effects for guis (`gui_effect_sheet`).
+- 3D models without Blender or Studio: `model_look` draws them, `model_measure` counts, `model_check` holds them against Roblox's limits.
+- Checkpoint keeps a copy of all scripts per save, says what changed, compares places that should be the same, takes before and after pictures of a map, and runs a scripted match (`copy_keep`, `same_check`, `view_shoot`, `match_start`).
+- A game's numbers as a table, changed copies, and what-ifs with the game's own simulator: `table_read`, `table_change`, `table_whatif`.
+- All texts of a game in one table, and what is wrong with them: `texts_list`, `texts_check`.
+- A library of references (`ref_find`). What is only for study can't end up in a game by accident.
+- A look by a helper who has never seen the work: `blind_make`. Settings all sessions share: `project_look`.
+- Emboss's own helper ends after 30 minutes without a call, so it no longer holds memory all day. The next call starts it again by itself.
+- Mended: `particles` draws particles as large as Roblox does (they were half as large), and a colour or screenshot as `background` works again.
+- The taste board takes sounds too: the owner hears the versions one after the other and answers as with pictures (`taste_ask`).
+- `app_tools` gives a short list in groups; a name or a word shows the inputs.
+
 ## Overarch 2.0.0, 2026-12-30
 - Link your Claude from Overarch: the button restarts Claude for you after your click, then says whether Claude really answered. Further accounts are linked too, and there is a setup prompt to copy if it fails.
 - One command line for all apps: `link/cli.py`, with `batch` and `serve` for many calls.

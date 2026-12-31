@@ -15,7 +15,8 @@ from pathlib import Path
 
 from common import HERE, PYW, Bench
 from hub import winapi
-from hub import window as hw
+from hub import shellwin, window as hw
+from hub.control import Control
 from hub.registry import Registry
 
 k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -129,13 +130,18 @@ class Launcher(unittest.TestCase):
 
 
 class OneAtATime(Base):
+    def test_no_wait_is_shorter_than_the_kits(self):
+        """What the shared window may take from the click on close until its program is gone."""
+        kit = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT
+        self.assertGreater(hw.FREE_WAIT, kit)
+        self.assertGreater(Control.end_wait, kit)
+
     def test_waits_for_the_old_program_to_end(self):
-        """The kit waits 30 s for the old window's program, and 10 s more after stopping it."""
         m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
         t0 = time.monotonic()
-        threading.Timer(41, k.CloseHandle, (m,)).start()
+        threading.Timer(hw.FREE_WAIT - 4, k.CloseHandle, (m,)).start()
         self.assertTrue(self.hub.first())
-        self.assertGreater(time.monotonic() - t0, 40)
+        self.assertGreater(time.monotonic() - t0, hw.FREE_WAIT - 5)
         hw._k.CloseHandle(self.hub.mutex)
         self.assertEqual(self.log(), "")
 
@@ -144,7 +150,7 @@ class OneAtATime(Base):
         self.addCleanup(k.CloseHandle, m)
         t0 = time.monotonic()
         self.assertFalse(self.hub.first())
-        self.assertTrue(44 < time.monotonic() - t0 < 50)
+        self.assertTrue(hw.FREE_WAIT - 1 < time.monotonic() - t0 < hw.FREE_WAIT + 5)
         self.assertIn("holds the lock but has no window", self.log())
 
     def test_two_window_programs_never_share_a_folder(self):
@@ -207,7 +213,7 @@ class Whose(Base):
         self.b.app("web", {"run": [PYW, "app.pyw"], "edge_profile": "data/window-profile", "window_class": "Chrome_WidgetWin_"})
         c = self.b.control()
         own = {"hwnd": 1, "pid": os.getpid(), "shell": True, "cls": "Chrome_WidgetWin_1", "title": "Overarch"}
-        snap = {"procs": c.snapshot(True)["procs"], "wins": [own]}
+        snap = {**c.snapshot(True), "wins": [own]}
         for a in c.reg.apps:
             self.assertEqual((c.look(a, snap=snap)["state"], c.look(a, snap=snap)["wins"]), ("closed", []), a.id)
 

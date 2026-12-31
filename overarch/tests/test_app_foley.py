@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 
 from link import folders, safe  # noqa: E402
-from link.apps import foley, foley_store as st, foley_words as fw  # noqa: E402
+from link.apps import foley, foley_measure as fm, foley_store as st, foley_words as fw  # noqa: E402
 
 RATE = 44100
 T = {t.name: t for t in foley.TOOLS}
@@ -54,7 +55,7 @@ def sounds() -> dict:
             "quiet knock.wav": 0.07 * knock, "bought knock.wav": 0.5 * knock}
 
 
-def here(cmd, cwd, seconds, feed="", cancel=None, env=None):
+def here(cmd, cwd, seconds, feed="", cancel=None, env=None, memory=None):
     """The child's work in this process, which saves starting Python and numpy 40 times. Facts uses the real child."""
     sys.path.insert(0, str(Path(st.__file__).parent))
     import foley_worker
@@ -413,6 +414,19 @@ class Make(Base):
 
     def test_health(self):
         self.assertEqual(foley.health(self.app), [])
+
+    def test_a_sound_longer_than_it_says(self):
+        """An mp3 whose first frame claims 200 frames, and holds 90 seconds."""
+        p = self.top / "claims.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000:duration=90", "-b:a", "32k", "-write_xing", "1", "-y", str(p)], check=True, timeout=60)
+        b = bytearray(p.read_bytes())
+        k = max(b.find(b"Info", 0, 4000), b.find(b"Xing", 0, 4000))
+        b[k + 8:k + 12] = struct.pack(">I", 200)
+        p.write_bytes(b)
+        self.assertLess(fm.length(str(p)), 60)
+        with self.assertRaisesRegex(fm.Bad, "it is longer"):
+            fm.parts(str(p))
+        self.assertEqual(fm.said(SimpleNamespace(stderr=b"D:\\My Game\\a b.wav: Invalid data")), "the file: Invalid data")
 
     def test_what_is_missing_is_said(self):
         home, reg = self.top / "foley2", self.top / "registry2.jsonl"

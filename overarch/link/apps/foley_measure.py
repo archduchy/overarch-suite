@@ -48,7 +48,7 @@ def tool(cmd: list[str], feed=None, seconds=280) -> subprocess.CompletedProcess:
 
 def said(p) -> str:
     rows = [x.strip() for x in p.stderr.decode("utf-8", "replace").splitlines() if x.strip()]
-    return re.sub(r"[A-Za-z]:[\\/]\S+", "the file", rows[-1])[:200] if rows else "no reason given"
+    return re.sub(r"[A-Za-z]:[\\/].*?(?=: |$)", "the file", rows[-1])[:200] if rows else "no reason given"
 
 
 def source(path: str) -> list[str]:
@@ -154,7 +154,10 @@ def parts(path: str, whole=False) -> tuple[list[np.ndarray], int, float]:
                 return [w.part(a, PART) for a in (0, (w.seconds - PART) / 2, w.seconds - PART)], w.rate, w.seconds
     n = length(path)
     if whole or n <= WHOLE:
-        x, rate = decode(path)
+        most = n + 5 if whole else WHOLE + 5
+        x, rate = decode(path, seconds=most)   # its header may claim less than there is
+        if len(x) / rate > most - 1:
+            raise Bad(f"{Path(path).name} says it is {n:.0f} seconds long, but it is longer. Save it again with another program.")
         return [x], rate, len(x) / rate
     got = [decode(path, a, PART) for a in (0, (n - PART) / 2, n - PART)]
     return [x for x, _ in got], got[0][1], n

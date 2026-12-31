@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ LIST = """[
  { name: 'list_documents', description: 'Lists the open documents. More.', inputSchema: { type: 'object' }, ...%(R)s },
  { name: 'export_file', description: 'Exports.', inputSchema: { type: 'object' }, ...%(R)s },
  { name: 'open_document', description: 'Opens.', inputSchema: { type: 'object' }, ...%(R)s },
- { name: 'set_text', description: 'Sets a text.', inputSchema: { type: 'object' }, ...%(W)s },
+ { name: 'set_text', description: 'Sets a text.', inputSchema: { type: 'object', properties: { document_id: { type: 'string' } } }, ...%(W)s },
  { name: 'close_document', description: 'Closes.', inputSchema: { type: 'object' }, ...%(W)s },
  { name: 'unmarked', description: 'No hints.', inputSchema: { type: 'object' } },
  { name: 'new_thing', description: 'Each one costs money.', inputSchema: { type: 'object' }, ...%(R)s },
@@ -62,7 +63,10 @@ class EmbossTest(unittest.TestCase):
             "text: params?.name ?? ''", "text: JSON.stringify(params)").replace("?? 'no_app'", "?? 'ok'")
         assert "list_documents" in fake and "JSON.stringify(params)" in fake
         data = w.root / "emboss-data"
-        put(data / "builds/one/web/index.html", "")
+        # The editor's page as Emboss's own tests stand it in: it asks for the place and says when it is ready. Emboss starts it for the first call.
+        page = re.search(r"const PAGE = `(.*?)`", (APP / "test/hidden.test.mjs").read_text(encoding="utf-8"), re.S)[1]
+        assert "'claim'" in page and "'settled'" in page and "${" not in page
+        put(data / "builds/one/web/index.html", page)
         put(data / "builds/one/mcp/server.mjs", fake)
         put(data / "builds/current.json", {"id": "one"})
         put(w.root / "emboss-config.json", {"repo": ".", "appPort": port(), "mcpPort": port(), "designs": ["designs"]})
@@ -96,10 +100,19 @@ class EmbossTest(unittest.TestCase):
 
     def test_a_damaged_line_is_said_and_the_next_one_counts(self):
         c = next(x() for x in vars(emboss).values() if isinstance(x, type) and hasattr(x, "_read"))
-        w = c.waiting[1] = [threading.Event(), None]
+        p, new = SimpleNamespace(stdout=[b"secret words\n", b'{"id": 1, "result": {}}\n', b'{"id": 2, "result": {}}\n']), SimpleNamespace()
+        c.p, w, other = new, [threading.Event(), None, p], [threading.Event(), None, new]
+        c.waiting.update({1: w, 2: other})
         with mock.patch.object(emboss, "log") as log:
-            c._read(SimpleNamespace(stdout=[b"secret words\n", b'{"id": 1, "result": {}}\n']))
+            c._read(p)
         self.assertEqual(w[1], {"id": 1, "result": {}})
+        self.assertFalse(other[0].is_set())  # the end of the old helper ends no question to the new one
+        c.waiting[3] = late = [threading.Event(), None, p]
+        c._read(SimpleNamespace(stdout=[]))
+        self.assertFalse(late[0].is_set())
+        p.stdout = []
+        c._read(p)
+        self.assertTrue(late[0].is_set())    # and nobody waits for an old one that is gone
         self.assertEqual([x[0][0] for x in log.call_args_list], ["Emboss: a line that is no JSON was left out"])
 
     def test_every_real_tool_is_sorted(self):
@@ -133,6 +146,44 @@ class EmbossTest(unittest.TestCase):
                     with self.assertRaisesRegex(emboss.Refused, "Only files on this PC"):
                         emboss.Emboss().call(None, name, args, True, None)
         self.assertFalse(emboss.far({"path": "M0 0L10 10Z", "text": "//no path", "files": ["C:/a.json"]}))
+
+    def test_the_helper_ends_when_nobody_uses_it(self):
+        app = SimpleNamespace(folder=self.w.root / "emboss")
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(emboss, "IDLE", 2.0), \
+                mock.patch.object(emboss, "new_file", lambda *a: None):
+            e = emboss.Emboss()
+            self.addCleanup(e.close)
+            e.call(app, "set_text", {}, True, None)  # the first call may leave the document to Emboss
+            first = e.p
+            for _ in range(5):  # in use: it stays
+                time.sleep(0.8)
+                e.call(app, "list_documents", {}, False, None)
+            self.assertIs(e.p, first)
+            self.assertIsNone(first.poll())
+            self.assertEqual(first.wait(20), 0)  # it ended by itself, not by force
+            self.assertIsNone(e.p)
+            with self.assertRaisesRegex(emboss.Refused, "Give document_id"):
+                e.call(app, "set_text", {}, True, None)
+            self.assertIsNot(e.p, first)
+            e.call(app, "list_documents", {}, False, None)  # reading needs no name, and does not count as one
+            with self.assertRaisesRegex(emboss.Refused, "Give document_id"):
+                e.call(app, "set_text", {}, True, None)
+            self.assertFalse(e.call(app, "set_text", {"document_id": "d1"}, True, None)[1])
+            self.assertFalse(e.call(app, "set_text", {}, True, None)[1])  # known again
+
+    def test_a_long_call_is_not_cut_off(self):
+        e = emboss.Emboss()
+        p = SimpleNamespace(poll=lambda: None if not ended else 0, stdin=SimpleNamespace(close=lambda: ended.append(1)))
+        ended = []
+        e.p, e.waiting[1] = p, [threading.Event(), None]
+        with mock.patch.object(emboss, "IDLE", 0.4):
+            t = threading.Thread(target=e._rest, args=(p,), daemon=True)
+            t.start()
+            time.sleep(1.5)
+            self.assertEqual(ended, [])
+            e.waiting.clear()
+            t.join(5)
+        self.assertEqual(ended, [1])
 
     def test_rights(self):
         self.assertIn("Use change_app", self.run_(True, "read_app", "set_text"))

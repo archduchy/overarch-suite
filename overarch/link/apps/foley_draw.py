@@ -25,7 +25,7 @@ def _steps(seconds: float, w: int) -> list[float]:
     return [i * step for i in range(int(seconds / step + 1e-6) + 1)]
 
 
-def _wave(d: ImageDraw.ImageDraw, x: np.ndarray, rate: int, x0: int, y0: int, w: int, h: int) -> None:
+def _wave(d: ImageDraw.ImageDraw, x: np.ndarray, rate: int, x0: int, y0: int, w: int, h: int, peaks=WAVE, body=BODY, zero=LINE) -> None:
     n = len(x)
     at = np.linspace(0, n, w + 1).astype(int)[:-1]
     at = np.minimum(at, n - 1)
@@ -39,13 +39,13 @@ def _wave(d: ImageDraw.ImageDraw, x: np.ndarray, rate: int, x0: int, y0: int, w:
     rms = np.sqrt((c[b_] - c[a_]) / np.maximum(1, b_ - a_))
     mid = y0 + h / 2
     k = (h / 2 - 1)
-    d.line((x0, mid, x0 + w, mid), fill=LINE)
+    d.line((x0, mid, x0 + w, mid), fill=zero)
     for i in range(w):
         a, b = mid - min(1, hi[i]) * k, mid - max(-1, lo[i]) * k
-        d.line((x0 + i, a, x0 + i, max(b, a + 1)), fill=WAVE)
+        d.line((x0 + i, a, x0 + i, max(b, a + 1)), fill=peaks)
         r = min(rms[i], max(abs(lo[i]), abs(hi[i]))) * k
         if r > 1.5:
-            d.line((x0 + i, max(a, mid - r), x0 + i, min(b, mid + r)), fill=BODY)
+            d.line((x0 + i, max(a, mid - r), x0 + i, min(b, mid + r)), fill=body)
 
 
 def _spectra(x: np.ndarray, rate: int, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:

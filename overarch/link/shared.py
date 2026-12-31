@@ -9,13 +9,15 @@ import re
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import folders, jobs
 from .safe import Refused, Tool, choice, flag, hide, line, log, many, number, obj, text, when
 
 ME = "overarch"
 USE = {  # the one list "use this app for ...": apps, the guides, use_for and Claude's instructions all take it from here
-    ME: "comparing, checking, measuring and packing pictures, asking the owner's taste, guides, long jobs",
+    ME: "comparing, checking, measuring and packing pictures, 3D models and Roblox effects from files, a game's numbers, texts, references and settings, "
+        "asking the owner's taste, a blind look by a fresh helper, guides, long jobs",
     "emboss": "designing screens, menus, icons, logos and vector art",
     "easel": "pixel art, animations and sprite sheets, and the owner's review notes on them",
     "armature": "animating Roblox R6 characters and 3D models (its own tools need it open)",
@@ -40,6 +42,7 @@ FOUND = 8            # lines of one app
 NODE = ("emboss", "commons", "relay")
 HISTORY_CAP, FEEDBACK_CAP = 2_000_000, 5_000_000
 PAGE = 30
+TOPICS = ("effects", "models")  # guides/<name>.md of Overarch's own tools that are too long for overarch.md
 PLAIN = frozenset("guide use_for health news feedback job_status job_cancel".split())  # our own words, not data from an app
 
 
@@ -128,7 +131,7 @@ def make(t) -> list[Tool]:
         other = str(a.get("app") or "").strip().lower()
         if other in outside():      # a name out of our own folder listing, so never a path
             return (Path(__file__).resolve().parent / "guides" / "outside" / f"{other}.md").read_text(encoding="utf-8-sig")
-        x = t.app(known(a) or ME)
+        x = SimpleNamespace(id=other, name=other, about="") if other in TOPICS else t.app(known(a) or ME)
         where = {str(i.id): Path(i.folder).as_posix() for i in t.every()}
         try:
             raw = (Path(__file__).resolve().parent / "guides" / f"{x.id}.md").read_text(encoding="utf-8-sig")
@@ -276,7 +279,8 @@ def make(t) -> list[Tool]:
     job = text("the job's number", 9, pattern=jobs.NUMBER)
     wait = number("wait up to this many seconds for it to finish", 0, 50)
     return [
-        Tool("guide", "How to work with one app: what it is for, what it can't do, five examples, limits. Read it before the first use.", obj(app=app_), guide),
+        Tool("guide", "How to work with one app: what it is for, what it can't do, five examples, limits. Read it before the first use. Also `effects` and `models`, for Overarch's own tools for these.",
+             obj(app=text("the app's id, such as easel, or effects, models", 31)), guide),
         Tool("use_for", "Which app is for what.", obj(find=text("words, such as: icon", 60)), use_for),
         Tool("search", "One search over all apps at once: assets, boards, books, animations, games. Says which apps were not searched.",
              obj(("text",), text=text("words to look for", 100), apps=many("only these apps", app_, 20)), search),

@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import Refused, Tool, choice, flag, line, many, number, obj, path, text
+from ..safe import MEDIA_MEMORY, Refused, Tool, choice, flag, line, many, number, obj, path, text
 
 SECONDS = 170
 CLOSED = {"dirs": sorted(folders.CLOSED_DIRS), "files": folders.CLOSED_FILES.pattern}
@@ -82,7 +82,7 @@ def _work(app, tool: str, args: dict, cancel, seconds: int, place=lambda files: 
     try:
         exe, libs = pics._exe(app)
         said = pics.run([exe, "-I", "-B", str(pics.HERE / "w_textures_worker.py"), libs], staging, seconds, json.dumps({"tool": tool, "args": args, "staging": str(staging)}), cancel,
-                        {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
+                        {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}, memory=MEDIA_MEMORY)
         r = json.loads(said)
         if r.get("refused"):
             raise Refused(r["refused"])

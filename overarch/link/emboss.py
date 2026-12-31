@@ -9,11 +9,14 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from .safe import NO_CONSOLE, Refused, inside, line, log
 from .small import _node
 
+IDLE = float(os.environ.get("OVERARCH_EMBOSS_IDLE") or 1800)  # seconds without a call until the helper ends
+NAMES_IT = {"open_document", "create_document", "activate_document"}  # after these Emboss knows the document again
 READS = frozenset("""
 activate_document analyze_clusters analyze_colors analyze_overlaps analyze_spacing analyze_typography describe diff_nodes
 diff_pixels export_code export_component_map export_design_tokens export_file export_image export_pdf export_svg find_nodes
@@ -92,16 +95,20 @@ def new_file(app, name: str, path) -> None:
 
 
 class Emboss:
-    """One connection for as long as Claude's session lasts, started at the first use."""
+    """One connection, started at the first use. It ends when nobody used it for IDLE seconds, and the next use starts a new one.
+    A new one no longer knows which document this session worked on, so the first change after that has to name it."""
 
     def __init__(self):
         self.lock, self.out = threading.Lock(), threading.Lock()
         self.p, self.waiting, self.n, self.tools = None, {}, 0, None
+        self.used, self.rested = time.monotonic(), False
 
     def _start(self, app) -> None:
         with self.lock:
-            if self.p and self.p.poll() is None:
-                return
+            with self.out:
+                if self.p and self.p.poll() is None:
+                    self.used = time.monotonic()
+                    return
             script = inside(app.folder, "app", "mcp.mjs")
             if not script.is_file():
                 raise Refused("This copy of Emboss came without the part that connects it to Claude.")
@@ -115,7 +122,9 @@ class Emboss:
             except OSError as e:
                 raise Refused(f"Emboss's connection could not be started ({e.strerror or type(e).__name__}).") from None
             self.tools = None
+            self.used = time.monotonic()
             threading.Thread(target=self._read, args=(self.p,), daemon=True).start()
+            threading.Thread(target=self._rest, args=(self.p,), daemon=True).start()
             try:
                 self._ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                          "clientInfo": {"name": "overarch", "version": "1"}}, 120)
@@ -134,11 +143,24 @@ class Emboss:
             if m.get("method") == "notifications/tools/list_changed":
                 self.tools = None
             w = self.waiting.get(m.get("id")) if "method" not in m else None
-            if w:
+            if w and w[2] is p:
                 w[1] = m
                 w[0].set()
-        for w in list(self.waiting.values()):  # it ended: nobody waits for an answer that won't come
-            w[0].set()
+        for w in list(self.waiting.values()):  # it ended: nobody waits for an answer that won't come from it
+            if w[2] is p:
+                w[0].set()
+
+    def _rest(self, p) -> None:
+        """Ends the helper when it was not used for a while: many sessions stay open for days."""
+        while p.poll() is None:
+            time.sleep(min(30, IDLE / 4))
+            with self.out:  # no question goes out meanwhile
+                if self.waiting:
+                    self.used = time.monotonic()
+                elif time.monotonic() - self.used > IDLE:
+                    self.p, self.rested = (None, True) if self.p is p else (self.p, self.rested)
+                    self._end(p)
+                    return
 
     def _send(self, m: dict) -> None:
         try:
@@ -150,9 +172,9 @@ class Emboss:
 
     def _ask(self, method: str, params: dict, seconds: float, cancel=None) -> dict:
         with self.out:
-            self.n += 1
+            self.n, self.used = self.n + 1, time.monotonic()
             i = self.n
-        w = self.waiting[i] = [threading.Event(), None]
+            w = self.waiting[i] = [threading.Event(), None, self.p]
         try:
             self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
             left = seconds
@@ -205,12 +227,22 @@ class Emboss:
             raise Refused("Only files on this PC: a path cannot begin with two slashes or “file:”.")
         if name in FILES and "path" in args:
             new_file(app, name, args["path"])
+        named = name in NAMES_IT or bool(args.get("document_id"))
+        if self.rested and writes and not named and "document_id" in t.get("inputSchema", {}).get("properties", {}):
+            raise Refused("Emboss was not used for a while, so it no longer knows which document you worked on. Give document_id "
+                          "(list_documents shows them).")
         r = self._ask("tools/call", {"name": name, "arguments": args}, SECONDS, cancel)
+        if named and r.get("isError") is not True:
+            self.rested = False
         return [c for c in r.get("content", []) if isinstance(c, dict)], r.get("isError") is True
 
     def close(self) -> None:
         if self.p:
-            try:
-                self.p.stdin.close()  # it lets its session go and ends by itself
-            except (OSError, ValueError):
-                pass
+            self._end(self.p)
+
+    @staticmethod
+    def _end(p) -> None:
+        try:
+            p.stdin.close()  # it lets its session go and ends by itself
+        except (OSError, ValueError):
+            pass

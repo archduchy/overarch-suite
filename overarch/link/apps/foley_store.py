@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, line, log, read_json, run
+from ..safe import MEDIA_MEMORY, Refused, line, log, read_json, run
 from ..small import _ask as ask
 
 HERE = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ def work(app, op: str, args: dict, cancel, seconds: float, place=None, worker="f
     try:
         exe, libs = _exe(app)
         said = run([exe, "-I", "-B", str(HERE / worker), libs], staging, seconds, json.dumps({"op": op, "args": args, "staging": str(staging)}), cancel,
-                   {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
+                   {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}, memory=MEDIA_MEMORY)
         r = json.loads(said)
         if r.get("refused"):
             raise Refused(r["refused"])

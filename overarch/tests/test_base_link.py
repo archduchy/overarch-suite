@@ -307,7 +307,7 @@ class Studio(unittest.TestCase):
             w.write()
 
             class Control:
-                state, opened, messages, busy = "closed", 0, {}, {}
+                state, opened, messages, busy, end_wait = "closed", 0, {}, {}, 1.0
 
                 def __init__(self):
                     from hub.registry import Registry

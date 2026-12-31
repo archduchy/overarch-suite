@@ -82,9 +82,9 @@ def ending(name, end, code, must=(), may=()):
         t0 = time.monotonic()
         check(f"{name}: it is ended", end(p, at) is True)
         check(f"{name}: its window goes", wait(lambda: not u.IsWindow(W.HWND(at["hwnd"])), 25))
-        # page and storage are done in 0.5 s; Windows can take over 20 s more to clear the program away
-        check(f"{name}: its window program too", wait(lambda: not winapi.process(at["window"]), 45))
-        check(f"{name}: and the hub's own program", wait(lambda: p.poll() is not None, 45) and (code is None or p.returncode == code), p.poll())
+        # page and storage are done in 0.5 s; on a full PC Windows takes long to clear the program away, and the kit waits for that
+        check(f"{name}: its window program too", wait(lambda: not winapi.process(at["window"]), hw.FREE_WAIT))
+        check(f"{name}: and the hub's own program", wait(lambda: p.poll() is not None, hw.FREE_WAIT) and (code is None or p.returncode == code), p.poll())
         print(f"      {name}: all gone after {time.monotonic() - t0:.1f} s")
         time.sleep(3)
         check(f"{name}: both apps stay open", {i: b.alive(i) for i in before} == before

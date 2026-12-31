@@ -211,6 +211,7 @@ def with_claude():
     d = base / "Claude-Account7"
     d.mkdir()
     (d / "claude_desktop_config.json").write_text("{}", encoding="utf-8")
+    (d / "slow").touch()  # quits in nine seconds: the page asks twice a second, and a step shorter than that need not show
     try:
         subprocess.Popen([str(make(base)), f"--user-data-dir={d}"], env={**os.environ, **env})
         check("the made-up Claude is open", wait(lambda: (base / "diary.txt").exists() and " ready" in (base / "diary.txt").read_text(), 30))

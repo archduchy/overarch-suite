@@ -12,6 +12,9 @@ publish, upload or share. Stock photos, web search and picture generation go onl
 - Call `get_authoring_reference` before your first `render`.
 - `list_documents` gives `document_id` and `page_id`. Pass `document_id` when more than one document is open.
   If you were given a name, pass it as `agent_name`.
+- The link starts a helper for Emboss at the first call. It ends after 30 minutes without one, and the next call starts it
+  again by itself; that call takes longer. The new one doesn't know which document you
+  worked on, so name it with `document_id` in the first change.
 - Files must be inside `{folder:emboss}/designs` or `{folder:emboss}/open-pencil/designs.local`. A relative path starts in `designs`.
 
 ## Five examples (connector; the values in <...> come from the step before)

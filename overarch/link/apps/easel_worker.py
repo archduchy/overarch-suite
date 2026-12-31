@@ -1,5 +1,5 @@
 """The child process of Easel's drawing tools: one JSON request on stdin, one JSON answer on stdout. Started with Python -I, so
-nothing outside this folder is imported but Pillow, numpy and scipy (and, for check and export, Easel's own pixelcheck.py).
+nothing outside this folder is imported but Pillow and numpy (and, for check and export, Easel's own pixelcheck.py).
 It writes only into the folder it is told to."""
 import json
 import os

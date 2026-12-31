@@ -30,6 +30,8 @@ Everything: `sound_index` {"minutes": 300, "background": true}, at a time when t
 ## 3. The same loudness for a set
 `match_loudness` {"sounds": ["a.wav", "b.wav"], "dry_run": true}, then again with "to": "sounds/even".
 
+Let the owner choose by ear: overarch's `taste_ask` with the sounds as "pictures" (WAV, MP3 or OGG, up to 24, 3 minutes each), after `match_loudness`.
+
 ## 4. Sounds under a film or an animation
 `lay_sounds` {"video": "swing.mp4", "sounds": [{"sound": "127", "frame": 14}], "to": "swing-sound.mp4"}. Without a video: "fps" and "length".
 

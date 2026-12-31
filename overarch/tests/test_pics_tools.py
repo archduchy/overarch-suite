@@ -23,7 +23,7 @@ BY = {t.name: t for t in pics.TOOLS}
 child = pics.run
 
 
-def here(argv, cwd, seconds, feed, cancel=None, env=None):
+def here(argv, cwd, seconds, feed, cancel=None, env=None, memory=None):
     """The worker without a new Python for every call. test_compare uses the real child."""
     return json.dumps(json.loads(json.dumps(worker.answer(json.loads(feed)), default=worker.plain)))
 
@@ -298,7 +298,7 @@ class Pics(unittest.TestCase):
         r = self.go("particles", **a)
         side = r["data"]["sides"][0]
         self.assertEqual(side["most_live"], 1)
-        self.assertAlmostEqual(side["biggest_px"], 2 * 150 / math.tan(math.radians(35)) / 10, delta=1)  # 2 studs seen from 10
+        self.assertAlmostEqual(side["biggest_px"], 4 * 150 / math.tan(math.radians(35)) / 10, delta=1)  # Size 2 is 4 studs, seen from 10
         self.assertEqual(r["data"]["not_shown"], ["Squash"])
         self.assertIn("Wrong is not a value", r["text"])
         im = Image.open(r["files"][0]["path"]).convert("RGB")
