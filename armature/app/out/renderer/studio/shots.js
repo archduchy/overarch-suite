@@ -1,5 +1,6 @@
 // The pictures of the result: the app's own stage drawn once more, out of sight, without anything that is only there for working (handles, ghosts, nulls,
 // the camera's lines, a light's rays). Also the small picture in the Export window, so what it shows is what comes out.
+import { eyeOf } from "../../shared/eyes.mjs";
 import { THREE, app } from "./app.js";
 import { hold, ready as picturesReady, why } from "./flat-pictures.js";
 import { paint } from "./flat-paint.js";
@@ -94,19 +95,21 @@ export function camera(sub, look) {
 	rig.body.root.visible = !sub.scene; s.ground.visible = look.shadow; s.floor.visible = look.grid;
 	if (look.grid) { const g = app.viewport.stage().getObjectByName("grid").geometry; s.floor.geometry.dispose(); s.floor.geometry = g.clone(); }
 	if (look.background === null) { rig.scene.background = null; renderer.setClearColor(0, 0); } else rig.scene.background = s.colour.set(look.background);
-	const free = look.view === "now" ? app.viewport.eye() : null, fixed = look.view !== "now" && look.view !== "camera" ? app.cameraFor(look.view) : null;
+	const own = look.view === "game" || typeof look.view === "object" ? eyeOf(look.view, doc, sub.scene ? (t) => app.sceneAt(doc, (src) => sub.anims.get(src) ?? null, t, holds) : (t) => app.poseToWorld(app.poseAt(doc, t))) : null;
+	const free = look.view === "now" ? app.viewport.eye() : null, fixed = !own && look.view !== "now" && look.view !== "camera" ? app.cameraFor(look.view) : null;
 	const put = (matrix, fov) => { cam.matrix.copy(matrix); cam.matrix.decompose(cam.position, cam.quaternion, cam.scale); cam.fov = fov; cam.aspect = look.w / look.h; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); };
-	const own = new THREE.Matrix4(), kinds = new Map(doc.layers?.map((l) => [l.id, l]));
+	const through = new THREE.Matrix4(), kinds = new Map(doc.layers?.map((l) => [l.id, l]));
 	return (t) => {
 		if (!sub.scene) rig.setPose(app.poseAt(doc, t), doc.weapon);
 		else {
 			const at = app.sceneAt(doc, (src) => sub.anims.get(src) ?? null, t, holds);
 			view.setFrame(doc, at, true);
 			for (const o of view.root.children) { const l = kinds.get(o.userData["layer"]); if (l?.kind === "null") o.visible = false; else if (l?.shape === "light") for (const c of o.children) if (EXTRAS(c)) c.visible = false; }
-			if (look.view === "camera" && at.camera) put(app.cfMatrix(at.camera.cf, own), at.camera.fov);
+			if (look.view === "camera" && at.camera) put(app.cfMatrix(at.camera.cf, through), at.camera.fov);
 			rig.scene.updateMatrixWorld(true);
 		}
 		if (free) put(free.matrix, free.fov); else if (fixed) put(fixed.matrixWorld, fixed.fov);
+		else if (own) { const e = own(t), straight = Math.hypot(e.from[0] - e.at[0], e.from[2] - e.at[2]) < 1e-3; through.lookAt(new THREE.Vector3(...e.from), new THREE.Vector3(...e.at), straight ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0)).setPosition(...e.from); put(through, e.fov); }
 		renderer.render(rig.scene, cam);
 		if (renderer.getContext().isContextLost()) throw new Error("The graphics card stopped drawing. Close other programs that use it, then try again.");
 		return s.canvas;

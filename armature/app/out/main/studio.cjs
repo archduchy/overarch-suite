@@ -32,7 +32,7 @@ function readPicked(file, read = (f) => fs.readFileSync(f)) {
 }
 
 /** What Claude's tools need of models; filled in by registerAssets. */
-const forClaude = { know: () => null, picture: () => null, load: () => [], bones: () => ({}), keep: () => [] };
+const forClaude = { know: () => null, picture: () => null, load: () => [], add: async () => null, bones: () => ({}), keep: () => [] };
 
 function registerAssets({ handle, showOpen, root, granted, converting }) {
 	const blender = converter({ home: converting }); let picked = null, count = 0;
@@ -52,7 +52,8 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	const hand = async (file, name, read) => {
 		try {
 			const got = await read(); if (!got) return null;
-			return { name, ...models.take(got.bytes), bytes: got.bytes, notes: got.notes };
+			const taken = models.take(got.bytes), i = brought.indexOf(taken.id); if (i >= 0) brought.splice(i, 1); // the person's now: Claude's next ones don't push it out
+			return { name, ...taken, bytes: got.bytes, notes: got.notes };
 		} catch (e) {
 			if (e instanceof Refused) return { name, refused: e.message };
 			throw new Error(`"${path.basename(file)}" could not be read: ${e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message}`);
@@ -142,6 +143,13 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	};
 	/** The size of a picture that is in the animations folder, or null. */
 	forClaude.picture = (id) => { const bytes = isId(id) ? pictures.find(id, null) : null; try { return bytes && lookAt(bytes); } catch { return null; } };
+	/** For add_model: the file is read as strictly as one the person picked, and waits until a scene that uses it is written. At most 8 of them wait. Null when it was stopped. */
+	const brought = [];
+	forClaude.add = async (file) => {
+		let got; try { if (wants(file)) { const c = await blender.convert(file); if (!c) return null; got = { bytes: withMovers(packModel(c.bytes, () => { throw new Refused("This model needs files that did not come along."); })), notes: c.notes }; } else got = readPicked(file); } catch (e) { if (e instanceof Refused) throw e; throw new Error(`"${path.basename(file)}" could not be read: ${e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message}`); }
+		const m = readModel(got.bytes), { id, fresh } = models.take(got.bytes); setRest(id, m); known.set(id, { bones: m.bones, scale: fitScale(m) }); if (fresh) { brought.push(id); if (brought.length > 8) models.drop(brought.shift()); }
+		return { asset: id, name: path.basename(file, path.extname(file)), size: m.max.map((v, i) => Number((v - m.min[i]).toFixed(3))), scale: fitScale(m), triangles: m.triangles, bones: m.bones.map((b, i) => ({ bone: `b${i}`, name: b.name, parent: b.parent === null || b.parent < 0 ? null : `b${b.parent}` })), ...got.notes.length ? { notes: got.notes } : {} };
+	};
 	/** Learns the bones of a scene's models; a sentence for each that is missing. */
 	forClaude.load = (scene) => mine(scene).filter((l) => !forClaude.know(l.asset)).map((l) => `${l.id}: the model file of ${l.name} is missing, so its bones have no place`);
 	forClaude.bones = (scene, frame) => Object.fromEntries(mine(scene).flatMap((l) => (allBones(scene, l, frame) ?? []).map((cf, i) => [boneRow(l, i), cf])));
@@ -150,6 +158,6 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 		if (scene.stage) try { const lost = pictures.keep(file, [...new Set(all.flatMap(assetsIn))]); return lost.length ? [`saved, but the picture file of ${all.filter((l) => assetsIn(l).some((id) => lost.includes(id))).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the project was saved, but not its pictures: ${e.message}`]; }
 		try { const lost = keep(file, all.map((l) => l.asset)); return lost.length ? [`saved, but the model file of ${all.filter((l) => lost.includes(l.asset)).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the scene was saved, but not its model: ${e.message}`]; }
 	};
-	return { stop: () => { picked = null; blender.stop(); }, shelves: { models, pictures }, take: { model: takeModel, pictures: takePictures, series: takeSeries } };
+	return { stop: () => { picked = null; blender.stop(); }, busy: () => blender.step() !== null, shelves: { models, pictures }, take: { model: takeModel, pictures: takePictures, series: takeSeries } };
 }
 module.exports = { registerAssets, readPicked, forClaude };

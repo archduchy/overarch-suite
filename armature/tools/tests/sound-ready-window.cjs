@@ -3,6 +3,7 @@ const { BEAT } = require("./lib-play.cjs");
 module.exports = async (h) => {
 	const got = await h.js(`(async () => {
 		const out = {}, nap = (ms) => new Promise((r) => setTimeout(r, ms)), at = (f) => import(new URL(f, location.href).href), T = () => performance.now(), P = await at("./studio/sound-play.js"), S = await at("../shared/sound.mjs");
+		await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100))); // the window asks once by itself after its first picture (wake in sound-play.js): that one is not counted here
 		${BEAT} const { held } = beat, order = out.order = [], aim = HTMLMediaElement.prototype.setSinkId; HTMLMediaElement.prototype.setSinkId = async function (...a) { order.push("asked for the service"); try { return await aim.apply(this, a); } finally { order.push("service there"); } };
 		out.before = await held(() => nap(1000)); const Real = window.AudioContext; let ctx = null, made = 0; window.AudioContext = class extends Real { constructor(o) { order.push("output opened"); const t = T(); super(o); made = T() - t; ctx = this; } };
 		const p = P.createPlayer({ quiet: true }), z = T(); out.call = await (async () => { const t = T(); p.ready(); return T() - t; })(); out.held = await held(async () => { while (p.state === "off" && T() - z < 8000) await nap(4); }); out.took = T() - z; out.made = made; await nap(300); out.state = [p.state, p.why, ctx?.state, p.playing]; const f0 = ctx?.currentTime; await nap(500); out.asleep = ctx?.currentTime - f0;

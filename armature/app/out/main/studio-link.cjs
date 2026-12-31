@@ -1,7 +1,7 @@
 "use strict";
 // The button "Send to Studio…" (studio/send-to-studio.js, docs/roblox-sound.md): the sounds of an animation straight into a place that is open in Roblox Studio and that the person picked. Studio brings a program for this,
 // StudioMCP.exe, which talks MCP over its input and output. It is started only when the page asks, does one errand and is ended; it opens no port here, and nothing of Studio's settings is touched.
-// What this can do is only this: list the open places, and run the one text of sound-roblox-file.mjs (the same that Claude gets from sound_layout) in the place that was picked from the last list. The page can't send a text:
+// What the page can do is only this: list the open places, and have the one text of sound-roblox-file.mjs (the same that Claude gets from sound_layout) run in the place that was picked from the last list. The page can't send a text:
 // it sends the sounds, they are read here as strictly as those of a file, and the text is made here. What Studio answers is data from outside: checked, cut short, never followed.
 const fs = require("node:fs"), path = require("node:path"), { spawn, execFile } = require("node:child_process");
 
@@ -93,31 +93,38 @@ function createStudioLink({ find = findProgram, make, limits: given = {} }) {
 	const limits = { ...LIMITS, ...given }; let now = null, known = new Map(), turn = 0; const alive = new Set();
 	/** One errand: the program is started, does it, and is ended, whatever happens. */
 	const errand = async (work) => {
-		if (now) return { why: WHY.busy }; const mine = now = { talk: null, sent: false, stopped: false };
+		if (now) return { why: WHY.busy }; const mine = now = { talk: null, sent: "", stopped: false };
 		const still = () => { if (mine.stopped) throw new Fault("stopped"); };
 		try {
 			const at = await find(); still(); if (!at) throw new Fault("missing"); mine.talk = talkTo(at, limits, alive); await mine.talk.hello(); return await work(mine.talk, mine, still);
 		} catch (e) {
 			if (!(e instanceof Fault)) throw e; if (e.more) console.warn("studio:", e.what, e.more);
-			return { why: mine.sent ? WHY.unsure : e.message };
+			return { why: mine.sent || e.message };
 		} finally { mine.talk?.end(); now = null; }
 	};
 	const places = async (talk) => { const r = await talk.tool("list_roblox_studios", {}, limits.list); if (r.bad) throw new Fault("odd", text(r.text, 300)); return placesIn(r.text); };
+	/** Runs one text in the place that was picked, if it is still that place and isn't being played. { got: what it gave back, unchecked } or { why }. */
+	const inside = async (key, luau, changes) => {
+		const want = known.get(key); if (!want) return { why: WHY.gone };
+		return errand(async (talk, mine, still) => {
+			const is = (await places(talk)).find((x) => x.id === want.id); if (!is) throw new Fault("gone"); if (is.face !== want.face) throw new Fault("changed"); if (is.playing) throw new Fault("playing");
+			still(); mine.sent = changes; const r = await talk.tool("execute_luau", { studio_id: want.id, datamodel_type: "Edit", code: luau, timeout: Math.ceil(limits.send / 2000) }, limits.send); mine.sent = "";
+			if (r.bad) return { why: `Roblox Studio answered: ${text(r.text, 300)}${changes ? " Look whether something changed there; Ctrl+Z in Studio takes it back." : ""}` };
+			let got; try { got = lists(JSON.parse(r.text)); } catch (e) { console.warn("studio:", e.message); return { why: changes || WHY.odd }; } return typeof got?.why === "string" ? { why: text(got.why, 400) } : { got };
+		});
+	};
 	return {
 		list: () => errand(async (talk, mine, still) => {
 			let l = []; for (let n = 0; n < TRIES && !l.length; n++) { if (n) await new Promise((r) => setTimeout(r, limits.again)); still(); l = await places(talk); } // right after its start it may not know every Studio yet
 			turn++; known = new Map(l.map((x, i) => [`${turn}-${i}`, x])); if (!l.length) throw new Fault("none"); return { places: [...known].map(([key, x]) => ({ key, name: x.name, where: x.where, playing: x.playing })) };
 		}),
 		async send(key, sounds, o) {
-			const want = known.get(key); if (!want) return { why: WHY.gone }; const made = await make(sounds, o); if (made.why) return { why: made.why };
-			return errand(async (talk, mine, still) => {
-				const is = (await places(talk)).find((x) => x.id === want.id); if (!is) throw new Fault("gone"); if (is.face !== want.face) throw new Fault("changed"); if (is.playing) throw new Fault("playing");
-				still(); mine.sent = true; const r = await talk.tool("execute_luau", { studio_id: want.id, datamodel_type: "Edit", code: made.luau, timeout: Math.ceil(limits.send / 2000) }, limits.send); mine.sent = false;
-				if (r.bad) return { why: `Roblox Studio answered: ${text(r.text, 300)} Look whether something changed there; Ctrl+Z in Studio takes it back.` };
-				let got; try { got = lists(JSON.parse(r.text)); } catch (e) { console.warn("studio:", e.message); return { why: WHY.unsure }; } if (typeof got?.why === "string") return { why: text(got.why, 400) }; if (typeof got?.folder !== "string" || !Number.isInteger(got.sounds)) return { why: WHY.unsure };
-				return { done: { folder: text(got.folder, 300), sounds: got.sounds, without: Array.isArray(got.withoutId) ? got.withoutId.slice(0, 500).map((x) => text(x, 100)) : [], animation: text(got.animationId, 100) !== "", replaced: got.replaced === true } };
-			});
+			if (!known.has(key)) return { why: WHY.gone }; const made = await make(sounds, o); if (made.why) return { why: made.why }; const r = await inside(key, made.luau, WHY.unsure); if (r.why) return r; const { got } = r;
+			if (typeof got?.folder !== "string" || !Number.isInteger(got.sounds)) return { why: WHY.unsure };
+			return { done: { folder: text(got.folder, 300), sounds: got.sounds, without: Array.isArray(got.withoutId) ? got.withoutId.slice(0, 500).map((x) => text(x, 100)) : [], animation: text(got.animationId, 100) !== "", replaced: got.replaced === true } };
 		},
+		/** For Claude's tools (studio-tools.cjs): a text of shared/roblox-luau.mjs, never one from outside. changes: what to say when the connection ends while it runs, or "" when it changes nothing. Gives { got } (unchecked) or { why }. */
+		run: (key, luau, changes) => inside(key, luau, changes),
 		stop() { if (!now) return; now.stopped = true; now.talk?.stop("stopped"); },
 		quit() { if (now) now.stopped = true; for (const t of alive) t.end(true); }
 	};
@@ -132,9 +139,10 @@ async function luauOf(sounds, o) {
 	return got.why ? { why: got.why } : { luau: got.luau };
 }
 
-/** For the window: `window.studioLink`. stand: in a test the stand-in for Studio's program (tools/tests/studio-stand-in.cjs), or null for none; a test never reaches the real one. */
+/** For the window: `window.studioLink`. stand: in a test the stand-in for Studio's program (tools/tests/lib-studio-stand-in.cjs), or null for none; a test never reaches the real one. */
 function registerStudioLink({ handle, stand }) {
-	const link = createStudioLink({ make: luauOf, ...stand !== undefined ? { find: async () => stand && { file: "node", args: [stand] } } : {} });
+	const o = { make: luauOf, ...stand !== undefined ? { find: async () => stand && { file: "node", args: [stand] } } : {} }, link = createStudioLink(o), mine = createStudioLink(o), { quit } = link; // Claude's own, so that neither takes the other's list of places away
+	link.forClaude = mine; link.quit = () => { quit(); mine.quit(); };
 	handle("studio:list", () => link.list()); handle("studio:send", (key, sounds, o) => link.send(key, sounds, o)); handle("studio:stop", () => link.stop()); return link;
 }
 module.exports = { createStudioLink, registerStudioLink, findProgram, luauOf, WHY };

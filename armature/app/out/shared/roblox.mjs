@@ -20,12 +20,12 @@ export const JOINTS = [
 const turn = (m, v) => [0, 3, 6].map((i) => m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2]);
 export const mul = (a, b) => { const q = turn(a.r, b.p), r = new Array(9); for (let i = 0; i < 9; i += 3) for (let j = 0; j < 3; j++) r[i + j] = a.r[i] * b.r[j] + a.r[i + 1] * b.r[j + 3] + a.r[i + 2] * b.r[j + 6]; return { p: [a.p[0] + q[0], a.p[1] + q[1], a.p[2] + q[2]], r }; };
 export const inv = (a) => { const r = [0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => a.r[i]); return { p: turn(r, a.p).map((v) => -v), r }; };
-const quat = ([a, b, c, d, e, f, g, h, i]) => {
+export const quat = ([a, b, c, d, e, f, g, h, i]) => {
 	const t = a + e + i, s = (x) => Math.sqrt(Math.max(0, x)) * 2; let q;
 	if (t >= a && t >= e && t >= i) { const k = s(1 + t); q = [k / 4, (h - f) / k, (c - g) / k, (d - b) / k]; } else if (a >= e && a >= i) { const k = s(1 + a - e - i); q = [(h - f) / k, k / 4, (b + d) / k, (c + g) / k]; } else if (e >= i) { const k = s(1 + e - a - i); q = [(c - g) / k, (b + d) / k, k / 4, (f + h) / k]; } else { const k = s(1 + i - a - e); q = [(d - b) / k, (c + g) / k, (f + h) / k, k / 4]; }
 	const n = Math.hypot(...q); return q.map((v) => v / n);
 };
-const matrix = ([w, x, y, z]) => [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+export const matrix = ([w, x, y, z]) => [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 /** A turn as an axis times half its angle, and back. The other way round is the same turn: "away" gives that one. */
 const vec = (q, away) => { const f = q[0] < 0 ? -1 : 1, s = Math.hypot(q[1], q[2], q[3]); if (s < 1e-12) return [0, 0, 0]; const h = Math.atan2(s, q[0] * f) - (away ? Math.PI : 0); return [f * q[1] / s * h, f * q[2] / s * h, f * q[3] / s * h]; };
@@ -34,7 +34,7 @@ const back = ([x, y, z]) => { const h = Math.hypot(x, y, z), s = h < 1e-12 ? 1 :
  * Between two turns Roblox goes one of two ways (tried in Studio, docs/roblox.md): straight from axis times angle to axis times angle, or, when all keyframes are evenly spaced, straight from quaternion
  * to quaternion. Neither is an even turn. The keys have to be close enough for both, so it doesn't matter which one it takes. Gives a function of 0 to 1 for each.
  */
-const ways = (a, b) => {
+export const ways = (a, b) => {
 	const far = dot(a, b) * (a[0] < 0 ? -1 : 1) * (b[0] < 0 ? -1 : 1) < 0, line = (x, y) => { const d = y.map((v, i) => v - x[i]); return (k) => back([x[0] + d[0] * k, x[1] + d[1] * k, x[2] + d[2] * k]); };
 	return [(k) => between(a, b, k), line(vec(a), vec(b, far)), ...far ? [line(vec(a, true), vec(b))] : []];
 };
@@ -49,7 +49,7 @@ const gap = (t) => Math.max(LIMITS.jump, t * 4e-7);
 /** The Transforms of the six joints, from where the parts are. */
 export const transforms = (parts) => JOINTS.map((j) => mul(mul(inv(j.c0), mul(inv(parts[j.from]), parts[j.part])), j.c1));
 /** Where the parts are, from the Transforms: what Roblox does with them. */
-const assemble = (list, root) => { const at = { HumanoidRootPart: root }; JOINTS.forEach((j, i) => { at[j.part] = mul(mul(mul(at[j.from], j.c0), list[i]), inv(j.c1)); }); return at; };
+export const assemble = (list, root) => { const at = { HumanoidRootPart: root }; JOINTS.forEach((j, i) => { at[j.part] = mul(mul(mul(at[j.from], j.c0), list[i]), inv(j.c1)); }); return at; };
 
 /** Which joints an animation (.r6anim) poses or moves at all (a shake, an effect, an unlinked part), when their keys are, and when a held value ends in a jump. span: { from, to }, seconds. */
 export function pick(doc, span = { from: 0, to: doc.comp.length }) {
@@ -63,6 +63,8 @@ export function pick(doc, span = { from: 0, to: doc.comp.length }) {
 	return { moved, keys, jumps };
 }
 
+/** A marker with a length has only its beginning in Roblox: with this its end is an event too, "<Name>End", at the latest where the animation ends (`to`). */
+export const withEnds = (marks, to) => marks.flatMap((m) => m.length > 0 ? [m, { t: Math.min(to, m.t + m.length), name: `${m.name}End`, note: "" }] : [m]);
 /** Sounds hit between the keys, at any sample. Two moments so close that the file's times (single precision) could not tell them apart become one: the key's or the first sound's. Without sounds nothing changes. */
 function settled(marks, keys) {
 	if (!marks.some((m) => m.sound)) return marks; const at = [...keys, ...marks.filter((m) => !m.sound).map((m) => m.t)].sort((a, b) => a - b); let last = -1;
