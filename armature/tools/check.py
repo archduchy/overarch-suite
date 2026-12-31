@@ -17,6 +17,10 @@ with tempfile.TemporaryDirectory() as tmp:
 # a function with a `hooks` of its own (createTimeline has one) can't reach the files beside the bundle by that name: it would silently do nothing
 for part in re.split(r"(?m)^(?=(?:async )?(?:function\*?|var|let|const|class) )", open(os.path.join(root, "app/out/renderer/assets/index-BarETlm1.js"), encoding="utf8").read()):
 	if "hooks.beside" in part and re.search(r"(?m)^\s+(?:const|let|var) hooks\b|^(?:async )?function[^\n]*\([^)\n]*\bhooks\b", part): bad = 1; print("HOOKS HIDDEN BY A LOCAL NAME", part.split("\n", 1)[0][:120])
+# what stands in the right column or in the timeline can stand by itself too (studio/dock.js): css and scripts reach it in both places (docs/130-layout.md)
+for f in ("look/app.css", "look/dock.css"):
+	css = re.sub(r"/\*.*?\*/", "", open(os.path.join(root, "app/out/renderer", f), encoding="utf8").read(), flags=re.S)
+	for m in re.finditer(r"(?<![\w,(>-])#(?:side|bottom) [^{},]*(?=[{,])", css): bad = 1; print("CSS FOR ONE PLACE ONLY", f, m.group(0)[:120])
 # what is on top of the keys, and every row of a feature, is known to shared/base.mjs alone: a bundle that looks at one of these fields itself forgets the others
 for rel in ("out/renderer/assets/index-BarETlm1.js", "out/main/index.js"):
 	for n, l in enumerate(open(os.path.join(root, "app", rel), encoding="utf8"), 1):

@@ -1,0 +1,32 @@
+/* Sound view > To Roblox Studio… (studio/sound-to-roblox.js). Only the page's own colours. */
+.modal>.rbx-dialog{width:min(640px,100%)}
+.rbx-about{margin:2px 0 4px}
+.rbx-head{display:flex;align-items:center;gap:10px;min-height:31px;margin-top:10px}
+.rbx-dialog .rbx-head h3{flex:1;margin:0}
+.rbx-list{max-height:min(270px,32vh);overflow-y:auto;margin-top:4px;border-radius:12px;background:var(--soft)}
+.rbx-sound,.rbx-bake{padding:7px 12px}
+.rbx-sound+.rbx-sound,.rbx-bake+.rbx-bake{border-top:1px solid var(--line)}
+.rbx-line{display:flex;align-items:center;gap:10px}
+.rbx-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;unicode-bidi:isolate}
+.rbx-use{flex:none;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.rbx-dialog .rbx-line .txt{flex:none;display:block;width:190px;margin:0}
+.rbx-could{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:5px}
+.rbx-dialog .rbx-could .hint{min-width:0;font-size:12px}
+.rbx-dialog .rbx-could .btn{flex:none;max-width:200px;min-height:24px;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.rbx-dialog .err:empty{display:none}
+.rbx-dialog .err{margin-top:4px}
+.rbx-bake{display:flex;align-items:center;gap:12px}
+.rbx-why{flex:1;min-width:0}
+.rbx-bake .btn,.rbx-head .btn{flex:none}
+.rbx-places[hidden]{display:none}
+.rbx-place{display:flex;align-items:center;gap:12px;padding:8px 12px;cursor:pointer}
+.rbx-place+.rbx-place{border-top:1px solid var(--line)}
+.rbx-place:has(input:disabled){cursor:default}
+.rbx-dialog .rbx-place input{width:17px;margin:0}
+.rbx-place .rbx-why{display:flex;flex-direction:column}
+.rbx-place .hint{overflow-wrap:anywhere;font-size:12px}
+.rbx-notes,.rbx-says{margin-top:10px;white-space:pre-line;overflow-wrap:anywhere}
+.rbx-dialog .rbx-says{color:var(--text)}
+.rbx-rules{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.rbx-dialog .meter[hidden]{display:none}
+@media (max-width:640px){.rbx-line{flex-wrap:wrap}.rbx-dialog .rbx-line .txt{width:100%}}

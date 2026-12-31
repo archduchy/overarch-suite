@@ -7,4 +7,5 @@ module.exports = (base) => {
 	base.op("keyEase", require("./keys-op.cjs"));
 	base.op("anchor", require("./anchor-op.cjs"));
 	for (const n of require("./effect-op.cjs").NAMES) base.op(n, require("./effect-op.cjs").op);
+	base.op("sound", require("./sound-op.cjs"));
 };

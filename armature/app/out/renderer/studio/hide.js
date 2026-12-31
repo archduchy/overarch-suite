@@ -67,7 +67,7 @@ chip.addEventListener("click", () => { chip.blur(); showAllParts(); });
 function place() {
 	const all = working() ? [...now()].join() : ""; if (all !== marked) { marked = all; for (const row of document.querySelectorAll(".tl-row.layer")) mark(row, row.querySelector("[data-name]").dataset.name); }
 	const ids = anyHidden() && !view.clean() ? [...now()] : [], key = app.currentKeymap().map.showAllParts?.[0];
-	const text = ids.length ? `${ids.length === 1 ? nameOf(ids[0]) : `${ids.length} ${app.isScene(app.store.doc) ? "layers" : "parts"}`} hidden · Show${ids.length > 1 ? " All" : ""}${key ? ` (${app.chordLabel(key)})` : ""}` : "";
+	const text = ids.length ? `${ids.length === 1 ? nameOf(ids[0]) : `${ids.length} ${app.isScene(app.store.doc) ? "layers" : "parts"}`} hidden · Show${ids.length > 1 ? " All" : ""}${key ? ` (${app.layoutChord(key)})` : ""}` : "";
 	if (text === said) return; said = text; chip.hidden = !text; if (text) say.textContent = text;
 }
 export function createHiding(v) {

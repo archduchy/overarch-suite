@@ -4,9 +4,9 @@
 const fs = require("node:fs"), path = require("node:path");
 const { Refused } = require("../shared/glb.mjs"), { family, numberOf, SERIES } = require("../shared/series.mjs");
 
-const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".r6fx": "preset" };
+const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".wav": "sound", ".mp3": "sound", ".ogg": "sound", ".flac": "sound", ".m4a": "sound", ".aac": "sound", ".opus": "sound", ".r6fx": "preset" };
 const BESIDE = new Set([".mtl", ".bin"]), DOCS = 40, WAIT = 4000; // files that only belong to a model; documents at a time; ms for a drive to answer
-const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend), pictures (.png, .jpg, .webp) and effect presets (.r6fx).";
+const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend), pictures (.png, .jpg, .webp), sounds (.wav, .mp3, .ogg, .flac, .m4a, .aac, .opus) and effect presets (.r6fx).";
 const allowed = (e) => e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message;
 /** `work`, or an error with the code SLOW after so many ms: a network drive that doesn't answer holds nothing up. */
 function within(work, ms) { let t; return Promise.race([work, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error("no answer"), { code: "SLOW" })), ms); })]).finally(() => clearTimeout(t)); }
@@ -105,6 +105,8 @@ function registerDropped({ handle, take, open, most, preset }) {
 	});
 	/** All dropped pictures: as Import Pictures… gives them, or as a series. */
 	handle("drop:pictures", async (n) => { const l = pictures(n); return take.pictures(l.map((x) => x.file), reader(l)); });
+	/** All dropped sounds: as Import Sounds… gives them. */
+	handle("drop:sounds", async (n) => { if (batch?.n !== n) throw new Error("Those files are no longer waiting. Drop them again."); const l = batch.items.filter((x) => x.kind === "sound"); return take.sounds(l.map((x) => x.file), new Map(l.map((x) => [x.file, x.stat]))); });
 	handle("drop:series", async (n) => { const l = pictures(n); return l.length ? take.series(path.dirname(l[0].file), l.map((x) => x.name), reader(l)) : null; });
 }
-module.exports = { registerDropped, lookAt, lookAtAll, readSlow, words, allowed, rootOf };
+module.exports = { registerDropped, lookAt, lookAtAll, readSlow, wait, words, allowed, rootOf };

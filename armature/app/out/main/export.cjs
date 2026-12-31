@@ -9,12 +9,19 @@ const KINDS = {
 	sheet: { ext: ".png", title: "Export Sprite Sheet", filter: "PNG picture", home: "pictures" },
 	roblox: { ext: ".rbxmx", title: "Export for Roblox Studio", filter: "Roblox model", home: "documents" },
 	series: { ext: "", title: "Export PNG Series: pick where its folder goes", home: "pictures" },
+	wav: { ext: ".wav", title: "Export Sound", filter: "WAV sound", home: "music" },
+	list: { ext: ".csv", title: "Export the List of Sounds", filter: "List for a spreadsheet", home: "documents" },
+	credits: { ext: ".txt", title: "Export the Credits of the Sounds", filter: "Text", home: "documents" },
+	tracks: { ext: "", title: "Export the Sound of Each Track: pick where its folder goes", home: "music", also: " Tracks" },
+	clips: { ext: "", title: "Export Each Clip as a Sound: pick where its folder goes", home: "music", also: " Clips" },
 	easel: { ext: "", title: "Export for Easel: pick where its folder goes (Easel shows what is in its output folder)", home: "pictures" }
 };
 /** The name inside the .json is the folder's, also when that one was taken. */
 function rename(file, name) { try { const o = JSON.parse(fs.readFileSync(file, "utf8")); o.name = name; fs.writeFileSync(file, JSON.stringify(o, null, 1)); } catch (e) { console.warn("the name in the .json stays:", e.message); } }
 /** The files in a folder for Easel, after its name. */
-const EASEL = { sheet: "_sheet.png", json: "_sheet.json", gif: "_1x.gif" }, isFolder = (kind) => kind === "series" || kind === "easel";
+const EASEL = { sheet: "_sheet.png", json: "_sheet.json", gif: "_1x.gif" }, isFolder = (kind) => KINDS[kind].ext === "", isSounds = (kind) => kind === "tracks" || kind === "clips";
+/** A file in a folder of sounds: the page gives its name, so it has to be a plain one. */
+const SOUND = /^(?!(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])\s*\.)[^<>:"|?*\\/\x00-\x1f]{0,119}[^<>:"|?*\\/\x00-\x1f. ]\.(?:wav|csv|txt)$/i;
 const HALF = /\.[0-9a-f]{8}\.half$/, PICTURE = / \d{4,}\.png$|_sheet\.png$|_sheet\.json$|_1x\.gif$/;
 const there = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -24,12 +31,13 @@ function free(p, ext) {
 	const stem = p.slice(0, p.length - ext.length);
 	for (let n = 2; ; n++) if (!there(`${stem} ${n}${ext}`)) return `${stem} ${n}${ext}`;
 }
-/** Takes away a half file, or a half folder: only the pictures this app put in, and the folder when it is empty then. */
-function clear(half) {
+/** Takes away a half file, or a half folder: only the pictures and sounds this app put in (sounds have any name, so theirs are given), and the folder when it is empty then. */
+function clear(half, sounds = []) {
+	const own = new Set(sounds);
 	if (!HALF.test(half)) return;
 	try {
 		if (!fs.lstatSync(half).isDirectory()) { fs.rmSync(half, { force: true, maxRetries: 5, retryDelay: 50 }); return; }
-		for (const n of fs.readdirSync(half)) if (PICTURE.test(n)) fs.rmSync(path.join(half, n), { force: true, maxRetries: 5, retryDelay: 50 });
+		for (const n of fs.readdirSync(half)) if (PICTURE.test(n) || own.has(n)) fs.rmSync(path.join(half, n), { force: true, maxRetries: 5, retryDelay: 50 });
 		fs.rmdirSync(half);
 	} catch (e) { if (e.code !== "ENOENT") console.warn("half export:", e.message); }
 }
@@ -76,15 +84,18 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	let job = null, count = 0, last = null, stops = 0;
 	const read = () => { try { const j = JSON.parse(fs.readFileSync(notes(), "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
 	const note = (o) => { try { fs.writeFileSync(notes(), JSON.stringify({ ...read(), ...o })); } catch (e) { console.warn("export.json:", e.message); } };
+	/** The names of the sounds put into the half folder, a line each, for the start after a crash. */
+	const listed = () => `${notes()}.sounds`, wasPut = () => { try { return fs.readFileSync(listed(), "utf8").split("\n").filter((n) => SOUND.test(n)); } catch (e) { if (e.code !== "ENOENT") console.warn("export.json.sounds:", e.message); return []; } };
+	const unlist = () => { try { fs.rmSync(listed(), { force: true }); } catch (e) { console.warn("export.json.sounds:", e.message); } };
 	// the PC went off in the middle of an export: its half file goes when the app starts again
-	const left = read().half; if (typeof left === "string" && path.isAbsolute(left)) { clear(left); note({ half: null }); }
+	const left = read().half; if (typeof left === "string" && path.isAbsolute(left)) { clear(left, wasPut()); note({ half: null }); unlist(); }
 
 	const mine = (id) => { if (!job || job.id !== id) throw new Error("This export was stopped."); return job; };
 	/** Ends the job without a result. Also from inside a "quit", so it does not wait for anything. */
 	function stop() {
 		stops++; const j = job; if (!j) return;
 		job = null; j.gone = true;
-		const away = () => { clear(j.half); if (!there(j.half)) note({ half: null }); };
+		const away = () => { clear(j.half, j.sounds); if (!there(j.half)) { note({ half: null }); if (j.sounds.length) unlist(); } };
 		away(); j.handle?.close().then(away, away);
 	}
 	/** One step of the job after the other; an error ends it and comes out as a plain sentence. */
@@ -104,7 +115,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		if (isFolder(kind)) {
 			const into = await showOpen({ title: k.title, buttonLabel: "Export Here", defaultPath: start, properties: ["openDirectory", "createDirectory"] });
 			if (!into) return null;
-			to = kind === "easel" ? free(path.join(into, name), "") : path.join(into, name); // Easel goes by the folder's name, so its files get the same one
+			to = kind === "easel" ? free(path.join(into, name), "") : path.join(into, name + (k.also ?? "")); // Easel goes by the folder's name, so its files get the same one
 		} else {
 			to = await showSave({ title: k.title, defaultPath: path.join(start, name + k.ext), filters: [{ name: k.filter, extensions: [k.ext.slice(1)] }] });
 			if (!to) return null;
@@ -120,11 +131,11 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	async function launch(kind, to, before, memo) {
 		if (stops !== before) return null; // the page started again while Windows' dialog was open: nobody waits for this one
 		if (job) throw new Error("Another export is still running.");
-		const half = `${to}.${crypto.randomBytes(4).toString("hex")}.half`, j = { id: ++count, kind, to, half, ext: KINDS[kind].ext, memo, handle: null, size: 0, pictures: 0, line: Promise.resolve(), gone: false, replace: !isFolder(kind) && there(to) };
-		job = j; note({ half });
+		const half = `${to}.${crypto.randomBytes(4).toString("hex")}.half`, j = { id: ++count, kind, to, half, ext: KINDS[kind].ext, memo, handle: null, size: 0, pictures: 0, part: null, sounds: [], line: Promise.resolve(), gone: false, replace: !isFolder(kind) && there(to) };
+		job = j; note({ half }); if (isSounds(kind)) unlist();
 		try { if (isFolder(kind)) await fs.promises.mkdir(half); else j.handle = await fs.promises.open(half, "wx"); } catch (e) { stop(); throw plain(e, to); }
 		if (j.gone) { await j.handle?.close(); clear(half); throw new Error("This export was stopped."); }
-		note({ folder: path.dirname(to) });
+		if (memo) note({ folder: path.dirname(to) });
 		return { id: j.id, name: path.basename(to) };
 	}
 	/** What this file was exported as last: { kind, set }, or null. */
@@ -135,7 +146,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		if (job) throw new Error("Another export is still running.");
 		const who = from(source), e = kept.of(who), before = stops; if (!e) return { gone: "This file has not been exported yet." };
 		const gone = await noFolder(e.dir); if (gone) return { gone };
-		const name = isFolder(e.kind) ? named(typeof wanted === "string" ? wanted : "") : e.name, to = e.kind === "easel" ? free(path.join(e.dir, name), "") : path.join(e.dir, name);
+		const name = isFolder(e.kind) ? named(typeof wanted === "string" ? wanted : "") + (KINDS[e.kind].also ?? "") : e.name, to = e.kind === "easel" ? free(path.join(e.dir, name), "") : path.join(e.dir, name);
 		if (!isFolder(e.kind) && there(to)) {
 			if (fs.lstatSync(to).isDirectory()) return { gone: `In ${e.dir} there is a folder called ${name} now.` };
 			if (await ask({ title: "Replace this file?", text: `${name} is already there, in ${e.dir}.`, buttons: ["Replace", "Cancel"], cancel: 1, focus: 1 }) !== 0) return null;
@@ -147,7 +158,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	handle("export:keep", async (o) => kept.keepSettings(o));
 	/** Bytes at the end, or over what is at `at` already. */
 	handle("export:write", async (id, b, at) => step(id, async (j) => {
-		if (!j.handle) throw new Error("not a file"); bytes(b);
+		if (!j.handle || isFolder(j.kind)) throw new Error("not a file"); bytes(b);
 		if (at === null || at === undefined) { await put(j.handle, b, j.size); j.size += b.length; } else if (Number.isSafeInteger(at) && at >= 0 && at + b.length <= j.size) await put(j.handle, b, at); else throw new Error("not a place in the file");
 	}));
 	/** The next picture of a series; they are numbered here. */
@@ -160,8 +171,14 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		if (j.kind !== "easel" || !Object.hasOwn(EASEL, which)) throw new Error("not a file for Easel");
 		await fs.promises.writeFile(path.join(j.half, path.basename(j.to) + EASEL[which]), bytes(b), { flag: "wx" });
 	}));
+	/** A sound, or a list, in a folder of sounds: one after the other, each in pieces like a file by itself (`at`: null for the end, or a place in it). Another name begins the next one. */
+	handle("export:sound", async (id, name, b, at) => step(id, async (j) => {
+		if (!isSounds(j.kind)) throw new Error("not a folder of sounds"); if (typeof name !== "string" || !SOUND.test(name) || path.basename(name) !== name) throw new Error("not a name for a sound"); bytes(b);
+		if (j.part !== name) { if (j.pictures >= 10000) throw new Error("These are too many sounds for one folder."); await j.handle?.close(); j.handle = null; j.handle = await fs.promises.open(path.join(j.half, name), "wx"); j.part = name; j.size = 0; j.pictures++; j.sounds.push(name); await fs.promises.appendFile(listed(), `${name}\n`); }
+		if (at === null || at === undefined) { await put(j.handle, b, j.size); j.size += b.length; } else if (Number.isSafeInteger(at) && at >= 0 && at + b.length <= j.size) await put(j.handle, b, at); else throw new Error("not a place in the file");
+	}));
 	/** Start over in the same file: the way it was encoded did not work here. */
-	handle("export:again", async (id) => step(id, async (j) => { await j.handle?.truncate(0); j.size = 0; }));
+	handle("export:again", async (id) => step(id, async (j) => { if (isFolder(j.kind)) throw new Error("not a file"); await j.handle?.truncate(0); j.size = 0; }));
 	/** All of it is written: it gets its name. Gives that name; another one when the picked one was taken meanwhile or is open in another program. */
 	handle("export:end", async (id) => step(id, async (j) => {
 		if (j.handle) { await j.handle.sync(); await j.handle.close(); j.handle = null; }
@@ -175,9 +192,9 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 		}
 		if (j.kind === "easel" && to !== j.to) for (const end of Object.values(EASEL)) { const was = path.join(to, path.basename(j.to) + end); if (there(was)) fs.renameSync(was, path.join(to, path.basename(to) + end)); }
 		if (j.kind === "easel" && to !== j.to) rename(path.join(to, path.basename(to) + EASEL.json), path.basename(to));
-		job = null; last = to; note({ half: null });
+		job = null; if (j.memo) last = to; note({ half: null }); if (j.sounds.length) unlist();
 		// the name the owner picked, not the one it got because that was in use
-		kept.put(j.memo.from, { kind: j.kind, dir: path.dirname(j.to), name: path.basename(j.to), set: j.memo.set });
+		if (j.memo) kept.put(j.memo.from, { kind: j.kind, dir: path.dirname(j.to), name: path.basename(j.to), set: j.memo.set });
 		return { name: path.basename(to), other: to !== j.to, folder: path.dirname(to) };
 	}));
 	handle("export:stop", async (id) => { if (job?.id === id) stop(); });
@@ -185,7 +202,13 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	handle("export:show", async () => { if (last && there(last)) reveal(last); });
 
 	return {
-		busy: () => job !== null, stop,
+		busy: () => job !== null, stop(id) { if (id === undefined || job?.id === id) stop(); },
+		/** One of Claude's: main says where it goes, never over something that is there; the owner's last folder and Export Again stay as they are. The page writes it like any other. */
+		async forClaude(kind, dir, wanted) {
+			if (!Object.hasOwn(KINDS, kind)) throw new Error("not a kind of export"); if (job) throw new Error("Another export is still running.");
+			try { await fs.promises.mkdir(dir, { recursive: true }); } catch (e) { throw plain(e, path.join(dir, "x")); }
+			return launch(kind, free(path.join(dir, named(wanted) + (KINDS[kind].also ?? "") + KINDS[kind].ext), KINDS[kind].ext), stops, null);
+		},
 		/** The page starts anew: its tabs get their numbers from the beginning. */
 		fresh: () => kept.fresh(),
 		/** Before the window closes: true when it may. */

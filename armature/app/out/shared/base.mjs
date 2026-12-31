@@ -13,10 +13,10 @@ const ORDER = ["links", "effects", "anchor", "auto"], place = (p) => { const i =
 /** A feature. The rows of `links` stand before the shake's, all others after it. */
 export function use(part) {
 	if (parts.some((p) => p.name === part.name)) throw new Error(`the part ${part.name} is there already`);
-	parts = [...parts, part].sort((a, b) => place(a) - place(b)); more = parts.map((p) => p.field).filter((f) => f && f !== "links" && f !== "effects"); return part;
+	parts = [...parts, part].sort((a, b) => place(a) - place(b)); more = parts.filter((p) => !p.late).map((p) => p.field).filter((f) => f && f !== "links" && f !== "effects"); return part;
 }
 /** Takes a part out again: for tests only. */
-export function drop(name) { parts = parts.filter((p) => p.name !== name); more = parts.map((p) => p.field).filter((f) => f && f !== "links" && f !== "effects"); }
+export function drop(name) { parts = parts.filter((p) => p.name !== name); more = parts.filter((p) => !p.late).map((p) => p.field).filter((f) => f && f !== "links" && f !== "effects"); }
 export const part = (name) => parts.find((p) => p.name === name);
 /** One kind of effect: { value(f, x, id, t), times?(x, from, to), rests? }. */
 export const kind = (name, k) => { kinds.set(name, k); };
@@ -155,20 +155,25 @@ export const painters = () => parts.filter((p) => p.paintRow);
 
 // --- the file ---
 export const SCHEMA = 4, FLAT_SCHEMA = 5;
-const newest = (flat) => parts.length ? flat ? FLAT_SCHEMA : SCHEMA : flat ? shake.FLAT_SCHEMA : shake.SCHEMA;
+/** What 1.3.0 brought (sound): a part marked `late`. It lies beside the keys, never on top of them, so quiet() doesn't ask for it. */
+export const LATE_SCHEMA = 5, LATE_FLAT_SCHEMA = 6;
+const lateOf = (flat) => flat ? LATE_FLAT_SCHEMA : LATE_SCHEMA, isLate = (schema, flat) => schema === lateOf(flat) && parts.some((p) => p.late);
+const newest = (flat) => parts.some((p) => p.late) ? lateOf(flat) : parts.length ? flat ? FLAT_SCHEMA : SCHEMA : flat ? shake.FLAT_SCHEMA : shake.SCHEMA;
 /** The highest number this app reads. */
 export const top = (flat) => newest(flat);
 /** Whether a file with this number may hold what 1.2.0 brought. */
-export const fresh = (schema, flat) => parts.length > 0 && schema === newest(flat);
+export const fresh = (schema, flat) => parts.length > 0 && (schema === (flat ? FLAT_SCHEMA : SCHEMA) || isLate(schema, flat));
+/** Which versions can open a file with this number: 1 all, 2 from 1.2.0, 3 from 1.3.0; without a number: the most this app can. For the copies of recovery.cjs. */
+export const era = (schema, flat) => schema === undefined ? parts.some((p) => p.late) ? 3 : parts.length ? 2 : 1 : schema === lateOf(flat) ? 3 : schema === (flat ? FLAT_SCHEMA : SCHEMA) ? 2 : 1;
 const isAuto = (k) => k.auto === true && k.inInterp === "bezier" && k.outInterp === "bezier";
 const marked = new WeakMap(), newKeys = (track) => { let m = marked.get(track); if (m === undefined) marked.set(track, m = track.some((k, i) => isAuto(k) || said(track, i, "in") !== undefined || said(track, i, "out") !== undefined)); return m; };
 const still = (a) => a.every((v) => v === 0);
 /** Whether the document holds anything 1.1.0 doesn't know. */
-export const isNew = (doc) => parts.some((p) => p.field && doc[p.field] !== undefined) || isScene(doc) && doc.layers.some((l) => l.anchor !== undefined && !still(l.anchor)) || Object.values(doc.tracks).some(newKeys);
+export const isNew = (doc) => parts.some((p) => p.field && !p.late && doc[p.field] !== undefined) || isScene(doc) && doc.layers.some((l) => l.anchor !== undefined && !still(l.anchor)) || Object.values(doc.tracks).some(newKeys);
 /** The number it is saved with; plain: the one it would have without shakes and without anything new. */
-export const schema = (doc, plain) => isNew(doc) ? isFlat(doc) ? FLAT_SCHEMA : SCHEMA : doc.shakes !== undefined ? isFlat(doc) ? shake.FLAT_SCHEMA : shake.SCHEMA : plain;
+export const schema = (doc, plain) => parts.some((p) => p.late && doc[p.field] !== undefined) ? lateOf(isFlat(doc)) : isNew(doc) ? isFlat(doc) ? FLAT_SCHEMA : SCHEMA : doc.shakes !== undefined ? isFlat(doc) ? shake.FLAT_SCHEMA : shake.SCHEMA : plain;
 /** The fields at the root that a file with this number may have besides the old ones. */
-export const fields = (json, flat) => [...json.schema === (flat ? shake.FLAT_SCHEMA : shake.SCHEMA) || fresh(json.schema, flat) ? ["shakes"] : [], ...fresh(json.schema, flat) ? parts.map((p) => p.field).filter(Boolean) : []];
+export const fields = (json, flat) => [...json.schema === (flat ? shake.FLAT_SCHEMA : shake.SCHEMA) || fresh(json.schema, flat) ? ["shakes"] : [], ...fresh(json.schema, flat) ? parts.filter((p) => p.field && (!p.late || isLate(json.schema, flat))).map((p) => p.field) : []];
 /** Reads those fields: { shakes, links, effects }, only what is there. root: the file; list: the layer definitions without them; doc: what is known of the document by now. */
 export function parse(root, { doc, list, fail }) {
 	const flat = isFlat(doc), isFresh = fresh(root.schema, flat), out = {};
@@ -253,6 +258,8 @@ export function otherSide(before, next, rows, keys) {
 export function looped(doc) { const r = shake.looped(doc); let { doc: d } = r; for (const p of parts) if (p.looped) d = p.looped(d, { workArea: d.comp.workArea }); return { ...r, doc: d }; }
 /** Times were moved; how: as settle() of the shake takes it. */
 export function settle(before, next, how) { next = shake.settle(before, next, how); for (const p of parts) if (p.settle) next = p.settle(next, before, how); return next; }
+/** Before the frame rate becomes another one while all keeps its time (setComp): what a feature counts in frames. */
+export function rated(doc, fps) { for (const p of parts) if (p.rated) doc = p.rated(doc, fps); return doc; }
 const holds = (k) => k.inInterp === "hold" && k.outInterp === "hold";
 /** After every edit. A row that only holds has Hold keys, and every row apart values it may have, whatever made them; then each part puts right what is its own. */
 /** Window only: after Auto Key wrote its keys for an edit at t, the keys a feature needs besides, so that its earlier moments stay as they were. */
@@ -278,5 +285,5 @@ export function edited(before, next) {
 /** The bundles ask for it as `layerKinds.base`. */
 export function register(registry, helpers) {
 	app = helpers;
-	registry.base = { use, part, kind, op, opOf, summary, sampled, quiet, spotOf, stack, after, shownAt, sampler, under, setShown, offsetAt, bare, rested, hangs, torsoAt, posed, recorded, from, offset, lying, standing, moves, defs, has, layerDefs, apart, rule, fit, wrong, control, painters, lost, SCHEMA, FLAT_SCHEMA, top, fresh, isNew, schema, fields, parse, filled, checked, out, layerFields, layerIn, layerOut, keyFields, keyIn, keyOut, easeFields, easeIn, easeOut, removed, duplicated, carried, brings, suits, pasted, mirrored, otherSide, looped, settle, edited };
+	registry.base = { use, part, kind, op, opOf, summary, sampled, quiet, spotOf, stack, after, shownAt, sampler, under, setShown, offsetAt, bare, rested, hangs, torsoAt, posed, recorded, from, offset, lying, standing, moves, defs, has, layerDefs, apart, rule, fit, wrong, control, painters, lost, SCHEMA, FLAT_SCHEMA, top, fresh, isNew, schema, fields, parse, filled, checked, out, layerFields, layerIn, layerOut, keyFields, keyIn, keyOut, easeFields, easeIn, easeOut, removed, duplicated, carried, brings, suits, pasted, mirrored, otherSide, looped, settle, rated, edited };
 }

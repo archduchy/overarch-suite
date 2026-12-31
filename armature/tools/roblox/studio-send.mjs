@@ -1,0 +1,12 @@
+// The proof of "Send to Studio…" with Roblox Studio itself: node tools/roblox/studio-send.mjs <mark> <name> [ids]
+// Sends the sounds of sound-place.mjs under that name with the app's own main/studio-link.cjs, only into the one open place whose file name has <mark> in it: a random word that was made for this place a moment ago. If there
+// isn't exactly one, nothing is sent. Other places are counted, never named. ids: with made-up ids; without: the ones that are in the place stay.
+import { createRequire } from "node:module"; import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url";
+const here = path.dirname(fileURLToPath(import.meta.url)), out = path.join(here, "../../app/out"), { createStudioLink, findProgram, luauOf } = createRequire(import.meta.url)(path.join(out, "main/studio-link.cjs")), S = await import(pathToFileURL(path.join(out, "shared/sound.mjs")).href), { make } = S;
+const [mark, name, ids] = process.argv.slice(2); if (!/^[0-9a-f]{12}$/.test(mark ?? "") || !name) throw new Error("a mark of 12 letters and a name");
+const file = (id, called, roblox, frames, hit) => make("file", { id, sha: id.at(-1).repeat(64), name: called, ext: "wav", frames, channels: 1, hits: [[hit, 1]], roblox: ids ? roblox : null });
+const sound = S.out({ ...S.soundOf({}), files: [file("f1", "Whoosh", 101, 20000, 0), file("f2", "Step", 102, 12000, 2400), file("f3", "Boom", 103, 48000, 7200)], tracks: [make("track", { id: "t1", name: "Sounds" })], master: make("master", { limiter: false }), clips: [
+	make("clip", { id: "c1", track: "t1", file: "f1", at: 0, from: 0, length: 14400 }), make("clip", { id: "c2", track: "t1", file: "f2", at: 21600, from: 0, length: 9600, speed: 1.25, volume: -6 }), make("clip", { id: "c3", track: "t1", file: "f3", at: 45600, from: 0, length: 48000, fadeOut: 24000, volume: -3 })] });
+const link = createStudioLink({ find: findProgram, make: luauOf }), t0 = performance.now(), l = await link.list(), t1 = performance.now(), mine = (l.places ?? []).filter((p) => p.name.includes(mark));
+if (mine.length !== 1) { console.log(JSON.stringify({ sent: false, why: l.why ?? `${mine.length} places with this mark among ${l.places.length}` })); process.exit(1); }
+const r = await link.send(mine[0].key, { name, fps: 30, length: 1.2, loop: true, workArea: [0, 1.2], sound }, {}); console.log(JSON.stringify({ sent: true, places: l.places.length, where: mine[0].where.includes(mark) ? "its file" : mine[0].where, listed: Math.round(t1 - t0), took: Math.round(performance.now() - t1), ...r }));

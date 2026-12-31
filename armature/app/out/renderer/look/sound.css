@@ -1,0 +1,72 @@
+/* The Sound view (studio/sound-view.js): it fills its host, wherever that lies and however big it is. The canvas' colours are variables here (studio/sound-draw.js, COLOURS), for both themes;
+   fill = the clip, head = the strip with its name, wave = its sound, 1 to 8 = the colours of the tracks. */
+:root{
+ --sv-bg:#17171c;--sv-row:#1c1c22;--sv-row-focus:#212129;--sv-row-bus:#191920;--sv-line:#2a2a33;--sv-outside:rgba(0,0,0,.3);--sv-ruler:#15151a;--sv-tick:#5f5f6b;--sv-label:#90909d;--sv-wa:#4a4a58;--sv-wa-end:#8b8b96;--sv-marker:#c8c8d2;
+ --sv-key:#6d6d7a;--sv-key-on:#ffd23f;--sv-guide:rgba(200,200,215,.13);--sv-guide-mark:rgba(143,208,255,.24);--sv-name:#f1f1f6;--sv-sel:#ffffff;--sv-cti:#4b76ff;--sv-snap:#ffd23f;--sv-snap-text:#1a1a20;--sv-shade:rgba(0,0,0,.42);
+ --sv-band:#f4f4fa;--sv-band-dim:rgba(244,244,250,.4);--sv-pan:#ffb25a;--sv-hit:#ffd23f;--sv-bad:#ff6166;--sv-off:#33333c;--sv-off-wave:#82828f;--sv-ghost:#9db0e6;
+ --sv-fill-1:#22356b;--sv-head-1:#33509c;--sv-wave-1:#8eadff;--sv-fill-2:#144650;--sv-head-2:#1f6875;--sv-wave-2:#6fd9e6;--sv-fill-3:#1e4a2a;--sv-head-3:#2e6f3f;--sv-wave-3:#7fdc95;--sv-fill-4:#4d4215;--sv-head-4:#726220;--sv-wave-4:#ecd268;
+ --sv-fill-5:#553114;--sv-head-5:#7f4a1f;--sv-wave-5:#ffae6b;--sv-fill-6:#562228;--sv-head-6:#81343c;--sv-wave-6:#ff9096;--sv-fill-7:#532246;--sv-head-7:#7c3469;--sv-wave-7:#ff93d3;--sv-fill-8:#3b2766;--sv-head-8:#593c97;--sv-wave-8:#c3a3ff}
+:root.light{
+ --sv-bg:#ececf1;--sv-row:#fbfbfd;--sv-row-focus:#f1f4ff;--sv-row-bus:#f3f3f7;--sv-line:#dcdce4;--sv-outside:rgba(60,60,80,.1);--sv-ruler:#f5f5f7;--sv-tick:#a0a0a8;--sv-label:#67676c;--sv-wa:#c6c6d0;--sv-wa-end:#8e8e98;--sv-marker:#5a5a66;
+ --sv-key:#a2a2ad;--sv-key-on:#1a3dd4;--sv-guide:rgba(50,50,80,.13);--sv-guide-mark:rgba(0,95,165,.26);--sv-name:#15151c;--sv-sel:#1a3dd4;--sv-cti:#2f5bff;--sv-snap:#8a5a00;--sv-snap-text:#ffffff;--sv-shade:rgba(255,255,255,.6);
+ --sv-band:#23232d;--sv-band-dim:rgba(35,35,45,.42);--sv-pan:#a34e00;--sv-hit:#b01860;--sv-bad:#d61f1f;--sv-off:#dadae1;--sv-off-wave:#8b8b97;--sv-ghost:#5570dc;
+ --sv-fill-1:#d6e0ff;--sv-head-1:#adc1ff;--sv-wave-1:#2f55c8;--sv-fill-2:#cdeef3;--sv-head-2:#97dbe5;--sv-wave-2:#0f7284;--sv-fill-3:#d3f0da;--sv-head-3:#a2dcb0;--sv-wave-3:#1d7a37;--sv-fill-4:#f7edc0;--sv-head-4:#e8d57e;--sv-wave-4:#7d6500;
+ --sv-fill-5:#ffe3cd;--sv-head-5:#ffc498;--sv-wave-5:#a84e0a;--sv-fill-6:#ffdcde;--sv-head-6:#ffb4b8;--sv-wave-6:#b8303a;--sv-fill-7:#ffdbf0;--sv-head-7:#ffb0dd;--sv-wave-7:#a82a7c;--sv-fill-8:#e6dbff;--sv-head-8:#cbb4ff;--sv-wave-8:#6536bd}
+
+.sound-view{position:absolute;inset:0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;font-size:12px;color:var(--ink);user-select:none}
+.sound-view [hidden]{display:none!important}
+.sv-top{flex:none;height:40px;display:flex;min-width:0}
+.sv-corner{flex:none;box-sizing:border-box;min-width:124px;display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
+.sv-time{cursor:pointer;font:300 17px/1 var(--disp);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sv-bar{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
+.sound-view .btn{min-height:var(--dense);padding:0 9px;font-size:12px}
+.sv-bar>*,.sv-sub>*{flex:none}
+.sound-view .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
+.sv-bar>.sv-gap,.sv-sub>.sv-gap{flex:1 1 0;min-width:0}
+.sound-view .btn:is(.sv-more,.sv-add,.sv-play){width:var(--dense);padding:0}
+/* what has no room is in the list behind the last button */
+.sv-bar:not([data-room=least]) .sv-tool-now,.sv-bar:is([data-room=least],[data-room=tiny]) .sv-tools,.sv-bar[data-room=all] .sv-more,.sv-bar:not([data-room=all]) :is(.sv-panels),.sv-bar:not([data-room=all])>.btn:not(.sv-more,.sv-tool-now){display:none}
+
+.sv-body{flex:1;min-height:0;display:flex;background:var(--sv-bg)}
+.sv-left{flex:none;width:var(--sv-heads,380px);min-width:0;display:flex;flex-direction:column}
+.sv-sub{flex:none;box-sizing:border-box;height:44px;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
+.sv-window{position:relative;flex:1;min-height:0;overflow:hidden;contain:strict}
+.sv-main{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}
+.sv-canvas,.sv-over{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sv-canvas{touch-action:none}
+.sv-over{pointer-events:none}
+.sv-strip{flex:none;min-width:0;overflow:hidden;background:var(--card)}
+.sv-grip{position:relative;flex:none;width:1px;background:var(--line);z-index:3}
+.sv-grip::after{content:"";position:absolute;inset:0 -3px;cursor:col-resize}
+.sv-grip:hover{background:var(--blue)}
+
+.sv-head{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 8px 0 13px;overflow:hidden;contain:strict;background:var(--sv-row);border-bottom:1px solid var(--sv-line)}
+.sv-head.bus{background:var(--sv-row-bus)}
+.sv-head.focus{background:var(--sv-row-focus)}
+.sv-head.held{z-index:2;box-shadow:0 0 0 1px var(--blue)}
+.sv-tint{position:absolute;left:0;top:0;bottom:1px;width:5px;background:var(--sv-wave-1)}
+.sv-head[data-tint="2"]>.sv-tint{background:var(--sv-wave-2)}.sv-head[data-tint="3"]>.sv-tint{background:var(--sv-wave-3)}.sv-head[data-tint="4"]>.sv-tint{background:var(--sv-wave-4)}.sv-head[data-tint="5"]>.sv-tint{background:var(--sv-wave-5)}
+.sv-head[data-tint="6"]>.sv-tint{background:var(--sv-wave-6)}.sv-head[data-tint="7"]>.sv-tint{background:var(--sv-wave-7)}.sv-head[data-tint="8"]>.sv-tint{background:var(--sv-wave-8)}
+.sv-line{flex:none;display:flex;align-items:center;gap:4px;min-width:0;height:21px}
+.sv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;cursor:default}
+.sv-rename{box-sizing:border-box;width:100%;height:20px;min-height:0;padding:0 6px;font-size:12px}
+.sv-s{flex:none;width:21px;height:19px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:var(--ctl);color:var(--ink2);font:600 11px/1 var(--sans);cursor:pointer}
+.sv-s:hover{background:var(--ctlh)}
+.sv-s svg{width:12px;height:12px}
+.sv-s:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.sv-m.on{background:var(--red);color:#fff}
+.sv-solo.on{background:var(--sv-wave-4);color:var(--sv-fill-4)}
+.sv-lock.on{background:var(--on);color:var(--ink)}
+.sv-low .num{flex:none;width:66px;min-width:0;box-sizing:border-box;height:19px;line-height:19px;padding:0 6px;font-size:11px}
+.sv-low .num+.num{width:42px}
+.sv-head.flat .sv-low{display:none}
+.sv-meter{flex:1;min-width:20px;display:flex;flex-direction:column;gap:2px;margin-left:4px;overflow:hidden}
+.sv-meter i{height:3px;border-radius:2px;background:var(--sv-wave-3);transform:scaleX(0);transform-origin:left}
+.sv-meter i.hot{background:var(--sv-bad)}
+.sv-lower{position:absolute;left:0;right:0;bottom:0;height:5px;cursor:row-resize}
+
+.sv-empty{position:absolute;inset:44px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;text-align:center;color:var(--ink2);pointer-events:none}
+.sv-empty p{margin:0}
+.sv-empty-row{display:flex;gap:8px}
+.sv-empty .btn{pointer-events:auto}
+.sv-tip{position:absolute;left:0;top:0;z-index:4;max-width:min(320px,90%);box-sizing:border-box;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;pointer-events:none}

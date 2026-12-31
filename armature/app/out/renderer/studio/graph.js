@@ -272,7 +272,7 @@ export function graphEditor(core) {
 			return { ctx: kctx, moved, fresh };
 		}
 		function paint() {
-			pending = false; if (!visible || !plot.clientWidth) return;
+			pending = false; if (!visible || !plot.clientWidth || !plot.clientHeight) return; // a low panel can leave no room between the heading and the foot: the observer below paints once there is some
 			ensureFit(); const m = trans ? current() : null; heading(m);
 			const say = wanted(); if (hint.textContent !== say) hint.textContent = say; hint.hidden = !say;
 			const dpr = window.devicePixelRatio || 1, g = geo(), W = Math.round(g.width * dpr), H = Math.round(g.height * dpr), v = view(), s = scope(), where = trans ? lanes() : null;

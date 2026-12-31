@@ -1,5 +1,6 @@
 // File > Export…, for Roblox Studio: works out the keys while the window is open, so it can say beforehand how close they come and what stays out; then writes the file.
 import { app } from "./app.js";
+import { marksOf } from "../../shared/sound-out.mjs";
 import { bake, pick, write, JOINTS, PRIORITIES, EDITOR_LENGTH, LIMITS } from "../../shared/roblox.mjs";
 
 export { PRIORITIES };
@@ -19,21 +20,25 @@ function lost(doc, marks) {
 	return out;
 }
 
-/** Works out the keys. o: part ("work" or "all"), parts (of PARTS). step(0 to 1) is told how far it is, and may throw. Gives { result, says } or { why }. */
+/** Works out the keys. o: part ("work" or "all"), parts (of PARTS), sounds (false: no events for the sounds). step(0 to 1) is told how far it is, and may throw. Gives { result, says } or { why }. */
 export async function prepare(doc, o, step) {
 	if (app.isScene(doc)) return { why: "A Roblox animation holds one R6 character and nothing else. Open the character's own animation and export it from there." };
 	const { comp } = doc, [from, to] = o.part === "all" ? [0, comp.length] : comp.workArea, p = pick(doc, { from, to }), moved = o.parts === "all" ? JOINTS.map((j) => j.layer) : p.moved;
-	if (!moved.length) return { why: "Nothing moves in this animation yet, so there is nothing to export." };
+	const hits = o.sounds === false ? [] : marksOf(doc, { from, to });
+	if (!moved.length && !hits.length) return { why: "Nothing moves in this animation yet, so there is nothing to export." };
 	let last = performance.now(); const rest = async (done) => { if (performance.now() - last < 14) return; step(done); await breath(); step(done); last = performance.now(); };
 	const inside = doc.markers.filter((m) => m.t >= from - 1e-6 && m.t <= to + 1e-6), marks = inside.map((m) => ({ t: m.t, name: m.name.trim() || "Marker", note: m.note }));
-	const result = await bake((t) => app.poseToWorld(app.poseAt(doc, t)), { from, to, fps: comp.fps, moved, keys: p.keys, jumps: p.jumps, marks }, rest);
-	if (!result) return { why: `This would take more than ${LIMITS.keys.toLocaleString("en-US")} keys. Pick a shorter work area.` };
+	const events = [...marks, ...hits]; // a sound's event is at its hit, to the sample
+	const result = await bake((t) => app.poseToWorld(app.poseAt(doc, t)), { from, to, fps: comp.fps, moved, keys: p.keys, jumps: p.jumps, marks: events }, rest);
+	if (!result) return { why: `This would take more than ${LIMITS.keys.toLocaleString("en-US")} keys. Pick a shorter work area${hits.length ? ", or leave out the sounds" : ""}.` };
 	const { worst } = result, near = worst.place < .0005 && worst.turn < .005, n = result.times.length;
 	const says = [
 		`${say(n, "key")}, ${tidy(result.length)} s, ${comp.loop ? "looping" : "not looping"} (as in the Composition Settings)`,
 		result.added ? `${say(result.added, "key")} put in between, because Roblox goes straight from one to the next.` : "",
-		near ? "In Roblox it moves exactly as here." : `In Roblox no part is ever more than ${tidy(Math.max(worst.place, .001), 3)} studs or ${tidy(Math.max(worst.turn, .01))}° away from where it is here.`,
+		!moved.length ? "" : near ? "In Roblox it moves exactly as here." : `In Roblox no part is ever more than ${tidy(Math.max(worst.place, .001), 3)} studs or ${tidy(Math.max(worst.turn, .01))}° away from where it is here.`,
 		marks.length ? `${say(marks.length, "marker")} ${marks.length === 1 ? "becomes an animation event" : "become animation events"}.` : "",
+		hits.length ? `${say(hits.length, "sound")} ${hits.length === 1 ? "becomes an event" : "become events"} at the moment ${hits.length === 1 ? "it hits" : "they hit"}, named like the sound, with its volume, speed and pan.` : "",
+		moved.length ? "" : "Nothing moves in it: the file only holds the events.",
 		...lost(doc, inside), ...app.layerKinds.base.lost(doc, { from, to }),
 		result.length > EDITOR_LENGTH ? `It is longer than ${EDITOR_LENGTH} s. Upload it as below and don't open it in Studio's own Animation Editor: that one cuts off the rest.` : ""
 	].filter(Boolean);

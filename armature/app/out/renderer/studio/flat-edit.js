@@ -91,7 +91,7 @@ export function dialog(name, title) {
 		const buttons = make("div", "row buttons"), ok = make("button", "btn", "OK"), no = make("button", "btn", "Cancel"); ok.dataset["flat"] = "ok"; no.dataset["flat"] = "cancel"; buttons.append(ok, no); box.append(buttons);
 		const done = (v) => { back.remove(); resolve(v); }, look = () => { const v = read(); ok.disabled = v === null; return v; }, start = () => { const v = look(); if (v !== null) done(v); };
 		box.addEventListener("input", look); box.addEventListener("change", look); ok.addEventListener("click", start); no.addEventListener("click", () => done(null));
-		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target !== no && !e.target.matches("select")) { e.preventDefault(); start(); } else if (e.key === "Escape") done(null); });
+		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && (e.target === ok || !e.target.matches("select,button"))) { e.preventDefault(); start(); } else if (e.key === "Escape") done(null); });
 		look(); document.body.append(back); first.focus(); first.select?.();
 	});
 	return { box, row, field, pick, ask };

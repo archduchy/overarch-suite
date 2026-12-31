@@ -155,7 +155,7 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 body:not(.flat) :is(.flat-stage,.flat-head,.flat-zoom,.flat-tools,.flat-colors){display:none}
 body.flat :is(.vp-toolbar>.seg,.vp-toolbar [data-handles=space],[data-panel=camera],[data-panel=layer]>.row){display:none}
 .vp-toolbar .flat-zoom{height:var(--dense);min-height:0;font-size:12px;background-color:color-mix(in srgb,var(--card) 84%,transparent);box-shadow:var(--ctlsh),0 1px 4px rgba(0,0,0,.18)}
-#side .flat-head [data-action^=order-]{flex:1 1 0;padding:0 2px}
+:is(#side,.side-host) .flat-head [data-action^=order-]{flex:1 1 0;padding:0 2px}
 .flat-tools{display:flex;gap:4px}
 .vp-toolbar .flat-tools .seg button{padding:0 9px}
 .flat-tools [data-tool]{display:inline-flex;align-items:center;gap:5px}
@@ -181,8 +181,8 @@ body.flat :is(.vp-toolbar>.seg,.vp-toolbar [data-handles=space],[data-panel=came
 .flat-colors [data-action=colour-change]{--i:var(--i-edit)}
 .flat-colors [data-action=colour-remove]{--i:var(--i-x)}
 .flat-colors input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-#side .flat-frames .btn{flex:1 1 0;padding:0 2px}
-#side .flat-head :is([data-action=import-series],[data-action=stage-settings],[data-action=ghosts]){padding:0 4px}
+:is(#side,.side-host) .flat-frames .btn{flex:1 1 0;padding:0 2px}
+:is(#side,.side-host) .flat-head :is([data-action=import-series],[data-action=stage-settings],[data-action=ghosts]){padding:0 4px}
 .flat-size{color:var(--ink2)}
 .flat-drop{position:absolute;z-index:3;left:4px;right:4px;height:2px;border-radius:1px;background:var(--blue);pointer-events:none}
 .flat-drop[hidden]{display:none}
@@ -208,31 +208,31 @@ body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 .num[data-axis="Z"]::before{color:var(--axis-z)}
 .fields .num[data-axis]{padding:0 4px 0 13px}
 .fields .num[data-axis]::before{left:4px}
-@media (max-width:1399px){#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
-#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.lbl{width:100%;line-height:16px}
-#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%}}
+@media (max-width:1399px){:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.lbl{width:100%;line-height:16px}
+:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%}}
 /* a column too narrow even for that: one field under another */
-@media (max-width:640px){#side .row:has(>.fields>.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
-#side .row:has(>.fields>.num[data-axis]~.num[data-axis])>.lbl{width:100%}
-#side .row:has(>.fields>.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%;flex-direction:column;gap:2px}
-#side .row .fields .num[data-axis]{flex:none}
-#side .row:has(>.btn~.btn){flex-wrap:wrap}}
+@media (max-width:640px){:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis])>.lbl{width:100%}
+:is(#side,.side-host) .row:has(>.fields>.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%;flex-direction:column;gap:2px}
+:is(#side,.side-host) .row .fields .num[data-axis]{flex:none}
+:is(#side,.side-host) .row:has(>.btn~.btn){flex-wrap:wrap}}
 .saves{gap:4px}
 .saves .lbl{width:34px}
-#side .saves .btn{flex:1 1 0;padding:0 4px}
+:is(#side,.side-host) .saves .btn{flex:1 1 0;padding:0 4px}
 .tools{gap:4px;flex-wrap:wrap}
 .tools:has([data-file]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-#side .tools [data-file=newSceneFrom]{order:1;grid-column:1/3;padding:0 2px;letter-spacing:-.03em}
-#side .tools [data-file=newDraw]{order:1}
+:is(#side,.side-host) .tools [data-file=newSceneFrom]{order:1;grid-column:1/3;padding:0 2px;letter-spacing:-.03em}
+:is(#side,.side-host) .tools [data-file=newDraw]{order:1}
 /* one of several: the suite's segmented control, small */
-:is(#side,#bottom,.vp-toolbar) .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
+:is(#side,.side-host,#bottom,.bottom-host,.vp-toolbar) .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
 .seg.wide{display:flex;flex:1;min-width:0}
-#side .seg.wide button{flex:1 1 auto;padding:0 4px}
-:is(#side,#bottom,.vp-toolbar) .btn{min-height:var(--dense);padding:0 9px;font-size:12px}
-#side .btn{flex:1 0 auto}
+:is(#side,.side-host) .seg.wide button{flex:1 1 auto;padding:0 4px}
+:is(#side,.side-host,#bottom,.bottom-host,.vp-toolbar) .btn{min-height:var(--dense);padding:0 9px;font-size:12px}
+:is(#side,.side-host) .btn{flex:1 0 auto}
 .btn.on{background-color:var(--on);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
 .btn.on:not(.primary,.danger):hover:not(:disabled){background-color:color-mix(in srgb,var(--blue) 12%,var(--on))}
-:is(#side,#bottom) select{height:var(--dense);font-size:12px;padding:0 19px 0 9px;background-position:right 4px center,0 0}
+:is(#side,.side-host,#bottom,.bottom-host) select{height:var(--dense);font-size:12px;padding:0 19px 0 9px;background-position:right 4px center,0 0}
 .view-select{flex:1;min-width:0}
 .num{display:inline-block;min-width:40px;height:20px;padding:0 8px;line-height:20px;color:var(--infofg);background:var(--ctl);border-radius:7px;box-shadow:inset 0 0 0 1px var(--rim);text-align:right;font-variant-numeric:tabular-nums;cursor:ew-resize;overflow:hidden}
 .num:hover{background:var(--ctlh)}
@@ -283,8 +283,8 @@ input[type=range]{width:120px}
 .preset-curve canvas{display:block;border:1px solid var(--pv-frame);border-radius:8px;box-sizing:content-box;margin:-1px}
 .preset-handle{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:grab;touch-action:none}
 .preset-custom-side{display:contents}
-#side .preset-custom-side .btn{padding:0 6px}
-#side .preset-custom-side [data-custom=read]{grid-column:1/-1;grid-row:5}
+:is(#side,.side-host) .preset-custom-side .btn{padding:0 6px}
+:is(#side,.side-host) .preset-custom-side [data-custom=read]{grid-column:1/-1;grid-row:5}
 .preset-values{color:var(--infofg);font-variant-numeric:tabular-nums;font-size:10.5px;letter-spacing:-.02em;white-space:nowrap}
 .preset-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 .preset-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 3px 5px;background:var(--soft);border-radius:10px;cursor:pointer;transition:background-color .2s var(--ease)}
@@ -305,11 +305,11 @@ input[type=range]{width:120px}
 .tl-head{height:40px;flex:none;display:flex;align-items:center;gap:4px;padding:0 5px 0 9px;background:var(--tl-ruler);border-bottom:1px solid var(--line)}
 .tl-time{flex:none;min-width:80px;font:300 17px/1 var(--disp);letter-spacing:-.02em;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
 .tl-head .btn{flex:none}
-#bottom .tl-head>.btn{padding:0 5px}
+:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 5px}
 .tl-play{flex:none;display:flex;align-items:center;gap:4px}
-#bottom .tl-play-btn{--i:var(--i-play);width:var(--dense);padding:0}
+:is(#bottom,.bottom-host) .tl-play-btn{--i:var(--i-play);width:var(--dense);padding:0}
 .tl-play-btn[data-playing=true]{--i:var(--i-stop)}
-#bottom .tl-speed{width:46px;padding:0 16px 0 7px;background-position:right 3px center}
+:is(#bottom,.bottom-host) .tl-speed{width:46px;padding:0 16px 0 7px;background-position:right 3px center}
 .tl-auto{flex:none;display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;cursor:pointer}
 .tl-outline{position:relative;flex:1;overflow:hidden;min-height:0}
 .tl-row{contain:strict;height:22px;display:flex;align-items:center;gap:3px;padding-right:6px;border-bottom:1px solid var(--tl-line);background:var(--tl-prop);white-space:nowrap}
@@ -372,7 +372,7 @@ input[type=range]{width:120px}
 .tl-row .axes:has(>.num:nth-child(4))>.num[data-axis]::before{left:1px;font-size:8px}
 @media (max-width:640px){.tl-row .axes:has(>.num:nth-child(4))>.num[data-axis]{padding:0 0 0 8px}}
 .tl-row .hand{flex:none;width:74px}
-#bottom .tl-row select{height:18px;font-size:11px;padding:0 18px 0 8px;background-position:right 3px center,0 0;background-size:12px 12px,100% 100%}
+:is(#bottom,.bottom-host) .tl-row select{height:18px;font-size:11px;padding:0 18px 0 8px;background-position:right 3px center,0 0;background-size:12px 12px,100% 100%}
 .tl-row .parent-select{flex:none;width:130px}
 .tl-warn{--i:var(--i-warn);flex:none;width:14px;color:var(--orange);cursor:help}
 .tl-rename{position:absolute;width:140px;height:18px;min-height:0;padding:0 6px;border-radius:5px;font-size:12px;background:var(--card)}
@@ -409,14 +409,14 @@ input[type=range]{width:120px}
 .graph-foot{height:32px;flex:none;display:flex;background:var(--tl-ruler);border-top:1px solid var(--line);container-type:inline-size}
 .graph-bar{flex:1;min-width:0;display:flex;align-items:center;gap:4px;padding:0 8px;overflow-x:auto;overflow-y:hidden}
 .graph-bar::-webkit-scrollbar{height:0}
-#bottom :is(.graph-bar,.graph-zoom) :is(.btn,.seg){flex:none}
+:is(#bottom,.bottom-host) :is(.graph-bar,.graph-zoom) :is(.btn,.seg){flex:none}
 /* always in sight, whatever the row beside it has scrolled away */
 .graph-zoom{flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-left:1px solid var(--line);font-size:12px;color:var(--mute)}
 .graph-zoom input{width:84px;margin:0 2px}
 .graph-zoom .btn+span{margin-left:6px}
 @container (max-width:900px){.graph-zoom input{display:none}}
 /* narrow: the buttons go on in a second line, with the zoom at its end; none is ever out of sight */
-.graph-foot.two{height:auto;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 8px}.graph-foot.two .graph-bar{display:contents}.graph-foot.two .sep{display:none}.graph-foot.two .graph-zoom{order:2;border-left:0;padding:0;margin-left:auto;gap:3px}#bottom .graph-foot.two .btn{padding:0 5px}
+.graph-foot.two{height:auto;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 8px}.graph-foot.two .graph-bar{display:contents}.graph-foot.two .sep{display:none}.graph-foot.two .graph-zoom{order:2;border-left:0;padding:0;margin-left:auto;gap:3px}:is(#bottom,.bottom-host) .graph-foot.two .btn{padding:0 5px}
 .graph-bar .sep{width:10px;flex:none}
 :is(#marker-tip,#graph-tip){position:fixed;z-index:9;max-width:280px;pointer-events:none;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);white-space:pre-wrap;overflow-wrap:anywhere}
 #graph-tip{z-index:20;font-variant-numeric:tabular-nums}
@@ -427,7 +427,7 @@ input[type=range]{width:120px}
 .num.refused,.tl-row .num.refused{box-shadow:inset 0 0 0 2px var(--red);animation:refused .32s ease-in-out}
 .tl-time.refused{color:var(--badfg);animation:refused .32s ease-in-out}
 @keyframes refused{0%,100%{transform:none}20%,60%{transform:translateX(-3px)}40%,80%{transform:translateX(3px)}}
-.tl-time .time-edit{display:block;box-sizing:border-box;width:100%;height:22px;min-height:0;margin:0;padding:0 4px;border:0;border-radius:6px;outline:0;background:var(--ctl);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) 80%,transparent);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
+:is(.tl-time,.sv-time) .time-edit{display:block;box-sizing:border-box;width:100%;height:22px;min-height:0;margin:0;padding:0 4px;border:0;border-radius:6px;outline:0;background:var(--ctl);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) 80%,transparent);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
 /* it lies over the foot of the right column, not over the 3D view or the timeline: the pose, the time and the playhead are what one looks at meanwhile */
 .between{position:absolute;grid-area:1/2/2/3;left:8px;right:8px;bottom:8px;z-index:20;box-sizing:border-box;padding:9px 12px 10px;border-radius:13px;font-size:12.5px;background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
 .between-head{display:flex;justify-content:space-between;gap:10px}
@@ -484,7 +484,7 @@ body.snap .toasts{visibility:hidden}
 .hk-gap{flex:1}
 
 /* ---- a small window */
-@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}#bottom .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=effects] .lbl{width:60px}[data-panel=effects] .fields .num{padding:0 3px}#side [data-panel=effects] .row>.btn{padding:0 7px}}
+@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=effects] .lbl{width:60px}[data-panel=effects] .fields .num{padding:0 3px}:is(#side,.side-host) [data-panel=effects] .row>.btn{padding:0 7px}}
 @media (max-height:700px){#app{grid-template-rows:minmax(0,335fr) minmax(0,240fr)}}
 @media (max-height:520px){#app{grid-template-rows:minmax(0,57fr) minmax(0,43fr)}}
 @media (prefers-reduced-transparency:reduce){:is(.menu-list,.key-menu,.between),:is(.modal,.modal-ghost)::before{backdrop-filter:none!important}:is(.menu-list,.key-menu,.between){background:var(--card)!important}}

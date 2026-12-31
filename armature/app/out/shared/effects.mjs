@@ -349,6 +349,22 @@ function give(doc, row, list, still) {
 	return { ...d, statics: filled(d.effects ?? {}, d.tracks, statics) };
 }
 /** Takes away what belongs to no effect, and gives every effect the values it should have. */
+/** What an effect counts by the second: speeds and pictures a second, and how long something lasts. */
+const PACE = { speed: -1, rate: -1, time: 1 };
+/** Another frame rate with every key on its frame (framesKept in retime.mjs): all times are `scale` times as long, and the effects go along, so that every frame looks as before. Only as far as a value may go. */
+function paced(doc, { time, scale }) {
+	const tracks = { ...doc.tracks }, statics = { ...doc.statics };
+	for (const [row, l] of Object.entries(doc.effects ?? {})) for (const e of l) {
+		const k = isBare(e) ? null : kindOf(e.kind); if (k?.group !== "move") continue;
+		if (e.skips) doc = edit(doc, row, e.id, (x) => ({ ...x, skips: x.skips.map(([t, n]) => [time(t), n]) }));
+		for (const p of k.params) {
+			if (!own(PACE, p.name)) continue; const by = scale ** PACE[p.name], to = (v) => { const n = clamp(Number((v * by).toPrecision(12)), p.min, p.max); return p.type === "whole" ? Math.round(n) : n; }, eased = (x) => ({ ...x, speed: x.speed * by });
+			if (!p.keys) { doc = edit(doc, row, e.id, (x) => ({ ...x, [p.name]: to(x[p.name]) })); continue; }
+			const id = paramId(row, e.id, p.name); if (tracks[id]) tracks[id] = tracks[id].map((q) => ({ ...q, v: to(q.v), inEase: eased(q.inEase), outEase: eased(q.outEase) })); if (statics[id] !== undefined) statics[id] = to(statics[id]);
+		}
+	}
+	return doc.effects === undefined ? doc : { ...doc, tracks, statics };
+}
 function clean(doc) {
 	for (const [row, l] of Object.entries(doc.effects ?? {})) { let bare = false; doc = put(doc, row, l.some(isBare) ? l.filter((e) => !isBare(e) || !bare && (bare = true)) : l); }
 	doc = without(doc, (id) => split(id) !== null && !has(doc, id)); if (doc.effects === undefined) return doc; const statics = filled(doc.effects, doc.tracks, doc.statics); return statics === doc.statics ? doc : { ...doc, statics };
@@ -392,6 +408,7 @@ export const effects = {
 	looped(doc) { for (const [row, l] of Object.entries(doc.effects ?? {})) for (const e of l) if (e.on === true && e.loop === false && kindOf(e.kind)) doc = edit(doc, row, e.id, (x) => ({ ...x, loop: true })); return doc; },
 	/** A further shake moves along when time is put in before it, as the first one does: worked out by shake.mjs, on a stand-in where it is the first. */
 	settle(doc, was, how) {
+		if (how.scale) return paced(doc, how);
 		for (const [row, l] of Object.entries(doc.effects ?? {})) for (const e of l) if (e.kind === "shake" && e.id) {
 			const old = listOf(was, row).find((x) => x.id === e.id); if (old?.kind !== "shake") continue;
 			const alone = (d, x) => { const tracks = {}, statics = {}, a = paramId(row, e.id, "amount"), s = paramId(row, e.id, "speed"); if (d.tracks[a]) tracks[shake.ampOf(row)] = d.tracks[a] === was.tracks[a] ? (keep.a ??= percent(d.tracks[a])) : percent(d.tracks[a]); else statics[shake.ampOf(row)] = (d.statics[a] ?? 0) * 100; if (d.tracks[s]) tracks[shake.freqOf(row)] = d.tracks[s]; else statics[shake.freqOf(row)] = d.statics[s] ?? 0; return { kind: "scene", layers: [], comp: d.comp, tracks, statics, shakes: { [row]: x } }; }, keep = {};

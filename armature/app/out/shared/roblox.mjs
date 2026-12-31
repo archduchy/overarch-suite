@@ -63,15 +63,22 @@ export function pick(doc, span = { from: 0, to: doc.comp.length }) {
 	return { moved, keys, jumps };
 }
 
+/** Sounds hit between the keys, at any sample. Two moments so close that the file's times (single precision) could not tell them apart become one: the key's or the first sound's. Without sounds nothing changes. */
+function settled(marks, keys) {
+	if (!marks.some((m) => m.sound)) return marks; const at = [...keys, ...marks.filter((m) => !m.sound).map((m) => m.t)].sort((a, b) => a - b); let last = -1;
+	const nearest = (t) => { let a = 0, b = at.length - 1; while (a < b) { const m = a + b >> 1; if (at[m] < t) a = m + 1; else b = m; } return a > 0 && t - at[a - 1] < at[a] - t ? at[a - 1] : at[a]; }, close = (a, b) => Math.abs(a - b) <= Math.max(T, b * 2.4e-7), out = new Map();
+	for (const m of marks.filter((x) => x.sound).sort((a, b) => a.t - b.t)) { const k = nearest(m.t), t = close(k, m.t) ? k : close(last, m.t) ? last : m.t; out.set(m, last = t); }
+	return marks.map((m) => out.has(m) ? { ...m, t: out.get(m) } : m);
+}
 /**
- * partsAt(t): where the parts are. o: from, to (seconds), fps, moved: the layers to write, keys and jumps (as pick() gives them), marks: [{ t, name, note }].
+ * partsAt(t): where the parts are. o: from, to (seconds), fps, moved: the layers to write, keys and jumps (as pick() gives them), marks: [{ t, name, note, sound }] (sound: it is a sound that hits then).
  * rest(done): awaited now and then with how much is done (0 to 1), so the window goes on living; may throw to stop it.
  * Gives { times, poses: { layer: [{ p, r }] }, marks, worst: { place, turn }, added, length }, or null when it would take more than LIMITS.keys keyframes.
  */
 export async function bake(partsAt, o, rest = async () => {}) {
 	const used = JOINTS.map((j, i) => i).filter((i) => o.moved.includes(JOINTS[i].layer)), span = o.to - o.from, inside = (t) => t >= o.from - T && t <= o.to + T;
 	// moments that belong together (the same time but for rounding) become the latest of them: from there on a jump has happened
-	const marks = o.marks.filter((m) => inside(m.t)), wanted = [o.from, o.to, ...marks.map((m) => m.t), ...used.flatMap((i) => (o.keys[JOINTS[i].layer] ?? []).filter(inside))].sort((a, b) => a - b), own = [];
+	const marks = settled(o.marks.filter((m) => inside(m.t)), [o.from, o.to, ...used.flatMap((i) => (o.keys[JOINTS[i].layer] ?? []).filter(inside))]), wanted = [o.from, o.to, ...marks.map((m) => m.t), ...used.flatMap((i) => (o.keys[JOINTS[i].layer] ?? []).filter(inside))].sort((a, b) => a - b), own = [];
 	for (const t of wanted) if (own.length && t - own.at(-1) < T) own[own.length - 1] = t; else own.push(t);
 	if (own.length > LIMITS.keys) return null;
 	if (span > 0) { own[0] = Math.max(own[0], o.from); own[own.length - 1] = Math.min(own.at(-1), o.to); }
@@ -122,13 +129,17 @@ const num = (v) => { const n = Math.fround(v); return Math.abs(n) < 1e-9 ? "0" :
 const text = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "").replace(/[&<>"\r]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" })[c]);
 const NAMES = ["R00", "R01", "R02", "R10", "R11", "R12", "R20", "R21", "R22"], REST = { p: [0, 0, 0], r: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
 /** The .rbxmx as pieces of text, in order. Every pose is Linear, a held one is two keys: a jump by an easing style shows the next pose too soon or in the middle, depending on its direction. b: what bake() gave; o: name, loop, priority (its number). A joint that isn't written has weight 0, or no pose at all. */
-export function* write(b, o) {
-	let id = 0; const open = (cls, props) => `<Item class="${cls}" referent="RBX${id++}"><Properties>${props}</Properties>`, str = (n, v) => `<string name="${n}">${text(v)}</string>`;
+export function* write(b, o) { let head = "<roblox version=\"4\">\n"; for (const piece of sequence(b, o)) { yield head + piece; head = ""; } yield "</roblox>\n"; }
+/** The KeyframeSequence by itself, with its markers, in pieces as well: one <Item> to put into a larger file. o.first: the number of its first referent ("RBX0"); it takes one for each Item, `itemsIn(b)` of them. */
+export function* sequence(b, o) {
+	let id = o.first ?? 0; const open = (cls, props) => `<Item class="${cls}" referent="RBX${id++}"><Properties>${props}</Properties>`, str = (n, v) => `<string name="${n}">${text(v)}</string>`;
 	const pose = (name, p, inner = "") => { const { p: [x, y, z], r } = p ?? REST; return `${open("Pose", `${str("Name", name)}<CoordinateFrame name="CFrame"><X>${num(x)}</X><Y>${num(y)}</Y><Z>${num(z)}</Z>${NAMES.map((n, i) => `<${n}>${num(r[i])}</${n}>`).join("")}</CoordinateFrame><token name="EasingDirection">0</token><token name="EasingStyle">0</token><float name="Weight">${p ? 1 : 0}</float>`)}${inner}</Item>`; };
-	yield `<roblox version="4">\n${open("KeyframeSequence", `${str("Name", o.name)}<bool name="Loop">${o.loop ? "true" : "false"}</bool><token name="Priority">${o.priority}</token>`)}\n`;
+	yield `${open("KeyframeSequence", `${str("Name", o.name)}<bool name="Loop">${o.loop ? "true" : "false"}</bool><token name="Priority">${o.priority}</token>`)}\n`;
 	for (let n = 0; n < b.times.length; n++) {
 		const t = b.times[n], events = b.marks.filter((m) => m.t === t).map((m) => `${open("KeyframeMarker", `${str("Name", m.name)}${str("Value", m.note ?? "")}`)}</Item>`).join("");
 		yield `${open("Keyframe", `${str("Name", "Keyframe")}<float name="Time">${num(t)}</float>`)}${events}${pose("HumanoidRootPart", null, pose("Torso", b.poses.Root?.[n], JOINTS.slice(1).filter((j) => b.poses[j.layer]).map((j) => pose(j.part, b.poses[j.layer][n])).join("")))}</Item>\n`;
 	}
-	yield "</Item></roblox>\n";
+	yield "</Item>";
 }
+/** How many Items `sequence` writes. */
+export const itemsIn = (b) => 1 + b.marks.length + b.times.length * (3 + JOINTS.slice(1).filter((j) => b.poses[j.layer]).length);

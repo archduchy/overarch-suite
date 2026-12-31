@@ -1,4 +1,4 @@
-// Files dropped on the window: animations, scenes and 2D projects open in tabs, models, pictures and series are imported into what is shown, presets of effects (.r6fx) go to My Presets. Main looks at them
+// Files dropped on the window: animations, scenes and 2D projects open in tabs, models, pictures, series and sounds are imported into what is shown, presets of effects (.r6fx) go to My Presets. Main looks at them
 // and reads them (main/dropped.cjs), then they go the way of File > Open… and File > Import…. What can't come in is said in one window, one sentence each.
 import { app } from "./app.js";
 import { importModel } from "./import.js";
@@ -30,6 +30,11 @@ async function bring(files) {
 		if (how === "Frames of One Drawing" && app.tabs.active() === tab) await importSeries(await window.dropped.series(got.n));
 		else if (how === "Separate Pictures") { const all = await window.dropped.pictures(got.n), good = all.filter((g) => !g.refused); for (const g of all) if (g.refused) bad.push([g.name, g.refused]); if (good.length) await addPictures(good, tab); }
 	} catch (e) { bad.push([pictures.length === 1 ? pictures[0].name : `${pictures.length} pictures`, e.message]); }
+	const sounds = of("sound");
+	if (sounds.length && isOpen(tab)) try {
+		const all = await window.dropped.sounds(got.n), good = all.filter((g) => !g.refused); for (const g of all) if (g.refused) bad.push([g.name, g.refused]);
+		if (good.length && app.tabs.active() !== tab) bad.push([sounds.length === 1 ? sounds[0].name : `${sounds.length} sounds`, "Another file was opened meanwhile. Drop them again."]); else if (good.length) await window.__animator.studio.sound.importFiles(good, {});
+	} catch (e) { bad.push([sounds.length === 1 ? sounds[0].name : `${sounds.length} sounds`, e.message]); }
 	const docs = of("doc"); if (docs.length) bad.push(...await app.files.openGot(docs.map((x) => ({ name: x.name, read: () => window.dropped.doc(got.n, x.i) }))) ?? [[docs.length === 1 ? docs[0].name : `${docs.length} files`, "Armature is still opening or saving another file. Drop it again."]]);
 	if (bad.length) await app.showMessage(TITLE, bad.slice(0, 8).map(([name, why]) => `${name}\n${why}`).join("\n\n") + (bad.length > 8 ? `\n\nand ${bad.length - 8} more` : ""));
 }
@@ -38,4 +43,11 @@ export function dropFiles(type, e) {
 	const files = e.dataTransfer; if (!files?.types.includes("Files") || !free()) return false;
 	if (type === "drop" && files.files.length) { busy = true; bring([...files.files]).catch((x) => app.showMessage(TITLE, x.message)).finally(() => { busy = false; }); }
 	return true;
+}
+
+/** The sounds of a drop that a view takes for itself, by the same way: a list as `sounds.pick()` gives it, with a sentence for each file that is no sound or can't be read. */
+export async function takeSounds(data) {
+	const files = [...data?.files ?? []]; if (!files.length) return []; // the files have to be asked for before the first wait: after the event they are gone
+	const got = await window.dropped.look(files), bad = got.items.filter((x) => x.why || x.kind !== "sound").map((x) => ({ name: x.name, refused: x.why ?? "Only sounds can be dropped here." }));
+	return [...got.items.some((x) => x.kind === "sound") ? await window.dropped.sounds(got.n) : [], ...bad];
 }

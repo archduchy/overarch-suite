@@ -92,3 +92,4 @@ In a low graph with many curves only the part clicked last keeps dashes and holl
 `tools/tests/look-fixes.cjs`, `look-fixes-2.cjs` and `look-fixes-3.cjs` hold what the review and the picture comparison of 0.3.0 found. `tools/look/room.cjs` = how much a window shows,
 `morph.cjs` = the numbers under K43, `ending.cjs` = two copies at once, signing out and a crash with the finished program.
 `look.cjs` also presses at both ends and in the middle of every control in four window sizes: the timeline's canvas lies over whatever sticks out of its left column.
+- **Sound (1.3.0)**: a panel like the others (`studio/dock.js`), a tab beside Timeline from the start; no button of its own in the timeline's bar. So the timeline always has the strip of tabs (24 high) over it.
