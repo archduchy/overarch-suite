@@ -149,12 +149,12 @@ class TimelineLayout(unittest.TestCase):
 
     def test_as_of_filter_and_search(self):
         out = self.run_js("""
-          const tl=[{ch:1,event:"Joss wakes",where:"farm",who:["joss"],day:1},{ch:2,event:"Fight",where:"castle",who:["king"],day:2},
-            {ch:3,event:"Supper",where:"farm",who:["joss","king"],day:3},{ch:4,event:"Late",who:[],day:9}];
-          const name=id=>({joss:"Joss Tanner",king:"Berengar",farm:"Tanner House",castle:"Demon Castle"})[id]||id;
+          const tl=[{ch:1,event:"Koss wakes",where:"farm",who:["koss"],day:1},{ch:2,event:"Fight",where:"castle",who:["king"],day:2},
+            {ch:3,event:"Supper",where:"farm",who:["koss","king"],day:3},{ch:4,event:"Late",who:[],day:9}];
+          const name=id=>({koss:"Koss Pellam",king:"Hadric",farm:"Pellam House",castle:"Demon Castle"})[id]||id;
           const r=(n,q)=>TL.prep(tl,[],n,q,name).dated.map(e=>e.text);
-          return [r(2,""),r(0,""),r(99,"berengar"),r(99,"tanner house"),r(99,"CH 4"),r(2,"supper"),TL.prep(tl,[],2,"",name).total]""")
-        self.assertEqual(out, [["Joss wakes", "Fight"], [], ["Fight", "Supper"], ["Joss wakes", "Supper"], ["Late"], [], 2])
+          return [r(2,""),r(0,""),r(99,"hadric"),r(99,"pellam house"),r(99,"CH 4"),r(2,"supper"),TL.prep(tl,[],2,"",name).total]""")
+        self.assertEqual(out, [["Koss wakes", "Fight"], [], ["Fight", "Supper"], ["Koss wakes", "Supper"], ["Late"], [], 2])
 
     def test_told_later_ignores_the_search(self):
         out = self.run_js("""

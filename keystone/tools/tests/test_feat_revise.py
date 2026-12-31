@@ -323,9 +323,9 @@ class Spelling(Base):
         self.assertEqual((r["count"], r["chapters"], at["ch"]), (1, 1, 5))
 
     def test_real_listed_words_and_ordinary_words_are_left_alone(self):
-        self.ok("revise.spelling_set", add=["Lin Feng", "Fang Rui", "Joss", "Stone"])
+        self.ok("revise.spelling_set", add=["Lin Feng", "Fang Rui", "Koss", "Stone"])
         self.text(5, "Fang Rui saw Lin Feng. Lin Fang is not marked, Fang being a listed name. The boss came. Boss, he said. "
-                     "Joss's hand, the Stones.")
+                     "Koss's hand, the Stones.")
         self.assertEqual(self.rows(), {})
 
     def test_right_too(self):
