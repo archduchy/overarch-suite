@@ -5,6 +5,7 @@ import { canMakeBooleanSourceNode, layersToOutline } from '@open-pencil/core/can
 import { takesSkew } from '@open-pencil/core/geometry'
 import { takesOwnPlacement } from '@open-pencil/scene-graph/slots'
 
+import { clipChange } from '#vue/editor/commands/clip'
 import { useEditorEvent } from '#vue/editor/events/use'
 import { useSelectionState } from '#vue/editor/selection-state/use'
 import { useSceneComputed } from '#vue/internal/scene-computed/use'
@@ -56,6 +57,9 @@ export function useSelectionCapabilities() {
     canDetachIcon: computed(() => selection.isIcon.value),
     canWrapInAutoLayout: computed(() => hasSelection.value),
     canToggleMask: computed(() => hasSelection.value),
+    canToggleClip: useSceneComputed(
+      () => clipChange(editor.graph, editor.getSelectedNodes()) !== null
+    ),
     canBringToFront: computed(() => hasSelection.value),
     canSendToBack: computed(() => hasSelection.value),
     canToggleVisibility: computed(() => hasSelection.value),

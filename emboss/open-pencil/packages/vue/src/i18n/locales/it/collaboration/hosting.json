@@ -1,1 +1,6 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} livello ha immagini precedenti, come il suo originale o ciò che una maschera nasconde. Le ricevono anche tutte le persone sulla lavagna. Per tenerle per te, condividi invece una copia pulita.",
+    "many": "{count} livelli hanno immagini precedenti, come i loro originali o ciò che una maschera nasconde. Le ricevono anche tutte le persone sulla lavagna. Per tenerle per te, condividi invece una copia pulita."
+  }
+}

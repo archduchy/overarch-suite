@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "Tem uma máscara",
+  "editMask": "Editar a máscara",
+  "cutOut": "Recortar com duas linhas…",
+  "cutOutHint": "Para cabelo, pelo e fotos com muitos detalhes.",
+  "forgetOriginal": "Esquecer o original…",
+  "forgottenOnBoard": "As pessoas neste quadro talvez ainda tenham o original. Para tirá-lo também do quadro, pare de hospedar e hospede de novo.",
+  "forgottenInLibrary": "A versão publicada como biblioteca talvez ainda tenha o original até você publicar de novo.",
+  "noOriginal": "Este documento não tem o original desta imagem.",
+  "changedElsewhere": "Outra imagem tomou o lugar da que tinha uma máscara. A máscara e os ajustes ainda estão aqui.",
+  "putBack": "Colocar de volta",
+  "keepThis": "Manter esta imagem",
+  "madeNewer": "Esta imagem foi feita com um Emboss mais novo. Você pode movê-la e exportá-la. Pintar nela faria perder a máscara e os ajustes.",
+  "madeIncomplete": "Falta neste documento uma parte de como esta imagem foi feita."
+}

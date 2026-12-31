@@ -3,7 +3,7 @@ import { focusStyles } from '@open-pencil/theme'
 const layerTreeTheme = {
   slots: {
     // No padding here: scrolled names would show through it beside the buttons pinned to the edge.
-    viewport: 'h-full overflow-auto text-2xs',
+    viewport: 'h-full overflow-auto text-2xs data-clip-between:**:cursor-alias',
     // The background is a variable so the edge fade beside the trailing part can end in it.
     row: 'group/row relative flex w-full cursor-pointer items-center gap-(--layer-row-gap) rounded border-none bg-(--layer-row-bg) text-start text-2xs text-surface',
     // Everything before the buttons, indented by depth. The indent is here and not on the row,
@@ -13,6 +13,13 @@ const layerTreeTheme = {
       'flex w-(--layer-row-disclosure) shrink-0 cursor-pointer items-center justify-center text-current transition-transform',
     disclosurePlaceholder: 'w-(--layer-row-disclosure) shrink-0',
     icon: 'size-(--layer-row-icon) shrink-0',
+    /** Before the icon of a layer that shows only inside the one below it. */
+    clip: 'size-(--layer-row-icon) shrink-0 opacity-70',
+    mask: [
+      'flex size-(--layer-row-icon) shrink-0 items-center justify-center rounded-xs border border-current/40 data-off:opacity-40',
+      focusStyles.ring
+    ],
+    maskPicture: 'max-h-full max-w-full rounded-xs',
     label: 'flex min-w-0 flex-1 items-center gap-(--layer-row-badge-gap)',
     name: 'min-w-0 overflow-hidden whitespace-nowrap ltr:data-cut:mask-r-from-[calc(100%-var(--layer-row-name-fade))] rtl:data-cut:mask-l-from-[calc(100%-var(--layer-row-name-fade))]',
     modeBadge: [

@@ -1,3 +1,5 @@
+import { delay, memoize } from 'es-toolkit'
+
 import { TileGrid, type WorkerPool } from '@open-pencil/pixels'
 import {
   followedDrawing,
@@ -6,6 +8,7 @@ import {
   type SceneNode
 } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { pictureChanges, pictureOriginalOf, recipeChanges } from '@open-pencil/scene-graph/pictures'
 
 import { showPaintedPictures } from '#core/canvas/images/painted'
 import { BLACK } from '#core/constants'
@@ -18,13 +21,23 @@ import type { JournalRoot } from './journal/files'
 import { JournalKeeper } from './journal/keeper'
 import type { PicturePlace } from './journal/notes'
 import { lostPictures, type FoundPicture, type LostPicture } from './journal/recover'
-import { PictureLimit, type PaintedStep, type PictureLimits } from './limit'
+import { PictureLimit, type NamedStep, type PictureLimits } from './limit'
 import { noteOpenPicture } from './open-sessions'
 import { ensurePictureStore } from './open-store'
-import { pictureFillOf } from './placement'
+import type { PartStates, ShownPicture } from './recipe/layer'
+import {
+  isSameLayerPicture,
+  layerPictureOf,
+  partIn,
+  partsOf,
+  type LayerPicture,
+  type PartName,
+  type RecipeParts
+} from './recipe/parts'
+import { RecipeResults } from './recipe/results'
 import { Session } from './session'
 import { ShownPictures } from './show/shown'
-import type { PictureStore } from './store'
+import type { PictureState, PictureStore } from './store'
 import type { PictureSession } from './types'
 import { workerPictureWork } from './work/client'
 import { workerStrokePool } from './work/strokes/pool'
@@ -63,14 +76,23 @@ export interface EngineOptions {
 const SHORTENED =
   'The painting history was too large, so the oldest painting steps can no longer be undone.'
 
+/** A picture brought back, by the names it has in this document. */
+interface MadeAgain extends ShownPicture {
+  width: number
+  height: number
+}
+
 /** Everything painting needs for one document, made when the first of its pictures is opened. */
 export class PictureEngine implements SessionHost {
   readonly graph: SceneGraph
   readonly store: PictureStore
   readonly shown: ShownPictures
+  readonly results: RecipeResults
   readonly limit: PictureLimit
   session: Session | null = null
   private journal: JournalKeeper | null = null
+  /** The painted pictures layers show now. */
+  private readonly used: () => Set<string>
   private readonly work: PictureWork | null
   private readonly inWorker: boolean
   private readonly unsubscribe: (() => void)[]
@@ -87,6 +109,7 @@ export class PictureEngine implements SessionHost {
     this.graph = graph
     const images = ensurePictureStore(graph)
     this.store = images.store
+    this.used = () => images.used()
     const worker = workerPictureWork()
     const root = options.journal?.root
     this.inWorker = worker !== null && !root
@@ -97,12 +120,13 @@ export class PictureEngine implements SessionHost {
     this.store.load = (name) => this.fetch(name)
     this.shown = new ShownPictures(this.store, () => ctx.getRenderers())
     showPaintedPictures(graph, this.shown)
+    this.results = new RecipeResults(this.store, this.strokeWorkers, (name) => this.stateOf(name))
     this.limit = new PictureLimit(
       graph,
       undo,
       this.store,
-      () => this.session?.name ?? null,
-      () => images.used(),
+      () => this.session?.names ?? [],
+      this.used,
       (state) => this.shown.forget(state.name),
       () => options.notify(SHORTENED)
     )
@@ -143,25 +167,76 @@ export class PictureEngine implements SessionHost {
     return bytes ? decodePicture(bytes, this.ctx.getCk()) : null
   }
 
-  async open(nodeId: string): Promise<Session> {
-    await this.session?.close()
+  /** The state that holds a picture, read from the document's file when it is not known yet. */
+  private async stateOf(name: string): Promise<PictureState | null> {
+    const known = this.store.get(name)
+    if (known) return known
+    const pixels = await this.fetch(name)
+    return pixels && this.store.addOriginal(name, pixels)
+  }
+
+  async open(nodeId: string, part: PartName = 'source'): Promise<Session> {
+    const before = this.session
+    const selection = before?.nodeId === nodeId ? before.selection : null
+    await before?.close()
     const node = this.graph.getNode(nodeId)
-    const hash = node && pictureFillOf(node)?.hash
-    if (!hash) throw new Error('This layer shows no picture.')
+    const picture = node && layerPictureOf(node)
+    if (!picture) throw new Error('This layer shows no picture.')
+    if (part === 'mask' && !partIn(picture, 'mask')) throw new Error('This layer has no mask.')
     this.startPainting()
-    const pixels = this.store.get(hash) ? await this.store.pixels(hash) : await this.fetch(hash)
-    if (!pixels) throw new Error('The picture could not be read.')
+    const states = await this.statesIn(picture)
     // The layer may have changed while its picture was read.
     const refusal = this.refusal(nodeId)
     if (refusal || this.ctx.graph !== this.graph) throw new Error(refusal ?? 'The document closed.')
     const now = this.graph.getNode(nodeId)
-    if (!now || pictureFillOf(now)?.hash !== hash) {
+    const shown = now && layerPictureOf(now)
+    if (!shown || !isSameLayerPicture(shown, picture)) {
       throw new Error('The picture changed while it was being opened.')
     }
-    const state = this.store.get(hash) ?? this.store.addOriginal(hash, pixels)
-    this.session = new Session(this, nodeId, state, pixels)
+    const pixels = states[part]?.grid
+    if (!pixels) throw new Error('The picture could not be read.')
+    const { hash, recipe } = picture
+    this.session = new Session(this, nodeId, part, { hash, recipe }, states, pixels)
+    if (selection) this.session.startWith(selection)
     noteOpenPicture(this.graph, this.session)
     return this.session
+  }
+
+  /** The states a layer's picture is made from, with their pixels in memory. */
+  private async statesIn(picture: LayerPicture): Promise<PartStates> {
+    const [source, mask] = await Promise.all([
+      this.withPixels(partIn(picture, 'source')),
+      this.withPixels(partIn(picture, 'mask'))
+    ])
+    if (!source) throw new Error('The picture could not be read.')
+    if (mask && (mask.width !== source.width || mask.height !== source.height)) {
+      throw new Error('The mask has another size than the picture.')
+    }
+    return { source, mask }
+  }
+
+  /** The state of a picture with its pixels in memory; null when it has no name. */
+  private async withPixels(name: string | null): Promise<PictureState | null> {
+    if (!name) return null
+    const state = await this.stateOf(name)
+    const pixels = state?.grid ?? (state ? await this.store.pixels(name) : null)
+    if (!pixels) throw new Error('The picture could not be read.')
+    return state
+  }
+
+  finishShown = (nodeId: string, name: string): void => {
+    void this.redrawFinished(nodeId, name).catch((error: unknown) => {
+      console.warn('[Painting] A finished picture could not be worked out:', error)
+    })
+  }
+
+  /** Draws a layer with its finished picture once that is there. */
+  private async redrawFinished(nodeId: string, name: string): Promise<void> {
+    await this.store.pixels(name)
+    if (this.disposed || this.session?.name === name) return
+    this.shown.forget(name)
+    this.shown.redraw(nodeId, this.graph)
+    this.ctx.requestRender()
   }
 
   private startJournal(): void {
@@ -196,9 +271,12 @@ export class PictureEngine implements SessionHost {
     }
   }
 
-  painted({ id, ...step }: PaintedStep & { id: string }): void {
+  painted(
+    { id, ...step }: NamedStep,
+    { before, after }: { before: ShownPicture; after: ShownPicture }
+  ): void {
     this.limit.painted.set(id, step)
-    this.keep(step.nodeId, step.after, step.before)
+    this.keep(step.nodeId, after, before)
     // The copy went when nothing painted was wanted any more, but painting went on.
     if (!this.hasCopy) this.startPainting()
     this.checkLimit()
@@ -213,13 +291,13 @@ export class PictureEngine implements SessionHost {
   }
 
   /** Notes what a layer shows from now on, unless its last note says so already. */
-  private keep(nodeId: string, name: string | null, before?: string): void {
+  private keep(nodeId: string, shown: ShownPicture | null, before?: ShownPicture): void {
     const { journal } = this
-    if (!journal || journal.tracked(nodeId) === name) return
+    if (!journal || journal.tracked(nodeId)?.hash === shown?.hash) return
     const node = this.graph.getNode(nodeId)
     // Undo and redo change the layer without a word of what it showed, which the last note tells.
     const past = before ?? journal.tracked(nodeId) ?? undefined
-    journal.note(nodeId, name, past, node && this.placeOf(node))
+    journal.note(nodeId, shown, past, node && this.placeOf(node))
   }
 
   /** A painted layer changed, as by undo, or went: the journal follows it. */
@@ -227,11 +305,13 @@ export class PictureEngine implements SessionHost {
     const node = this.ctx.graph === this.graph ? this.graph.getNode(nodeId) : undefined
     if (node) this.bringBack(node)
     if (this.journal?.tracked(nodeId) === undefined) return
-    this.keep(nodeId, (node && pictureFillOf(node)?.hash) ?? null)
+    this.keep(nodeId, (node && layerPictureOf(node)) ?? null)
   }
 
   /** Gets back pixels memory let go of when a layer shows them again, as after undo. */
   private bringBack({ id, fills }: SceneNode): void {
+    // The open picture's own pixels are the session's.
+    if (this.session?.nodeId === id) return
     for (const { imageHash } of fills) {
       if (!imageHash || !this.store.has(imageHash)) continue
       if (!this.store.get(imageHash)?.grid) void this.fetchFor(id, imageHash)
@@ -268,6 +348,21 @@ export class PictureEngine implements SessionHost {
     return this.store.add(grid).name
   }
 
+  /** Whether every picture the document shows has its pixels before `within` ms are over. */
+  async finished(within: number): Promise<boolean> {
+    const { store } = this
+    const waiting = [...this.used()].filter((name) => !store.readable(name))
+    // One that cannot be made is for whoever writes the document to tell about.
+    const made = Promise.allSettled(waiting.map((name) => store.pixels(name)))
+    const late = new AbortController()
+    try {
+      const over = delay(within, { signal: late.signal }).then(() => false)
+      return await Promise.race([made.then(() => true), over])
+    } finally {
+      late.abort()
+    }
+  }
+
   /** The document's file holds everything painted so far. */
   async saved(): Promise<void> {
     await this.journal?.saved()
@@ -288,40 +383,90 @@ export class PictureEngine implements SessionHost {
     const id = journal.id()
     if (!(await this.work.journals()).includes(id)) return 0
     const summary = await this.work.openJournal(id)
-    const lost = await lostPictures(summary, this.pictures())
-    const found: { picture: LostPicture; grid: TileGrid }[] = []
-    this.startPainting()
-    for (const picture of lost) {
-      const packed = await this.work.readState(id, picture.name)
-      if (!packed) continue
-      const grid = new TileGrid(packed.width, packed.height)
-      for (const [key, tile] of packed.tiles) grid.tiles.set(key, tile)
-      found.push({ picture, grid })
-    }
-    if (found.length === 0 || this.ctx.graph !== this.graph) return 0
-    recordEdit(this.ctx, { label: 'Recover pictures', selection: 'keep', ownStep: true }, () => {
-      for (const { picture, grid } of found) this.putBack(picture, grid)
+    const lost = await lostPictures(summary, {
+      pictures: this.pictures(),
+      has: (name) => this.graph.images.has(name),
+      pixels: (name) => this.fetch(name)
     })
+    const found: { picture: LostPicture; shown: MadeAgain }[] = []
+    const releases: (() => void)[] = []
+    this.startPainting()
+    try {
+      for (const picture of lost) {
+        const shown = await this.madeAgain(id, picture, (state) => {
+          releases.push(this.store.reserve([state]))
+        })
+        if (shown) found.push({ picture, shown })
+      }
+      if (found.length === 0 || this.ctx.graph !== this.graph) return 0
+      recordEdit(this.ctx, { label: 'Recover pictures', selection: 'keep', ownStep: true }, () => {
+        for (const { picture, shown } of found) this.putBack(picture, shown)
+      })
+    } finally {
+      for (const release of releases) release()
+    }
+    this.checkLimit()
     this.ctx.requestRender()
     return found.length
   }
 
+  /**
+   * A lost picture under names of this document, with what it is made from. Null when any of that
+   * is gone: a picture without its mask, or a mask without its picture, is not what was painted.
+   */
+  private async madeAgain(
+    id: string,
+    { name, recipe }: LostPicture,
+    keep: (state: PictureState) => void
+  ): Promise<MadeAgain | null> {
+    const bring = memoize(async (part: string): Promise<PictureState | null> => {
+      const packed = await this.work?.readState(id, part)
+      if (!packed) return this.stateOf(part)
+      const grid = new TileGrid(packed.width, packed.height)
+      for (const [key, tile] of packed.tiles) grid.tiles.set(key, tile)
+      const state = this.store.add(grid)
+      keep(state)
+      return state
+    })
+    const source = await bring(recipe?.source ?? name)
+    if (!source) return null
+    const { width, height } = source
+    if (!recipe) return { hash: source.name, recipe: null, width, height }
+    const { mask, original, cut, ...rest } = partsOf(recipe)
+    const image = mask && (await bring(mask.image))
+    if (mask && (image?.width !== width || image.height !== height)) return null
+    const parts: RecipeParts = { ...rest, source: source.name }
+    if (mask && image) parts.mask = { ...mask, image: image.name }
+    if (original && this.graph.images.has(original)) parts.original = original
+    const [from, cutOut] = cut ? await Promise.all([bring(cut.from), bring(cut.made)]) : []
+    if (from && cutOut) parts.cut = { from: from.name, made: cutOut.name }
+    const made = this.results.add(parts)
+    const result = this.store.get(made.shown)
+    if (result) keep(result)
+    if (!(await this.store.pixels(made.shown))) return null
+    return { hash: made.shown, recipe: made, width, height }
+  }
+
   private pictures(): FoundPicture[] {
     return [...this.graph.getAllNodes()].flatMap((node) => {
-      const hash = pictureFillOf(node)?.hash
-      if (!hash) return []
-      return [{ node: node.id, hash, place: this.placeOf(node), pixels: () => this.fetch(hash) }]
+      const picture = layerPictureOf(node)
+      if (!picture) return []
+      const { hash, recipe } = picture
+      return [{ node: node.id, hash, recipe, place: this.placeOf(node) }]
     })
   }
 
-  private putBack({ node: nodeId, place }: LostPicture, grid: TileGrid): void {
-    const name = this.addPicture(grid)
+  private putBack({ node: nodeId, place }: LostPicture, shown: MadeAgain): void {
+    const { hash, recipe } = shown
     const node = nodeId ? this.graph.getNode(nodeId) : undefined
-    const picture = node && pictureFillOf(node)
+    const picture = node && layerPictureOf(node)
     if (node && picture) {
-      const fills = node.fills.with(picture.index, { ...picture.fill, imageHash: name })
-      this.graph.updateNode(node.id, { fills })
-      this.keep(node.id, name, picture.hash)
+      const fill = { ...picture.fill, imageHash: hash }
+      const changes = recipe
+        ? recipeChanges(node, picture.index, fill, recipe)
+        : pictureChanges(node, picture.index, fill, pictureOriginalOf(node, picture.fill))
+      this.graph.updateNode(node.id, changes)
+      this.keep(node.id, { hash, recipe }, picture)
       return
     }
     const page = this.graph.getNode(place?.page ?? '') ?? this.graph.getPages()[0]
@@ -329,11 +474,12 @@ export class PictureEngine implements SessionHost {
       name: 'Recovered picture',
       x: place?.x ?? 0,
       y: place?.y ?? 0,
-      width: place?.width ?? grid.width,
-      height: place?.height ?? grid.height,
-      fills: [pictureFill(name)]
+      width: place?.width ?? shown.width,
+      height: place?.height ?? shown.height,
+      fills: [pictureFill(hash)]
     })
-    this.keep(made.id, name)
+    if (recipe) this.graph.updateNode(made.id, recipeChanges(made, 0, made.fills[0], recipe))
+    this.keep(made.id, { hash, recipe })
   }
 
   /** Closes the open picture, and nothing painted so far is brought back after a crash. */

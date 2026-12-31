@@ -14,6 +14,9 @@ import type { RecoverySource, RecoveryStore } from '@/app/document/recovery/type
 import { recoveryVersionsId } from '@/app/document/recovery/versions'
 import { createCanvasId } from '@/app/storage/id'
 
+/** How long a copy that is due waits for a picture still being worked out, in milliseconds. */
+const UNFINISHED_WAIT = 10_000
+
 export interface DocumentRecoveryOptions {
   state: { documentName: string }
   /** The document's content revision; rendering and layout do not advance it. */
@@ -26,6 +29,8 @@ export interface DocumentRecoveryOptions {
   buildFigFile: () => Promise<Uint8Array> | Uint8Array
   /** The copy's Home card cover, drawn with the document as `buildFigFile` writes it. */
   buildCover?: () => Uint8Array | null
+  /** Has what the cover is drawn from ready before, so drawing it does not hold up the window. */
+  prepareCover?: () => Promise<void>
   /**
    * Whether autosave writes the document's edits to its own source, which then keeps them; a file
    * saved only by hand still needs a recovery copy of what is unsaved.
@@ -41,6 +46,11 @@ export interface DocumentRecoveryOptions {
    * the strokes that follow only helps beside a copy of the document.
    */
   keepsCopy?: () => boolean
+  /**
+   * Whether everything the document shows is worked out, or is within `limit` milliseconds. A copy
+   * that is due waits for that. The one before stays when it takes longer, and is made anew later.
+   */
+  finished?: (limit: number) => Promise<boolean>
   store?: RecoveryStore
   recoveryId?: string
   /** When copies of edits are written; tests shorten it. */
@@ -79,11 +89,13 @@ export function createDocumentRecovery({
   layoutVersion: currentLayout = () => 0,
   buildFigFile,
   buildCover,
+  prepareCover,
   autosaves,
   source = () => null,
   hosted = () => false,
   isEnabled = () => true,
   keepsCopy = () => false,
+  finished = async () => true,
   store = getRecoveryStore(),
   recoveryId = createCanvasId(),
   timing = RECOVERY_COPY_TIMING,
@@ -154,8 +166,13 @@ export function createDocumentRecovery({
   }
 
   async function runWrites(generation: number): Promise<void> {
-    if (disposed || generation !== lifecycleGeneration || !isEnabled()) return
-    if (autosaves() || upToDate()) return
+    const mayWrite = () =>
+      !disposed && generation === lifecycleGeneration && isEnabled() && !autosaves()
+    if (!mayWrite() || upToDate()) return
+    if (prepareCover) {
+      await prepareCover()
+      if (!mayWrite()) return
+    }
     const version = requestedVersion
     const layout = currentLayout()
     const isHosted = hosted()
@@ -231,7 +248,13 @@ export function createDocumentRecovery({
     }
     pendingSince = null
     hurriedSince = null
-    writeInBackground()
+    void writeOnceFinished()
+  }
+
+  async function writeOnceFinished() {
+    // Without a copy, a late one is better than none.
+    if (persistedVersion !== null && !(await finished(UNFINISHED_WAIT))) scheduleCopy()
+    else writeInBackground()
   }
 
   const stopVersionWatch: WatchHandle = watch(currentVersion, scheduleCopy)
@@ -294,6 +317,7 @@ export function createDocumentRecovery({
     await invalidateActiveWrite()
     if (!forPainting) onlyForPainting = false
     else if (persistedVersion === null && !isWanted) onlyForPainting = true
+    if (prepareCover) await prepareCover()
     const version = currentVersion()
     if (persistedVersion === version && !copyOutdated()) return
     const cover = drawCover()

@@ -1,4 +1,5 @@
 import { cloneRecord } from '#fig/node-change/clone'
+import { claimedPluginData } from '#fig/node-change/plugin-data'
 import { claimedVariableMaps } from '#fig/node-change/variable/bindings'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
@@ -125,6 +126,8 @@ function applyPropertyClaim(
   completeClearedStyleClaim(target, retained, index.sources.get(target.sourceId))
   declareVariableBindingUnits(target, retained)
   invalidateInheritedTextData(target.properties, retained)
+  const { pluginData } = retained as NodeChange
+  if (pluginData) retained.pluginData = claimedPluginData(target.properties.pluginData, pluginData)
   Object.assign(
     target.properties,
     cloneRecord(retained),

@@ -8,6 +8,8 @@ import type { Color } from '@open-pencil/scene-graph/primitives'
 
 import { importPrototypeDevice, savedPrototypeDevice } from './device'
 
+type PagePrototypeRecord = Partial<Pick<NodeChange, 'prototypeDevice' | 'prototypeBackgroundColor'>>
+
 const channel = (value: number) => Math.min(1, Math.max(0, value))
 
 /** The color a page's record has around its prototypes; null for none that can be read. */
@@ -20,7 +22,7 @@ function importPrototypeBackground(value: unknown): Color | null {
 
 /** What a page's record says of how its prototypes play; nothing for any other layer's. */
 export function importPagePrototype(
-  nc: Pick<NodeChange, 'type' | 'prototypeDevice' | 'prototypeBackgroundColor'>
+  nc: Pick<NodeChange, 'type'> & PagePrototypeRecord
 ): Pick<SceneNode, 'prototypeDevice' | 'prototypeBackground'> {
   if (nc.type !== 'CANVAS') return { prototypeDevice: null, prototypeBackground: null }
   return {
@@ -41,10 +43,8 @@ function savedPrototypeBackground({
 }
 
 /** The fields of a page's record that say how its prototypes play. */
-export function savedPagePrototype(
-  page: SceneNode
-): Pick<NodeChange, 'prototypeDevice' | 'prototypeBackgroundColor'> {
-  const record: ReturnType<typeof savedPagePrototype> = {}
+export function savedPagePrototype(page: SceneNode): PagePrototypeRecord {
+  const record: PagePrototypeRecord = {}
   const device = savedPrototypeDevice(page)
   if (device) record.prototypeDevice = device
   const background = savedPrototypeBackground(page)

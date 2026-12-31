@@ -10,6 +10,7 @@ export {
 } from './shortcut'
 export { TEXT_STEP_SHORTCUTS, type TextStep } from './text-steps'
 export { isHidingOthers } from './layer-batch'
+export { clipChange, isClippedNow, toggleClip, type ClipChange } from './clip'
 export { TEXT_ALIGN_SHORTCUTS, typingAlignKey, type TextAlignment } from './text-align'
 export type { EditorCommandMetadata, PlatformShortcut } from './registry'
 export type { ParsedShortcut } from './shortcut'

@@ -1,3 +1,10 @@
+- Pictures can have a mask, which hides parts of them without erasing anything: paint on it, soften its edge, let some of the hidden part through, or switch it off at any time. Painting on the picture itself changes what is under the mask.
+- Any layer can be clipped to the layer below it, so it shows only where that layer is.
+- Claude can add and change masks, clip layers, find an object with a quick selection, better the edge of a selection, take a fringe or a background color off a cut-out, and trim empty edges.
+- A PNG export can write color under its see-through pixels, with "No dark edges in games", so a game that draws the picture smaller shows no dark line around it. Claude can do it too.
+- Layers clipped to the layer below come out clipped in every export. PowerPoint, draw.io, Roblox, and HTML get such a layer and what is clipped to it as one picture; everything around it stays editable.
+- Designs written as code can clip a layer to the one below with `clipToBelow`.
+- Grouping, framing, or flattening layers that are clipped to the one below keeps them clipped to it.
 - Claude can open a screen of a Roblox game as a design (`.rbxmx`, `.rbxm`, `.rbxlx`, `.rbxl`, or a list of rectangles), and write only the changed look back onto the same objects. Scripts, names, and logic stay as they are.
 - Roblox export: outlines with a gradient, plain slanted shapes, grids, scrolling frames, and text that shrinks to fit become real Roblox objects instead of pictures. Claude can choose pixels or shares, an anchor, UIScale, and nine-slice per layer.
 - Claude can preview a Roblox screen on phones, a tablet, and a computer, with the notch, Roblox's bar, and the thumb areas, and name what lies under them and which text is too small.

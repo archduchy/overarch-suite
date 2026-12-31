@@ -11,6 +11,7 @@ import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { useMessages } from '@open-pencil/vue/i18n'
 
 import { floatingChatOpen, propertiesTab } from '@/app/ai/chat/panel'
+import { cleanCopyQuestion } from '@/app/document/clean-copy'
 import { provideTabEditorStore } from '@/app/editor/active-store'
 import { pictureMode } from '@/app/editor/picture-mode/state'
 import { useRemovalDialog } from '@/app/editor/picture/background/dialog'
@@ -79,6 +80,12 @@ const NewPictureDialog = lazyComponent(
   () => import('@/components/picture-mode/NewPictureDialog.vue')
 )
 const newPictureNeeded = onceNeeded(() => picture.creating)
+const PictureModeQuestion = lazyComponent(
+  () => import('@/components/picture-mode/PictureModeQuestion.vue')
+)
+const questionNeeded = onceNeeded(() => picture.question !== null)
+const CleanCopyDialog = lazyComponent(() => import('@/components/document/CleanCopyDialog.vue'))
+const cleanCopyNeeded = onceNeeded(() => cleanCopyQuestion.value !== null)
 const { isMobile } = useViewportKind()
 /** Whether the AI chat floats over the canvas while the panels are hidden; Toggle AI chat opens it too. */
 const floatingChat = floatingChatOpen(store)
@@ -365,4 +372,6 @@ const { pending: roomPending } = useBoardTab(store)
   <RemoveBackgroundDialog v-if="removalShown" />
   <CropPictureDialog v-if="cropNeeded" />
   <NewPictureDialog v-if="newPictureNeeded" />
+  <PictureModeQuestion v-if="questionNeeded" />
+  <CleanCopyDialog v-if="cleanCopyNeeded" />
 </template>

@@ -7,13 +7,14 @@ import { DEFAULT_REMOVAL } from '@open-pencil/core/images'
 import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
-import { openPictureLayer } from '@/app/editor/picture-mode/entry'
+import { cutOutPicture, openPictureLayer, openPictureMask } from '@/app/editor/picture-mode/entry'
 import { pictureMode } from '@/app/editor/picture-mode/state'
 import { removeBackgrounds, reviseRemoval } from '@/app/editor/picture/background/remove'
 import { isBackgroundRemoved } from '@/app/editor/picture/background/removed'
 import { openCrop } from '@/app/editor/picture/crop/open'
 import { bringBackOriginals, replacePicture } from '@/app/editor/picture/edits'
 import { PICTURE_TYPES, readPictureFile } from '@/app/editor/picture/file'
+import { forgetOriginal, hasMask, hasOriginal } from '@/app/editor/picture/recipe'
 import {
   isPictureLocked,
   isPictureMoving,
@@ -23,6 +24,7 @@ import {
 import { pictureState } from '@/app/editor/picture/state'
 import { layersMayChange } from '@/app/shell/commands/ask/edits/picked'
 import PictureAdjustments from '@/components/properties/picture/PictureAdjustments.vue'
+import PictureNotice from '@/components/properties/picture/PictureNotice.vue'
 import RemovalBusy from '@/components/properties/picture/RemovalBusy.vue'
 import { useKeptFocus } from '@/components/properties/picture/useKeptFocus'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -38,6 +40,7 @@ const mode = pictureMode(store)
 const modeMessages = useMessages('painting')
 useKeptFocus(useTemplateRef<HTMLElement>('root'))
 const hintId = useId()
+const cutHintId = useId()
 const adjustmentsId = useId()
 
 const locked = computed(() => isPictureLocked(store, picture))
@@ -56,6 +59,12 @@ const running = computed(() => state.run?.nodeIds.has(picture.node.id) === true)
 /** Painting keeps the original too, but took no background away that could be tried again. */
 const removed = computed(() => isBackgroundRemoved(store, picture))
 const record = computed(() => state.records.get(picture.hash))
+const masked = computed(() => hasMask(picture))
+/** What was done to the picture, beside the way back. */
+const outcome = computed(() => {
+  if (removed.value) return messages.value.backgroundRemoved
+  return masked.value ? messages.value.masked : modeMessages.value.paintedOn
+})
 const adjusting = ref(false)
 
 const note = computed(() => {
@@ -109,10 +118,11 @@ async function replaceWith(file: File) {
       <template #leading><icon-lucide-brush aria-hidden="true" /></template>
       {{ modeMessages.edit }}
     </AppButton>
+    <PictureNotice :picture="picture" :disabled="resting" />
     <RemovalBusy v-if="state.run && running" :run="state.run" />
     <template v-else>
       <div v-if="picture.original" :class="styles.outcome()" data-test-id="picture-removed">
-        <span>{{ removed ? messages.backgroundRemoved : modeMessages.paintedOn }}</span>
+        <span>{{ outcome }}</span>
         <button
           type="button"
           :class="styles.textButton()"
@@ -123,6 +133,16 @@ async function replaceWith(file: File) {
           {{ messages.bringBack }}
         </button>
       </div>
+      <button
+        v-if="masked"
+        type="button"
+        :class="styles.textButton()"
+        :disabled="resting || missing"
+        data-test-id="picture-edit-mask"
+        @click="openPictureMask(store, picture.node.id)"
+      >
+        {{ messages.editMask }}
+      </button>
       <div v-if="record?.holeKept" :class="styles.outcome()" data-test-id="picture-hole">
         <span :class="styles.note()">{{ messages.holeKept }}</span>
         <button
@@ -161,6 +181,19 @@ async function replaceWith(file: File) {
       <p v-if="!removed" :id="hintId" :class="styles.note()">
         {{ moving ? messages.moving : messages.removeBackgroundHint }}
       </p>
+      <AppButton
+        size="xs"
+        variant="soft"
+        :class="styles.action()"
+        :disabled="resting || missing || moving || Boolean(state.run) || mode.opening"
+        :aria-describedby="cutHintId"
+        data-test-id="picture-cut-out"
+        @click="cutOutPicture(store, picture.node.id)"
+      >
+        <template #leading><icon-lucide-scissors aria-hidden="true" /></template>
+        {{ messages.cutOut }}
+      </AppButton>
+      <p :id="cutHintId" :class="styles.note()">{{ messages.cutOutHint }}</p>
     </template>
 
     <div :class="styles.pair()">
@@ -203,6 +236,16 @@ async function replaceWith(file: File) {
       :id="adjustmentsId"
       :picture="picture"
     />
+    <button
+      v-if="hasOriginal(picture)"
+      type="button"
+      :class="styles.textButton()"
+      :disabled="resting || running"
+      data-test-id="picture-forget-original"
+      @click="forgetOriginal(store, picture)"
+    >
+      {{ messages.forgetOriginal }}
+    </button>
     <p v-if="note" :class="styles.note()" data-test-id="picture-note">{{ note }}</p>
   </div>
 </template>

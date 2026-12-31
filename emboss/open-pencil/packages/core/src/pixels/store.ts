@@ -47,6 +47,20 @@ export interface PictureState {
   png: Uint8Array | null
   /** Shared by the states that follow each other, so only what changed between them is packed. */
   readonly packer: PicturePacker
+  /** How its pixels are made from other pictures, for one that can be made again at any time. */
+  readonly making: PictureMaking | null
+}
+
+export interface PictureMaking {
+  /** The pictures it is made from. */
+  readonly from: readonly string[]
+  /** Works the pixels out. `signal` says that nobody wants them any more. */
+  readonly make: (signal: AbortSignal) => Promise<TileGrid>
+}
+
+interface PictureSize {
+  width: number
+  height: number
 }
 
 /** Writes the PNGs of one picture's states, and which of them holds its file now. */
@@ -77,6 +91,9 @@ export class PictureStore {
   private readonly names = new Set<string>()
   private readonly packing = createMutex()
   private readonly loading = new Map<string, Promise<TileGrid | null>>()
+  private readonly makings = new Map<PictureState, AbortController>()
+  /** How many pieces of work need each of these states now. */
+  private readonly reserved = new Map<string, number>()
   packBand: BandPacker = packHere
   load: StateLoader | null = null
 
@@ -104,29 +121,73 @@ export class PictureStore {
     return this.keep(LAZY_IMAGE_PREFIX + randomHex(16), grid, previous)
   }
 
+  /**
+   * Keeps a picture that is made from others under a new name, before its pixels are there. They
+   * are worked out when something first asks for them, and again after memory let go of them.
+   */
+  addLater(making: PictureMaking, size: PictureSize, previous?: PictureState): PictureState {
+    return this.register(LAZY_IMAGE_PREFIX + randomHex(16), size, making, previous)
+  }
+
+  /** Gives a state from `addLater` its pixels, when they were worked out already. */
+  setPixels(state: PictureState, grid: TileGrid): void {
+    if (state.grid || this.states.get(state.name) !== state) return
+    this.fill(state, grid.clone())
+  }
+
   /** Keeps the pixels of the image `hash`, which the document holds as a file. */
   addOriginal(hash: string, grid: TileGrid): PictureState {
     return this.states.get(hash) ?? this.keep(hash, grid)
   }
 
+  /** The image `hash` of the document, whose pixels `making` gives sooner than its file. */
+  addMade(hash: string, making: PictureMaking, size: PictureSize): PictureState {
+    return this.states.get(hash) ?? this.register(hash, size, making)
+  }
+
   private keep(name: string, grid: TileGrid, previous?: PictureState): PictureState {
-    const state: PictureState = {
-      name,
-      width: grid.width,
-      height: grid.height,
-      grid: null,
-      png: null,
-      packer: previous?.packer ?? new PicturePacker()
-    }
+    const state = this.register(name, grid, null, previous)
+    this.fill(state, grid.clone())
+    return state
+  }
+
+  private register(
+    name: string,
+    { width, height }: PictureSize,
+    making: PictureMaking | null,
+    previous?: PictureState
+  ): PictureState {
+    const packer = previous?.packer ?? new PicturePacker()
+    const state: PictureState = { name, width, height, grid: null, png: null, packer, making }
     this.states.set(name, state)
     if (isLazyImageName(name)) this.names.add(name)
-    this.fill(state, grid.clone())
     return state
   }
 
   private fill(state: PictureState, grid: TileGrid): void {
     state.grid = grid
     for (const tile of grid.tiles.values()) this.held.set(tile, (this.held.get(tile) ?? 0) + 1)
+  }
+
+  /** The states work needs now that nothing in the document may name yet. */
+  get reservedNames(): Iterable<string> {
+    return this.reserved.keys()
+  }
+
+  /**
+   * Keeps `states` and their pixels, however little memory there is, until what this gives is
+   * called: for pictures that no layer shows yet while something is waited for.
+   */
+  reserve(states: Iterable<PictureState>): () => void {
+    const names = Array.from(states, ({ name }) => name)
+    for (const name of names) this.reserved.set(name, (this.reserved.get(name) ?? 0) + 1)
+    return () => {
+      for (const name of names.splice(0)) {
+        const left = (this.reserved.get(name) ?? 1) - 1
+        if (left > 0) this.reserved.set(name, left)
+        else this.reserved.delete(name)
+      }
+    }
   }
 
   /** Lets go of a state's pixels; `load` gets them back. */
@@ -141,6 +202,7 @@ export class PictureStore {
   }
 
   forget(state: PictureState): void {
+    this.makings.get(state)?.abort()
     this.spill(state)
     this.states.delete(state.name)
   }
@@ -152,7 +214,7 @@ export class PictureStore {
     if (state.grid) return state.grid
     let loading = this.loading.get(name)
     if (!loading) {
-      loading = (this.load?.(name) ?? Promise.resolve(null)).finally(() => {
+      loading = this.bring(state).finally(() => {
         this.loading.delete(name)
       })
       this.loading.set(name, loading)
@@ -163,6 +225,24 @@ export class PictureStore {
       this.fill(state, shareTiles(grid, this.states.values()))
     }
     return state.grid
+  }
+
+  /** The pixels as they were kept, or made again from the pictures they come from. */
+  private async bring(state: PictureState): Promise<TileGrid | null> {
+    // A finished picture that a file holds takes longer to read than to make.
+    const isInFile = state.making && !this.has(state.name)
+    const kept = isInFile ? null : await this.load?.(state.name)
+    if (kept || !state.making) return kept ?? null
+    const stop = new AbortController()
+    this.makings.set(state, stop)
+    try {
+      return await state.making.make(stop.signal)
+    } catch (error) {
+      if (stop.signal.aborted) return null
+      throw error
+    } finally {
+      this.makings.delete(state)
+    }
   }
 
   /** The PNG of `name`, made now unless it was made before. */

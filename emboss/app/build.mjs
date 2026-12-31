@@ -17,6 +17,7 @@ import { makeLauncher } from './lib/make-launcher.mjs'
 import { makeWindow } from './lib/make-window.mjs'
 import { ownProgram } from './lib/own-window.mjs'
 import { placeWindow } from './lib/place-window.mjs'
+import { removeFolder, tidyFolder } from './lib/remove-folder.mjs'
 import { readVersion, writeVersion } from './lib/version.mjs'
 import { mustBeWhole } from './lib/whole-files.mjs'
 
@@ -119,7 +120,7 @@ const knowsWindow = (web) =>
 function buildWindow() {
   say('- Making the window...')
   const made = join(DATA_DIR, 'window-making')
-  rmSync(made, { recursive: true, force: true })
+  removeFolder(made)
   try {
     const { electron, bytes, files } = makeWindow(made)
     const changed = placeWindow(made, dirname(ownProgram()), files)
@@ -127,7 +128,7 @@ function buildWindow() {
     if (changed > 0) rmSync(paths.windowFailed, { force: true })
     say(`  Electron ${electron}, ${Math.round(bytes / 1e6)} MB; ${changed} files changed`)
   } finally {
-    rmSync(made, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    tidyFolder(made, say)
   }
 }
 

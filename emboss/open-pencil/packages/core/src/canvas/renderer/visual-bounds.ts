@@ -2,6 +2,7 @@ import type { Effect, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { blurReach, widestBlurRadius } from '@open-pencil/scene-graph/blur'
 import { getNodeLocalMatrix, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { unionVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
+import { clippedAmong } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
@@ -42,14 +43,15 @@ export function subtreeVisualBounds(
 
 /**
  * What the layers and their visible descendants draw, in page coordinates, as far as the canvas
- * draws their effects; null when none is visible.
+ * draws their effects; null when none is visible. A layer clipped to another of them draws only
+ * where that one does, so it counts for nothing.
  */
 export function computeContentBounds(
   graph: SceneGraph,
   nodeIds: readonly string[]
 ): VisualBounds | null {
   let bounds: VisualBounds | null = null
-  for (const nodeId of nodeIds) {
+  for (const nodeId of clippedAmong(graph, nodeIds)?.bases ?? nodeIds) {
     const node = graph.getNode(nodeId)
     if (!node?.visible) continue
     const drawn = subtreeVisualBounds(graph, node, getWorldMatrix(node, graph))

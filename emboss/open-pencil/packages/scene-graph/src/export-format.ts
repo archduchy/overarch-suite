@@ -32,6 +32,7 @@ export function isExportFormatId(value: unknown): value is ExportFormatId {
 export const EXPORT_OPTION_DEFAULTS = {
   suffix: '',
   contentsOnly: true,
+  bleedEdges: false,
   useAbsoluteBounds: false,
   colorProfile: 'DOCUMENT',
   svgOutlineText: true,

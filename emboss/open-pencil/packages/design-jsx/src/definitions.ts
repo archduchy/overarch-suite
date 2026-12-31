@@ -188,6 +188,7 @@ export const DESIGN_JSX_SUPPORTED_PROPERTY_NAMES = [
   'flipY',
   'overflow',
   'mask',
+  'clipToBelow',
   'visible',
   'locked',
   'shadow',

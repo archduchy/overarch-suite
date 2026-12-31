@@ -10,6 +10,7 @@ import {
 } from '@open-pencil/scene-graph/coordinate'
 import { CORNER_FIELDS } from '@open-pencil/scene-graph/fields'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
+import { clippedAmong } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import {
   animatedLayersAt,
@@ -21,6 +22,7 @@ import {
   createPatternSourceLookup,
   resolvedPatternSourceIds
 } from '@open-pencil/scene-graph/paints'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 
 import type { SkiaRenderer } from '#core/canvas'
 import { extractExportGraph, findPageId } from '#core/io/subgraph'
@@ -124,6 +126,27 @@ function inPaintOrder(source: SceneGraph, pageId: string, nodeIds: readonly stri
   return ordered
 }
 
+/**
+ * Unclips the layers of `ids` in `renderGraph` that are drawn without their base, which would
+ * otherwise be clipped to whatever comes before them there. Returns what is clipped to layers
+ * that don't lie on the page itself, by that layer: it goes where that layer does.
+ */
+function keepClips(
+  source: SceneGraph,
+  renderGraph: SceneGraph,
+  pageId: string,
+  ids: readonly string[]
+): Map<string, readonly string[]> {
+  const clips = clippedAmong(source, ids)
+  for (const id of ids) {
+    const node = renderGraph.getNode(id)
+    if (node && !clips?.clipped.has(id)) node.pluginData = withClipToBelow(node, false)
+  }
+  return new Map(
+    [...(clips?.over ?? [])].filter(([base]) => source.getNode(base)?.parentId !== pageId)
+  )
+}
+
 export function prepareSelectionRenderGraph(
   source: SceneGraph,
   renderGraph: SceneGraph,
@@ -133,15 +156,19 @@ export function prepareSelectionRenderGraph(
   const page = renderGraph.getNode(pageId)
   if (!page) return
 
-  page.childIds = inPaintOrder(source, pageId, nodeIds).filter(
+  const ordered = inPaintOrder(source, pageId, nodeIds).filter(
     (nodeId) => renderGraph.getNode(nodeId) !== undefined
   )
+  const together = keepClips(source, renderGraph, pageId, ordered)
+  const joining = new Set([...together.values()].flat())
+  page.childIds = ordered.filter((id) => !joining.has(id))
   const tiled = tiledSourceIds(renderGraph)
   for (const [index, nodeId] of page.childIds.entries()) {
     const node = renderGraph.getNode(nodeId)
     const sourceNode = source.getNode(nodeId)
     if (!node || !sourceNode) continue
     if (sourceNode.parentId === pageId) continue
+    const clipped = together.get(nodeId) ?? []
     // The frames that clip the layer clip it in the export too, as Figma exports it: each stands
     // in empty, with its transform, size, and corners. A skewed one stands in as well, since it
     // stretches what it holds.
@@ -170,12 +197,23 @@ export function prepareSelectionRenderGraph(
       const standIn = emptyStandInForParent(renderGraph, parent, transform, layerParent, node)
       parent.childIds =
         parent === page ? withNodeAt(page.childIds, index, standIn.id) : [standIn.id]
+      standIn.childIds = [nodeId, ...clipped]
+      together.delete(nodeId)
       continue
     }
-    node.parentId = parent.id
-    if (parent !== page) parent.childIds = [node.id]
-    applyWorldTransform(node, relativeTo(parentWorld, getWorldMatrix(sourceNode, source)))
+    if (parent !== page) {
+      parent.childIds = [nodeId, ...clipped]
+      together.delete(nodeId)
+    }
+    for (const id of [nodeId, ...clipped]) {
+      const placed = renderGraph.getNode(id)
+      const original = source.getNode(id)
+      if (!placed || !original) continue
+      placed.parentId = parent.id
+      applyWorldTransform(placed, relativeTo(parentWorld, getWorldMatrix(original, source)))
+    }
   }
+  page.childIds = page.childIds.flatMap((id) => [id, ...(together.get(id) ?? [])])
   renderGraph.clearAbsPosCache()
 }
 

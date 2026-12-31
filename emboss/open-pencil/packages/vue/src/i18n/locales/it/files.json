@@ -87,5 +87,45 @@
   "homeLocations": "Posizioni",
   "homeRecent": "Recenti",
   "homeStorage": "Archiviazione",
-  "homeStorageSettings": "Impostazioni di archiviazione"
+  "homeStorageSettings": "Impostazioni di archiviazione",
+  "cleanCopyTitle": "Salva una copia pulita",
+  "cleanCopyText": "Un nuovo file da consegnare, solo con le immagini visibili. Questo documento resta com’è.",
+  "cleanCopyGoes": "Non nella copia",
+  "cleanCopyMasks": {
+    "one": "La maschera e gli altri passaggi modificabili di {count} livello. L’aspetto non cambia.",
+    "many": "Le maschere e gli altri passaggi modificabili di {count} livelli. L’aspetto non cambia."
+  },
+  "cleanCopyEarlier": {
+    "one": "{count} immagine precedente, come un originale o una maschera",
+    "many": "{count} immagini precedenti, come originali e maschere"
+  },
+  "cleanCopyParts": {
+    "one": "Le parti di {count} immagine nascoste da una maschera o da un altro livello",
+    "many": "Le parti di {count} immagini nascoste da una maschera o da un altro livello"
+  },
+  "cleanCopyHidden": {
+    "one": "{count} immagine su un livello nascosto, che nella copia è vuoto",
+    "many": "{count} immagini su livelli nascosti, che nella copia sono vuoti"
+  },
+  "cleanCopyUnused": {
+    "one": "{count} immagine o video che nessun livello usa",
+    "many": "{count} immagini e video che nessun livello usa"
+  },
+  "cleanCopyLibrary": "La versione pubblicata come libreria",
+  "cleanCopyNothing": "Niente: non sono state trovate immagini nascoste.",
+  "cleanCopyStays": "Ancora nella copia",
+  "cleanCopyWhole": {
+    "one": "{count} livello conserva l’immagine intera, comprese le parti nascoste da una maschera o da un altro livello.",
+    "many": "{count} livelli conservano le immagini intere, comprese le parti nascoste da una maschera o da un altro livello."
+  },
+  "cleanCopyCropped": "Parti di un’immagine fuori dalla sua cornice o tolte con «Ritaglia»",
+  "cleanCopyComments": "I commenti, e i nomi e i testi dei livelli nascosti",
+  "cleanCopyDetails": "Ciò che una foto dice di sé, come la fotocamera e il luogo",
+  "cleanCopySave": "Scegli un file…",
+  "cleanCopyName": "{name} (copia pulita)",
+  "cleanCopySaved": "«{name}» salvato.",
+  "cleanCopyUnchecked": {
+    "one": "Non è stato possibile controllare {count} immagine modificata. Potrebbe avere ancora dei colori dove è trasparente.",
+    "many": "Non è stato possibile controllare {count} immagini modificate. Potrebbero avere ancora dei colori dove sono trasparenti."
+  }
 }

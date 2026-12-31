@@ -1,10 +1,16 @@
 import { hexToBytes } from '@noble/hashes/utils.js'
+import { remove } from 'es-toolkit/array'
 
 import type { NodeChange, PluginData } from '@open-pencil/kiwi/fig/codec'
 import { computeImageHash, isLazyImageName } from '@open-pencil/scene-graph/images'
 import { isVideoClip } from '@open-pencil/scene-graph/media'
 import { renameStillPaintImage } from '@open-pencil/scene-graph/paints'
-import { OPEN_PENCIL_PLUGIN_ID, savedPluginId } from '@open-pencil/scene-graph/plugin-data'
+import { PICTURE_MARKS, staysWithoutRecipe } from '@open-pencil/scene-graph/pictures'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  OPEN_PENCIL_PLUGIN_ID,
+  savedPluginId
+} from '@open-pencil/scene-graph/plugin-data'
 
 import { imageNameFromBytes } from './picture-names'
 
@@ -33,7 +39,8 @@ function isPluginData(value: unknown): value is PluginData {
 }
 
 /**
- * Calls `visit` with every image and video reference and every plugin-data entry in `value`, however deep:
+ * Calls `visit` with every image and video reference, every list, and every entry of plugin data in
+ * `value`, however deep, a list before what is in it:
  * paints sit in fills, strokes, backgrounds, text and vector style overrides, and instance
  * overrides, and plugin data on records and overrides alike.
  */
@@ -43,9 +50,11 @@ function walk(
     image: (image: ImageReference) => void
     video?: (video: ImageReference) => void
     pluginData: (entry: PluginData) => void
+    list?: (items: unknown[]) => void
   }
 ): void {
   if (Array.isArray(value)) {
+    visit.list?.(value)
     for (const item of value) walk(item, visit)
     return
   }
@@ -122,14 +131,150 @@ export function nameImagesForFigma(
   return names
 }
 
-/** The painted pictures the records show whose bytes `images` lacked when they were named. */
-export function unnamedPictures(changes: readonly NodeChange[]): Set<string> {
-  const missing = new Set<string>()
+/** The pictures the records' paints show, under the names the records give them. */
+export function shownPictures(changes: readonly NodeChange[]): Set<string> {
+  const shown = new Set<string>()
   forEachImageReference(changes, (image) => {
     const name = referenceName(image)
+    if (name) shown.add(name)
+  })
+  return shown
+}
+
+/** Every picture and clip the records' paints name, shown or not. */
+export function paintedMedia(changes: readonly NodeChange[]): Set<string> {
+  const media = new Set<string>()
+  const add = (reference: ImageReference) => {
+    const name = referenceName(reference)
+    if (name) media.add(name)
+  }
+  walk(changes, { image: add, video: add, pluginData: () => undefined })
+  return media
+}
+
+/** What only says how a document came to be, and not how it looks. */
+const HISTORY_KEYS: ReadonlySet<string> = new Set([
+  ...PICTURE_MARKS.map(({ key }) => key),
+  OPEN_PENCIL_PLUGIN_DATA.publishedLibraryRevision.key
+])
+
+/** The clipped picture an entry of plugin data tells of, and the one it was made from. */
+function clippedIn(entry: PluginData): { shown: string; unclipped: string } | null {
+  const { picture } = OPEN_PENCIL_PLUGIN_DATA
+  if (savedPluginId(entry) !== OPEN_PENCIL_PLUGIN_ID || entry.key !== picture.key) return null
+  const recipe = picture.decode(entry.value)
+  if (!recipe || !('clip' in recipe) || !isRecord(recipe.clip)) return null
+  const { unclipped } = recipe.clip
+  return typeof unclipped === 'string' ? { shown: recipe.shown, unclipped } : null
+}
+
+/** The pictures the records hold clipped to the layer below, and those the layers show here. */
+export function clippedMedia(changes: readonly NodeChange[]): Set<string> {
+  const media = new Set<string>()
+  walk(changes, {
+    image: () => undefined,
+    pluginData(entry) {
+      const clip = clippedIn(entry)
+      if (clip) media.add(clip.shown).add(clip.unclipped)
+    }
+  })
+  return media
+}
+
+/**
+ * Takes out of the records what their pictures were made from, the version last published as a
+ * library, and every paint of a picture or clip that `isKept` does not know. A layer clipped to the
+ * one below still names the picture that is clipped here, and nothing else.
+ */
+export function dropHistory(
+  changes: readonly NodeChange[],
+  isKept: (picture: string) => boolean
+): void {
+  const stays = (item: unknown): boolean => {
+    if (isPluginData(item)) {
+      const clip = clippedIn(item)
+      if (!clip || !isKept(clip.shown) || !isKept(clip.unclipped))
+        return savedPluginId(item) !== OPEN_PENCIL_PLUGIN_ID || !HISTORY_KEYS.has(item.key)
+      const { shown, unclipped } = clip
+      const images = [shown, unclipped]
+      item.value = OPEN_PENCIL_PLUGIN_DATA.picture.encode({
+        version: 1,
+        shown,
+        images,
+        source: unclipped,
+        clip: { unclipped }
+      })
+      return true
+    }
+    if (!isRecord(item)) return true
+    return [...IMAGE_FIELDS, VIDEO_FIELD].every((field) => {
+      const reference = item[field]
+      const name = isImageReference(reference) ? referenceName(reference) : null
+      return name === null || isKept(name)
+    })
+  }
+  walk(changes, {
+    image: () => undefined,
+    pluginData: () => undefined,
+    list(items) {
+      remove(items, (item) => !stays(item))
+    }
+  })
+}
+
+/** The pictures an entry of plugin data names as those a layer's picture is made from. */
+function recipeImagesIn(entry: PluginData): readonly string[] {
+  const { picture } = OPEN_PENCIL_PLUGIN_DATA
+  if (savedPluginId(entry) !== OPEN_PENCIL_PLUGIN_ID || entry.key !== picture.key) return []
+  return picture.decode(entry.value)?.images ?? []
+}
+
+/**
+ * The painted pictures the records show, or make one from, whose bytes `images` lacked when they
+ * were named.
+ */
+export function unnamedPictures(changes: readonly NodeChange[]): Set<string> {
+  const missing = new Set<string>()
+  const add = (name: string | null) => {
     if (name && isLazyImageName(name)) missing.add(name)
+  }
+  walk(changes, {
+    image: (image) => add(referenceName(image)),
+    pluginData: (entry) => recipeImagesIn(entry).forEach(add)
   })
   return missing
+}
+
+/**
+ * Takes out of the records every recipe that names a picture which does not come with them, as
+ * `isThere` says, with what it says for older versions. The layers keep the pictures they show.
+ * Whether there was any.
+ */
+export function dropBrokenRecipes(
+  changes: readonly NodeChange[],
+  isThere: (picture: string) => boolean
+): boolean {
+  let isAny = false
+  walk(changes, {
+    image: () => undefined,
+    pluginData: () => undefined,
+    list(entries) {
+      if (entries.length === 0 || !entries.every(isPluginData)) return
+      const { picture, pictureOriginal } = OPEN_PENCIL_PLUGIN_DATA
+      const broken = entries.find((entry) => recipeImagesIn(entry).some((name) => !isThere(name)))
+      const recipe = broken && picture.decode(broken.value)
+      if (!recipe) return
+      isAny = true
+      remove(entries, (entry) => {
+        if (entry === broken) return true
+        if (savedPluginId(entry) !== OPEN_PENCIL_PLUGIN_ID || entry.key !== pictureOriginal.key)
+          return false
+        const noted = pictureOriginal.decode(entry.value)
+        return noted?.image === recipe.shown && !staysWithoutRecipe(recipe, noted, isThere)
+      })
+    }
+  })
+  return isAny
 }
 
 /**

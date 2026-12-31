@@ -1,5 +1,10 @@
 /** Stands in for the browser's worker: answers a removal with what the test says it found. */
-import { removePlainBackground, type RemovalOptions } from '@open-pencil/core/images'
+import {
+  removePlainBackground,
+  takeApart,
+  type RemovalOptions,
+  type RGBAImage
+} from '@open-pencil/core/images'
 import { decodePNG, encodePNG, TileGrid } from '@open-pencil/pixels'
 
 import type {
@@ -24,12 +29,18 @@ export interface WorkerDouble {
 async function cutOut(bytes: Uint8Array, options: RemovalOptions): Promise<BackgroundOutcome> {
   const grid = await decodePNG(bytes)
   const { width, height } = grid
-  const result = removePlainBackground({ data: grid.toRgba(), width, height }, options)
+  const before = { data: grid.toRgba(), width, height }
+  const result = removePlainBackground(before, options)
   if (result.status === 'refused') return result
   const { image, doubt, removed, holes } = result
-  const png = encodePNG(TileGrid.fromRgba(new Uint8ClampedArray(image.data), width, height))
-  return { status: 'done', png: new Uint8Array(png), doubt, removed, holes }
+  const png = encode(image)
+  const { colors, mask } = takeApart(before, image)
+  const parts = { colors: colors && encode(colors), mask: encode(mask) }
+  return { status: 'done', png, parts, doubt, removed, holes }
 }
+
+const encode = ({ data, width, height }: RGBAImage) =>
+  new Uint8Array(encodePNG(TileGrid.fromRgba(new Uint8ClampedArray(data), width, height)))
 
 /** Replaces `Worker` until `restore` is called. */
 export function useWorkerDouble(): WorkerDouble {

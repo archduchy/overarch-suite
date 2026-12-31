@@ -1,6 +1,7 @@
 import { clamp } from 'es-toolkit/math'
 import { omit } from 'es-toolkit/object'
 
+import { isLazyImageName } from './lazy-images'
 import type { Size } from './primitives'
 import type { Fill, SceneNode, VideoPlayback } from './types'
 
@@ -126,8 +127,10 @@ export function mediaSourceOf(
       : null
   if (paint.type !== 'IMAGE') return null
   const hash = paint.animatedImageHash ?? paint.imageHash
-  const bytes = hash === undefined ? undefined : images.get(hash)
-  return hash !== undefined && bytes && isAnimatedGIF(bytes) ? { kind: 'gif', hash } : null
+  // A painted picture stands still, and asking for its bytes would have its whole file made.
+  if (hash === undefined || isLazyImageName(hash)) return null
+  const bytes = images.get(hash)
+  return bytes && isAnimatedGIF(bytes) ? { kind: 'gif', hash } : null
 }
 
 /**

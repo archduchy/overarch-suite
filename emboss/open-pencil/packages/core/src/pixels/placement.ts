@@ -9,6 +9,7 @@ import { imageFillMatrix, imageSize } from '@open-pencil/scene-graph/images'
 import MatrixMath, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import { isAnimatedGIF } from '@open-pencil/scene-graph/media'
 import { meshOfPaint } from '@open-pencil/scene-graph/mesh'
+import { recipeState, showsRecipe } from '@open-pencil/scene-graph/pictures'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
 
@@ -70,6 +71,21 @@ function isLocked(graph: SceneGraph, node: SceneNode): boolean {
   return false
 }
 
+/** Why a layer's picture cannot be made again after painting on what it is made from, or null. */
+export function recipeRefusal(graph: SceneGraph, node: SceneNode): string | null {
+  const state = recipeState(node, graph.images)
+  if (state === 'newer') {
+    return 'This picture was made with a newer version. Flatten it to edit it here.'
+  }
+  if (state === 'incomplete' && showsStoredRecipe(node)) {
+    return 'A part of this picture is missing. Flatten it to edit what is left.'
+  }
+  return null
+}
+
+const showsStoredRecipe = (node: SceneNode): boolean =>
+  node.fills.some((fill) => showsRecipe(node, fill))
+
 /** Why the picture of `nodeId` cannot be painted on, or null when it can. */
 export function pictureRefusal(graph: SceneGraph, nodeId: string): string | null {
   const shared = documentRefusal(graph)
@@ -82,6 +98,8 @@ export function pictureRefusal(graph: SceneGraph, nodeId: string): string | null
     return 'This layer belongs to a library. Edit it in the library.'
   }
   if (isLocked(graph, node)) return 'This layer is locked.'
+  const unknown = recipeRefusal(graph, node)
+  if (unknown) return unknown
   const state = pictureStoreOf(graph)?.get(picture.hash)
   if (state) return sizeRefusal(state.width, state.height)
   const bytes = graph.images.get(picture.hash)
@@ -120,4 +138,36 @@ export function canvasToPixel(
   const [x, y] = MatrixMath.mapPoints(inverse, [point.x, point.y])
   if (fill.imageScaleMode !== 'TILE') return { x, y }
   return { x: x - Math.floor(x / width) * width, y: y - Math.floor(y / height) * height }
+}
+
+/** A layer's picture and its size in pixels, by which points are found on it. */
+interface PlacedPicture {
+  readonly nodeId: string
+  /** The name its fill shows it by. */
+  readonly name: string
+  readonly width: number
+  readonly height: number
+}
+
+function placed(graph: SceneGraph, { nodeId, name, width, height }: PlacedPicture) {
+  const node = graph.getNode(nodeId)
+  const fill =
+    node?.fills.findLast(({ imageHash }) => imageHash === name) ??
+    (node && pictureFillOf(node)?.fill)
+  return node && fill ? { matrix: pictureToCanvas(graph, node, fill, width, height), fill } : null
+}
+
+/** Where a point of the page lands on the picture, in pixels; outside it for one beside it. */
+export function pixelPoint(graph: SceneGraph, picture: PlacedPicture, point: Vector): Vector {
+  const at = placed(graph, picture)
+  if (!at) return { x: -1, y: -1 }
+  return canvasToPixel(at.matrix, at.fill, picture.width, picture.height, point)
+}
+
+/** Where a pixel of the picture is on the page. */
+export function canvasPoint(graph: SceneGraph, picture: PlacedPicture, point: Vector): Vector {
+  const at = placed(graph, picture)
+  if (!at) return { x: 0, y: 0 }
+  const [x, y] = MatrixMath.mapPoints(at.matrix, [point.x, point.y])
+  return { x, y }
 }

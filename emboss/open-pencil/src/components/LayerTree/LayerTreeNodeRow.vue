@@ -15,12 +15,14 @@ import { COMPONENT_TYPES, nodeIcon } from '@/components/icons'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import layerTreeTheme from '@/theme/layer-tree'
 
+import LayerMaskThumbnail from './LayerMaskThumbnail.vue'
 import LayerTreeActions from './LayerTreeActions.vue'
 import LayerTreeDisclosure from './LayerTreeDisclosure.vue'
 import LayerTreeDropIndicator from './LayerTreeDropIndicator.vue'
 import LayerTreeRowShell from './LayerTreeRowShell.vue'
 import { useLayerModes } from './modes/context'
 import { useFullModeBadgeFitsBesideName } from './modes/useBadgeFit'
+import { useLayerPictureMarks } from './picture-marks'
 import type { LayerTreeChrome, LayerTreeItemActions } from './types'
 import { useLayerTreeUI } from './ui'
 import { useLayerNameCut } from './useNameCut'
@@ -45,6 +47,9 @@ const emit = defineEmits<{
 
 const ui = useLayerTreeUI()
 const layerModes = useLayerModes()
+const marks = useLayerPictureMarks()
+const isClipped = computed(() => marks.isClipped(node))
+const painting = useMessages('painting')
 const variables = useMessages('variables/panel')
 const language = useStore(locale)
 const appliedModes = computed(() => layerModes(node.variableModes))
@@ -124,7 +129,24 @@ function returnPointerFocusToRow(event: FocusEvent) {
       @toggle-subtree="actions.toggleSubtree"
     />
 
+    <icon-lucide-corner-left-down
+      v-if="isClipped"
+      data-slot="clip"
+      data-test-id="layer-clip"
+      role="img"
+      :aria-label="painting.clipped"
+      :class="styles.clip({ class: ui?.clip })"
+    />
     <component :is="nodeIcon(node)" data-slot="icon" :class="styles.icon({ class: ui?.icon })" />
+    <LayerMaskThumbnail
+      v-if="node.pictureMask"
+      :mask="node.pictureMask"
+      :ui="{
+        button: styles.mask({ class: ui?.mask }),
+        picture: styles.maskPicture({ class: ui?.maskPicture })
+      }"
+      @open="marks.openMask(node.id)"
+    />
     <span ref="label" data-slot="label" :class="styles.label({ class: ui?.label })">
       <span ref="name" data-slot="name" :data-cut="nameCut || undefined" :class="styles.name()">{{
         node.name

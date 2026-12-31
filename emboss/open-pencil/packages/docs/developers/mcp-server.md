@@ -314,8 +314,9 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 | --------------- | -------------------------------------------------------------------------------------------------- |
 | `edit_picture`  | Read a picture's size and state, add an empty picture, or draw layers into one new picture         |
 | `paint`         | Brush, pencil, and eraser strokes, brushes with hairs or a tip of your own, smudging, bucket fill, and gradients |
-| `select_pixels` | Rectangle, ellipse, polygon, wand, and color-range selections; grow, shrink, feather, and invert   |
-| `edit_pixels`   | Delete, fill, move, scale, rotate, or flip pixels, or copy them into a new layer                   |
+| `select_pixels` | Rectangle, ellipse, polygon, wand, color-range, and quick-brush selections; grow, shrink, feather, refine, and invert |
+| `edit_pixels`   | Delete, fill, move, scale, rotate, or flip pixels, copy them into a new layer, remove a fringe or a background color, or trim empty edges |
+| `layer_mask`    | Hide parts of a picture without erasing them, cut an object out between two lines, or clip a layer to the one below |
 | `read_pixels`   | Read an area as hex colors with its average color and see-through share; changes nothing           |
 
 ### Modify
@@ -365,7 +366,7 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 
 | Tool           | Description                                                          |
 | -------------- | -------------------------------------------------------------------- |
-| `export_image` | Export nodes as PNG, JPG, or WEBP. Returns base64-encoded image data |
+| `export_image` | Export nodes as PNG, JPG, or WEBP. Returns base64-encoded image data. `bleed_edges` keeps dark lines off the edges of a PNG that a game draws smaller |
 | `export_svg`   | Export nodes as SVG markup                                           |
 | `export_code`  | Generate layers as Vue or React components or HTML, styled with CSS or Tailwind, as the Code panel does |
 | `export_set`   | Export many layers or frames, each to its own file in one folder: by `ids`, `children_of` a frame, or the page's top-level layers, in several `sizes`, with a `name` pattern. Offered when the server has folders to write to |

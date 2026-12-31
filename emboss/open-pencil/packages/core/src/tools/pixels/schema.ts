@@ -199,9 +199,11 @@ export const selectPixelsInputSchema = v.strictObject({
     'polygon',
     'wand',
     'color_range',
+    'quick',
     'grow',
     'shrink',
     'feather',
+    'refine',
     'invert',
     'all',
     'none',
@@ -215,25 +217,50 @@ export const selectPixelsInputSchema = v.strictObject({
   points: v.optional(
     v.pipe(
       v.array(v.pipe(v.array(toolNumber()), v.length(2))),
-      v.minLength(3),
+      v.minLength(1),
       v.maxLength(MAX_POLYGON_POINTS),
-      v.description('polygon: corners as [x, y]')
+      v.description('polygon: corners as [x, y]; quick: the way of the brush')
     )
   ),
   at: v.optional(v.pipe(pointSchema, v.description('wand: the pixel'))),
-  tolerance: v.optional(between(0, 255, 'wand: how different a colour may be'), 32),
+  tolerance: v.optional(between(0, 255, 'wand and quick: how different a colour may be'), 32),
   contiguous: v.optional(v.pipe(v.boolean(), v.description('wand: only touching pixels')), true),
   colors: v.optional(
     v.pipe(v.array(colorSchema), v.minLength(1), v.maxLength(16), v.description('color_range'))
   ),
   fuzziness: v.optional(between(1, 255, 'color_range: how close a colour must be'), 40),
-  amount: v.optional(between(1, MAX_RADIUS, 'grow, shrink, and feather: pixels'))
+  amount: v.optional(between(1, MAX_RADIUS, 'grow, shrink, and feather: pixels')),
+  size: v.optional(between(1, 500, 'quick: brush diameter in pixels'), 30),
+  spread: v.optional(
+    between(0, 300, 'quick: how far it may run beyond the brush, in whole pixels'),
+    40
+  ),
+  smooth: v.optional(between(0, 100, 'refine: rounds off notches of this many pixels'), 0),
+  shift: v.optional(between(-50, 50, 'refine: pixels the edge moves out, or in below 0'), 0),
+  feather: v.optional(between(0, MAX_RADIUS, 'refine: pixels the edge is softened by'), 0),
+  contrast: v.optional(between(0, 0.99, 'refine: how much steeper a soft edge gets'), 0)
 })
 
 export const editPixelsInputSchema = v.strictObject({
   id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
-  action: v.picklist(['delete', 'fill', 'move', 'scale', 'rotate', 'flip', 'copy_to_new_layer']),
-  color: v.optional(v.pipe(colorSchema, v.description('fill'))),
+  action: v.picklist([
+    'delete',
+    'fill',
+    'move',
+    'scale',
+    'rotate',
+    'flip',
+    'copy_to_new_layer',
+    'remove_fringe',
+    'remove_background_color',
+    'trim'
+  ]),
+  color: v.optional(
+    v.pipe(
+      colorSchema,
+      v.description('fill; remove_background_color: the background; trim: also cut off this color')
+    )
+  ),
   opacity: v.optional(between(0, 1, 'fill'), 1),
   dx: v.optional(coordinate('move: pixels to the right'), 0),
   dy: v.optional(coordinate('move: pixels down'), 0),
@@ -252,11 +279,89 @@ export const editPixelsInputSchema = v.strictObject({
     ),
     'smooth'
   ),
+  edge: v.optional(
+    between(1, 30, 'remove_fringe: whole pixels in from the edge whose color is wrong'),
+    2
+  ),
+  from: v.optional(
+    v.pipe(
+      v.picklist(['everywhere', 'soft_edges']),
+      v.description(
+        'remove_background_color: everywhere makes the color itself see-through; soft_edges ' +
+          'only takes it out of pixels that are partly see-through already'
+      )
+    ),
+    'everywhere'
+  ),
+  tolerance: v.optional(
+    between(0, 254, 'trim: how visible, or how far from color, a pixel may be and still go'),
+    0
+  ),
+  margin: v.optional(between(0, 4096, 'trim: whole pixels to leave round the rest'), 0),
   use_selection: useSelectionSchema
+})
+
+const linesSchema = (description: string) =>
+  v.pipe(
+    v.array(
+      v.pipe(
+        v.array(v.pipe(v.array(toolNumber()), v.length(2))),
+        v.minLength(3),
+        v.maxLength(MAX_POLYGON_POINTS)
+      )
+    ),
+    v.minLength(1),
+    v.maxLength(MAX_STROKES),
+    v.description(description)
+  )
+
+export const layerMaskInputSchema = v.strictObject({
+  id: v.pipe(nodeIdInputSchema, v.description('Picture layer; clip and unclip: any layer')),
+  action: v.picklist([
+    'info',
+    'add',
+    'set',
+    'invert',
+    'apply',
+    'remove',
+    'cut_out',
+    'clip',
+    'unclip'
+  ]),
+  start: v.optional(
+    v.pipe(
+      v.picklist(['selection', 'all', 'nothing']),
+      v.description('add: what shows; the selected pixels, or all when nothing is selected')
+    )
+  ),
+  replace_mask: v.optional(
+    v.pipe(v.boolean(), v.description('add and cut_out: true to replace the mask there is')),
+    false
+  ),
+  on: v.optional(v.pipe(v.boolean(), v.description('set: false shows the layer without it'))),
+  density: v.optional(between(0, 1, 'set: 1 hides fully, 0 hides nothing')),
+  feather: v.optional(between(0, MAX_RADIUS, 'set: how soft its edge is, in pixels')),
+  inner: v.optional(
+    linesSchema('cut_out: closed lines inside the object, near its edge, each as [x, y] points')
+  ),
+  outer: v.optional(
+    linesSchema('cut_out: closed lines outside the object; hair and soft edges lie in between')
+  ),
+  inner_color: v.optional(
+    v.pipe(colorSchema, v.description('cut_out: the object, if the lines find the wrong color'))
+  ),
+  outer_color: v.optional(v.pipe(colorSchema, v.description('cut_out: the background, likewise')))
 })
 
 export const readPixelsInputSchema = v.strictObject({
   id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
+  part: v.optional(
+    v.pipe(
+      v.picklist(['shown', 'picture', 'mask']),
+      v.description('What to read on a layer with a mask; picture is without the mask')
+    ),
+    'shown'
+  ),
   x: v.optional(coordinate('left'), 0),
   y: v.optional(coordinate('top'), 0),
   width: v.optional(between(1, MAX_COORDINATE, 'pixels wide')),

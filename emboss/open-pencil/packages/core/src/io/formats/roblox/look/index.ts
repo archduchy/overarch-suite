@@ -108,7 +108,7 @@ function strokeLook(node: SceneNode, unit: number, result: LayerLook): void {
 const joinOf = (stroke: Stroke) => JOINS[stroke.join ?? 'MITER']
 
 /** How far apart lines stand, as a share of the height Roblox gives a line. */
-function spacingOf(node: SceneNode, ratio: number): number {
+export function spacingOf(node: SceneNode, ratio: number): number {
   const { lineHeight, fontSize } = node
   return lineHeight ? textLengthPixels(lineHeight, fontSize) / (fontSize * ratio) : 1
 }

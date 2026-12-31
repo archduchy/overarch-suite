@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "Ma maskę",
+  "editMask": "Edytuj maskę",
+  "cutOut": "Wytnij dwiema liniami…",
+  "cutOutHint": "Do włosów, futra i zdjęć pełnych szczegółów.",
+  "forgetOriginal": "Zapomnij oryginał…",
+  "forgottenOnBoard": "Osoby na tej tablicy mogą nadal mieć oryginał. Aby usunąć go także z tablicy, przestań ją udostępniać i udostępnij ją ponownie.",
+  "forgottenInLibrary": "Wersja opublikowana jako biblioteka może nadal zawierać oryginał, dopóki nie opublikujesz jej ponownie.",
+  "noOriginal": "Ten dokument nie ma oryginału tego obrazu.",
+  "changedElsewhere": "Inny obraz zajął miejsce tego z maską. Maska i ustawienia nadal tu są.",
+  "putBack": "Przywróć go",
+  "keepThis": "Zostaw ten obraz",
+  "madeNewer": "Ten obraz powstał w nowszej wersji Emboss. Możesz go przesuwać i eksportować. Malowanie na nim usunęłoby jego maskę i ustawienia.",
+  "madeIncomplete": "W tym dokumencie brakuje części informacji o tym, jak powstał ten obraz."
+}

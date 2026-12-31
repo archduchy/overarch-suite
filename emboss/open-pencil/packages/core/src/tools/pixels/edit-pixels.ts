@@ -9,7 +9,9 @@ export const editPixels = defineTool({
     'per call: `delete`, `fill` with `color`, `move` by `dx` and `dy`, `scale` by ' +
     '`factor_x` and `factor_y`, `rotate` by `degrees` (counterclockwise), `flip`, and ' +
     '`copy_to_new_layer`. Scaling, rotating, and flipping turn around the middle of the ' +
-    'selected pixels.',
+    'selected pixels. For cut-outs: `remove_background_color` makes `color` see-through; ' +
+    '`remove_fringe` exchanges a wrong color along the edge; `trim` cuts off the empty rest and ' +
+    'keeps the picture in place. The last two always take the whole picture.',
   execution: { kind: 'async', mutation: 'document' },
   input: editPixelsInputSchema,
   execute: async (figma, args) => (await import('./run/transform')).runEditPixels(figma, args)

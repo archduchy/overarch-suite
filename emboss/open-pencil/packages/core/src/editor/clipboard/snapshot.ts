@@ -1,6 +1,8 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { copyImages } from '@open-pencil/scene-graph/images'
 import { ownOverrides, parseInstanceLayerId } from '@open-pencil/scene-graph/instances'
+import { clippedAmong } from '@open-pencil/scene-graph/masks'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import { layerDependencies } from '@open-pencil/scene-graph/transfer'
 import {
   captureAppliedBoundPaints,
@@ -62,7 +64,16 @@ export function captureClipboardSnapshot(
       )
     return tree
   }
-  const nodes = roots.map((root) => capture(root, new Set()))
+  // Without the layer it is clipped to, a copy would be clipped to whatever it is pasted over.
+  const clips = clippedAmong(
+    graph,
+    roots.map((root) => root.id)
+  )
+  const nodes = roots.map((root) => {
+    const tree = capture(root, new Set())
+    if (clips?.clipped.has(root.id)) return tree
+    return { ...tree, pluginData: withClipToBelow(tree, false) }
+  })
   const componentDependencies = new Map<string, ClipboardNodeTree>()
   function captureComponent(id: string) {
     if (componentDependencies.has(id) || selectedIds.has(id)) return

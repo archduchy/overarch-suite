@@ -40,7 +40,14 @@ export class PictureImages extends Map<string, Uint8Array> implements LazyImages
   }
 
   async prepare(): Promise<void> {
-    await this.store.prepare(this.used())
+    // Layers may show other pictures by the time these are ready, as while someone paints on.
+    const prepared = new Set<string>()
+    const missingNow = () => [...this.used()].filter((name) => !prepared.has(name))
+    for (let names = missingNow(); names.length > 0; names = missingNow()) {
+      // oxlint-disable-next-line no-await-in-loop -- what is still missing is known only then
+      await this.store.prepare(names)
+      for (const name of names) prepared.add(name)
+    }
     const missing = (name: string) =>
       this.store.made(name) && !this.store.readable(name) && !this.stored.has(name)
     for (const node of this.graph.getAllNodes()) {

@@ -21,6 +21,7 @@ import { parseVariantName } from '@open-pencil/scene-graph/variant-name'
 
 import { importAnnotations } from './annotations'
 import { importCanvasGuides } from './canvas-guides'
+import { unclippedRecord } from './clipped-pictures'
 import { convertFigmaDerivedTextGlyphs } from './derived-text/glyphs'
 import { convertFontFeatures } from './font/features'
 import { convertFontVariations } from './font/variations'
@@ -846,7 +847,7 @@ export function nodeChangeToProps(
   blobs: Uint8Array[],
   metadata: 'source' | 'occurrence' = 'source'
 ): NodeChangeProps {
-  const nc = withFiniteNumbers(record)
+  const nc = unclippedRecord(withFiniteNumbers(record))
   const nodeType = resolveNodeType(nc)
 
   const vectorAndStrokeProps = convertVectorAndStrokeProps(nc, blobs)

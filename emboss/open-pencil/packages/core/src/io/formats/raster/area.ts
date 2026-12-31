@@ -5,6 +5,7 @@ import {
   unionVisualBounds,
   type VisualBounds
 } from '@open-pencil/scene-graph/geometry'
+import { clippedAmong } from '@open-pencil/scene-graph/masks'
 
 import { absoluteRenderBounds } from '#core/geometry/render-bounds'
 import { findPageId } from '#core/io/subgraph'
@@ -12,7 +13,7 @@ import { findPageId } from '#core/io/subgraph'
 /**
  * What an export of `nodeIds` covers: what they draw as Figma's render bounds take it, clipped by
  * the frames around them, or with `useAbsoluteBounds` their boxes alone; null when nothing is
- * visible.
+ * visible. A layer clipped to another of them adds nothing to what that one covers.
  */
 export function exportBounds(
   graph: SceneGraph,
@@ -20,8 +21,9 @@ export function exportBounds(
   useAbsoluteBounds = false
 ): VisualBounds | null {
   let bounds: VisualBounds | null = null
+  const covering = clippedAmong(graph, nodeIds)?.bases ?? nodeIds
   if (!useAbsoluteBounds) {
-    for (const id of nodeIds) {
+    for (const id of covering) {
       const node = graph.getNode(id)
       // Null for a layer that draws nothing, hidden or transparent itself or in what holds it.
       const drawn = node ? absoluteRenderBounds(graph, node) : null
@@ -31,7 +33,7 @@ export function exportBounds(
     }
     return bounds
   }
-  for (const id of nodeIds) {
+  for (const id of covering) {
     const node = graph.getNode(id)
     if (node?.visible) bounds = unionVisualBounds(bounds, boxBounds(graph, node))
   }
@@ -61,11 +63,13 @@ export interface ExportedLayers {
   region: VisualBounds | null
 }
 
-/** The page's top layers that draw something inside `region`. */
+/** The page's top layers that draw something inside `region`, with all that is clipped to them. */
 function layersIn(graph: SceneGraph, pageId: string, region: VisualBounds): string[] {
-  return graph.getChildren(pageId).flatMap(({ id }) => {
+  const ids = graph.getNode(pageId)?.childIds ?? []
+  const clips = clippedAmong(graph, ids)
+  return (clips?.bases ?? ids).flatMap((id) => {
     const drawn = exportBounds(graph, [id])
-    return drawn && intersectVisualBounds(drawn, region) ? [id] : []
+    return drawn && intersectVisualBounds(drawn, region) ? [id, ...(clips?.over.get(id) ?? [])] : []
   })
 }
 

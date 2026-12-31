@@ -7,8 +7,10 @@ export type PictureTool =
   | 'ellipse'
   | 'lasso'
   | 'polygon'
+  | 'edge'
   | 'wand'
   | 'range'
+  | 'quick'
   | 'brush'
   | 'pencil'
   | 'eraser'
@@ -29,14 +31,22 @@ export interface ToolGroup {
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   { tools: ['move'], key: 'V' },
   { tools: ['rectangle', 'ellipse'], key: 'M', nextKey: 'Shift+M' },
-  { tools: ['lasso', 'polygon'], key: 'L', nextKey: 'Shift+L' },
-  { tools: ['wand', 'range'], key: 'W', nextKey: 'Shift+W' },
+  { tools: ['lasso', 'polygon', 'edge'], key: 'L', nextKey: 'Shift+L' },
+  { tools: ['wand', 'range', 'quick'], key: 'W', nextKey: 'Shift+W' },
   { tools: ['brush', 'pencil'], key: 'B', nextKey: 'Shift+B' },
   { tools: ['eraser'], key: 'E' },
   { tools: ['bucket', 'gradient'], key: 'G', nextKey: 'Shift+G' },
   { tools: ['eyedropper'], key: 'I' },
   { tools: ['hand'], key: 'H' },
   { tools: ['zoom'], key: 'Z' }
+]
+
+/** Which groups stay side by side when the toolbar needs a second row, by their place. */
+export const TOOL_CLUSTERS: readonly (readonly number[])[] = [
+  [0, 1],
+  [2, 3],
+  [4, 5, 6],
+  [7, 8, 9]
 ]
 
 const PAINTING = ['brush', 'pencil', 'eraser'] as const
@@ -51,8 +61,10 @@ const SELECTING: ReadonlySet<PictureTool> = new Set([
   'ellipse',
   'lasso',
   'polygon',
+  'edge',
   'wand',
-  'range'
+  'range',
+  'quick'
 ])
 
 export const isSelectingTool = (tool: PictureTool): boolean => SELECTING.has(tool)

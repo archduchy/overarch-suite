@@ -2,6 +2,7 @@ import { computed, inject, onActivated, onDeactivated, provide, proxyRefs, ref, 
 import type { InjectionKey, ShallowUnwrapRef } from 'vue'
 
 import type { BoardPerson } from '@open-pencil/collab/hosting'
+import { layersWithEarlierPictures } from '@open-pencil/scene-graph/pictures'
 import { errorMessage } from '@open-pencil/std/errors'
 import { useMessages } from '@open-pencil/vue/i18n'
 
@@ -18,6 +19,7 @@ import { openJoinDialog } from '@/app/collab/hosting/join'
 import { activeRoom } from '@/app/collab/rooms'
 import { sharePanelOpen } from '@/app/collab/share-panel'
 import { DEFAULT_COLLAB_STATE, useCollabInjected } from '@/app/collab/use'
+import { askCleanCopy } from '@/app/document/clean-copy'
 import { useActiveEditorStoreRef } from '@/app/editor/active-store'
 import { presenceOf, renameAgent } from '@/app/presence/registry'
 import type { FollowTarget } from '@/app/presence/types'
@@ -97,6 +99,19 @@ function createCollabPanelContext() {
     () => documentStore.value !== null && isStartingToHost(documentStore.value)
   )
 
+  /** How many layers carry pictures from before an edit, which a board gives to everyone on it. */
+  const earlierPictures = computed(() => {
+    const store = documentStore.value
+    if (!store) return 0
+    void store.state.sceneVersion
+    return layersWithEarlierPictures(store.graph).length
+  })
+
+  function cleanCopy() {
+    popoverOpen.value = false
+    if (documentStore.value) askCleanCopy(documentStore.value)
+  }
+
   async function host() {
     if (!documentStore.value) return
     saveName()
@@ -150,6 +165,8 @@ function createCollabPanelContext() {
     hosted,
     joined,
     startingToHost,
+    earlierPictures,
+    saveCleanCopy: cleanCopy,
     hostBoard: host,
     stopHosting: stop,
     makeRoom: reopen,

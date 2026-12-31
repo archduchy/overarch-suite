@@ -2,6 +2,7 @@ import { computed } from 'vue'
 
 import { readIcon } from '@open-pencil/scene-graph/icons'
 
+import { clipChange, toggleClip } from './clip'
 import type { EditorCommandMapOptions } from './context'
 import { canSwapPaint, swapFillAndStroke, unhideAllLayers, unlockAllLayers } from './layer-batch'
 import { openPathAdjustment } from './path-adjustment'
@@ -259,6 +260,15 @@ export function createSelectionCommands(
           target.isMask ? 'Remove mask' : 'Use as mask'
         )
       }
+    },
+    'selection.toggleClip': {
+      id: 'selection.toggleClip',
+      get label() {
+        const change = clipChange(editor.graph, editor.getSelectedNodes())
+        return change?.isClipped === false ? t.value.stopClipping : t.value.clipToBelow
+      },
+      enabled: capabilities.canToggleClip,
+      run: () => toggleClip(editor, editor.getSelectedNodes())
     },
     'selection.bringForward': {
       id: 'selection.bringForward',

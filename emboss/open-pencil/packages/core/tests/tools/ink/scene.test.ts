@@ -2,26 +2,26 @@ import { describe, expect, test } from 'bun:test'
 
 import { parseColor } from '@open-pencil/scene-graph/color'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { syncComponentsHolding } from '#core/editor/components/sync'
 import { solidFill } from '#core/ink/layers'
 
 import { setupInk } from './helpers'
 
-type Pair = [number, number]
-
 interface Drawn {
   id: string
   name: string
-  corners: Pair[]
-  vanishing: (Pair | null)[]
+  corners: Vector[]
+  vanishing: (Vector | null)[]
 }
 
 const frame = { x: 0, y: 0, width: 600, height: 400 }
 
 /** How far `point` lies from the line through `a` and `b`. */
-function offLine([ax, ay]: Pair, [bx, by]: Pair, [x, y]: Pair): number {
-  return Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.hypot(bx - ax, by - ay)
+function offLine(a: Vector, b: Vector, { x, y }: Vector): number {
+  const [across, down] = [b.x - a.x, b.y - a.y]
+  return Math.abs(across * (y - a.y) - down * (x - a.x)) / Math.hypot(across, down)
 }
 
 describe('perspective_blocks', () => {
@@ -31,8 +31,8 @@ describe('perspective_blocks', () => {
     const [{ corners, vanishing }] = answer.blocks as Drawn[]
     const [across, away] = vanishing
     if (!across || !away) throw new Error('both should show')
-    expect(across[1]).toBeCloseTo(160, 1)
-    expect(away[1]).toBeCloseTo(160, 1)
+    expect(across.y).toBeCloseTo(160, 1)
+    expect(away.y).toBeCloseTo(160, 1)
     for (const [from, to] of [
       [0, 1],
       [3, 2],
@@ -41,8 +41,7 @@ describe('perspective_blocks', () => {
       expect(offLine(corners[from], corners[to], across)).toBeLessThan(1)
     expect(offLine(corners[0], corners[3], away)).toBeLessThan(1)
     expect(offLine(corners[1], corners[2], away)).toBeLessThan(1)
-    for (const index of [0, 1, 2, 3])
-      expect(corners[index][0]).toBeCloseTo(corners[index + 4][0], 1)
+    for (const index of [0, 1, 2, 3]) expect(corners[index].x).toBeCloseTo(corners[index + 4].x, 1)
   })
 
   test('makes what is farther away smaller and draws it first', async () => {
@@ -58,7 +57,7 @@ describe('perspective_blocks', () => {
       ]
     })
     const [near, , far] = answer.blocks as Drawn[]
-    const widthOf = ({ corners }: Drawn) => corners[1][0] - corners[0][0]
+    const widthOf = ({ corners }: Drawn) => corners[1].x - corners[0].x
     expect(widthOf(far)).toBeLessThan(widthOf(near) / 1.5)
     const names = graph.getChildren(answer.results[0].id).map(({ name }) => name)
     expect(names).toEqual(['Far', 'Near', 'On top'])
@@ -81,6 +80,14 @@ describe('perspective_blocks', () => {
     await expect(behind).rejects.toThrow('"Post" reaches behind the eye')
   })
 
+  test('answers corners that draw_ink takes as they are', async () => {
+    const { call } = setupInk()
+    const { blocks } = await call('perspective_blocks', { frame, blocks: [{ x: 0, z: 0 }] })
+    const [{ corners }] = blocks as Drawn[]
+    const drawn = await call('draw_ink', { lines: [{ points: corners.slice(0, 4), closed: true }] })
+    expect(drawn.results).toHaveLength(1)
+  })
+
   test('answers further places of the scene', async () => {
     const { call } = setupInk()
     const answer = await call('perspective_blocks', {
@@ -92,7 +99,7 @@ describe('perspective_blocks', () => {
         { x: 0, z: -20 }
       ]
     })
-    expect(answer.points).toEqual([[300, 160], null])
+    expect(answer.points).toEqual([{ x: 300, y: 160 }, null])
   })
 })
 

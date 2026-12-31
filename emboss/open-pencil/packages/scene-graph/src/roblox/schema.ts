@@ -64,8 +64,13 @@ export const robloxObjectSchema = v.object({
   canvas: v.optional(udim2Schema),
   /** How far a scrolling window was scrolled, in its own pixels. */
   scrolled: v.optional(v.tuple([finiteSchema, finiteSchema])),
-  /** Whether the object's text shrinks to fit, and whether the layer shows less than is saved. */
-  text: v.optional(v.object({ fits: v.boolean(), partial: v.boolean() })),
+  /**
+   * Whether the object's text shrinks to fit, whether its lines may end by their width alone
+   * (missing in documents from before it was kept), and whether the layer shows less than is saved.
+   */
+  text: v.optional(
+    v.object({ fits: v.boolean(), wraps: v.optional(v.boolean()), partial: v.boolean() })
+  ),
   /** How many layers a screen was read into, on the screen's own layer. */
   layers: v.optional(finiteSchema),
   /** The units the object's corners and outline are saved in. */

@@ -166,3 +166,16 @@ test('closing the window goes at once from a value the field refuses', async ({ 
   await expect.poll(() => page.evaluate(() => window.windowAsked)).toEqual(['leave'])
   expect(await contents(page)).toBe(before)
 })
+
+test('one click on the X of the tab is enough while a name is being typed', async ({ page }) => {
+  await page.evaluate(() => window.openPencil?.getStore?.().markDocumentSaved())
+  await page.getByTestId('layers-item').filter({ hasText: 'Sun' }).first().dblclick()
+  await page.getByTestId('layers-item-input').press('ControlOrMeta+a')
+  await page.keyboard.type('Moon')
+  const close = page.getByTestId('tabbar-close')
+  const before = await close.boundingBox()
+  await close.click()
+  // The name is entered as the press takes the focus, and the document is then unsaved.
+  await expect(page.getByRole('alertdialog', { name: /Save changes to/ })).toBeVisible()
+  expect((await close.boundingBox())?.x).toBe(before?.x)
+})

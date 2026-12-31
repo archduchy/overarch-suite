@@ -4,24 +4,41 @@ import { withDeadline } from '@open-pencil/std/timing'
 
 import { guestsOn } from '@/app/collab/hosting/boards'
 import { commitFocusedField } from '@/app/shell/commit-field'
+import { announceReload } from '@/app/shell/reload'
 import { documentStores, losesEdits, prepareForClose } from '@/app/tabs'
+
+const isSame = (now: readonly unknown[], then: readonly unknown[]): boolean =>
+  now.length === then.length && now.every((part, i) => part === then[i])
 
 /** Shared approval so the window close handler and the Quit item cannot prompt twice. */
 export function createExitApproval(
   confirmDocuments: () => Promise<boolean>,
-  losesSomething: () => boolean
+  losesSomething: () => boolean,
+  /** Tells apart what the open documents hold from one moment to the next. */
+  state: () => readonly unknown[]
 ) {
   let approved = false
+  let agreedTo: readonly unknown[] = []
   let confirmation: Promise<boolean> | null = null
 
   return {
     isApproved: () => approved,
+    /** Whether nothing was done since the approval; else it is void, and leaving asks anew. */
+    holds: (): boolean => {
+      if (approved && losesSomething() && !isSame(state(), agreedTo)) {
+        approved = false
+      }
+      return approved
+    },
     asksBeforeLeaving: () => !approved && losesSomething(),
     confirm: async (): Promise<boolean> => {
       if (approved) return true
       confirmation ??= confirmDocuments()
         .then((agreed) => {
-          if (agreed) approved = true
+          if (agreed) {
+            approved = true
+            agreedTo = state()
+          }
           return agreed
         })
         .finally(() => {
@@ -35,7 +52,8 @@ export function createExitApproval(
 /** Whether leaving would lose edits, or cut off people on a board hosted here. */
 const approval = createExitApproval(
   prepareForClose,
-  () => documentStores().some(losesEdits) || guestsOn(documentStores()) > 0
+  () => documentStores().some(losesEdits) || guestsOn(documentStores()) > 0,
+  () => documentStores().flatMap((document) => [document, document.documentRevision()])
 )
 
 /** True once every open document agreed to close, so later requests skip the prompt. */
@@ -52,12 +70,36 @@ export function pageAsksBeforeLeaving(): boolean {
   return approval.asksBeforeLeaving()
 }
 
+/** Whether the documents are still as they were when closing was agreed to. */
+export function isExitStillApproved(): boolean {
+  commitFocusedField()
+  return approval.holds()
+}
+
 export function confirmAppExit(): Promise<boolean> {
   return approval.confirm()
 }
 
 /** How long a window that has nothing to ask waits for copies nobody needs to go. */
 const RELEASE_MS = 1000
+
+/**
+ * How long a window that closes waits for what is saved last. With `RELEASE_MS` before it, this
+ * stays under the time after which the window takes the page for stuck.
+ */
+const LAST_SAVES_MS = 2500
+
+/**
+ * Stops what is still under way, such as a chat's reply, and saves it before the window goes, as
+ * before a reload the app announces: what the page only starts to write as it goes comes too late.
+ */
+export async function finishLastSaves(): Promise<void> {
+  try {
+    await withDeadline(LAST_SAVES_MS, () => announceReload({ asks: false }))
+  } catch (error) {
+    console.warn('[Close] Not everything was saved before the window went:', error)
+  }
+}
 
 /** A document, as far as the copy it has while a picture is open goes. */
 interface PaintedDocument {

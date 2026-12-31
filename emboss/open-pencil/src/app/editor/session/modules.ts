@@ -83,6 +83,7 @@ export function createEditorStoreModules(
     /** Unsaved edits to the visible graph, excluding the installation of imported layers. */
     hasUnsavedDocumentEdits: documentIO.hasUnsavedDocumentEdits,
     lastEditedAt: documentIO.lastEditedAt,
+    documentRevision: documentIO.documentRevision,
     editedHereAt: documentIO.editedHereAt,
     renameDocument: documentIO.renameDocument,
     /** Calls back with each name the person gives the document. */

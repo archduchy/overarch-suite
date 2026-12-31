@@ -3,6 +3,8 @@ import { pick } from 'es-toolkit'
 import { liftPixels, TileGrid } from '@open-pencil/pixels'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { indexAboveClipped } from '@open-pencil/scene-graph/masks'
+import { isClippedToBelow, withClipToBelow, withoutRecipe } from '@open-pencil/scene-graph/pictures'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import {
@@ -52,6 +54,18 @@ export function addEmptyPicture(
     ctx.runLayoutForNode(id)
     ctx.setSelectedIds(new Set([id]))
     return id
+  })
+}
+
+/**
+ * Has a layer show its picture as it is, with nothing of how it was made: what painting needs when
+ * a newer version made it, or when a part of it is gone. One undo step.
+ */
+export function flattenPicture({ ctx, graph }: PictureEngine, nodeId: string): void {
+  const node = graph.getNode(nodeId)
+  if (!node) throw new Error('This layer no longer exists.')
+  recordEdit(ctx, { label: 'Flatten picture', selection: 'keep', ownStep: true }, () => {
+    graph.updateNode(nodeId, withoutRecipe(node))
   })
 }
 
@@ -123,7 +137,10 @@ export function turnIntoPicture(
       fills: [pictureFill(picture)],
       ...(beside ? outOfTheRow(beside) : {})
     })
-    if (beside) placeAtIndex(graph, [id], parentId, beside.childIds.indexOf(top.id) + 1)
+    if (beside) {
+      const above = indexAboveClipped(graph, beside, beside.childIds.indexOf(top.id) + 1)
+      placeAtIndex(graph, [id], parentId, above)
+    }
     for (const node of nodes) graph.updateNode(node.id, { visible: false })
     ctx.runLayoutForNode(id)
     ctx.setSelectedIds(new Set([id]))
@@ -147,7 +164,7 @@ export async function copyToNewLayer(engine: PictureEngine): Promise<string> {
   if (graph.closest(parent.id, (around) => around.type === 'INSTANCE')) {
     throw new Error('A copy of a component takes no new layers. Copy the pixels in the component.')
   }
-  const { pixels, box } = liftPixels(session.grid, session.selection)
+  const { pixels, box } = liftPixels(session.shownPixels(), session.selection)
   if (!box) throw new Error('There is nothing to copy: the selected pixels are see-through.')
   const picture = engine.addPicture(pixels)
   const label = 'Copy into new layer'
@@ -158,7 +175,12 @@ export async function copyToNewLayer(engine: PictureEngine): Promise<string> {
       fills: [{ ...structuredClone(shown.fill), imageHash: picture }],
       ...outOfTheRow(parent)
     })
-    placeAtIndex(graph, [id], parent.id, parent.childIds.indexOf(node.id) + 1)
+    const above = parent.childIds.indexOf(node.id) + 1
+    // The pixels of a clipped layer show no more of themselves on the new layer than before.
+    if (isClippedToBelow(node)) {
+      graph.updateNode(id, { pluginData: withClipToBelow({ pluginData: [] }, true) })
+      placeAtIndex(graph, [id], parent.id, above)
+    } else placeAtIndex(graph, [id], parent.id, indexAboveClipped(graph, parent, above))
     ctx.runLayoutForNode(id)
     ctx.setSelectedIds(new Set([id]))
     return id

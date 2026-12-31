@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { maskRuns } from '@open-pencil/scene-graph/masks'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import { SOLID_FILL } from '@open-pencil/test-support/scene'
 
 describe('mask runs', () => {
@@ -112,5 +113,37 @@ describe('clicks on masked layers', () => {
       fills: [{ ...SOLID_FILL, opacity: 0 }]
     })
     expect(graph.hitTestDeep(50, 50)?.id).toBe(masked.id)
+  })
+})
+
+describe('clicks on layers clipped to the one below', () => {
+  /** A bottom layer, a small base with a gap in the middle or without, and a wide clipped layer. */
+  function scene(base: Partial<SceneNode> = {}) {
+    const graph = new SceneGraph()
+    const frame = graph.createNode('FRAME', graph.getPages()[0].id, { width: 300, height: 300 })
+    const add = (name: string, box: Partial<SceneNode>) =>
+      graph.createNode('RECTANGLE', frame.id, { name, fills: [SOLID_FILL], ...box })
+    const below = add('below', { x: 200, y: 200, width: 40, height: 40 })
+    const shape = add('base', { x: 20, y: 20, width: 60, height: 60, ...base })
+    const clipped = add('clipped', { width: 240, height: 240 })
+    graph.updateNode(clipped.id, { pluginData: withClipToBelow(clipped, true) })
+    return { graph, below, shape, clipped }
+  }
+
+  test('take it where its base shows, and fall through where that cuts it away', () => {
+    const { graph, below, clipped } = scene()
+    expect(graph.hitTestDeep(50, 50)?.id).toBe(clipped.id)
+    expect(graph.hitTestDeep(220, 220)?.id).toBe(below.id)
+    expect(graph.hitTestDeep(150, 150)).toBeNull()
+  })
+
+  test('take nothing of it once its base is hidden', () => {
+    const { graph } = scene({ visible: false })
+    expect(graph.hitTestDeep(50, 50)).toBeNull()
+  })
+
+  test('take what is clipped to a locked layer', () => {
+    const { graph, clipped } = scene({ locked: true })
+    expect(graph.hitTestDeep(50, 50)?.id).toBe(clipped.id)
   })
 })

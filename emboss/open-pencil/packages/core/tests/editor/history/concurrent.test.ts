@@ -34,6 +34,25 @@ describe('undo leaves what someone else changed since', () => {
     expect(graph.getNode(graph.rootId)?.pluginData).toContainEqual(other)
   })
 
+  test('every entry of a key a layer has several of', () => {
+    const editor = open()
+    const { graph } = editor
+    const entry = (key: string, value: string) => ({ pluginId: 'own', key, value })
+    const node = graph.createNode('RECTANGLE', graph.getPages()[0].id, {
+      pluginData: [entry('several', 'a'), entry('several', 'b')]
+    })
+    const now = () => expectDefined(graph.getNode(node.id)).pluginData
+    editor.updateNodeWithUndo(node.id, {
+      pluginData: [entry('several', 'c'), entry('several', 'd'), entry('several', 'e')]
+    })
+    const other = { pluginId: 'peer', key: 'note', value: 'kept' }
+    graph.runOutsideEdits(() => graph.updateNode(node.id, { pluginData: [...now(), other] }))
+    editor.undoAction()
+    expect(now()).toEqual([entry('several', 'a'), entry('several', 'b'), other])
+    editor.redoAction()
+    expect(now().map(({ value }) => value)).toEqual(['c', 'd', 'e', 'kept'])
+  })
+
   test("another mode's value of a variable whose value was edited", () => {
     const editor = open()
     const { graph } = editor

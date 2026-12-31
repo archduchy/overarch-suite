@@ -1,6 +1,7 @@
 import type { CanvasKit, SkPicture } from '@open-pencil/canvaskit'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 
+import { renderTopLayers } from '#core/canvas/clip/row'
 import { withOffscreenRenderer } from '#core/canvas/renderer/offscreen'
 import { recordWorldPicture } from '#core/canvas/renderer/picture'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
@@ -33,7 +34,7 @@ async function recordStaged(
   const bounds = computeContentBounds(graph, nodeIds)
   if (!bounds || !fitsPreview(bounds)) return null
   return recordWorldPicture(renderer, bounds, (canvas) => {
-    for (const id of nodeIds) renderer.renderNode(canvas, graph, id, {})
+    renderTopLayers(renderer, canvas, graph, nodeIds, {})
   })
 }
 

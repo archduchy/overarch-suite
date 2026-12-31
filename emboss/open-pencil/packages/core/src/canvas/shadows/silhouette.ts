@@ -13,7 +13,7 @@ import {
   strokeWeightOf
 } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
-import { isVisibleMask } from '@open-pencil/scene-graph/masks'
+import { clippedChildren, isVisibleMask, unclippedChildIds } from '@open-pencil/scene-graph/masks'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { clipsChildren, isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 import { paintShows } from '@open-pencil/scene-graph/paints'
@@ -57,7 +57,7 @@ function drawsSilhouette(node: SceneNode): boolean {
 /** Whether a container has a child that draws, which its shadows then include. */
 export function hasDrawnChildren(graph: SceneGraph, node: SceneNode): boolean {
   if (!isLayerContainer(node)) return false
-  return node.childIds.some((id) => {
+  return unclippedChildIds(graph, node).some((id) => {
     const child = graph.getNode(id)
     return child !== undefined && drawsSilhouette(child) && !child.isMask
   })
@@ -146,6 +146,8 @@ function drawChildSilhouettes(
   // A mask limits a background blur by all it covers, its strokes included, as in Figma.
   const drawMask = (childId: string) =>
     drawChild(childId, mode === 'backdrop' ? 'backdropMask' : mode)
+  // What is clipped to a layer keeps its shape, so it casts nothing of its own.
+  const order = paintOrder(node)
   canvas.save()
   try {
     if (clipsChildren(node)) {
@@ -154,7 +156,7 @@ function drawChildSilhouettes(
     renderMaskedChildIds(
       r,
       canvas,
-      paintOrder(node),
+      clippedChildren(graph, order)?.bases ?? order,
       (childId) => {
         const child = graph.getNode(childId)
         return child && !child.internalOnly && isVisibleMask(child) ? child.maskType : null
@@ -216,7 +218,7 @@ export function paintsOverKnockout(
 ): boolean {
   if (!paintsOverOwnKnockout(node)) return false
   if (!includeChildren || !isLayerContainer(node)) return true
-  return node.childIds.every((id) => {
+  return unclippedChildIds(graph, node).every((id) => {
     const child = graph.getNode(id)
     if (!child || !drawsSilhouette(child)) return true
     const blends = child.blendMode !== 'NORMAL' && child.blendMode !== 'PASS_THROUGH'
@@ -264,7 +266,8 @@ function childBox(graph: SceneGraph, childId: string): Rect | null {
 
 function childrenBounds(graph: SceneGraph, node: SceneNode): Rect | null {
   let bounds: Rect | null = null
-  for (const childId of node.childIds) bounds = unionRect(bounds, childBox(graph, childId))
+  for (const childId of unclippedChildIds(graph, node))
+    bounds = unionRect(bounds, childBox(graph, childId))
   if (!bounds || !clipsChildren(node)) return bounds
   const x = Math.max(bounds.x, 0)
   const y = Math.max(bounds.y, 0)
@@ -387,7 +390,7 @@ export function separateShadowChildren(
 ): SceneNode[] | null {
   if (!isLayerContainer(node) || paintsCastShadow(node) || clipsChildren(node)) return null
   const children: SceneNode[] = []
-  for (const id of node.childIds) {
+  for (const id of unclippedChildIds(graph, node)) {
     const child = graph.getNode(id)
     if (!child || !drawsSilhouette(child)) continue
     if (child.isMask || children.length === MAX_SEPARATE_CHILDREN) return null

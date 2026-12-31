@@ -17,6 +17,12 @@ import { colorToFill } from '@open-pencil/scene-graph/color'
 import { createCommentReply, createCommentThread } from '@open-pencil/scene-graph/comments'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 import {
+  listedImages,
+  recipeChanges,
+  recipeOf,
+  recipeState
+} from '@open-pencil/scene-graph/pictures'
+import {
   OPEN_PENCIL_PLUGIN_DATA,
   readAllPluginData,
   readPluginData,
@@ -24,6 +30,7 @@ import {
   withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 import type { PrototypeInteraction } from '@open-pencil/scene-graph/prototype'
+import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
 import { expectDefined } from '@open-pencil/test-support/assert'
 import { pngHeader } from '@open-pencil/test-support/png'
 
@@ -46,6 +53,7 @@ const opens = (url: string, trigger: 'ON_CLICK' | 'AFTER_TIMEOUT' = 'ON_CLICK') 
   ] satisfies PrototypeInteraction[]
 
 const PNG_START = pngHeader(20, 20)
+const MASK = { on: true, density: 1, feather: 2, linked: true }
 
 const urls = (seat: TestHost | TestGuest, name: string) =>
   layer(seat.editor, name)?.interactions.flatMap(({ actions }) =>
@@ -149,6 +157,47 @@ describe('what a guest may not add leaves its own copy before it is sent', () =>
     }
     expect(held).toEqual(['pictures'])
   })
+
+  test('a mask arrives whole, and one with a picture too many goes whole', async () => {
+    const { ann, sam, held } = await board()
+    const { graph } = sam.editor
+    const add = (name: string, size = 200) => {
+      const bytes = new Uint8Array(PNG_START.length + size)
+      bytes.set(PNG_START)
+      bytes.set(new TextEncoder().encode(name), PNG_START.length)
+      const hash = computeImageHash(bytes)
+      graph.images.set(hash, bytes)
+      return hash
+    }
+    const draw = (name: string, maskSize?: number) => {
+      const parts = {
+        shown: add(`${name} shown`),
+        source: add(`${name} source`),
+        original: add(`${name} original`),
+        mask: { image: add(`${name} mask`, maskSize), ...MASK }
+      }
+      const recipe = { version: 1 as const, ...parts, images: listedImages(parts) }
+      const fill = { ...colorToFill('#000000'), type: 'IMAGE' as const, imageHash: parts.shown }
+      const node = sam.draw(name, { fills: [fill] })
+      graph.updateNode(node.id, recipeChanges(node, 0, fill, recipe))
+      return parts
+    }
+    const small = draw('Small')
+    const large = draw('Large', 101 * 1024 * 1024)
+    await expectTaken({ ann, sam })
+    for (const { editor } of [ann, sam]) {
+      const whole = expectDefined(layer(editor, 'Small'), 'Small')
+      expect(recipeState(whole, editor.graph.images)).toBe('fits')
+      expect(recipeOf(whole)).toMatchObject(small)
+      const cut = expectDefined(layer(editor, 'Large'), 'Large')
+      expect(recipeState(cut, editor.graph.images)).toBe('none')
+      expect(layerMediaHashes(cut)).toEqual([large.shown, large.original])
+      expect(JSON.stringify(cut.pluginData)).not.toContain(large.source)
+    }
+    for (const name of layerMediaHashes(expectDefined(layer(ann.editor, 'Small'), 'Small')))
+      expect(ann.editor.graph.images.get(name)).toEqual(graph.images.get(name))
+    expect(held).toEqual(['pictures'])
+  }, 60_000)
 
   test('a text link that would run something goes, a web link stays', async () => {
     const { ann, sam, held } = await board()

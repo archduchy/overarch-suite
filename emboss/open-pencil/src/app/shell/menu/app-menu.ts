@@ -171,6 +171,7 @@ export function useAppMenu() {
     save: 'save',
     'save-as': 'saveAs',
     'save-to': 'saveTo',
+    'save-clean-copy': 'saveCleanCopy',
     'save-version': 'saveToVersionHistory',
     'version-history': 'showVersionHistory',
     'export-selection': 'exportSelection',

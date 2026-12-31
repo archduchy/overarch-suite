@@ -2,8 +2,10 @@ import type { NodeType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { readIcon } from '@open-pencil/scene-graph/icons'
 import { createsComponentCycle, cycleSafeParent } from '@open-pencil/scene-graph/instances'
+import { indexAboveClipped } from '@open-pencil/scene-graph/masks'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { acceptingParent } from '#core/editor/components/slots'
@@ -53,7 +55,7 @@ function pasteTargetCandidate(ctx: Pick<EditorContext, 'graph' | 'state'>): stri
 /**
  * The place among `parentId`'s children directly above the selected layer, or above the one the
  * selected layer is inside, where Figma puts what is added beside it: in an auto layout it follows
- * that layer in the flow. Undefined, for on top of them all, with no such layer or none above it.
+ * that layer in the flow. Layers clipped to it stay so, below what is added. Undefined, for on top of them all, with no such layer or none above it.
  */
 export function indexAboveSelection(
   ctx: Pick<EditorContext, 'graph' | 'state'>,
@@ -61,10 +63,22 @@ export function indexAboveSelection(
 ): number | undefined {
   const node = loneSelection(ctx)
   const child = node && ctx.graph.closest(node.id, (layer) => layer.parentId === parentId)
-  const siblings = ctx.graph.getNode(parentId)?.childIds
-  if (!child || !siblings) return undefined
-  const index = siblings.indexOf(child.id) + 1
-  return index === siblings.length ? undefined : index
+  const parent = ctx.graph.getNode(parentId)
+  if (!child || !parent) return undefined
+  const { childIds } = parent
+  const index = indexAboveClipped(ctx.graph, parent, childIds.indexOf(child.id) + 1)
+  return index === childIds.length ? undefined : index
+}
+
+/**
+ * Where a copy goes that belongs above the child at `top`: a clipped one directly there, so it is
+ * clipped to the same layer, and any other above what is clipped there already.
+ */
+export function indexAboveCopied(graph: SceneGraph, copyId: string, top: number): number {
+  const copy = graph.getNode(copyId)
+  const parent = copy?.parentId ? graph.getNode(copy.parentId) : undefined
+  if (!copy || !parent || isClippedToBelow(copy)) return top + 1
+  return indexAboveClipped(graph, parent, top + 1)
 }
 
 /** Puts layers just added to `parentId` at `index`, in order; those that went elsewhere stay there. */

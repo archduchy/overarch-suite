@@ -2,7 +2,11 @@ import { isEqual, omit, orderBy } from 'es-toolkit'
 
 import { describeState } from '@open-pencil/pixels'
 import type { TileGrid } from '@open-pencil/pixels'
+import type { LayerRecipe } from '@open-pencil/scene-graph/pictures'
 
+import type { ShownPicture } from '#core/pixels/recipe/layer'
+
+import { contentOfRecipe } from './contents'
 import type { JournalSummary } from './files'
 import type { PicturePlace, ShowsNote } from './notes'
 
@@ -17,24 +21,39 @@ interface Chain {
 }
 
 /** A picture of the reopened document that may be an earlier state of a painted one. */
-export interface FoundPicture {
+export interface FoundPicture extends ShownPicture {
   node: string
-  hash: string
   place: PicturePlace
-  pixels: () => Promise<TileGrid | null>
+}
+
+/** What the reopened document has. */
+export interface FoundPictures {
+  pictures: readonly FoundPicture[]
+  has: (name: string) => boolean
+  pixels: (name: string) => Promise<TileGrid | null>
 }
 
 /** A picture the journal has and the reopened document has not. */
 export interface LostPicture {
   /** The state in the journal. */
   name: string
+  /** How it is made, for one the journal has only the parts of. */
+  recipe: LayerRecipe | null
   /** The layer of the document that shows an earlier state; null when it has none. */
   node: string | null
   place: PicturePlace | undefined
 }
 
-function chainsOf({ states, notes }: JournalSummary): Chain[] {
-  const contents = new Map(states.map(({ name, content }) => [name, content]))
+type Contents = ReadonlyMap<string, string>
+
+/** What a picture of the journal is called by its pixels, or by those it is made from. */
+function contentIn(contents: Contents, name: string, recipe: LayerRecipe | undefined) {
+  if (!recipe) return contents.get(name)
+  const { source, mask } = recipe
+  return contentOfRecipe(recipe, contents.get(source), mask && contents.get(mask.image))
+}
+
+function chainsOf({ notes }: JournalSummary, contents: Contents): Chain[] {
   const chains = new Map<string, Chain>()
   for (const note of notes) {
     // What came before stays known: the copy may be older than the save.
@@ -45,8 +64,8 @@ function chainsOf({ states, notes }: JournalSummary): Chain[] {
     chain.last = note
     chain.saved = false
     const { name, before } = note
-    const content = note.content ?? (name ? contents.get(name) : undefined)
-    const past = note.contentBefore ?? (before && contents.get(before))
+    const content = note.content ?? (name ? contentIn(contents, name, note.recipe) : undefined)
+    const past = note.contentBefore ?? (before && contentIn(contents, before, note.recipeBefore))
     for (const known of [before, past, name, content]) {
       if (known) chain.names.add(known)
     }
@@ -63,24 +82,39 @@ function chainsOf({ states, notes }: JournalSummary): Chain[] {
  */
 export async function lostPictures(
   summary: JournalSummary,
-  pictures: readonly FoundPicture[]
+  { pictures, has, pixels }: FoundPictures
 ): Promise<LostPicture[]> {
-  const states = new Map(summary.states.map((state) => [state.name, state]))
+  const states = new Map(summary.states.map(({ name, content }) => [name, content]))
   const contents = new Map<string, Promise<string | null>>()
-  const contentOf = ({ hash, pixels }: FoundPicture) => {
-    let content = contents.get(hash)
+  const contentOf = (name: string) => {
+    let content = contents.get(name)
     if (!content) {
-      content = pixels().then(async (grid) => grid && (await describeState(grid)).name)
-      contents.set(hash, content)
+      content = pixels(name).then(async (grid) => grid && (await describeState(grid)).name)
+      contents.set(name, content)
     }
     return content
   }
+  /** Every name a picture may have in the journal, which knows a stored one only by its own. */
+  const namesOf = async ({ hash, recipe }: FoundPicture): Promise<string[]> => {
+    const both = async (name: string) => [name, (await contentOf(name)) ?? name]
+    if (!recipe) return both(hash)
+    const [sources, masks] = await Promise.all([
+      both(recipe.source),
+      recipe.mask ? both(recipe.mask.image) : [undefined]
+    ])
+    return sources.flatMap((source) => masks.map((mask) => contentOfRecipe(recipe, source, mask)))
+  }
+  const isWhole = ({ name, recipe }: ShowsNote) =>
+    recipe
+      ? [recipe.source, recipe.mask?.image].every(
+          (part) => part === undefined || states.has(part) || has(part)
+        )
+      : name !== null && states.has(name)
   const taken = new Set<string>()
   const lost: LostPicture[] = []
-  for (const { node, names, last } of chainsOf(summary)) {
-    if (!last.name) continue
-    const state = states.get(last.name)
-    if (!state) continue
+  for (const { node, names, last } of chainsOf(summary, states)) {
+    if (!last.name || !isWhole(last)) continue
+    const latest = contentIn(states, last.name, last.recipe)
     // Its own layer first; one whose layer has another id by now is found by its picture, which
     // several layers may show, as new empty ones do, and then by its place.
     const isOwn = (picture: FoundPicture) => picture.node === node
@@ -92,9 +126,9 @@ export async function lostPictures(
     let found: { picture: FoundPicture; current: boolean } | null = null
     for (const picture of ordered) {
       if (taken.has(picture.node)) continue
-      const content = await contentOf(picture)
-      if (names.has(picture.hash) || (content !== null && names.has(content))) {
-        found = { picture, current: content === state.content }
+      const known = await namesOf(picture)
+      if (known.some((name) => names.has(name))) {
+        found = { picture, current: known.some((name) => name === latest) }
         break
       }
       // The layer is there with a picture of its own.
@@ -104,7 +138,12 @@ export async function lostPictures(
     if (found?.current) continue
     const replaced = !found && pictures.some((picture) => picture.node === node)
     if (replaced) continue
-    lost.push({ name: last.name, node: found?.picture.node ?? null, place: last.place })
+    lost.push({
+      name: last.name,
+      recipe: last.recipe ?? null,
+      node: found?.picture.node ?? null,
+      place: last.place
+    })
   }
   return lost
 }

@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "搜索命令",
   "paletteDescription": "搜索并运行 Emboss 命令。",
   "paletteNoCommands": "未找到命令。",
-  "paletteBack": "返回"
+  "paletteBack": "返回",
+  "clipToBelow": "限制在下方图层内",
+  "stopClipping": "取消限制"
 }

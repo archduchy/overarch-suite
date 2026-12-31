@@ -2,6 +2,7 @@ import { compact } from 'es-toolkit'
 
 import {
   axisLengths,
+  getNodeLocalMatrix,
   getNodeRotationOrigin,
   getWorldMatrix,
   localTransformFromWorld,
@@ -34,12 +35,15 @@ export { geometryBlobToSVGPath, nodeOutlinePath, type OutlineNode } from './path
 
 import type { ColorProfile, Fill, SceneGraph, SceneNode, Stroke } from '@open-pencil/scene-graph'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
+import { clippedAmong } from '@open-pencil/scene-graph/masks'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
 import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
 import { hasRegionFills } from '@open-pencil/scene-graph/vector-network'
 import { appendAll } from '@open-pencil/std/arrays'
 
+import { clipContent } from './blend-through'
 import { booleanOutlines, type SVGBooleanOutlines } from './boolean/outline'
+import { renderClipRun, type RenderSVGChild } from './clip'
 import { renderMaskedChildren } from './masks'
 import { svg, svgElement, renderSVGNode } from './node'
 import type { SVGNode } from './node'
@@ -207,8 +211,8 @@ function exportedFill(
 
 function renderNode(node: SceneNode, ctx: SVGExportContext): SVGNode | null {
   if (!node.visible || node.type === 'SLICE') return null
-  // A layer without a name has nothing to be found by.
-  if (!ctx.layerIds || !node.name) return drawNode(node, ctx)
+  // A layer without a name has nothing to be found by, and what lies behind one is no layer.
+  if (!ctx.layerIds || ctx.behindId || !node.name) return drawNode(node, ctx)
   // Parents take their names before their children, so a repeated name counts in layer order.
   const id = layerId(node.name, ctx.layerIds)
   const drawn = drawNode(node, ctx)
@@ -291,7 +295,7 @@ function drawNode(layer: SceneNode, ctx: SVGExportContext): SVGNode | null {
   const childContent = renderMaskedChildren(childNodes, ctx, renderNode)
 
   if (clipId && childContent.length > 0) {
-    children.push(svgElement('g', { 'clip-path': `url(#${clipId})` }, childContent))
+    appendAll(children, clipContent(childContent, clipId))
   } else {
     appendAll(children, childContent)
   }
@@ -386,11 +390,24 @@ export function renderNodesToSVG(
   const contentNodes: SVGNode[] = []
   const drawingOrigin = Matrix.translated(minX, minY)
 
-  for (const id of area.nodeIds) {
+  const place: RenderSVGChild = (node) =>
+    renderPlaced(node, getWorldMatrix(node, graph), drawingOrigin, ctx)
+  const fromPage = Matrix.translated(-minX, -minY)
+  const clips = clippedAmong(graph, area.nodeIds)
+  for (const id of clips?.bases ?? area.nodeIds) {
     const node = graph.getNode(id)
     if (!node?.visible) continue
 
-    const rendered = renderPlaced(node, getWorldMatrix(node, graph), drawingOrigin, ctx)
+    const over = clips?.over.get(id)
+    const rendered = over
+      ? renderClipRun(
+          node,
+          compact(over.map((clippedId) => graph.getNode(clippedId))),
+          Matrix.multiply(fromPage, getWorldMatrix(node, graph)),
+          ctx,
+          place
+        )
+      : place(node, ctx)
     if (rendered) contentNodes.push(rendered)
   }
 
@@ -419,6 +436,24 @@ export function renderNodesToSVG(
   return xmlDecl + svgStr
 }
 
+/** `upright`, a layer in its box's own axes, with the layers clipped to it where they lie on it. */
+function renderClippedInBox(
+  node: SceneNode,
+  upright: SceneNode,
+  over: readonly SceneNode[],
+  ctx: SVGExportContext
+): SVGNode | null {
+  const inBox = getNodeLocalMatrix(upright)
+  const toBox = Matrix.invert(inBox)
+  if (!toBox) return null
+  const origin = Matrix.multiply(getWorldMatrix(node, ctx.graph), toBox)
+  return renderClipRun(upright, over, inBox, ctx, (layer) =>
+    layer.id === node.id
+      ? renderNode(layer, ctx)
+      : renderPlaced(layer, getWorldMatrix(layer, ctx.graph), origin, ctx)
+  )
+}
+
 /**
  * One layer as an `<svg>` element sized to its box, for inlining in HTML where the box already
  * places, rotates, and fades it: the drawing starts at the layer's origin without its rotation
@@ -429,13 +464,22 @@ export function renderNodeSVGElement(
   node: SceneNode,
   {
     colorSpace = graph.documentColorSpace,
+    over = [],
     ...services
   }: Pick<SVGExportOptions, 'colorSpace'> &
-    Pick<SVGExportContext, 'idPrefix' | 'tint' | 'booleanOutlines' | 'centredStrokes'>
+    Pick<
+      SVGExportContext,
+      'idPrefix' | 'tint' | 'booleanOutlines' | 'centredStrokes' | 'textLayout'
+    > & {
+      /** The layers clipped to it, bottom first, drawn with it. */
+      over?: readonly SceneNode[]
+    }
 ): SVGNode | null {
   const colors = { from: graph.documentColorSpace, to: colorSpace }
   const ctx: SVGExportContext = { defs: [], defIdCounter: 0, graph, colors, ...services }
-  const drawn = renderNode({ ...node, x: 0, y: 0, rotation: 0, skew: 0, opacity: 1 }, ctx)
+  const upright = { ...node, x: 0, y: 0, rotation: 0, skew: 0, opacity: 1 }
+  const drawn =
+    over.length > 0 ? renderClippedInBox(node, upright, over, ctx) : renderNode(upright, ctx)
   if (!drawn) return null
   // A straight line has no height or width, but its stroke still needs a viewport to draw in.
   const width = Math.max(1, round(node.width))

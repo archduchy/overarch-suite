@@ -1,7 +1,9 @@
-import type { CanvasKit } from '@open-pencil/canvaskit'
-import { PNGError, TileGrid, decodePNG } from '@open-pencil/pixels'
+import type { CanvasKit, ColorSpace, Image } from '@open-pencil/canvaskit'
+import { PNGError, TileGrid, decodeInBackground, decodePNG } from '@open-pencil/pixels'
 
 import { getCanvasKit } from '#core/canvaskit'
+
+import { workerStrokePool } from './work/strokes/pool'
 
 const PNG_SIGNATURE = 0x89504e47
 /** Chunks that give a PNG's colours another meaning than sRGB, which the canvas converts. */
@@ -27,23 +29,45 @@ function isPlainPNG(file: Uint8Array): boolean {
   return [...PROFILES].every((type) => !chunks.has(type))
 }
 
+/** The pixels of a decoded picture, its colors as `colorSpace` has them. */
+export function pixelsIn(ck: CanvasKit, image: Image, colorSpace: ColorSpace): TileGrid | null {
+  const width = image.width()
+  const height = image.height()
+  const pixels = image.readPixels(0, 0, {
+    width,
+    height,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace
+  })
+  return pixels instanceof Uint8Array ? TileGrid.fromRgba(pixels, width, height) : null
+}
+
 function decodeAsDrawn(ck: CanvasKit, file: Uint8Array): TileGrid | null {
   const image = ck.MakeImageFromEncoded(file)
   if (!image) return null
   try {
-    const width = image.width()
-    const height = image.height()
-    const pixels = image.readPixels(0, 0, {
-      width,
-      height,
-      colorType: ck.ColorType.RGBA_8888,
-      alphaType: ck.AlphaType.Unpremul,
-      colorSpace: ck.ColorSpace.SRGB
-    })
-    return pixels instanceof Uint8Array ? TileGrid.fromRgba(pixels, width, height) : null
+    return pixelsIn(ck, image, ck.ColorSpace.SRGB)
   } finally {
     image.delete()
   }
+}
+
+/** A PNG read exactly, by a worker where there is one; null for one that does not read so. */
+async function decodeExactly(file: Uint8Array): Promise<TileGrid | null> {
+  const pool = workerStrokePool()
+  if (pool) {
+    try {
+      return await decodeInBackground(pool, new Uint8Array(file))
+    } catch (error) {
+      // The file's fault or the worker's: read here, only the first gives null.
+      console.warn('[Painting] A worker could not read a picture:', error)
+    }
+  }
+  return decodePNG(file).catch((error: unknown) => {
+    if (error instanceof PNGError) return null
+    throw error
+  })
 }
 
 /** The pixels of an image file, as the canvas shows it; null for one it cannot show. */
@@ -52,11 +76,8 @@ export async function decodePicture(
   ck: CanvasKit | null
 ): Promise<TileGrid | null> {
   if (isPlainPNG(file)) {
-    // Null for one that does not read exactly, such as an interlaced one: as the canvas shows it.
-    const exact = await decodePNG(file).catch((error: unknown) => {
-      if (error instanceof PNGError) return null
-      throw error
-    })
+    // An interlaced one, for example, does not: as the canvas shows it.
+    const exact = await decodeExactly(file)
     if (exact) return exact
   }
   return decodeAsDrawn(ck ?? (await getCanvasKit()), file)

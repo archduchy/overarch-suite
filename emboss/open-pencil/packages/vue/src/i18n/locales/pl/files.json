@@ -87,5 +87,52 @@
   "homeLocations": "Lokalizacje",
   "homeRecent": "Ostatnie",
   "homeStorage": "Miejsce na dane",
-  "homeStorageSettings": "Ustawienia miejsca na dane"
+  "homeStorageSettings": "Ustawienia miejsca na dane",
+  "cleanCopyTitle": "Zapisz czystą kopię",
+  "cleanCopyText": "Nowy plik do przekazania, tylko z widocznymi obrazami. Ten dokument zostaje bez zmian.",
+  "cleanCopyGoes": "Poza kopią",
+  "cleanCopyMasks": {
+    "one": "Maska i inne zmienialne kroki {count} warstwy. Wygląda tak samo.",
+    "few": "Maski i inne zmienialne kroki {count} warstw. Wyglądają tak samo.",
+    "many": "Maski i inne zmienialne kroki {count} warstw. Wyglądają tak samo."
+  },
+  "cleanCopyEarlier": {
+    "one": "{count} wcześniejszy obraz, na przykład oryginał lub maska",
+    "few": "{count} wcześniejsze obrazy, na przykład oryginały i maski",
+    "many": "{count} wcześniejszych obrazów, na przykład oryginałów i masek"
+  },
+  "cleanCopyParts": {
+    "one": "Części {count} obrazu zakryte przez maskę lub inną warstwę",
+    "few": "Części {count} obrazów zakryte przez maskę lub inną warstwę",
+    "many": "Części {count} obrazów zakryte przez maskę lub inną warstwę"
+  },
+  "cleanCopyHidden": {
+    "one": "{count} obraz na ukrytej warstwie, która w kopii jest pusta",
+    "few": "{count} obrazy na ukrytych warstwach, które w kopii są puste",
+    "many": "{count} obrazów na ukrytych warstwach, które w kopii są puste"
+  },
+  "cleanCopyUnused": {
+    "one": "{count} obraz lub film, którego nie używa żadna warstwa",
+    "few": "{count} obrazy i filmy, których nie używa żadna warstwa",
+    "many": "{count} obrazów i filmów, których nie używa żadna warstwa"
+  },
+  "cleanCopyLibrary": "Wersja opublikowana jako biblioteka",
+  "cleanCopyNothing": "Nic: nie znaleziono ukrytych obrazów.",
+  "cleanCopyStays": "Nadal w kopii",
+  "cleanCopyWhole": {
+    "one": "{count} warstwa nadal ma cały obraz, także części zakryte przez maskę lub inną warstwę.",
+    "few": "{count} warstwy nadal mają całe obrazy, także części zakryte przez maskę lub inną warstwę.",
+    "many": "{count} warstw nadal ma całe obrazy, także części zakryte przez maskę lub inną warstwę."
+  },
+  "cleanCopyCropped": "Części obrazu poza jego ramką lub usunięte przez kadrowanie",
+  "cleanCopyComments": "Komentarze oraz nazwy i teksty ukrytych warstw",
+  "cleanCopyDetails": "To, co zdjęcie mówi o sobie, na przykład aparat i miejsce",
+  "cleanCopySave": "Wybierz plik…",
+  "cleanCopyName": "{name} (czysta kopia)",
+  "cleanCopySaved": "Zapisano „{name}”.",
+  "cleanCopyUnchecked": {
+    "one": "Nie udało się sprawdzić {count} edytowanego obrazu. W przezroczystych miejscach może nadal mieć kolory.",
+    "few": "Nie udało się sprawdzić {count} edytowanych obrazów. W przezroczystych miejscach mogą nadal mieć kolory.",
+    "many": "Nie udało się sprawdzić {count} edytowanych obrazów. W przezroczystych miejscach mogą nadal mieć kolory."
+  }
 }

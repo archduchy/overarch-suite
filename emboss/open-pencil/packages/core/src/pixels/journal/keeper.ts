@@ -1,6 +1,9 @@
+import { uniq } from 'es-toolkit'
+
 import { TileGrid, type Tile } from '@open-pencil/pixels'
 import { createMutex } from '@open-pencil/std/async'
 
+import type { ShownPicture } from '#core/pixels/recipe/layer'
 import type { PictureStore } from '#core/pixels/store'
 import type { PictureWork } from '#core/pixels/work/work'
 
@@ -9,6 +12,15 @@ import type { PicturePlace, ShowsNote } from './notes'
 
 /** A journal is tidied once it is this large and has doubled since it was last tidied. */
 const TIDY_BYTES = 256 * 1024 * 1024
+
+/** The pictures whose pixels bring this one back. */
+function picturesOf(picture: ShownPicture | null | undefined): string[] {
+  if (!picture) return []
+  const { hash, recipe } = picture
+  if (!recipe) return [hash]
+  const { source, mask, cut } = recipe
+  return uniq([source, ...(mask ? [mask.image] : []), ...(cut ? [cut.from, cut.made] : [])])
+}
 
 /**
  * Keeps one document's painted states and which layer shows which, in the order they were made. It
@@ -60,9 +72,11 @@ export class JournalKeeper {
     return this.size - this.tidiedSize
   }
 
-  /** The layers it follows, with the picture each showed last. */
-  tracked(nodeId: string): string | null | undefined {
-    return this.shows.get(nodeId)?.name
+  /** The picture a layer it follows showed last; undefined for one it does not follow. */
+  tracked(nodeId: string): ShownPicture | null | undefined {
+    const note = this.shows.get(nodeId)
+    if (!note) return undefined
+    return note.name === null ? null : { hash: note.name, recipe: note.recipe ?? null }
   }
 
   /** Writes in its turn, and gives up on the journal when a write fails. */
@@ -90,15 +104,30 @@ export class JournalKeeper {
    * `before` are new to it when the picture was made here, and a copy of the document that shows
    * them is known by them.
    */
-  note(node: string, name: string | null, before: string | undefined, place?: PicturePlace): void {
-    const note: ShowsNote = { kind: 'shows', node, name, before, place }
+  note(
+    node: string,
+    shown: ShownPicture | null,
+    before: ShownPicture | undefined,
+    place?: PicturePlace
+  ): void {
+    const note: ShowsNote = {
+      kind: 'shows',
+      node,
+      name: shown?.hash ?? null,
+      before: before?.hash,
+      place,
+      ...(shown?.recipe && { recipe: shown.recipe }),
+      ...(before?.recipe && { recipeBefore: before.recipe })
+    }
     this.shows.set(node, note)
     this.notes.push(note)
     this.unsaved = true
     // Taken now: undo and memory may let go of the states before it is their turn.
-    const grids = [before, name].flatMap((shown) => this.painted(shown))
+    const grids = [before, shown].flatMap((picture) =>
+      picturesOf(picture).flatMap((name) => this.painted(name))
+    )
     void this.write(async () => {
-      for (const [shown, grid] of grids) await this.keep(shown, grid)
+      for (const [name, grid] of grids) await this.keep(name, grid)
       this.size = await this.work.addNote(this.id, note)
       await this.tidyWhenLarge()
     })
@@ -191,7 +220,9 @@ export class JournalKeeper {
 
   private async tidyNow(): Promise<void> {
     const names = new Set(this.store.states.keys())
-    for (const { name } of this.shows.values()) if (name) names.add(name)
+    for (const id of this.shows.keys()) {
+      for (const name of picturesOf(this.tracked(id))) names.add(name)
+    }
     const kept = [...this.kept].filter((name) => names.has(name))
     this.size = await this.work.compact(this.id, kept, this.notes)
     this.tidiedSize = this.size

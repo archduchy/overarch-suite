@@ -1,10 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
 import { getTool, refused, setupToolTest } from '#core-tests/helpers/tools'
+import { toUint8Array } from 'js-base64'
+
+import { TileGrid, decodePNG, encodePNG } from '@open-pencil/pixels'
+
 type ExportImageResult = {
   width?: unknown
   height?: unknown
   scale?: unknown
+  base64?: unknown
 }
 
 function exportImageResult(value: unknown): ExportImageResult {
@@ -54,6 +59,43 @@ describe('export_image tool', () => {
     })
 
     expect(calls[0]?.scale).toBe(1)
+  })
+
+  test('writes colour under see-through pixels when asked to, in sRGB', async () => {
+    const { figma } = setupToolTest()
+    const frame = figma.createFrame()
+    frame.resize(4, 1)
+    const calls: Array<{ colorSpace?: string }> = []
+    const drawn = TileGrid.fromRgba(
+      Uint8Array.of(200, 100, 50, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+      4,
+      1
+    )
+    figma.exportImage = async (_ids, options) => {
+      calls.push(options)
+      return encodePNG(drawn)
+    }
+    const image = async (args: Record<string, unknown>) => {
+      const { base64 } = exportImageResult(
+        await getTool('export_image').execute(figma, { ids: [frame.id], ...args })
+      )
+      return [...(await decodePNG(toUint8Array(String(base64)))).toRgba()]
+    }
+
+    expect(await image({})).toEqual([...drawn.toRgba()])
+    expect(await image({ bleed_edges: true })).toEqual([
+      200, 100, 50, 255, 200, 100, 50, 0, 200, 100, 50, 0, 200, 100, 50, 0
+    ])
+    expect(calls.map(({ colorSpace }) => colorSpace)).toEqual([undefined, 'srgb'])
+    expect(
+      await refused(() =>
+        getTool('export_image').execute(figma, {
+          ids: [frame.id],
+          format: 'JPG',
+          bleed_edges: true
+        })
+      )
+    ).toMatchObject({ error: expect.stringContaining('"PNG"') })
   })
 
   test('draws the longest edge at an exact size, larger than the layer or smaller', async () => {

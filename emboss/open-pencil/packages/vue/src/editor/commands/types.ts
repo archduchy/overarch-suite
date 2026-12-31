@@ -35,6 +35,7 @@ export type EditorCommandId =
   | 'selection.restoreDefaultThumbnail'
   | 'selection.wrapInAutoLayout'
   | 'selection.toggleMask'
+  | 'selection.toggleClip'
   | 'selection.bringForward'
   | 'selection.bringToFront'
   | 'selection.sendBackward'

@@ -115,5 +115,6 @@
   "textAlignRight": "محاذاة النص لليمين",
   "textAlignJustified": "ضبط النص",
   "shortcutDrawMove": "تحريك الشكل أثناء الرسم (مع الاستمرار أثناء السحب)",
-  "shortcutContextMenu": "فتح قائمة التحديد"
+  "shortcutContextMenu": "فتح قائمة التحديد",
+  "saveCleanCopy": "حفظ نسخة نظيفة…"
 }

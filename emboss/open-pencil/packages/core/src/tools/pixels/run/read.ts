@@ -46,7 +46,7 @@ const colorText = (r: number, g: number, b: number, a: number) =>
   hex(a === 255 ? [r, g, b] : [r, g, b, a])
 
 export async function runReadPixels(figma: FigmaAPI, args: Args) {
-  const grid = await pixelsOf(pictureTarget(figma, args.id))
+  const grid = await pixelsOf(pictureTarget(figma, args.id), args.part)
   const area = areaOf(args, grid)
   const count = area.width * area.height
   const rows: string[] | null = count <= MAX_LISTED_PIXELS ? [] : null

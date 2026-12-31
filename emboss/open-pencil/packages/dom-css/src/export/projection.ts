@@ -1,7 +1,9 @@
+import { omit } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 
 import type { ColorProfile, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { readIcon } from '@open-pencil/scene-graph/icons'
+import { childClipGroups, clipGroupsAmong, type ClipGroup } from '@open-pencil/scene-graph/masks'
 import { trimsPath } from '@open-pencil/scene-graph/motion'
 import { showsVaryingStroke } from '@open-pencil/scene-graph/stroke-widths'
 
@@ -62,7 +64,12 @@ import {
  * Draws a vector-shaped layer as an inline `<svg>` element sized to the layer, from the
  * engine's own SVG export. dom-css cannot depend on that engine, so it comes in as an option.
  */
-export type VectorElementRenderer = (graph: SceneGraph, node: SceneNode) => DesignElement | null
+export type VectorElementRenderer = (
+  graph: SceneGraph,
+  node: SceneNode,
+  /** The layers clipped to it, bottom first, drawn with it. */
+  over?: readonly SceneNode[]
+) => DesignElement | null
 
 export interface SceneGraphToDesignOptions {
   rootId?: string
@@ -214,19 +221,21 @@ interface ProjectionContext {
 
 /**
  * A vector layer as the renderer's `<svg>`, placed where the layer's box would be: its
- * position, size, opacity, and transform stay, and its paint is the SVG's, not the box's.
+ * position, size, opacity, and transform stay, and its paint is the SVG's, not the box's. The
+ * layers clipped to it are in the same drawing.
  */
 function vectorDesignNode(
   context: ProjectionContext,
   node: SceneNode,
   attrs: Record<string, string>,
-  style: DesignStyleDeclaration
+  style: DesignStyleDeclaration,
+  over: readonly SceneNode[] = []
 ): DesignElement | null {
-  const drawn = context.vectorElement?.(context.graph, node)
+  const drawn = context.vectorElement?.(context.graph, node, over)
   if (!drawn) return null
   return {
     ...drawn,
-    attrs: { ...drawn.attrs, ...attrs },
+    attrs: { ...drawn.attrs, ...omit(attrs, ['src']) },
     inlineStyle: { ...drawn.inlineStyle, ...boxPlacement(style) },
     sourceSceneNodeId: node.id,
     sourceSceneNode: node
@@ -238,11 +247,24 @@ function sceneNodeToDesignNode(
   node: SceneNode,
   inherited: CSSModes,
   root: boolean,
-  backdrop: HasBackdrop
+  backdrop: HasBackdrop,
+  over: readonly SceneNode[] = []
 ): DesignNode | null {
   if ((!node.visible && !context.shown?.has(node.id)) || node.internalOnly) return null
-  const layer = layerDesignNode(context, node, inherited, root, backdrop)
+  const layer = layerDesignNode(context, node, inherited, root, backdrop, over)
   return withShaderEffectFrame(context.graph, node, layer)
+}
+
+/**
+ * CSS clips no layer to another, so a layer and those clipped to it are one drawing. Without a
+ * renderer to draw it, each is a layer of its own, shown whole.
+ */
+function drawnGroups(context: ProjectionContext, groups: ClipGroup[]): ClipGroup[] {
+  const drawn = groups.filter(({ base }) => base.type !== 'SLICE')
+  if (context.vectorElement) return drawn
+  return drawn.flatMap(({ base, over }) =>
+    [base, ...over].map((node) => ({ base: node, over: [] }))
+  )
 }
 
 /**
@@ -263,9 +285,42 @@ function layerChildren(
     backdrop,
     context.ownStackingContexts.has(node.id)
   )
-  return nodeChildren(context.graph, node)
-    .map((child, index) => sceneNodeToDesignNode(context, child, modes, false, backdrops(index)))
-    .filter((child): child is DesignNode => child !== null)
+  return drawnGroups(context, childClipGroups(context.graph, node)).flatMap(
+    ({ base, over }, index) =>
+      sceneNodeToDesignNode(context, base, modes, false, backdrops(index), over) ?? []
+  )
+}
+
+/**
+ * Whether an SVG draws the layer. An icon is one drawing, however many paths it has. A line its
+ * timeline trims is drawn too, for its stroke's dashes to trim, and so is a layer whose stroke
+ * changes width, which no border does.
+ */
+function drawsAsVector(node: SceneNode): boolean {
+  return (
+    VECTOR_SHAPES.has(node.type) ||
+    readIcon(node) !== null ||
+    (node.type === 'LINE' && trimsPath(node)) ||
+    showsVaryingStroke(node)
+  )
+}
+
+/** A layer and those clipped to it as one drawing, which its box places, fades and animates. */
+function clippedDesignNode(
+  context: ProjectionContext,
+  node: SceneNode,
+  over: readonly SceneNode[],
+  box: { parent: SceneNode | undefined; attrs: Record<string, string>; css: FieldCSS }
+): DesignElement | null {
+  const { graph, canvasMetrics } = context
+  const boxStyle = (layer: SceneNode, css: FieldCSS) =>
+    boxPlacement(
+      styleFromSceneNode(graph, layer, box.parent, css, graph.documentColorSpace, canvasMetrics)
+    )
+  const drawing = vectorDesignNode(context, node, box.attrs, boxStyle(node, box.css), over)
+  return drawing
+    ? animateElement(context.motion, node, drawing, (layer) => boxStyle(layer, literalFieldCSS))
+    : null
 }
 
 function layerDesignNode(
@@ -273,7 +328,8 @@ function layerDesignNode(
   node: SceneNode,
   inherited: CSSModes,
   root: boolean,
-  backdrop: HasBackdrop
+  backdrop: HasBackdrop,
+  over: readonly SceneNode[]
 ): DesignNode | null {
   const { graph, includeSourceIds, tokens, canvasMetrics: metrics } = context
   // A root its host places is projected alone, as a page's top-level layer is.
@@ -288,6 +344,11 @@ function layerDesignNode(
   const css: FieldCSS = (field, literal, layer = node) =>
     tokens?.reference(layer, field, modes) ?? literal
   const profile = graph.documentColorSpace
+
+  if (over.length > 0) {
+    const run = clippedDesignNode(context, node, over, { parent, attrs, css })
+    if (run) return run
+  }
 
   if (node.type === 'TEXT') {
     const rtl = insideRightToLeftFrame(graph, node)
@@ -322,15 +383,7 @@ function layerDesignNode(
   const animated = (element: DesignElement) =>
     animateElement(context.motion, node, element, (layer) => layerStyle(layer, literalFieldCSS))
 
-  // An icon is one drawing, however many paths it has.
-  // A line its timeline trims is drawn too, for its stroke's dashes to trim, and so is a layer
-  // whose stroke changes width, which no border does.
-  if (
-    VECTOR_SHAPES.has(node.type) ||
-    readIcon(node) ||
-    (node.type === 'LINE' && trimsPath(node)) ||
-    showsVaryingStroke(node)
-  ) {
+  if (drawsAsVector(node)) {
     const vector = vectorDesignNode(context, node, attrs, layerStyle(node, css))
     if (vector) {
       // The drawing paints the layer, not its box, as the still drawing's style says.
@@ -429,6 +482,16 @@ function projectedDocument(context: ProjectionContext, children: DesignNode[]): 
   }
 }
 
+/** The document of the layers a page holds, each with what is clipped to it. */
+function projectedRoots(context: ProjectionContext, groups: ClipGroup[]): DesignDocument {
+  const modes = context.tokens?.defaultModes() ?? new Map<string, string>()
+  const children = drawnGroups(context, groups).flatMap(
+    ({ base, over }) => sceneNodeToDesignNode(context, base, modes, true, pageBackdrop, over) ?? []
+  )
+  paintAboveShadowCarriers(children, false, context.carriers.holdsCarrier)
+  return projectedDocument(context, children)
+}
+
 export function sceneGraphToDesignDocument(
   graph: SceneGraph,
   options: SceneGraphToDesignOptions = {}
@@ -441,12 +504,7 @@ export function sceneGraphToDesignDocument(
     options,
     layers.map((layer) => layer.id)
   )
-  const modes = context.tokens?.defaultModes() ?? new Map<string, string>()
-  const children = layers
-    .map((child) => sceneNodeToDesignNode(context, child, modes, true, pageBackdrop))
-    .filter((child): child is DesignNode => child !== null)
-  paintAboveShadowCarriers(children, false, context.carriers.holdsCarrier)
-  return projectedDocument(context, children)
+  return projectedRoots(context, root ? childClipGroups(graph, root) : [])
 }
 
 /** Project one node, including its own box, instead of the children of a root. */
@@ -468,14 +526,7 @@ export function sceneNodesToDesignDocument(
   options: Omit<SceneGraphToDesignOptions, 'rootId'> = {}
 ): DesignDocument {
   const context = projectionContext(graph, options, nodeIds)
-  const modes = context.tokens?.defaultModes() ?? new Map<string, string>()
-  const children = nodeIds.flatMap((id) => {
-    const node = graph.getNode(id)
-    const projected = node ? sceneNodeToDesignNode(context, node, modes, true, pageBackdrop) : null
-    return projected ? [projected] : []
-  })
-  paintAboveShadowCarriers(children, false, context.carriers.holdsCarrier)
-  return projectedDocument(context, children)
+  return projectedRoots(context, clipGroupsAmong(graph, nodeIds))
 }
 
 /** What the engine draws for the projection, which dom-css cannot: vectors and Lottie files. */

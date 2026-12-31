@@ -4,10 +4,11 @@ import { nodeHasRadius, nodeHasSmoothCorners } from '@open-pencil/scene-graph/co
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
 import { readLottie } from '@open-pencil/scene-graph/lottie'
-import { isVisibleMask } from '@open-pencil/scene-graph/masks'
+import { clippedChildren, isVisibleMask } from '@open-pencil/scene-graph/masks'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Mat3 } from '@open-pencil/scene-graph/matrix'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 
 import {
   backdropReach,
@@ -52,6 +53,8 @@ export interface RenderChunk {
    * units, so a tile it draws into renders that much around itself; 0 for most chunks.
    */
   backdropReach: number
+  /** The page's children clipped to this one, which its picture draws too; undefined for none. */
+  clipped?: readonly string[]
 }
 
 export interface RenderChunkBuildStats {
@@ -98,7 +101,9 @@ export function nodeRequiresAtomicChunk(graph: SceneGraph, node: SceneNode): boo
     const child = graph.getNode(childId)
     return child !== undefined && isVisibleMask(child)
   })
-  return isolated || hasMasks || isLottieFrame(node)
+  return (
+    isolated || hasMasks || clippedChildren(graph, paintOrder(node)) !== null || isLottieFrame(node)
+  )
 }
 
 /**
@@ -113,7 +118,8 @@ function drawsFromChildren(graph: SceneGraph, container: SceneNode, effect: Effe
 /**
  * Whether what a container draws depends on more of a child than the child's own bounds: a
  * boolean operation draws its result from its operands, a mask clips the layers above it (hidden
- * or not, as a change may be what hid it), and effects drawn from children spread past them.
+ * or not, as a change may be what hid it), a layer others are clipped to shapes them, and effects
+ * drawn from children spread past them.
  */
 function drawsBeyondChild(graph: SceneGraph, container: SceneNode): boolean {
   return (
@@ -121,7 +127,10 @@ function drawsBeyondChild(graph: SceneGraph, container: SceneNode): boolean {
     container.effects.some(
       (effect) => effect.visible && drawsFromChildren(graph, container, effect)
     ) ||
-    container.childIds.some((childId) => graph.getNode(childId)?.isMask === true) ||
+    container.childIds.some((childId) => {
+      const child = graph.getNode(childId)
+      return child !== undefined && (child.isMask || isClippedToBelow(child))
+    }) ||
     isLottieFrame(container)
   )
 }
@@ -175,6 +184,20 @@ export function indexableChunkBounds(
   }
   const bounds = worldNodeVisualBounds(graph, node)
   return isFiniteVisualBounds(bounds) ? bounds : null
+}
+
+/** How far past its bounds a chunk reads the canvas: its own layers and what is clipped to them. */
+export function chunkBackdropReach(
+  graph: SceneGraph,
+  node: SceneNode,
+  { kind, clipped = [] }: Pick<RenderChunk, 'kind' | 'clipped'>
+): number {
+  let reach = backdropReach(graph, node, kind === 'subtree')
+  for (const id of clipped) {
+    const child = graph.getNode(id)
+    if (child) reach = Math.max(reach, backdropReach(graph, child, true))
+  }
+  return reach
 }
 
 /** One walk from the root composes the parent's transform and gathers the clips on the way. */
@@ -242,14 +265,16 @@ export function countDescendants(graph: SceneGraph, nodeIds: string[]) {
 
 /**
  * The chunks of `rootId`'s subtree in draw order, each numbered by `order` from its position in
- * that order; `topId` is the page child the subtree lies under.
+ * that order; `topId` is the page child the subtree lies under. With layers `clipped` to it,
+ * `rootId` is one chunk that draws them all.
  */
 export function buildChunks(
   graph: SceneGraph,
   rootId: string,
   topId: string,
   topIndex: number,
-  counts: Map<string, number>
+  counts: Map<string, number>,
+  clipped?: readonly string[]
 ) {
   const chunks: RenderChunk[] = []
   let position = 0
@@ -259,8 +284,10 @@ export function buildChunks(
     if (!nodeId) continue
     const node = graph.getNode(nodeId)
     if (!node?.visible) continue
-    const descendantCount = counts.get(nodeId) ?? 1
-    const split = shouldSplit(graph, node, descendantCount)
+    const over = nodeId === rootId ? clipped : undefined
+    let descendantCount = counts.get(nodeId) ?? 1
+    for (const id of over ?? []) descendantCount += counts.get(id) ?? 0
+    const split = !over && shouldSplit(graph, node, descendantCount)
     const kind: RenderChunkKind = split ? 'self' : 'subtree'
     const bounds = indexableChunkBounds(graph, node, kind)
     if (bounds) {
@@ -270,14 +297,15 @@ export function buildChunks(
         nodeId,
         kind,
         context: chunkContext(graph, node),
-        interruptible: split || !nodeRequiresAtomicChunk(graph, node),
+        interruptible: split || (!over && !nodeRequiresAtomicChunk(graph, node)),
         painterOrder: painterOrderOf(topIndex, position),
         topId,
         localOrder: position++,
         ...bounds,
         nodeCount,
         estimatedCost: estimateCost(nodeCount, node),
-        backdropReach: backdropReach(graph, node, !split)
+        backdropReach: chunkBackdropReach(graph, node, { kind, clipped: over }),
+        clipped: over
       })
     }
     if (!split) continue

@@ -1,4 +1,10 @@
-import type { BlendMode as SkBlendMode, Canvas, CanvasKit, Paint } from '@open-pencil/canvaskit'
+import type {
+  BlendMode as SkBlendMode,
+  Canvas,
+  CanvasKit,
+  Paint,
+  SaveLayerFlag
+} from '@open-pencil/canvaskit'
 import type { BlendMode } from '@open-pencil/scene-graph'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
@@ -111,14 +117,16 @@ export function saveBlendedLayer(
   canvas: Canvas,
   paint: Paint,
   mode: BlendMode | undefined,
-  bounds: Float32Array | null
+  bounds: Float32Array | null,
+  flags?: SaveLayerFlag
 ): void {
   setPaintBlendMode(r, paint, mode)
   canvas.save()
   if (bounds && isLinearBlendMode(mode)) {
     clipToLayerBounds(r, canvas, bounds)
   }
-  canvas.saveLayer(paint, bounds)
+  if (flags === undefined) canvas.saveLayer(paint, bounds)
+  else canvas.saveLayer(paint, bounds, null, flags)
 }
 
 export function saveLayerOverBackdrop(

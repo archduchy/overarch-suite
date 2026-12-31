@@ -7,6 +7,7 @@ import { decodePNG } from '../png/decode'
 import { encodeBand } from '../png/encode'
 import { StrokePart } from '../stroke/part'
 import { TILE, type Tile } from '../tiles'
+import { WorkDesk } from '../work/desk'
 import {
   sendPicture,
   type ChangedTile,
@@ -139,7 +140,7 @@ class JournalDesk {
   }
 }
 
-function openTask(request: Request & { do: 'open' }, desk: JournalDesk): Task {
+function openTask(request: Request & { do: 'open' }, desk: JournalDesk, works: WorkDesk): Task {
   switch (request.kind) {
     case 'journal-read':
       return desk.read(request.open)
@@ -155,6 +156,12 @@ function openTask(request: Request & { do: 'open' }, desk: JournalDesk): Task {
       return desk.state(request.open)
     case 'journal-note':
       return desk.note(request.open)
+    case 'work-open':
+      return works.open(request.open)
+    case 'work-tile':
+      return works.tile(request.open)
+    case 'work-close':
+      return works.close(request.open)
     default:
       return desk.entries()
   }
@@ -168,7 +175,10 @@ function buffersOf(result: Jobs[JobKind]['result']): Transferable[] {
   }
   if (result === null) return []
   if (Array.isArray(result)) add(result)
-  else if ('tiles' in result) add(result.tiles)
+  else if ('tile' in result || 'mask' in result) {
+    if (result.tile instanceof Uint8ClampedArray) buffers.add(result.tile.buffer)
+    if (result.mask instanceof Uint8Array) buffers.add(result.mask.buffer)
+  } else if ('tiles' in result) add(result.tiles)
   else if ('chunk' in result) buffers.add(result.chunk.buffer)
   return [...buffers]
 }
@@ -178,6 +188,7 @@ export function serve(port: Port, options: ServeOptions = {}): void {
   const tasks = new Map<number, Task>()
   const failed = new Map<number, string>()
   const desk = new JournalDesk(options.openJournal)
+  const works = new WorkDesk()
   const reply = (message: Reply, buffers: Transferable[] = []) => port.postMessage(message, buffers)
 
   const run = async (id: number) => {
@@ -202,7 +213,7 @@ export function serve(port: Port, options: ServeOptions = {}): void {
       return
     }
     try {
-      if (request.do === 'open') tasks.set(id, openTask(request, desk))
+      if (request.do === 'open') tasks.set(id, openTask(request, desk, works))
       else if (request.do === 'tiles') tasks.get(id)?.tiles?.(request.tiles)
       else if (request.do === 'data') tasks.get(id)?.data?.(request.data)
       else {

@@ -22,12 +22,14 @@ import {
   overriddenAssignmentId,
   overriddenBindingField
 } from '@open-pencil/scene-graph/instances/overrides'
+import { hasPictureMarks } from '@open-pencil/scene-graph/pictures'
 import type { GUID, Vector } from '@open-pencil/scene-graph/primitives'
 import { scaleFieldValue, scaleNodeChanges } from '@open-pencil/scene-graph/scaling'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 import { paintBindingTarget, variableText } from '@open-pencil/scene-graph/variables'
 
 import { forEachExportedOverride, instanceExportAddress } from '../instance/geometry'
+import { mergePluginData } from '../plugin-data'
 import { mergeVariableConsumptionMaps, overrideVariableBindingEntry } from '../variable/bindings'
 import { mergeVariableModeClaims } from '../variable/maps'
 import { serializeVideoPlayback } from '../video'
@@ -157,6 +159,20 @@ function unscaledNodeFields(
   )
 }
 
+/**
+ * What a copy's own picture was made from, which is plugin data beside its fill. A copy without
+ * any claims that too where the component's layer has some, as it is not about the copy's picture.
+ */
+function pictureMarksClaim(
+  graph: SceneGraph,
+  target: SceneNode
+): Pick<KiwiNodeChange, 'pluginData'> | undefined {
+  if (!parseInstanceLayerId(target.id)) return undefined
+  const layer = instanceLayerSource(graph, target)
+  const isMarked = hasPictureMarks(target) || (layer !== undefined && hasPictureMarks(layer))
+  return isMarked ? { pluginData: mergePluginData(target.pluginData) } : undefined
+}
+
 /** One raw field of a claim, serialized by the kind of its scene field. */
 function rawClaim(
   raw: string,
@@ -199,7 +215,9 @@ function rawClaim(
           ? { fillPaints: createFillPaints(context, target) }
           : { strokePaints: createStrokePaints(context, target) }
       serializeVideoPlayback(target, claim)
-      return claim
+      return raw === 'fillPaints'
+        ? { ...claim, ...pictureMarksClaim(context.graph, target) }
+        : claim
     }
     case 'size':
       return { size: unscaledRootSize(instance, target) }

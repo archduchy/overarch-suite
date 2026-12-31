@@ -1,5 +1,6 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 
 import {
   changeStaysWithinLayer,
@@ -65,7 +66,8 @@ export class TilePageContent {
 
   /**
    * Records that `nodeId` changed, with the bounds of the chunks that drew it; a change that
-   * moves it between interruptible and atomic chunks reshapes them and counts as structural.
+   * moves it between interruptible and atomic chunks, or clips it to a sibling, reshapes them and
+   * counts as structural.
    */
   invalidateNode(nodeId: string, graph?: SceneGraph): void {
     const chunks = this.chunkIndex?.getChunksDependingOnNode(nodeId) ?? []
@@ -74,7 +76,10 @@ export class TilePageContent {
     if (
       graph &&
       node &&
-      owningChunks.some((chunk) => chunk.interruptible === nodeRequiresAtomicChunk(graph, node))
+      (owningChunks.some(
+        (chunk) => chunk.interruptible === (!!chunk.clipped || nodeRequiresAtomicChunk(graph, node))
+      ) ||
+        this.clippingChanged(graph, node, owningChunks.length > 0))
     ) {
       this.invalidateStructure(nodeId, node.parentId)
       return
@@ -86,6 +91,15 @@ export class TilePageContent {
         drawn ?? chunks.map(({ minX, minY, maxX, maxY }) => ({ minX, minY, maxX, maxY })),
       layerOnly: drawn !== undefined
     })
+  }
+
+  /** Whether `node`, with chunks of its own or not, is newly clipped to a sibling or freed. */
+  private clippingChanged(graph: SceneGraph, node: SceneNode, ownsChunks: boolean): boolean {
+    if (node.parentId === this.page) return this.chunkIndex?.clippingChanged(graph, node) ?? false
+    // A split container draws its children apart, which a clip run among them rules out.
+    if (!ownsChunks || !isClippedToBelow(node)) return false
+    const parent = node.parentId ? graph.getNode(node.parentId) : undefined
+    return parent !== undefined && nodeRequiresAtomicChunk(graph, parent)
   }
 
   /**

@@ -12,6 +12,7 @@ import {
   isTranslationOnly
 } from './coordinate'
 import { cloneNodeProps, type NodeCloneMode } from './copy'
+import { hitTestDropTarget, type DropTargetOptions } from './drop-target'
 import { bindNodeEvents } from './events'
 import { TRANSFORM_FIELDS } from './fields/geometry'
 import { LAYOUT_AFFECTING_KEYS } from './fields/layout'
@@ -1215,9 +1216,9 @@ export class SceneGraph {
     py: number,
     excludeIds: ReadonlySet<string>,
     scopeId?: string,
-    options?: HitTest.DropTargetOptions
+    options?: DropTargetOptions
   ): SceneNode | null {
-    return HitTest.hitTestDropTarget(this, px, py, excludeIds, scopeId, options)
+    return hitTestDropTarget(this, px, py, excludeIds, scopeId, options)
   }
 
   /**

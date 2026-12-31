@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "Rechercher des commandes",
   "paletteDescription": "Rechercher et exécuter des commandes Emboss.",
   "paletteNoCommands": "Aucune commande trouvée.",
-  "paletteBack": "Retour"
+  "paletteBack": "Retour",
+  "clipToBelow": "Limiter au calque du dessous",
+  "stopClipping": "Ne plus limiter"
 }

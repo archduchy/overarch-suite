@@ -73,7 +73,10 @@ function drawChunkContent(
   }
   canvas.concat(chunk.context.parentTransform)
   if (chunk.kind === 'self') r.renderNodeSelf(canvas, graph, chunk.nodeId)
-  else r.renderNode(canvas, graph, chunk.nodeId, {}, 0, 0, chunk.context.parentTransform)
+  else {
+    const { nodeId, context, clipped } = chunk
+    r.renderNode(canvas, graph, nodeId, {}, 0, 0, context.parentTransform, clipped)
+  }
   canvas.restore()
 }
 

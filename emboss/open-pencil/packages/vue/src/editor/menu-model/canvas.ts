@@ -59,6 +59,7 @@ const CANVAS_MENU_GROUPS = [
     'selection.ungroupWhenAvailable',
     'selection.wrapInAutoLayout',
     'selection.toggleMask',
+    'selection.toggleClip',
     'selection.flatten',
     'selection.outlineStroke',
     'selection.textOnPathWhenAvailable'

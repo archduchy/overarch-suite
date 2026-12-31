@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "Ha una maschera",
+  "editMask": "Modifica la maschera",
+  "cutOut": "Scontorna con due linee…",
+  "cutOutHint": "Per capelli, pelo e foto ricche di dettagli.",
+  "forgetOriginal": "Dimentica l’originale…",
+  "forgottenOnBoard": "Le persone su questa lavagna potrebbero avere ancora l’originale. Per toglierlo anche dalla lavagna, smetti di ospitarla e ospitala di nuovo.",
+  "forgottenInLibrary": "La versione pubblicata come libreria potrebbe avere ancora l’originale finché non la pubblichi di nuovo.",
+  "noOriginal": "Questo documento non ha l’originale di questa immagine.",
+  "changedElsewhere": "Un’altra immagine ha preso il posto di quella con la maschera. La maschera e le impostazioni sono ancora qui.",
+  "putBack": "Rimettila",
+  "keepThis": "Mantieni questa immagine",
+  "madeNewer": "Questa immagine è stata fatta con una versione più recente di Emboss. Puoi spostarla ed esportarla. Dipingendoci sopra perderebbe maschera e impostazioni.",
+  "madeIncomplete": "In questo documento manca una parte di come è stata fatta questa immagine."
+}

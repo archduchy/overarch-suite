@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
+import { type DropTargetOptions, hitTestDropTarget } from '#scene-graph/drop-target'
 import { layerResizes, layerRotates } from '#scene-graph/generated'
 import { SceneGraph } from '#scene-graph/graph'
-import { type DropTargetOptions, hitTestDropTarget, hitTestSelectable } from '#scene-graph/hit-test'
+import { hitTestSelectable } from '#scene-graph/hit-test'
 import { createSlide, createSlideGrid, createSlideRow } from '#scene-graph/slides'
 
 function deck() {

@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "명령 검색",
   "paletteDescription": "Emboss 명령을 검색하고 실행합니다.",
   "paletteNoCommands": "명령을 찾을 수 없습니다.",
-  "paletteBack": "뒤로"
+  "paletteBack": "뒤로",
+  "clipToBelow": "아래 레이어 안쪽으로 제한",
+  "stopClipping": "제한 해제"
 }

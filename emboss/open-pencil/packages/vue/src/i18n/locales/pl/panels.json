@@ -586,5 +586,6 @@
   "variableModeHeading": "Tryb",
   "scale": "Skaluj",
   "scaleMultiplier": "Mnożnik skali",
-  "scaleAnchor": "Punkt zakotwiczenia"
+  "scaleAnchor": "Punkt zakotwiczenia",
+  "exportBleedEdges": "Bez ciemnych obwódek w grach"
 }

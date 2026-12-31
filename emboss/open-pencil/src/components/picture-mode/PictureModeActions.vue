@@ -11,8 +11,12 @@ import { computed, shallowRef, useTemplateRef } from 'vue'
 import { formatShortcut } from '@open-pencil/vue/editor/commands'
 import { useMessages } from '@open-pencil/vue/i18n'
 
+import { useEditorStore } from '@/app/editor/active-store'
+import { removeColor } from '@/app/editor/picture-mode/cleanup'
+import { startCutout } from '@/app/editor/picture-mode/cutout'
 import { keyOf, type PictureKeyId } from '@/app/editor/picture-mode/keys'
-import type { SelectionChange } from '@/app/editor/picture-mode/selection'
+import { startRefine } from '@/app/editor/picture-mode/refine'
+import type { AskedAmount } from '@/app/editor/picture-mode/selection'
 import type { PictureMode } from '@/app/editor/picture-mode/state'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDropdownMenuRoot from '@/components/ui/menu/AppDropdownMenuRoot.vue'
@@ -24,6 +28,7 @@ import PictureModeAmountDialog from './PictureModeAmountDialog.vue'
 
 /** Everything that is done to the selection, or to all pixels without one. */
 const { mode } = defineProps<{ mode: PictureMode }>()
+const store = useEditorStore()
 const messages = useMessages('painting')
 const menu = useMenuUI({ content: 'min-w-56' })
 const item = menuStyles().item()
@@ -31,9 +36,14 @@ const item = menuStyles().item()
 interface Entry {
   label: string
   key?: PictureKeyId
-  change?: SelectionChange
+  change?: AskedAmount
+  /** What it does by itself, where no key does the same. */
+  id?: string
+  run?: () => unknown
   /** Whether it needs something selected. */
   selected?: boolean
+  /** Whether it changes the picture's own pixels, which are not open while the mask is. */
+  picture?: boolean
 }
 const groups = computed<Entry[][]>(() => {
   const t = messages.value
@@ -44,7 +54,13 @@ const groups = computed<Entry[][]>(() => {
       { label: t.invert, key: 'invert' },
       { label: t.featherSelection, change: 'feather', selected: true },
       { label: t.growSelection, change: 'grow', selected: true },
-      { label: t.shrinkSelection, change: 'shrink', selected: true }
+      { label: t.shrinkSelection, change: 'shrink', selected: true },
+      {
+        label: t.improveEdge,
+        id: 'improve-edge',
+        run: () => startRefine(mode, 'selection'),
+        selected: true
+      }
     ],
     [
       { label: t.transform, key: 'transform' },
@@ -52,16 +68,35 @@ const groups = computed<Entry[][]>(() => {
       { label: t.fillFront, key: 'fill-front' },
       { label: t.fillBack, key: 'fill-back' },
       { label: t.delete, key: 'delete' }
+    ],
+    [
+      { label: t.cutOutWithLines, id: 'lines', run: () => startCutout(store, mode) },
+      { label: t.removeFringe, change: 'fringe', picture: true },
+      {
+        label: t.mainColorAway,
+        id: 'main-color-away',
+        run: () => removeColor(mode, 'main-color'),
+        picture: true
+      },
+      {
+        label: t.blackAway,
+        id: 'black-away',
+        run: () => removeColor(mode, 'black'),
+        picture: true
+      },
+      { label: t.whiteAway, id: 'white-away', run: () => removeColor(mode, 'white'), picture: true }
     ]
   ]
 })
 const hasSelection = computed(() => mode.selectionVersion >= 0 && !!mode.session?.selection)
 
 const trigger = useTemplateRef('trigger')
-const requested = shallowRef<SelectionChange | null>(null)
-const changing = shallowRef<SelectionChange | null>(null)
-function run({ key, change }: Entry) {
+const requested = shallowRef<AskedAmount | null>(null)
+const changing = shallowRef<AskedAmount | null>(null)
+const onMask = computed(() => mode.session?.part === 'mask')
+function run({ key, change, run: act }: Entry) {
   if (change) requested.value = change
+  else if (act) void act()
   else if (key) mode.press?.(key, new KeyboardEvent('keydown'))
 }
 
@@ -73,6 +108,8 @@ function askAfterMenu(event: Event) {
   changing.value = requested.value
   requested.value = null
 }
+const rests = ({ selected, picture }: Entry) =>
+  (selected === true && !hasSelection.value) || (picture === true && onMask.value)
 </script>
 
 <template>
@@ -93,6 +130,7 @@ function askAfterMenu(event: Event) {
         side="bottom"
         align="end"
         :side-offset="8"
+        :collision-padding="8"
         :class="menu.content"
         @close-auto-focus="askAfterMenu"
       >
@@ -103,8 +141,8 @@ function askAfterMenu(event: Event) {
               v-for="entry in entries"
               :key="entry.label"
               :class="item"
-              :disabled="entry.selected && !hasSelection"
-              :data-test-id="`picture-action-${entry.key ?? entry.change}`"
+              :disabled="rests(entry)"
+              :data-test-id="`picture-action-${entry.key ?? entry.change ?? entry.id}`"
               @select="run(entry)"
             >
               <span>{{ entry.label }}</span>

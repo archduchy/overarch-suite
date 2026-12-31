@@ -61,6 +61,8 @@ const SVG_EFFECTS: ReadonlySet<string> = new Set<Effect['type']>([
 export interface SVGLayerEffects {
   filter: string | null
   backdrop: SVGNode | null
+  /** Whether these stand alone, without the layer they belong to (`SVGExportContext.behindId`). */
+  alone: boolean
 }
 
 /**
@@ -73,9 +75,13 @@ export function layerEffects(node: SceneNode, ctx: SVGExportContext): SVGLayerEf
   for (const effect of node.effects) {
     if (!effect.visible) continue
     if (SVG_EFFECTS.has(effect.type)) visible.push(effect)
-    else ctx.onWarning?.(unsupportedEffectWarning(node, effect, 'SVG'))
+    else if (!ctx.behindId) ctx.onWarning?.(unsupportedEffectWarning(node, effect, 'SVG'))
   }
-  return { filter: effectFilter(node, visible, ctx), backdrop: backdropBlur(node, visible, ctx) }
+  return {
+    filter: effectFilter(node, visible, ctx),
+    backdrop: backdropBlur(node, visible, ctx),
+    alone: ctx.behindId === node.id
+  }
 }
 
 /**
@@ -86,10 +92,11 @@ export function layerEffects(node: SceneNode, ctx: SVGExportContext): SVGLayerEf
  */
 export function withLayerEffects(
   content: SVGNode[],
-  { filter, backdrop }: SVGLayerEffects,
+  { filter, backdrop, alone }: SVGLayerEffects,
   groupAttrs: Record<string, string | number | undefined>
 ): SVGNode[] {
   const filterURL = filter ? `url(#${filter})` : undefined
+  if (alone && !filter) return backdrop ? [backdrop] : []
   if (!backdrop) {
     if (filterURL) groupAttrs.filter = filterURL
     return content
@@ -191,6 +198,11 @@ function effectFilter(node: SceneNode, effects: Effect[], ctx: SVGExportContext)
     const blended = filter.result('dropShadowBlend')
     filter.push('feBlend', { mode: feBlendMode(effect), in: shadow, in2: below, result: blended })
     below = blended
+  }
+
+  if (ctx.behindId === node.id) {
+    ctx.defs.push(svgElement('filter', filterRegion(node, id, ctx), filter.primitives))
+    return id
   }
 
   let shape = filter.result('shape')

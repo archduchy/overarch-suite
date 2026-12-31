@@ -8,16 +8,23 @@ import AppInput from '@/components/ui/input/AppInput.vue'
 import { boardPanel } from './ui'
 
 /** The Share panel of a document on no board: what hosting is, and what it contacts. */
-const { placeholder, starting = false } = defineProps<{
+const {
+  placeholder,
+  starting = false,
+  earlier = 0
+} = defineProps<{
   /** The generated name others see while the person has none of their own. */
   placeholder: string
   starting?: boolean
+  /** How many layers carry earlier pictures, which everyone on the board would get as well. */
+  earlier?: number
 }>()
-const emit = defineEmits<{ host: []; join: [] }>()
+const emit = defineEmits<{ host: []; join: []; cleanCopy: [] }>()
 const name = defineModel<string>('name', { required: true })
 
 const messages = useMessages('collaboration')
 const hosting = useMessages('collaboration/hosting')
+const menu = useMessages('menu')
 const ui = boardPanel()
 </script>
 
@@ -36,6 +43,17 @@ const ui = boardPanel()
         @enter="emit('host')"
       />
     </AppFormField>
+    <div v-if="earlier > 0" class="flex flex-col gap-1" data-test-id="host-board-earlier">
+      <p :class="ui.text()">{{ hosting.earlierPictures(earlier) }}</p>
+      <button
+        type="button"
+        :class="ui.link()"
+        data-test-id="host-board-clean-copy"
+        @click="emit('cleanCopy')"
+      >
+        {{ menu.saveCleanCopy }}
+      </button>
+    </div>
     <AppButton
       size="md"
       color="primary"

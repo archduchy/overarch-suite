@@ -295,7 +295,7 @@ function start() {
           icon: order.icon,
           backgroundColor: BACK[lookOf(place)],
           autoHideMenuBar: false,
-          ...(order.isQuiet ? { opacity: 0, focusable: false, skipTaskbar: true } : {}),
+          ...(order.isQuiet ? { opacity: 0, focusable: false, skipTaskbar: true, show: false } : {}),
           webPreferences
         }
       }
@@ -318,6 +318,11 @@ function start() {
   }
 
   function followPopup(popup) {
+    // It opens unseen, so the person's clicks go to what is behind it.
+    if (order.isQuiet) {
+      popup.setIgnoreMouseEvents(true)
+      popup.showInactive()
+    }
     const [width, height] = popup.getContentSize()
     popup.setMenu(browserKeys({ close: () => popup.close(), hasOwnFrame: true }))
     popup.setMenuBarVisibility(false)

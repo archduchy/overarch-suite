@@ -8,7 +8,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { confirmAllDocuments } from '@/app/document/close/all'
 import type { CloseChoice } from '@/app/document/close/controller'
-import { releaseSavedPictures } from '@/app/document/close/exit'
+import { finishLastSaves, releaseSavedPictures } from '@/app/document/close/exit'
 import { createDocumentChanges } from '@/app/document/io/changes'
 import { createMemoryRecoveryStore } from '@/app/document/recovery/memory'
 import { createPaintedRecovery } from '@/app/document/recovery/painting'
@@ -81,6 +81,7 @@ async function openDocument() {
     await createWindowCloser({
       asks: document.hasUnsavedChanges,
       release: () => releaseSavedPictures([document]),
+      settle: finishLastSaves,
       confirm: () =>
         confirmAllDocuments(
           () => [document],
@@ -91,6 +92,7 @@ async function openDocument() {
             return 'saved'
           }
         ),
+      holds: () => true,
       failed: () => undefined,
       tell: ({ ask }) => told.push(ask)
     })()

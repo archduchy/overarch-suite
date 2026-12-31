@@ -6,7 +6,9 @@ import { errorMessage } from '@open-pencil/std/errors'
 
 import {
   confirmAppExit,
+  finishLastSaves,
   isExitApproved,
+  isExitStillApproved,
   pageAsksBeforeLeaving,
   releaseSavedPictures
 } from '@/app/document/close/exit'
@@ -58,7 +60,9 @@ export function useDocumentCloseProtection() {
     const close = createWindowCloser({
       asks: pageAsksBeforeLeaving,
       confirm: confirmWindowClose,
+      holds: isExitStillApproved,
       release: () => releaseSavedPictures(),
+      settle: finishLastSaves,
       failed: reportFailure,
       tell: askWindow
     })

@@ -59,6 +59,7 @@ const KEY_COMMANDS: readonly EditorCommandId[] = [
   'selection.detachInstance',
   'selection.createComponentSet',
   'selection.toggleMask',
+  'selection.toggleClip',
   'selection.toggleVisibility',
   'selection.toggleLock',
   'selection.swapPaint',

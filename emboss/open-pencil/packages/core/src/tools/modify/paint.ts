@@ -8,7 +8,7 @@ import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { WIDTH_PROFILES } from '@open-pencil/scene-graph/stroke-widths'
 
 import { graphOf } from '#core/figma-api/graph'
-import { storeImage } from '#core/figma-api/images'
+import { showNewImage } from '#core/tools/image-target'
 import { defineTool, nodeIdInputSchema, toolNumber, nodeNotFound } from '#core/tools/schema'
 import { undrawnTextStrokes } from '#core/tools/text-strokes'
 
@@ -145,9 +145,7 @@ export const setImageFill = defineTool({
     if (!node) return nodeNotFound(id)
     const bytes = imageDataBytes(image_data)
     if (!bytes) return { error: 'image_data is neither valid Base64 nor a data URL' }
-    const imageHash = storeImage(graphOf(figma), bytes)
-    const mode = scale_mode
-    node.fills = [{ type: 'IMAGE', imageHash, scaleMode: mode }]
-    return { id, imageHash, scaleMode: mode }
+    const imageHash = showNewImage(figma, node, bytes, scale_mode)
+    return { id, imageHash, scaleMode: scale_mode }
   }
 })

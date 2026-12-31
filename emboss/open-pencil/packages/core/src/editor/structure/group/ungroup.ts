@@ -1,9 +1,11 @@
 import { compact, uniq } from 'es-toolkit'
 
 import type { NodeType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 
 import { acceptsChildren, prepareSlotEdits } from '#core/editor/components/slots'
 import { recordEdit } from '#core/editor/history/edit'
+import { setClipped } from '#core/editor/structure/clip-keeping'
 import { refitContainers } from '#core/editor/structure/group/bounds'
 import type { EditorContext } from '#core/editor/types'
 
@@ -18,7 +20,8 @@ const UNGROUPABLE_TYPES: ReadonlySet<NodeType> = new Set([
 /**
  * Moves a container's children into its parent, in the container's place in the stack and where
  * they are on the canvas, and deletes the container with its own look. A child placed absolutely
- * in an auto layout joins the flow of wherever it lands. Returns the children, or null when the
+ * in an auto layout joins the flow of wherever it lands, and the children of a container clipped
+ * to the layer below are clipped to it themselves. Returns the children, or null when the
  * container has no parent. Shared by the editor's Ungroup command and the plugin API's `ungroup`.
  */
 export function ungroupNode(graph: SceneGraph, nodeId: string): string[] | null {
@@ -34,6 +37,7 @@ export function ungroupNode(graph: SceneGraph, nodeId: string): string[] | null 
       graph.updateNode(id, { layoutPositioning: 'AUTO' })
     }
   })
+  if (isClippedToBelow(node)) setClipped(graph, childIds, true)
   graph.deleteNode(node.id)
   return childIds
 }

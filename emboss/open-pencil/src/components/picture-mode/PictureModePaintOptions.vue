@@ -31,61 +31,65 @@ const blend = computed<BlendMode>({
 </script>
 
 <template>
-  <PictureModeNumber
-    v-model="settings.size"
-    :label="messages.size"
-    :min="1"
-    :max="LARGEST_BRUSH"
-    :class="styles.number()"
-    data-test-id="picture-option-size"
-  />
-  <PictureModeNumber
-    v-if="tool !== 'pencil'"
-    v-model="settings.hardness"
-    share
-    :label="messages.hardness"
-    :class="styles.number()"
-    data-test-id="picture-option-hardness"
-  />
-  <PictureModeNumber
-    v-model="settings.opacity"
-    share
-    :label="messages.opacity"
-    :class="styles.number()"
-    data-test-id="picture-option-opacity"
-  />
-  <PictureModeMore>
+  <div :class="styles.group()">
+    <PictureModeNumber
+      v-model="settings.size"
+      :label="messages.size"
+      :min="1"
+      :max="LARGEST_BRUSH"
+      :class="styles.number()"
+      data-test-id="picture-option-size"
+    />
     <PictureModeNumber
       v-if="tool !== 'pencil'"
-      v-model="settings.flow"
+      v-model="settings.hardness"
       share
-      :min="1"
-      :label="messages.flow"
-      data-test-id="picture-option-flow"
+      :label="messages.hardness"
+      :class="styles.number()"
+      data-test-id="picture-option-hardness"
     />
+  </div>
+  <div :class="styles.group()">
     <PictureModeNumber
-      v-model="settings.smoothing"
+      v-model="settings.opacity"
       share
-      :label="messages.smoothing"
-      data-test-id="picture-option-smoothing"
+      :label="messages.opacity"
+      :class="styles.number()"
+      data-test-id="picture-option-opacity"
     />
-    <div v-if="tool !== 'eraser'" :class="styles.row()">
-      <span aria-hidden="true">{{ messages.blend }}</span>
-      <AppSelect
-        v-model="blend"
-        :label="messages.blend"
-        :groups="blendGroups"
-        :ui="{ trigger: styles.select() }"
-        data-test-id="picture-option-blend"
+    <PictureModeMore>
+      <PictureModeNumber
+        v-if="tool !== 'pencil'"
+        v-model="settings.flow"
+        share
+        :min="1"
+        :label="messages.flow"
+        data-test-id="picture-option-flow"
       />
-    </div>
-    <PictureModeSwitch v-model="settings.pressureSize" :label="messages.pressureSize" />
-    <PictureModeSwitch v-model="settings.pressureOpacity" :label="messages.pressureOpacity" />
-    <PictureModeSwitch
-      v-if="tool !== 'eraser'"
-      v-model="settings.lockAlpha"
-      :label="messages.lockAlpha"
-      data-test-id="picture-option-lock-alpha"
-    />
-  </PictureModeMore>
+      <PictureModeNumber
+        v-model="settings.smoothing"
+        share
+        :label="messages.smoothing"
+        data-test-id="picture-option-smoothing"
+      />
+      <div v-if="tool !== 'eraser'" :class="styles.row()">
+        <span aria-hidden="true">{{ messages.blend }}</span>
+        <AppSelect
+          v-model="blend"
+          :label="messages.blend"
+          :groups="blendGroups"
+          :ui="{ trigger: styles.select() }"
+          data-test-id="picture-option-blend"
+        />
+      </div>
+      <PictureModeSwitch v-model="settings.pressureSize" :label="messages.pressureSize" />
+      <PictureModeSwitch v-model="settings.pressureOpacity" :label="messages.pressureOpacity" />
+      <PictureModeSwitch
+        v-if="tool !== 'eraser'"
+        v-model="settings.lockAlpha"
+        :label="messages.lockAlpha"
+        data-test-id="picture-option-lock-alpha"
+      />
+    </PictureModeMore>
+  </div>
 </template>

@@ -6,6 +6,7 @@ import { tv } from 'tailwind-variants'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { resolveEditorProfile } from '@open-pencil/core'
+import { isClippedNow } from '@open-pencil/vue/editor/commands'
 import { useInlineRename } from '@open-pencil/vue/editor/inline-rename'
 import { useMessages } from '@open-pencil/vue/i18n'
 import {
@@ -21,6 +22,7 @@ import {
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { layerIssueMarks, showsLayerIssueMark } from '@/app/editor/design-check/layers'
+import { openPictureMask } from '@/app/editor/picture-mode/entry'
 import { appPreferences } from '@/app/settings/preferences/store'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import AppContextMenuRoot from '@/components/ui/menu/AppContextMenuRoot.vue'
@@ -39,9 +41,11 @@ import {
   layerAppliedModeCount,
   layerAppliedModes
 } from './modes/names'
+import { provideLayerPictureMarks } from './picture-marks'
 import { provideLayerTreeUI } from './ui'
 import type { LayerTreeUI } from './ui'
 import { useActionSweep } from './useActionSweep'
+import { useClipBetween } from './useClipBetween'
 import { createTextMeasure, rowsOverflow } from './width'
 
 interface LayerTreeRootActions {
@@ -67,6 +71,7 @@ const {
   rowHeight,
   indent,
   nameStart,
+  pictureMark,
   rowEnd,
   trailingGap,
   issueMark,
@@ -83,6 +88,12 @@ provideLayerModes((variableModes) => {
   void store.state.sceneVersion
   return layerAppliedModes(store.graph, variableModes, variables.value.numberedCollection)
 })
+const isClipped = (node: Pick<LayerNode, 'id' | 'clip'>) => {
+  if (!node.clip) return false
+  void store.state.sceneVersion
+  return isClippedNow(store.graph, node.id)
+}
+provideLayerPictureMarks({ isClipped, openMask: (id) => void openPictureMask(store, id) })
 const viewport = useTemplateRef<HTMLElement>('viewport')
 /** How far the rows are scrolled, for the pinned top-level row. */
 const { y: scrollTop } = useScroll(viewport)
@@ -132,6 +143,14 @@ const rename = useInlineRename((id, name) => store.renameNode(id, name), {
 })
 
 const sweep = useActionSweep({
+  editor: store,
+  viewport,
+  rowHeight,
+  rows: () => root.value?.visibleRows ?? [],
+  enabled: canEditLayers
+})
+
+const { isBetween: isBetweenLayers, ...clipBetween } = useClipBetween({
   editor: store,
   viewport,
   rowHeight,
@@ -255,6 +274,7 @@ const rowsWidth = computed(() => {
       badgeFont: style ? `${style.fontWeight} ${badgeTextSize.value}px ${style.fontFamily}` : '',
       indent: indent.value,
       nameStart: nameStart.value,
+      pictureMark: pictureMark.value,
       badge: badge.value,
       nameFadeWidth: nameFadeWidth.value,
       rowEnd: rowEnd.value,
@@ -266,7 +286,8 @@ const rowsWidth = computed(() => {
     {
       modeCount: (row) => layerAppliedModeCount(row.node.variableModes, collections),
       showsIssue: (row, expanded) => showsLayerIssueMark(marks?.get(row.node.id), expanded),
-      buttonsAlwaysShown: (row) => row.node.locked || !row.node.visible
+      buttonsAlwaysShown: (row) => row.node.locked || !row.node.visible,
+      pictureMarks: ({ node }) => Number(isClipped(node)) + Number(node.pictureMask !== undefined)
     },
     measureText
   )
@@ -348,7 +369,11 @@ function onFocusOut(event: FocusEvent, actions: LayerTreeRootActions) {
             ref="viewport"
             data-test-id="layers-scroll"
             data-slot="viewport"
+            :data-clip-between="isBetweenLayers || undefined"
             :class="styles.viewport({ class: ui?.viewport })"
+            @click.capture="clipBetween.click"
+            @pointermove="clipBetween.follow"
+            @pointerleave="clipBetween.leave"
           >
             <TreeVirtualizer
               v-slot="{ item, virtualizer }"

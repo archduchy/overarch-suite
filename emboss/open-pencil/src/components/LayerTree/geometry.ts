@@ -39,6 +39,10 @@ export function useLayerTreeGeometry() {
           2 * rowPartRem['--layer-row-gap']
       )
     ),
+    /** A clip sign or a mask's small picture before the name, with its gap. */
+    pictureMark: computed(() =>
+      remToPx(rowPartRem['--layer-row-icon'] + rowPartRem['--layer-row-gap'])
+    ),
     /** After the trailing block's last part: its end padding and the row's gap before it. */
     rowEnd: computed(() => remToPx(2 * rowPartRem['--layer-row-gap'])),
     trailingGap: computed(() => remToPx(rowPartRem['--layer-row-gap'])),

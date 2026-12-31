@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 
 import { createEditor, type Editor } from '@open-pencil/core'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
+import { pictureStoreOf } from '@open-pencil/core/pixels'
 import { encodePNG, TileGrid } from '@open-pencil/pixels'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -31,6 +32,27 @@ const paint = (editor: Editor, y: number) => {
   stroke.end()
 }
 
+function editorWithPhoto(): Editor {
+  const editor = createEditor()
+  const imageHash = editor.storeImage(new Uint8Array(encodePNG(new TileGrid(100, 100))))
+  editor.graph.createNode('RECTANGLE', editor.graph.getPages()[0].id, {
+    name: 'Photo',
+    width: 100,
+    height: 100,
+    fills: [
+      {
+        type: 'IMAGE',
+        imageHash,
+        imageScaleMode: 'FILL',
+        opacity: 1,
+        visible: true,
+        color: { r: 0, g: 0, b: 0, a: 1 }
+      }
+    ]
+  })
+  return editor
+}
+
 const photoOf = (editor: Editor) =>
   expectDefined(
     [...editor.graph.getAllNodes()].find(({ name }) => name === 'Photo'),
@@ -49,23 +71,7 @@ test.each([true, false])(
   async (autosaves) => {
     const journals = memoryJournals()
     const copies = createMemoryRecoveryStore()
-    const editor = createEditor()
-    const imageHash = editor.storeImage(new Uint8Array(encodePNG(new TileGrid(100, 100))))
-    editor.graph.createNode('RECTANGLE', editor.graph.getPages()[0].id, {
-      name: 'Photo',
-      width: 100,
-      height: 100,
-      fills: [
-        {
-          type: 'IMAGE',
-          imageHash,
-          imageScaleMode: 'FILL',
-          opacity: 1,
-          visible: true,
-          color: { r: 0, g: 0, b: 0, a: 1 }
-        }
-      ]
-    })
+    const editor = editorWithPhoto()
     const changes = createDocumentChanges(editor)
     changes.markSaved()
     const recovery = createPaintedRecovery(editor, changes, {
@@ -104,3 +110,33 @@ test.each([true, false])(
     expect(await afterCrash()).toEqual({ found: 1, strokes: 3 })
   }
 )
+
+test('the cover of a copy is drawn once the painted picture has its file', async () => {
+  const editor = editorWithPhoto()
+  const changes = createDocumentChanges(editor)
+  changes.markSaved()
+  const isReady: boolean[] = []
+  const recovery = createPaintedRecovery(editor, changes, {
+    state: { documentName: 'Untitled' },
+    buildFigFile: () => exportFigFile(editor.graph),
+    buildCover: () => {
+      const name = expectDefined(photoOf(editor).fills[0].imageHash, 'picture')
+      isReady.push(Boolean(pictureStoreOf(editor.graph)?.get(name)?.png))
+      return null
+    },
+    autosaves: () => false,
+    store: createMemoryRecoveryStore(),
+    journals: memoryJournals()
+  })
+  stops.push(recovery.disposeRecovery, () => void editor.pictures.dispose())
+  await editor.pictures.open(photoOf(editor).id)
+  await recovery.keepCopy()
+  isReady.length = 0
+  paint(editor, 10)
+  await editor.pictures.settled()
+  await recovery.persistNow()
+  paint(editor, 30)
+  await editor.pictures.settled()
+  await recovery.keepCopy()
+  expect(isReady).toEqual([true, true])
+})

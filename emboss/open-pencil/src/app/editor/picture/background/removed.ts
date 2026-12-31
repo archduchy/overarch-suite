@@ -6,6 +6,7 @@ import {
 
 import type { EditorStore } from '@/app/editor/active-store'
 
+import { hasMask, recipeBehind } from '../recipe'
 import { isPicturePainted, type ShownPicture } from '../shown'
 import { pictureState } from '../state'
 
@@ -25,14 +26,20 @@ export function isBackgroundRemoved(
 }
 
 /**
- * The name of the picture a removal starts from: what the layer shows, painting and all, or for one
- * whose background went before, what it showed until then.
+ * The name of the picture a removal starts from: what the layer shows, painting and all, whatever a
+ * mask hides of it, or for one whose background went before, what it showed until then.
  */
 export function removalSource(store: EditorStore, picture: ShownPicture): string {
   const { hash, original } = picture
-  if (original === null || !isBackgroundRemoved(store, picture)) return hash
+  if (original === null || !isBackgroundRemoved(store, picture)) {
+    return recipeBehind(picture)?.source ?? hash
+  }
   return pictureState(store).records.get(hash)?.source ?? original
 }
+
+/** Whether a removal takes the place of a mask that somebody made, which they are asked about. */
+export const replacesMask = (store: EditorStore, picture: ShownPicture): boolean =>
+  hasMask(picture) && !isBackgroundRemoved(store, picture)
 
 /**
  * The bytes of `name` and the name they stay under. Painted pixels can leave memory with their undo

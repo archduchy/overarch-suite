@@ -121,6 +121,10 @@ const SAID: Record<string, Said> = {
       another name, keep the first as it was`
   },
   'save-to': { says: 'save to another place, save in another folder' },
+  'save-clean-copy': {
+    says: `save a clean copy, file without the originals, remove hidden parts before sharing,
+      hand on a file without what is hidden, take out earlier pictures, copy for a client`
+  },
   'save-version': {
     says: `save a version, remember how it is now, backup, checkpoint, snapshot, keep it as it is
       now`
@@ -285,6 +289,12 @@ const SAID: Record<string, Said> = {
     needs: 'layer',
     says: `mask, cut into a shape, picture in a circle, cut out shape from picture, show only part,
       crop into a shape, crop into a circle`
+  },
+  'selection.toggleClip': {
+    needs: 'layer',
+    says: `clip to the layer below, clipping, only on the layer under it, keep inside the layer below,
+      only show it inside the layer below,
+      shadow only on the picture below, color only the layer below, stop clipping, release the clip`
   },
   'selection.toggleVisibility': {
     needs: 'layer',

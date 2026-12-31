@@ -87,5 +87,45 @@
   "homeLocations": "Emplacements",
   "homeRecent": "Récents",
   "homeStorage": "Stockage",
-  "homeStorageSettings": "Paramètres de stockage"
+  "homeStorageSettings": "Paramètres de stockage",
+  "cleanCopyTitle": "Enregistrer une copie propre",
+  "cleanCopyText": "Un nouveau fichier à transmettre, avec seulement les images visibles. Ce document reste tel quel.",
+  "cleanCopyGoes": "Absent de la copie",
+  "cleanCopyMasks": {
+    "one": "Le masque et les autres étapes modifiables de {count} calque. Son aspect ne change pas.",
+    "many": "Les masques et les autres étapes modifiables de {count} calques. Leur aspect ne change pas."
+  },
+  "cleanCopyEarlier": {
+    "one": "{count} image antérieure, comme un original ou un masque",
+    "many": "{count} images antérieures, comme des originaux et des masques"
+  },
+  "cleanCopyParts": {
+    "one": "Les parties de {count} image cachées par un masque ou un autre calque",
+    "many": "Les parties de {count} images cachées par un masque ou un autre calque"
+  },
+  "cleanCopyHidden": {
+    "one": "{count} image sur un calque masqué, qui est vide dans la copie",
+    "many": "{count} images sur des calques masqués, qui sont vides dans la copie"
+  },
+  "cleanCopyUnused": {
+    "one": "{count} image ou vidéo qu’aucun calque n’utilise",
+    "many": "{count} images et vidéos qu’aucun calque n’utilise"
+  },
+  "cleanCopyLibrary": "La version publiée comme bibliothèque",
+  "cleanCopyNothing": "Rien : aucune image cachée n’a été trouvée.",
+  "cleanCopyStays": "Encore dans la copie",
+  "cleanCopyWhole": {
+    "one": "{count} calque garde son image entière, y compris les parties cachées par un masque ou un autre calque.",
+    "many": "{count} calques gardent leurs images entières, y compris les parties cachées par un masque ou un autre calque."
+  },
+  "cleanCopyCropped": "Les parties d’une image hors de son cadre ou retirées avec « Recadrer »",
+  "cleanCopyComments": "Les commentaires, ainsi que les noms et les textes des calques masqués",
+  "cleanCopyDetails": "Ce qu’une photo dit d’elle-même, comme son appareil et son lieu",
+  "cleanCopySave": "Choisir un fichier…",
+  "cleanCopyName": "{name} (copie propre)",
+  "cleanCopySaved": "« {name} » enregistré.",
+  "cleanCopyUnchecked": {
+    "one": "{count} image modifiée n’a pas pu être vérifiée. Elle contient peut-être encore des couleurs là où elle est transparente.",
+    "many": "{count} images modifiées n’ont pas pu être vérifiées. Elles contiennent peut-être encore des couleurs là où elles sont transparentes."
+  }
 }

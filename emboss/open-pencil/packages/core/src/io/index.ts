@@ -1,5 +1,6 @@
 export { IORegistry } from './registry'
 export { extractExportGraph, findPageId } from './subgraph'
+export { picturesReady } from '#core/pixels/ready'
 export {
   BUILTIN_IO_FORMATS,
   type BuiltinIOFormatId,

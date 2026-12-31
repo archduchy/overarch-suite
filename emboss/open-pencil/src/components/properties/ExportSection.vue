@@ -34,6 +34,8 @@ const {
   updateFormat,
   contentsOnly,
   updateContentsOnly,
+  bleedEdges,
+  updateBleedEdges,
   formatSupportsScale,
   formatOptions,
   scales,
@@ -78,7 +80,11 @@ async function doExport() {
         requests.push({
           target,
           formatId: setting.format,
-          options: { scale: setting.scale, contentsOnly: setting.contentsOnly }
+          options: {
+            scale: setting.scale,
+            contentsOnly: setting.contentsOnly,
+            bleedEdges: setting.bleedEdges
+          }
         })
       }
     }
@@ -226,6 +232,19 @@ watch(previewKey, updatePreview, { flush: 'post' })
         @update:model-value="updateContentsOnly"
       />
       {{ panels.exportContentsOnly }}
+    </label>
+
+    <label
+      v-if="bleedEdges !== null"
+      class="mt-1 flex cursor-pointer items-center gap-2 text-xs text-surface"
+    >
+      <AppCheckbox
+        :model-value="bleedEdges"
+        :ariaLabel="panels.exportBleedEdges"
+        data-property="export-bleed-edges"
+        @update:model-value="updateBleedEdges"
+      />
+      {{ panels.exportBleedEdges }}
     </label>
 
     <AppButton

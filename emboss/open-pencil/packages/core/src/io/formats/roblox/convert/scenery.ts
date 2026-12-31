@@ -1,7 +1,6 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
-import { isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
 import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 
 import { absoluteRenderBounds } from '#core/geometry/render-bounds'
@@ -15,6 +14,7 @@ import {
   isDrawing,
   isPainted,
   paintedBounds,
+  pictureRuns,
   shownChildren
 } from './looks'
 import { blends } from './paint'
@@ -90,14 +90,16 @@ class SceneryWalk {
   container(node: SceneNode): void {
     this.#ownLook(node)
     const children = paintOrder(node).flatMap((id) => this.graph.getNode(id) ?? [])
-    const runs = maskRuns(children, isVisibleMask)
+    const runs = pictureRuns(this.graph, children)
     let next = 0
-    for (const { start, end } of runs) {
+    for (const { start, end, clips } of runs) {
       for (; next < start; next++) this.layer(children[next])
-      const masked = children.slice(start, end)
+      const layers = children.slice(start, end)
       this.#together(
-        masked,
-        masked.some((child) => this.#holdsUsed(child))
+        layers,
+        layers.some((child) => this.#holdsUsed(child)),
+        // What is clipped to a layer shows only where that one does.
+        clips ? layers.slice(0, 1) : layers
       )
       next = end
     }
@@ -113,18 +115,16 @@ class SceneryWalk {
     )
   }
 
-  /** Layers that go into the picture together or not at all. */
-  #together(layers: readonly SceneNode[], used: boolean): void {
-    const drawn = layers.flatMap((node) => {
+  /** Layers that go into the picture together or not at all; `covering` are those that take room. */
+  #together(layers: readonly SceneNode[], used: boolean, covering = layers): void {
+    const drawn = covering.flatMap((node) => {
       const bounds = absoluteRenderBounds(this.graph, node)
       return bounds ? [{ node, bounds }] : []
     })
     const joins =
       !used &&
-      drawn.every(
-        ({ node, bounds }) =>
-          this.#clear(bounds) && !holdsText(this.graph, node) && !this.#holdsUsed(node)
-      )
+      drawn.every(({ bounds }) => this.#clear(bounds)) &&
+      !layers.some((node) => node.visible && (holdsText(this.graph, node) || this.#holdsUsed(node)))
     if (joins) {
       for (const { id } of layers) this.whole.add(id)
       return

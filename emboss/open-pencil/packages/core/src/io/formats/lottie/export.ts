@@ -9,6 +9,7 @@ import {
   type VisualBounds
 } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
+import { childClipGroups, type ClipGroup } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import {
   animatedLayer,
@@ -30,6 +31,7 @@ import { subtreeVisualBounds } from '#core/canvas/renderer/visual-bounds'
 import type { ExportWarning } from '#core/io/types'
 
 import { animateDescription } from './animate'
+import { clippedLayers } from './clipped'
 import {
   clipMasks,
   contentParts,
@@ -47,6 +49,7 @@ import type {
   LottieLayer,
   LottieMask,
   LottiePoint,
+  LottiePrecompLayer,
   LottieTransform
 } from './model'
 import { isImageFill } from './paints'
@@ -137,15 +140,12 @@ function motionTimes(node: SceneNode, duration: number): number[] {
 }
 
 /**
- * The visible children of a layer, bottom first, as it paints them. A Boolean operation's
- * operands draw only through its result, as the canvas draws them.
+ * The visible children of a layer, bottom first, as it paints them, each with the layers clipped
+ * to it. A Boolean operation's operands draw only through its result, as the canvas draws them.
  */
-function drawnChildren(graph: SceneGraph, node: SceneNode): SceneNode[] {
+function drawnChildren(graph: SceneGraph, node: SceneNode): ClipGroup[] {
   if (node.type === 'BOOLEAN_OPERATION') return []
-  return paintOrder(node).flatMap((id) => {
-    const child = graph.getNode(id)
-    return child?.visible ? [child] : []
-  })
+  return childClipGroups(graph, node, paintOrder(node)).filter(({ base }) => base.visible)
 }
 
 /**
@@ -362,11 +362,19 @@ function nodeLayers(
     const part = description.parts.at(0)
     return part?.kind === 'shapes' ? [{ ...base, ty: 4, shapes: part.shapes }] : []
   }
-  const childLayers = children
-    .toReversed()
-    .flatMap((child) =>
-      nodeLayers(ctx, child, offset, Matrix.multiply(toRoot, getNodeLocalMatrix(child)))
-    )
+  const childLayer = (child: SceneNode) =>
+    nodeLayers(ctx, child, offset, Matrix.multiply(toRoot, getNodeLocalMatrix(child)))
+  const size = precomp
+  const childLayers = children.toReversed().flatMap(({ base: child, over }) => {
+    const clipped = over.toReversed().flatMap(childLayer)
+    const compose = (layers: LottieLayer[]): LottiePrecompLayer => ({
+      ...baseLayer(ctx, child, identityTransform()),
+      ty: 0,
+      refId: precompAsset(ctx, child, layers),
+      ...size
+    })
+    return childLayer(child).flatMap((layer) => clippedLayers(layer, clipped, compose))
+  })
   const ownLayers = contentLayers(ctx, node, description.parts)
   const masked = (layer: LottieLayer): LottieLayer =>
     description.masks.length > 0

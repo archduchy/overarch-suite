@@ -14,7 +14,8 @@ import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 
 import type { SkiaRenderer } from '#core/canvas'
 import { booleanOperationPaints, createBooleanOperation } from '#core/editor/structure/boolean'
-import { wrapNodes } from '#core/editor/structure/container-wrap'
+import { clipPlace, setClipped } from '#core/editor/structure/clip-keeping'
+import { inStackOrder, wrapNodes } from '#core/editor/structure/container-wrap'
 import { ungroupNode } from '#core/editor/structure/group/ungroup'
 
 import { componentFromNode } from './components'
@@ -233,8 +234,14 @@ export abstract class FigmaStructureMethods extends FigmaCreateMethods {
       if (!raw) throw new Error('Node not found')
       sourceNodes.push(raw)
     }
+    // On top, as in Figma, unless a layer clipped to another needs the vector in place.
+    const { isBound, isClipped } = clipPlace(graph, sourceNodes, parentId)
+    const lowest = inStackOrder(graph, sourceNodes, parentId)[0].id
+    const siblings = graph.getNode(parentId)?.childIds ?? []
+    const place = index ?? (isBound ? siblings.indexOf(lowest) : undefined)
     const vector = flattenSceneNodes(graph, this.renderer, sourceNodes, parentId)
-    if (index != null) graph.insertChildAt(vector.id, parentId, index)
+    if (isClipped) setClipped(graph, [vector.id], true)
+    if (place !== undefined) graph.insertChildAt(vector.id, parentId, place)
     for (const node of nodes) {
       graph.deleteNode(nodeIdOf(node))
     }

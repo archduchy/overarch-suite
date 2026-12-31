@@ -580,5 +580,6 @@
   "gridSummaryFixed": "{summary} ({size}px)",
   "scale": "Escalar",
   "scaleMultiplier": "Fator de escala",
-  "scaleAnchor": "Âncora de escala"
+  "scaleAnchor": "Âncora de escala",
+  "exportBleedEdges": "Sem bordas escuras em jogos"
 }

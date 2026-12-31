@@ -3,6 +3,8 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { ellipseMask, encodePNG, liftPixels, rectangleMask, TileGrid } from '@open-pencil/pixels'
 import { limitFollowedDrawing } from '@open-pencil/scene-graph'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
+import { clippedChildren } from '@open-pencil/scene-graph/masks'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { copyPixels, cutPixels, pastePixels } from '#core/pixels'
@@ -208,6 +210,30 @@ describe('copying into a new layer', () => {
     expect(session.selection).not.toBeNull()
     editor.redoAction()
     expect(rgbaOf((await editor.pictures.open(id)).grid)).toEqual(rgbaOf(copied))
+  })
+
+  test('keeps layers clipped to the picture so, and a clipped one clipped to what it was', async () => {
+    const { editor, pageId, node } = pictureDocument()
+    const clipped = editor.graph.createNode('RECTANGLE', pageId, { name: 'Clipped' })
+    const clip = (id: string) => {
+      const layer = expectDefined(editor.graph.getNode(id), 'layer')
+      editor.graph.updateNode(id, { pluginData: withClipToBelow(layer, true) })
+    }
+    clip(clipped.id)
+    const over = () => clippedChildren(editor.graph, editor.graph.getNode(pageId)?.childIds ?? [])
+    await editor.pictures.open(node.id)
+    await editor.pictures.copyToNewLayer()
+    expect(over()?.over).toEqual(new Map([[node.id, [clipped.id]]]))
+    editor.undoAction()
+    await editor.pictures.turnInto([node.id])
+    expect(over()?.over).toEqual(new Map([[node.id, [clipped.id]]]))
+    editor.undoAction()
+
+    const base = editor.graph.createNode('RECTANGLE', pageId, { name: 'Base' })
+    editor.graph.insertChildAt(base.id, pageId, 0)
+    clip(node.id)
+    const copy = await editor.pictures.copyToNewLayer()
+    expect(over()?.over).toEqual(new Map([[base.id, [node.id, copy, clipped.id]]]))
   })
 
   test('ends a stroke first, and copies all without a selection', async () => {

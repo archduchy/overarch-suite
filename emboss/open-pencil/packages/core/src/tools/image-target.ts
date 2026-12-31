@@ -1,6 +1,9 @@
+import { storedRecipeOf, withoutRecipe } from '@open-pencil/scene-graph/pictures'
+
 import { getNodeEditCapability, ReadOnlyLibraryDefinitionError } from '#core/editor/capabilities'
 import type { FigmaAPI } from '#core/figma-api'
 import { graphOf } from '#core/figma-api/graph'
+import { storeImage } from '#core/figma-api/images'
 import type { FigmaNodeProxy } from '#core/figma-api/proxy'
 
 const IMAGE_TARGET_TYPES: ReadonlySet<FigmaNodeProxy['type']> = new Set([
@@ -50,4 +53,22 @@ export function imageTarget(
     return { failed: { id, error: refusal.message } }
   }
   return { node }
+}
+
+/**
+ * Has a layer show a new picture instead of all it was filled with; gives the picture's hash. The
+ * mask of the picture before, and what that was made from, go with it.
+ */
+export function showNewImage(
+  figma: FigmaAPI,
+  node: FigmaNodeProxy,
+  bytes: Uint8Array,
+  scaleMode: 'FILL' | 'FIT' | 'CROP' | 'TILE' = 'FILL'
+): string {
+  const graph = graphOf(figma)
+  const imageHash = storeImage(graph, bytes)
+  node.fills = [{ type: 'IMAGE', imageHash, scaleMode }]
+  const layer = graph.getNode(node.id)
+  if (layer && storedRecipeOf(layer)) graph.updateNode(node.id, withoutRecipe(layer))
+  return imageHash
 }

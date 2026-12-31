@@ -61,6 +61,7 @@ export const SIMPLE_MENU_IDS: ReadonlySet<string> = new Set([
   'selection.bringToFront',
   'selection.sendBackward',
   'selection.sendToBack',
+  'selection.toggleClip',
   // Text
   'text.bold',
   'text.italic',
@@ -94,6 +95,7 @@ export const SIMPLE_CONTEXT_IDS: ReadonlySet<string> = new Set([
   'selection.bringToFront',
   'selection.sendBackward',
   'selection.sendToBack',
+  'selection.toggleClip',
   'selection.group',
   'selection.ungroup',
   'selection.detachInstance',

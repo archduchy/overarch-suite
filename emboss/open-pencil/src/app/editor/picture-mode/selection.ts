@@ -38,6 +38,8 @@ export function invertSelection(mode: PictureMode): void {
 }
 
 export type SelectionChange = 'feather' | 'grow' | 'shrink'
+/** Everything that first asks by how many pixels. */
+export type AskedAmount = SelectionChange | 'fringe'
 
 export function changeSelection(mode: PictureMode, change: SelectionChange, by: number): void {
   const selection = mode.session?.selection

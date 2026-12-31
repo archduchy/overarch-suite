@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { DATA_DIR, OLD_DATA_DIR, paths } from './config.mjs'
 import { StartError } from './errors.mjs'
+import { tidyFolder } from './remove-folder.mjs'
 
 /** What the browser makes again by itself, and what is only true of a running window. */
 const LEFT_BEHIND = new Set([
@@ -97,7 +98,8 @@ async function copyOldData() {
     // In one step, so that a start that was stopped halfway is done again.
     await moveIntoPlace(temp, paths.edgeProfile)
   } catch (error) {
-    rmSync(temp, { recursive: true, force: true, maxRetries: 5 })
+    // A rest is cleared away by the next start, above.
+    tidyFolder(temp)
     // Another start was faster.
     if (existsSync(paths.edgeProfile)) return
     throw new StartError(

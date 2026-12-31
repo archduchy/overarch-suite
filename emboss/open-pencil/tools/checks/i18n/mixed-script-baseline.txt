@@ -670,3 +670,7 @@ ja:diagnostics.somethingWentWrong
 zh-cn:diagnostics.lastRunPanic
 zh-cn:diagnostics.lastRunCrashed
 zh-cn:diagnostics.somethingWentWrong
+ja:picture.madeNewer
+ja:painting.flattenText
+zh-cn:picture.madeNewer
+zh-cn:painting.flattenText

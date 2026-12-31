@@ -1,4 +1,4 @@
-import { isEqual, isPlainObject, uniq } from 'es-toolkit'
+import { groupBy, isEqual, isPlainObject, uniq } from 'es-toolkit'
 
 import type {
   EnabledLibraryBinding,
@@ -222,27 +222,26 @@ function withChanges<T extends object>(value: T, changes: FieldChanges<T> | null
   return result
 }
 
-/** Plugin data as entries by plugin and key, which is what tells two entries apart. */
-function pluginDataEntries(value: unknown): Entries | null {
+/**
+ * Plugin data by plugin and key. One key may have several entries, as for the originals of a
+ * layer's pictures, and those go together.
+ */
+function pluginDataEntries(value: unknown): Map<string, PluginDataEntry[]> | null {
   if (!Array.isArray(value)) return null
-  const entries: Entries = new Map()
-  for (const entry of value as PluginDataEntry[]) {
-    entries.set(`${entry.pluginId}\u0000${entry.key}`, entry)
-  }
-  return entries
+  const entries = value as PluginDataEntry[]
+  return new Map(Object.entries(groupBy(entries, ({ pluginId, key }) => `${pluginId}\u0000${key}`)))
 }
 
 /**
- * Plugin data back on `side`: only the entries the edit added, changed, or removed, by plugin
- * and key, so an entry someone else wrote on the layer since, such as another setting on the
- * document, stays.
+ * Plugin data back on `side`: only what the edit added, changed, or removed, by plugin and key, so
+ * an entry someone else wrote on the layer since, such as another setting on the document, stays.
  */
 function restoredPluginData(states: FieldStates, side: Side): unknown {
   const live = pluginDataEntries(states.live)
   const before = pluginDataEntries(states.before)
   const after = pluginDataEntries(states.after)
   if (!live || !before || !after) return side === 'before' ? states.before : states.after
-  return [...restoredEntries(live, before, after, side, 1).values()]
+  return [...restoredEntries(live, before, after, side, 1).values()].flat()
 }
 
 function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void {

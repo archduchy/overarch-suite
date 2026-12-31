@@ -115,5 +115,6 @@
   "textAlignRight": "Text rechtsbündig",
   "textAlignJustified": "Text im Blocksatz",
   "shortcutDrawMove": "Form beim Zeichnen verschieben (beim Ziehen gedrückt halten)",
-  "shortcutContextMenu": "Menü für die Auswahl öffnen"
+  "shortcutContextMenu": "Menü für die Auswahl öffnen",
+  "saveCleanCopy": "Saubere Kopie speichern…"
 }

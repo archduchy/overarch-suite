@@ -178,7 +178,7 @@ export function textOf(
     },
     stroke: outline.saved,
     // A hint, or a text whose tags are not shown, has no text to go back.
-    saved: { fits: scaled, partial },
+    saved: { fits: scaled, wraps: wrapped, partial },
     props: {
       text: withSoftBreaks(text, lines),
       fontFamily: family,

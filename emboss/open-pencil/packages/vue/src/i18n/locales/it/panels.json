@@ -580,5 +580,6 @@
   "variableModeHeading": "Modalità",
   "scale": "Scala",
   "scaleMultiplier": "Fattore di scala",
-  "scaleAnchor": "Ancoraggio scala"
+  "scaleAnchor": "Ancoraggio scala",
+  "exportBleedEdges": "Niente bordi scuri nei giochi"
 }

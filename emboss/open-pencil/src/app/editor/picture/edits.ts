@@ -1,6 +1,11 @@
 import type { Fill } from '@open-pencil/scene-graph'
 import { withImage } from '@open-pencil/scene-graph/media'
-import { pictureChanges } from '@open-pencil/scene-graph/pictures'
+import {
+  listedImages,
+  pictureChanges,
+  recipeChanges,
+  type RecipeMask
+} from '@open-pencil/scene-graph/pictures'
 import { messageStores } from '@open-pencil/vue/i18n'
 
 import { ownEditorStore, type EditorStore } from '@/app/editor/active-store'
@@ -47,6 +52,32 @@ export function showPicture(
   store.updateNodeWithUndo(
     node.id,
     pictureChanges(node, index, { ...fill, imageHash: hash }, original),
+    label
+  )
+}
+
+/** The pictures a layer keeps to go on changing what its mask hides. */
+export interface MaskedPicture {
+  source: string
+  mask: string
+  /** The very first picture, to go back to. */
+  original: string
+}
+
+/** Makes `picture`'s layer show the stored picture `hash`, which is `from` with its mask on. */
+export function showMaskedPicture(
+  store: EditorStore,
+  { node, index, fill }: ShownPicture,
+  hash: string,
+  { source, mask: image, original }: MaskedPicture,
+  label: string
+): void {
+  const mask: RecipeMask = { image, on: true, density: 1, feather: 0, linked: true }
+  const parts = { source, mask, original, shown: hash }
+  const recipe = { version: 1 as const, images: listedImages(parts), ...parts }
+  store.updateNodeWithUndo(
+    node.id,
+    recipeChanges(node, index, { ...fill, imageHash: hash }, recipe),
     label
   )
 }

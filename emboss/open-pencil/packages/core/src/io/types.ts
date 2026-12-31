@@ -91,6 +91,8 @@ export interface RasterExportOptions {
   format: RasterExportFormat
   /** Leave out whatever else lies where the layers are (default true). */
   contentsOnly?: boolean
+  /** PNG only: write colour under the see-through pixels, in sRGB, for a game's textures. */
+  bleedEdges?: boolean
 }
 
 export interface SVGExportOptions {

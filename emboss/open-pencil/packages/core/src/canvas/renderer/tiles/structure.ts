@@ -99,6 +99,11 @@ export function applyStructureChanges(
   tileCache.advanceGeneration(contentGeneration)
   let reordered = false
   const rebuiltIds = new Set<string>()
+  const apply = ({ removed, added }: ChunkChange) => {
+    for (const chunk of removed) pictureCache.forget(chunk.id)
+    for (const chunk of removed) invalidateTiles(page, chunk, contentGeneration)
+    for (const chunk of added) invalidateTiles(page, chunk, contentGeneration)
+  }
   for (const { nodeId, parentId } of changes) {
     // A layer is rebuilt once, however many parents reported it: a move reports both.
     if (rebuiltIds.has(nodeId)) continue
@@ -109,11 +114,14 @@ export function applyStructureChanges(
     else if (parentId) changed = index.pruneUnder(graph, pageId, parentId)
     if (!changed) return false
     reordered ||= changed.reordered === true
-    for (const chunk of changed.removed) pictureCache.forget(chunk.id)
-    for (const chunk of changed.removed) invalidateTiles(page, chunk, contentGeneration)
-    for (const chunk of changed.added) invalidateTiles(page, chunk, contentGeneration)
+    apply(changed)
   }
-  if (reordered) index.renumber(graph, pageId)
+  if (reordered) {
+    for (const topId of index.takeReclipped(graph, pageId)) {
+      apply(index.rebuildTop(graph, pageId, topId))
+    }
+    index.renumber(graph, pageId)
+  }
   return true
 }
 

@@ -1,6 +1,6 @@
 import { partition } from 'es-toolkit'
 
-import { figArchiveMetaJSON, type FigUnreadVariable, type OnFigLeftOut } from '@open-pencil/fig'
+import { figArchiveMetaJSON, type FigUnreadVariable } from '@open-pencil/fig'
 import {
   applyVariableModes,
   buildComponentPropIndex,
@@ -29,6 +29,7 @@ import {
 } from '@open-pencil/scene-graph/behaviours'
 import { hasMotion } from '@open-pencil/scene-graph/motion'
 import { orderKeyBetween, siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
+import type { ClippedPictures } from '@open-pencil/scene-graph/pictures'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 import { appendAll } from '@open-pencil/std/arrays'
@@ -39,7 +40,8 @@ import { applyDocumentPluginData } from '#core/io/formats/fig/document-metadata'
 import { documentThumbnailSubject, figThumbnailPageId } from '#core/io/formats/fig/thumbnail-page'
 import { settleFontDigestMap } from '#core/kiwi/fig/node-change/font/digests'
 
-import { renderFigThumbnail, type FigThumbnailOptions } from './thumbnail'
+import type { FigFileExtrasOptions } from './options'
+import { renderFigThumbnail } from './thumbnail'
 import { assignVariableGuid, assignVariableGuids, ownIdGuid } from './variables'
 
 export type KiwiNodeChange = NodeChange & Record<string, unknown>
@@ -354,6 +356,7 @@ export interface FigExportSetup {
   fontDigestMap: Map<string, Uint8Array>
   componentPropertyDefinitionsById: ReturnType<typeof buildComponentPropIndex>
   pluginDataOverrides: ReadonlyMap<string, PluginDataEntry[]>
+  clippedPictures?: ClippedPictures
   recordOwners?: ReadonlyMap<string, string>
 }
 
@@ -379,6 +382,8 @@ export interface FigExportSetupOptions {
   unreadVariables?: readonly FigUnreadVariable[]
   /** Leaves the document's comments out of its record. */
   withoutComments?: boolean
+  /** The pictures this file holds clipped to the layer below. */
+  clippedPictures?: ClippedPictures
   /** The GUID of the target archive's document record, which its pages hang from; `0:0` if left out. */
   documentId?: string | null
 }
@@ -511,6 +516,7 @@ export async function prepareFigExport(
     fontDigestMap,
     componentPropertyDefinitionsById: buildComponentPropIndex(graph),
     pluginDataOverrides,
+    clippedPictures: options.clippedPictures,
     recordOwners: options.recordOwners
   }
 }
@@ -528,6 +534,7 @@ export function figExportRecordOptions(setup: FigExportSetup) {
     propertyIdToGuid: setup.propertyIdToGuid,
     propertyCopyGuids: setup.propertyCopyGuids,
     pluginDataOverrides: setup.pluginDataOverrides,
+    clippedPictures: setup.clippedPictures,
     recordOwners: setup.recordOwners,
     runtime: setup.runtime
   }
@@ -541,25 +548,6 @@ export interface FigFileExtras {
 
 /** The `exported_at` a written `meta.json` records: 1980-01-01, as the archive's entries do. */
 const FIG_EXPORTED_AT = new Date(Date.UTC(1980, 0, 1))
-
-export interface FigFileExtrasOptions extends FigThumbnailOptions {
-  /** The page the thumbnail shows; the cover page when absent. */
-  pageId?: string
-  /** The name `meta.json` records for the file. */
-  documentName?: string
-  /**
-   * Leaves the document's comments out of the file, for a server that keeps them itself, as
-   * Cloud does; the file is then never the opened archive as it was.
-   */
-  withoutComments?: boolean
-  /**
-   * Leaves out the glyphs of text that has none saved, which take long to work out, for a copy
-   * only OpenPencil reads.
-   */
-  withoutGlyphs?: boolean
-  /** Told of the document's values the file goes without, once it is written, if there are any. */
-  onLeftOut?: OnFigLeftOut
-}
 
 /**
  * The thumbnail, metadata and images a written `.fig` carries besides its records, the images

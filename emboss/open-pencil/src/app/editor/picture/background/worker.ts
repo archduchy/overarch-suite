@@ -4,12 +4,18 @@ import { noop } from 'es-toolkit/function'
 
 import {
   removePlainBackground,
+  takeApart,
   type RemovalOptions,
   type RGBAImage
 } from '@open-pencil/core/images'
 import { errorMessage } from '@open-pencil/std/errors'
 
-import type { BackgroundOutcome, BackgroundRequest, BackgroundResponse } from './protocol'
+import type {
+  BackgroundOutcome,
+  BackgroundRequest,
+  BackgroundResponse,
+  KeptParts
+} from './protocol'
 
 declare let self: DedicatedWorkerGlobalScope
 
@@ -49,6 +55,14 @@ async function encode({ data, width, height }: RGBAImage): Promise<Uint8Array<Ar
   return new Uint8Array(await blob.arrayBuffer())
 }
 
+/** The mask and the colours that give `result`; null when their file would be too large. */
+async function keep(before: RGBAImage, result: RGBAImage): Promise<KeptParts | null> {
+  const { colors, mask } = takeApart(before, result)
+  const whole = colors && (await encode(colors))
+  if (whole && whole.byteLength > MAX_PNG_BYTES) return null
+  return { colors: whole, mask: await encode(mask) }
+}
+
 async function remove(options: RemovalOptions): Promise<BackgroundOutcome> {
   if (!picture) throw new Error('No picture was given')
   const pixels = await picture
@@ -58,12 +72,17 @@ async function remove(options: RemovalOptions): Promise<BackgroundOutcome> {
   const png = await encode(result.image)
   if (png.byteLength > MAX_PNG_BYTES) return { status: 'refused', reason: 'too-large' }
   const { doubt, removed, holes } = result
-  return { status: 'done', png, doubt, removed, holes }
+  return { status: 'done', png, parts: await keep(pixels, result.image), doubt, removed, holes }
+}
+
+function buffersOf(outcome: BackgroundOutcome | null): ArrayBuffer[] {
+  if (outcome?.status !== 'done') return []
+  const { png, parts } = outcome
+  return [png, parts?.colors, parts?.mask].flatMap((bytes) => (bytes ? [bytes.buffer] : []))
 }
 
 function respond(response: BackgroundResponse) {
-  const outcome = response.type === 'outcome' ? response.outcome : null
-  self.postMessage(response, outcome?.status === 'done' ? [outcome.png.buffer] : [])
+  self.postMessage(response, buffersOf(response.type === 'outcome' ? response.outcome : null))
 }
 
 async function reply(id: number, options: RemovalOptions) {

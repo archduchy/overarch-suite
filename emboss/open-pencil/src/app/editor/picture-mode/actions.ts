@@ -10,22 +10,27 @@ import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { ownEditorStore, type EditorStore } from '@/app/editor/active-store'
 
 import { openPicture } from './open'
+import { applyRefine } from './refine'
 import { editPixels, reportFailure } from './run'
 import {
   gradientStops,
+  largestTip,
   opacityHolder,
   pictureSettings,
   steppedHardness,
-  steppedSize
+  steppedSize,
+  tipOf
 } from './settings'
-import { groupOf, pictureMode, shownTool, type PictureMode } from './state'
+import { dropDrawn, groupOf, pictureMode, shownTool, type PictureMode } from './state'
 import { TOOL_GROUPS, isPaintingTool, type PictureTool } from './tools'
 import { commitTransform } from './transform'
 
 /** Takes a tool. Pixels still lifted are put down where they are. */
 export function pickTool(mode: PictureMode, tool: PictureTool): void {
   commitTransform(mode)
-  mode.polygon = null
+  if (mode.refine) void applyRefine(mode)
+  mode.settle?.()
+  dropDrawn(mode)
   mode.tool = tool
   mode.shownTools.set(groupOf(tool), tool)
 }
@@ -39,9 +44,8 @@ export function pickGroup(mode: PictureMode, group: number, next = false): void 
 }
 
 export function stepSize(mode: PictureMode, direction: 1 | -1): void {
-  if (!isPaintingTool(mode.tool)) return
-  const tool = pictureSettings[mode.tool]
-  tool.size = steppedSize(tool.size, direction)
+  const tip = tipOf(mode.tool)
+  if (tip) tip.size = Math.min(steppedSize(tip.size, direction), largestTip(mode.tool))
 }
 
 export function stepHardness(mode: PictureMode, direction: 1 | -1): void {

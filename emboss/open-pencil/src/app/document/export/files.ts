@@ -4,6 +4,7 @@ import { writeFile as tauriWrite } from '@tauri-apps/plugin-fs'
 import type { Editor, EditorState } from '@open-pencil/core'
 import {
   findPageId,
+  picturesReady,
   type ExportRequest,
   type ExportUpload,
   type ExportWarning,
@@ -53,7 +54,12 @@ export function getExportBaseName(graph: SceneGraph, target: ExportRequest['targ
 
 export function getExportOptions(format: IOFormatAdapter, options?: ExportOptions): unknown {
   if (format.exportOptions?.scale) {
-    return { scale: options?.scale ?? 1, quality: options?.quality }
+    return {
+      scale: options?.scale ?? 1,
+      quality: options?.quality,
+      contentsOnly: options?.contentsOnly,
+      bleedEdges: options?.bleedEdges
+    }
   }
   return undefined
 }
@@ -105,6 +111,7 @@ export function createExportTargetActions(editor: Editor, state: EditorState, io
     // A canvas just put on screen draws no text until its fonts load, so its export waits for
     // them; one gone meanwhile leaves the export to the headless renderer.
     await editor.renderer?.whenFontsLoaded()
+    await picturesReady(editor.graph.images)
     const renderer = editor.renderer
     if (!renderer?.fontsLoaded) return headlessRenderNodes(editor.graph, ownerPageId, ids, options)
     return renderNodesToImage(renderer.ck, renderer, editor.graph, ownerPageId, ids, options)

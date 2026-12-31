@@ -87,5 +87,45 @@
   "homeLocations": "Orte",
   "homeRecent": "Zuletzt verwendet",
   "homeStorage": "Speicher",
-  "homeStorageSettings": "Speichereinstellungen"
+  "homeStorageSettings": "Speichereinstellungen",
+  "cleanCopyTitle": "Saubere Kopie speichern",
+  "cleanCopyText": "Eine neue Datei zum Weitergeben, nur mit den sichtbaren Bildern. Dieses Dokument bleibt, wie es ist.",
+  "cleanCopyGoes": "Nicht in der Kopie",
+  "cleanCopyMasks": {
+    "one": "Die Maske und andere änderbare Schritte von {count} Ebene. Sie sieht gleich aus.",
+    "many": "Die Masken und andere änderbare Schritte von {count} Ebenen. Sie sehen gleich aus."
+  },
+  "cleanCopyEarlier": {
+    "one": "{count} früheres Bild, etwa ein Original oder eine Maske",
+    "many": "{count} frühere Bilder, etwa Originale und Masken"
+  },
+  "cleanCopyParts": {
+    "one": "Teile von {count} Bild, die eine Maske oder eine andere Ebene verdeckt",
+    "many": "Teile von {count} Bildern, die eine Maske oder eine andere Ebene verdeckt"
+  },
+  "cleanCopyHidden": {
+    "one": "{count} Bild auf einer ausgeblendeten Ebene, die in der Kopie leer ist",
+    "many": "{count} Bilder auf ausgeblendeten Ebenen, die in der Kopie leer sind"
+  },
+  "cleanCopyUnused": {
+    "one": "{count} Bild oder Video, das keine Ebene verwendet",
+    "many": "{count} Bilder und Videos, die keine Ebene verwendet"
+  },
+  "cleanCopyLibrary": "Die als Bibliothek veröffentlichte Version",
+  "cleanCopyNothing": "Nichts: Es wurden keine verborgenen Bilder gefunden.",
+  "cleanCopyStays": "Noch in der Kopie",
+  "cleanCopyWhole": {
+    "one": "{count} Ebene hat noch ihr ganzes Bild, auch die Teile, die eine Maske oder eine andere Ebene verdeckt.",
+    "many": "{count} Ebenen haben noch ihre ganzen Bilder, auch die Teile, die eine Maske oder eine andere Ebene verdeckt."
+  },
+  "cleanCopyCropped": "Teile eines Bildes außerhalb seines Rahmens oder mit „Zuschneiden“ abgeschnitten",
+  "cleanCopyComments": "Kommentare sowie die Namen und Texte ausgeblendeter Ebenen",
+  "cleanCopyDetails": "Was ein Foto über sich verrät, etwa Kamera und Ort",
+  "cleanCopySave": "Datei wählen…",
+  "cleanCopyName": "{name} (saubere Kopie)",
+  "cleanCopySaved": "„{name}“ gespeichert.",
+  "cleanCopyUnchecked": {
+    "one": "{count} bearbeitetes Bild konnte nicht geprüft werden. Es kann dort, wo es durchsichtig ist, noch Farben enthalten.",
+    "many": "{count} bearbeitete Bilder konnten nicht geprüft werden. Sie können dort, wo sie durchsichtig sind, noch Farben enthalten."
+  }
 }

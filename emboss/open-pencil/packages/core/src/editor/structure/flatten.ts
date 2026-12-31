@@ -6,6 +6,7 @@ import { flattenNodesToVectorProps } from '#core/canvas/flatten'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
 
+import { clipPlace, setClipped } from './clip-keeping'
 import { selectedNodesInSharedParent } from './selection'
 
 /**
@@ -27,9 +28,12 @@ export function flattenSelected(ctx: EditorContext, selectedNodes: SceneNode[]) 
   const vectorProps = flattenNodesToVectorProps(renderer, ctx.graph, topLevel)
   if (!vectorProps) return null
 
+  const { isClipped } = clipPlace(ctx.graph, topLevel, parentId)
+
   return recordEdit(ctx, { label, selection: 'restore' }, () => {
     const vector = ctx.graph.createNode('VECTOR', parentId, vectorProps)
     ctx.graph.insertChildAt(vector.id, parentId, firstIndex)
+    if (isClipped) setClipped(ctx.graph, [vector.id], true)
     for (const id of childIds) ctx.graph.deleteNode(id)
     ctx.setSelectedIds(new Set([vector.id]))
     return vector.id

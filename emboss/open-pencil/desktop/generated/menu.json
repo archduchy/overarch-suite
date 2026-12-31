@@ -59,6 +59,11 @@
         "feature": "document"
       },
       {
+        "id": "save-clean-copy",
+        "label": "Save a Clean Copy…",
+        "feature": "document"
+      },
+      {
         "id": "save-version",
         "label": "Save to Version History…",
         "accelerator": "CmdOrCtrl+Alt+S",
@@ -676,6 +681,11 @@
         "id": "selection.toggleMask",
         "label": "Use as Mask",
         "accelerator": "CmdOrCtrl+Alt+M"
+      },
+      {
+        "id": "selection.toggleClip",
+        "label": "Clip to Layer Below",
+        "accelerator": "CmdOrCtrl+Shift+M"
       },
       {
         "id": "selection.toggleVisibility",

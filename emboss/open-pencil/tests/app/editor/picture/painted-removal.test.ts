@@ -6,6 +6,7 @@ import { exportFigFile, parseFigFile, populateAllFigPages } from '@open-pencil/c
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { decodePNG, encodePNG, TileGrid } from '@open-pencil/pixels'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { recipeOf } from '@open-pencil/scene-graph/pictures'
 import { expectDefined } from '@open-pencil/test-support/assert'
 import { repoPath } from '@open-pencil/test-support/paths'
 import { messageStores } from '@open-pencil/vue/i18n'
@@ -28,6 +29,7 @@ import {
   createEditorStore,
   look,
   pictureAt,
+  removed,
   toasts,
   type EditorStore
 } from '#tests/helpers/picture/document'
@@ -79,20 +81,25 @@ const shown = () => pixels(store.graph, pictureAt(store, id).hash)
 const at = (rgba: number[], x: number, y: number) =>
   rgba.slice((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4)
 
+/** A pixel that is see-through shows no color, whichever it has. */
+const seen = (pixel: number[]) => (pixel[3] === 0 ? GONE : pixel)
+
 /** What it shows of the border, of the blue square, and of the place that gets painted red. */
-async function looks(name = pictureAt(store, id).hash) {
+async function looks(name = pictureAt(store, id).hash, y = 8) {
   const rgba = await pixels(store.graph, name)
-  return [at(rgba, 60, 60), at(rgba, 32, 40), at(rgba, 8, 8)]
+  return [at(rgba, 60, 60), at(rgba, 32, 40), at(rgba, y, y)].map(seen)
 }
 
-/** Paints a red line of one pixel at the top left, as a person does. */
-async function paint(from = 4) {
+const masked = () => recipeOf(expectDefined(store.graph.getNode(id), 'layer'))
+
+/** Paints a red line of one pixel, at the top left or in the blue square, as a person does. */
+async function paint(y = 8, from = y - 4) {
   await openPicture(store, id)
   const mode = pictureMode(store)
   pictureSettings.pencil.size = 1
   drag(mode, 'pencil', [
-    [from, 8],
-    [from + 8, 8]
+    [from, y],
+    [from + 8, y]
   ])
   await settled(mode)
   await leavePicture(store)
@@ -187,11 +194,16 @@ describe('a background goes from the picture as it looks now', () => {
     expect(isRemoved()).toBe(false)
     reviseRemoval(store, pictureAt(store, id))
     expect(pictureState(store).preview).toBeNull()
-    // The painted picture it was made from is nowhere in the file.
-    expect(store.graph.images.size).toBe(2)
+    // The painted picture is what the mask lies on, so the file has it: with the picture that
+    // shows, the mask, and the first one, there are four.
+    expect(store.graph.images.size).toBe(4)
+    expect(await looks(expectDefined(masked(), 'recipe').source)).toEqual([WHITE, BLUE, RED])
 
+    // Another removal would put a new mask in the place of this one, which is asked first.
     await remove()
-    expect(toasts()).toEqual([messages.refusedClear])
+    expect(toasts()).toEqual([])
+    const { question } = pictureMode(store)
+    expect(question?.about).toBe('replace-mask')
     expect(await looks()).toEqual([GONE, BLUE, RED])
     bringBackOriginals(store, [pictureAt(store, id)])
     expect(await looks()).toEqual([WHITE, BLUE, WHITE])
@@ -200,21 +212,48 @@ describe('a background goes from the picture as it looks now', () => {
   test('removed, then painted: it counts as painted, here and from a file', async () => {
     const first = pictureAt(store, id).hash
     await remove()
-    await paint()
+    await paint(28)
+    const shows = [GONE, BLUE, RED]
     for (const open of [async () => undefined, reopen]) {
       await open()
-      expect(await looks()).toEqual([GONE, BLUE, RED])
+      expect(await looks(undefined, 28)).toEqual(shows)
       expect(isRemoved()).toBe(false)
       reviseRemoval(store, pictureAt(store, id))
       expect(pictureState(store).preview).toBeNull()
       expect(pictureAt(store, id).original).toBe(first)
     }
-    clearToasts()
     await remove()
-    expect(toasts()).toEqual([messages.refusedClear])
-    expect(await looks()).toEqual([GONE, BLUE, RED])
+    expect(await looks(undefined, 28)).toEqual(shows)
+    const again = expectDefined(pictureMode(store).question, 'question')
+    pictureMode(store).question = null
+    await again.yes()
+    expect(await looks(undefined, 28)).toEqual(shows)
     bringBackOriginals(store, [pictureAt(store, id)])
-    expect(await looks()).toEqual([WHITE, BLUE, WHITE])
+    expect(await looks(undefined, 28)).toEqual([WHITE, BLUE, BLUE])
+    expect(masked()).toBeNull()
+  })
+
+  test('removed, then painted beside what is left: the mask hides it, which is said once', async () => {
+    await remove()
+    const before = await shown()
+    await openPicture(store, id)
+    const mode = pictureMode(store)
+    pictureSettings.pencil.size = 1
+    const line = (y: number) =>
+      drag(mode, 'pencil', [
+        [4, y],
+        [12, y]
+      ])
+    line(8)
+    line(10)
+    await settled(mode)
+    await leavePicture(store)
+    expect(toasts()).toEqual([messageStores.painting.get().hiddenByMask])
+    expect(before.filter((_, index) => index % 4 === 3)).toEqual(
+      (await shown()).filter((_, index) => index % 4 === 3)
+    )
+    // It is there, under the mask.
+    expect(await looks(expectDefined(masked(), 'recipe').source)).toEqual([WHITE, BLUE, RED])
   })
 
   test('a painted picture from a file loses its background with the painting left', async () => {
@@ -259,13 +298,14 @@ describe('a background goes from the picture as it looks now', () => {
     const { hash } = pictureAt(store, id)
     worker.real = false
     const png = new Uint8Array(encodePNG(await decodePNG(blueOnWhite())))
-    const outcome = { status: 'done', png, doubt: 'uneven', removed: 0.5, holes: false } as const
+    const outcome = removed(png, { doubt: 'uneven' })
     worker.outcomes = [outcome]
     await remove()
     const preview = expectDefined(pictureState(store).preview, 'preview')
     expect(preview.hash).toBe(hash)
     expect(await looks(preview.source)).toEqual([WHITE, BLUE, RED])
     preview.tried?.remover.close()
+    if (outcome.status !== 'done') throw new Error('No outcome')
     applyPreview(store, preview, preview.options, outcome)
     expect(pictureAt(store, id).original).toBe(first)
     store.undoAction()

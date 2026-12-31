@@ -586,5 +586,6 @@
   "variableModeHeading": "Режим",
   "scale": "Масштаб",
   "scaleMultiplier": "Множитель масштаба",
-  "scaleAnchor": "Точка привязки"
+  "scaleAnchor": "Точка привязки",
+  "exportBleedEdges": "Без тёмных краёв в играх"
 }

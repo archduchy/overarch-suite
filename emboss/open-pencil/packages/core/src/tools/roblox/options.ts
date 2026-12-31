@@ -57,7 +57,7 @@ const optionsSchema = v.strictObject({
     v.pipe(
       v.picklist(['lines', 'shrink', 'fixed']),
       v.description(
-        'Text layers: lines keeps the design’s own line breaks (default); shrink lets Roblox break the lines and shrink them to fit the box, with TextScaled and a UITextSizeConstraint; fixed lets Roblox break them at one TextSize. shrink and fixed also set the design’s lines as Roblox breaks them'
+        'Text layers: lines keeps the design’s own line breaks (default, except for text from import_roblox_screen that Roblox wraps or fits, which stays so); shrink lets Roblox break the lines and shrink them to fit the box, with TextScaled and a UITextSizeConstraint; fixed lets Roblox break them at one TextSize. shrink and fixed also set the design’s lines as Roblox breaks them'
       )
     )
   ),

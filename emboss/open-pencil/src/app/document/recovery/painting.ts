@@ -1,4 +1,5 @@
 import type { Editor } from '@open-pencil/core'
+import { picturesReady } from '@open-pencil/core/io'
 import type { JournalOptions } from '@open-pencil/core/pixels'
 
 import type { createDocumentChanges } from '@/app/document/io/changes'
@@ -10,7 +11,7 @@ import { getRecoveryStore, isRecoveryStoreMemoryFallback } from '@/app/document/
 
 type PaintedRecoveryOptions = Omit<
   DocumentRecoveryOptions,
-  'version' | 'layoutVersion' | 'keepsCopy'
+  'version' | 'layoutVersion' | 'keepsCopy' | 'finished' | 'prepareCover'
 > & {
   /** Where the journals of painted pictures are kept; tests use a folder. */
   journals?: JournalOptions['root']
@@ -31,7 +32,9 @@ export function createPaintedRecovery(
     ...options,
     version: changes.revision,
     layoutVersion: changes.layoutRevision,
-    keepsCopy: () => pictures.session !== null
+    keepsCopy: () => pictures.session !== null,
+    prepareCover: () => picturesReady(editor.graph.images),
+    finished: (limit) => pictures.finished(limit)
   })
 
   pictures.keepJournal({

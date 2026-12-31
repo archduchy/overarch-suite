@@ -9,6 +9,7 @@ export {
   type FigFileExtrasOptions
 } from './write'
 export { FIG_PICTURES_WITHOUT_ROOM } from './export/images'
+export { cleanCopyReport, type CleanCopyReport } from './export/clean-copy'
 export { figFileValues, type FigFileValues } from './export/storable'
 export {
   documentThumbnailSubject,

@@ -3,7 +3,12 @@ import { type SceneNode, type SceneGraph, type Fill } from '@open-pencil/scene-g
 import { getNodeLocalMatrix, isTransformed } from '@open-pencil/scene-graph/coordinate'
 import { intersectVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
-import { asMaskShape, isVisibleMask } from '@open-pencil/scene-graph/masks'
+import {
+  asMaskShape,
+  type ClippedChildren,
+  clippedChildren,
+  isVisibleMask
+} from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import { clipsChildren, isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 
@@ -16,6 +21,7 @@ import { needsIsolatedBlendLayer } from './blend/modes'
 import { withNodeLayer } from './blend/node-layer'
 import { beginLayerBlur, blurredContent, endLayerBlur, layerBlurFilter } from './blur/layer'
 import { renderBooleanOperation } from './boolean'
+import { drawClipRun } from './clip/run'
 import { renderLeafWithEffects } from './effects'
 import { drawVectorMultiStyleFills, paintFills } from './fills/paint'
 import { drawLayerAt } from './images/sampling'
@@ -192,6 +198,7 @@ function renderChildIds(
   canvas: Canvas,
   graph: SceneGraph,
   childIds: readonly string[],
+  clips: ClippedChildren | null,
   overlays: RenderOverlays,
   absX: number,
   absY: number,
@@ -200,12 +207,13 @@ function renderChildIds(
   renderMaskedChildIds(
     r,
     canvas,
-    childIds,
+    clips ? childIds.filter((id) => !clips.clipped.has(id)) : childIds,
     (childId) => {
       const child = graph.getNode(childId)
       return child && isVisibleMask(child) ? child.maskType : null
     },
-    (childId) => r.renderNode(canvas, graph, childId, overlays, absX, absY, frame),
+    (childId) =>
+      r.renderNode(canvas, graph, childId, overlays, absX, absY, frame, clips?.over.get(childId)),
     (childId) => {
       const child = graph.getNode(childId)
       if (child)
@@ -243,11 +251,13 @@ function renderChildren(
   frame: Mat3 | null
 ): void {
   if (node.type === 'BOOLEAN_OPERATION') return
-  const order = overlays.childOrder?.(node) ?? paintOrder(node)
+  const paint = paintOrder(node)
+  const order = overlays.childOrder?.(node) ?? paint
   // A Lottie frame still as imported is drawn as its file, its layers kept for editing.
   const draw = () => {
-    if (!drawLottieFrame(r, canvas, graph, node, overlays.moments))
-      renderChildIds(r, canvas, graph, order, overlays, absX, absY, frame)
+    if (drawLottieFrame(r, canvas, graph, node, overlays.moments)) return
+    const clips = clippedChildren(graph, paint)
+    renderChildIds(r, canvas, graph, order, clips, overlays, absX, absY, frame)
   }
   if (clipsChildren(node) && node.childIds.length > 0) {
     canvas.save()
@@ -368,7 +378,7 @@ function drawsNode(graph: SceneGraph, node: SceneNode, overlays: RenderOverlays)
 /**
  * Draws a layer and its subtree. `frame` is the world matrix of the nearest transformed ancestor,
  * or null when `parentAbsX`/`parentAbsY` place the layer; a chunk recorded in world space passes
- * its parent's transform.
+ * its parent's transform. `clipped` are the siblings clipped to the layer, drawn together with it.
  */
 export function renderNode(
   r: SkiaRenderer,
@@ -378,10 +388,19 @@ export function renderNode(
   overlays: RenderOverlays,
   parentAbsX = 0,
   parentAbsY = 0,
-  frame: Mat3 | null = null
+  frame: Mat3 | null = null,
+  clipped?: readonly string[]
 ): void {
   const found = graph.getNode(nodeId)
-  if (!found || !drawsNode(graph, found, overlays)) return
+  const drawClipped = () => {
+    for (const id of clipped ?? [])
+      r.renderNode(canvas, graph, id, overlays, parentAbsX, parentAbsY, frame)
+  }
+  if (!found || !drawsNode(graph, found, overlays)) {
+    // "Hide the others" is there to look at a layer alone, so it shows one without its base.
+    if (overlays.viewHidden?.has(nodeId)) drawClipped()
+    return
+  }
   const node = drawnNode(
     r,
     stickyPlaceholderNode(graph, found, r.stickyPlaceholder) ?? found,
@@ -410,7 +429,7 @@ export function renderNode(
     const needsNodeLayer = opacity < 1 || needsIsolatedBlendLayer(node.blendMode)
     const layerBlur = visibleLayerBlur(node)
     const layerBounds =
-      needsNodeLayer || layerBlur
+      needsNodeLayer || layerBlur || clipped
         ? nodeLayerBounds(
             r,
             graph,
@@ -419,13 +438,17 @@ export function renderNode(
             overlays
           )
         : null
-    const drawLayer = () => {
+    const drawLayer = (node: SceneNode, onlyBehind = false) => {
       if (layerBlur) {
         beginLayerBlur(r, canvas, graph, node, overlays, layerBlur, layerBounds)
       }
       try {
         applyNodeTransforms(canvas, node, overlays)
         renderLayerShadows(r, canvas, graph, node, 'behind')
+        if (onlyBehind) {
+          r.renderEffects(canvas, node, graph, 'behind')
+          return
+        }
         // A Shader effect's frame stands in for the layer, with its shadows still behind it.
         if (drawShaderEffectFrame(r, canvas, graph, node)) return
         // A frame or group's texture roughens what it and its children draw, not its shadows, and
@@ -461,10 +484,16 @@ export function renderNode(
         }
       }
     }
-    if (needsNodeLayer) {
-      withNodeLayer(r, canvas, graph, node, opacity, layerBounds, drawLayer)
+    if (clipped) {
+      // A layer's own motion moves what it draws, not the layers clipped to it.
+      canvas.restoreToCount(entrySaves)
+      canvas.save()
+      const run = { base: node, opacity, bounds: layerBounds, drawLayer, drawClipped }
+      drawClipRun(r, canvas, run, overlays)
+    } else if (needsNodeLayer) {
+      withNodeLayer(r, canvas, graph, node, opacity, layerBounds, () => drawLayer(node))
     } else {
-      drawLayer()
+      drawLayer(node)
     }
   } finally {
     canvas.restoreToCount(entrySaves)

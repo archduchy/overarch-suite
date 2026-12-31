@@ -60,7 +60,14 @@ import {
   setImageFill,
   setMinMax
 } from '#core/tools/modify'
-import { editPicture, editPixels, paint, readPixels, selectPixels } from '#core/tools/pixels'
+import {
+  editPicture,
+  editPixels,
+  layerMask,
+  paint,
+  readPixels,
+  selectPixels
+} from '#core/tools/pixels'
 import { getPrototype, setInteractions, setPrototypeFrames } from '#core/tools/prototype'
 import {
   diffJSX,
@@ -207,6 +214,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   // Painting on pictures
   editPicture,
   paint,
+  layerMask,
   selectPixels,
   editPixels,
   readPixels,

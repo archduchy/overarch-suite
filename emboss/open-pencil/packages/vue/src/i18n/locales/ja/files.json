@@ -87,5 +87,38 @@
   "homeLocations": "場所",
   "homeRecent": "最近",
   "homeStorage": "ストレージ",
-  "homeStorageSettings": "ストレージ設定"
+  "homeStorageSettings": "ストレージ設定",
+  "cleanCopyTitle": "きれいなコピーを保存",
+  "cleanCopyText": "見えている画像だけを含む、人に渡すための新しいファイルです。このドキュメントは変わりません。",
+  "cleanCopyGoes": "コピーに含まれないもの",
+  "cleanCopyMasks": {
+    "many": "{count} 個のレイヤーのマスクと、変更可能なその他の手順。見た目は同じです。"
+  },
+  "cleanCopyEarlier": {
+    "many": "元の画像やマスクなど、以前の画像 {count} 件"
+  },
+  "cleanCopyParts": {
+    "many": "画像 {count} 件のうち、マスクや別のレイヤーで隠れた部分"
+  },
+  "cleanCopyHidden": {
+    "many": "非表示のレイヤーにある画像 {count} 件 (コピーでは空になります)"
+  },
+  "cleanCopyUnused": {
+    "many": "どのレイヤーも使っていない画像や動画 {count} 件"
+  },
+  "cleanCopyLibrary": "ライブラリとして公開した版",
+  "cleanCopyNothing": "なし: 隠れた画像は見つかりませんでした。",
+  "cleanCopyStays": "コピーに残るもの",
+  "cleanCopyWhole": {
+    "many": "{count} 個のレイヤーには、マスクや別のレイヤーで隠れた部分も含めて画像全体が残っています。"
+  },
+  "cleanCopyCropped": "フレームの外にある部分や、「切り抜き」で隠した画像の部分",
+  "cleanCopyComments": "コメントと、非表示のレイヤーの名前とテキスト",
+  "cleanCopyDetails": "カメラや場所など、写真に記録された情報",
+  "cleanCopySave": "ファイルを選択…",
+  "cleanCopyName": "{name} (きれいなコピー)",
+  "cleanCopySaved": "「{name}」を保存しました。",
+  "cleanCopyUnchecked": {
+    "many": "編集した画像 {count} 件を確認できませんでした。透明な部分にまだ色が残っている可能性があります。"
+  }
 }

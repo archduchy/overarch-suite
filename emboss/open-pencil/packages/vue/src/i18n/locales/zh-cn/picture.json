@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "有蒙版",
+  "editMask": "编辑蒙版",
+  "cutOut": "用两条线抠图…",
+  "cutOutHint": "适合头发、毛皮和内容复杂的照片。",
+  "forgetOriginal": "丢弃原图…",
+  "forgottenOnBoard": "此画板上的人可能仍有原图。若要从画板上也移除它，请停止托管，然后重新托管。",
+  "forgottenInLibrary": "在你再次发布之前，作为库发布的版本可能仍包含原图。",
+  "noOriginal": "此文档中没有这张图片的原图。",
+  "changedElsewhere": "另一张图片取代了带蒙版的那张。蒙版和设置仍然保留。",
+  "putBack": "放回去",
+  "keepThis": "保留这张图片",
+  "madeNewer": "此图片由更新版本的 Emboss 制作。你可以移动和导出它。在上面绘制会失去它的蒙版和设置。",
+  "madeIncomplete": "此文档缺少这张图片的部分制作过程。"
+}

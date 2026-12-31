@@ -3,6 +3,7 @@ import type { PictureSession, PixelColor } from '@open-pencil/core/pixels'
 import { encodePNG, TileGrid } from '@open-pencil/pixels'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
+import { setActiveEditorStore } from '@/app/editor/active-store'
 import { startGesture, type Keys } from '@/app/editor/picture-mode/gesture'
 import { openPicture } from '@/app/editor/picture-mode/open'
 import { defaultPictureSettings, pictureSettings } from '@/app/editor/picture-mode/settings'
@@ -40,12 +41,13 @@ export function withPicture(): { store: EditorStore; id: string } {
   return { store, id }
 }
 
-/** A document whose one picture is open, with every tool as it is at first. */
+/** A document in front whose one picture is open, with every tool as it is at first. */
 export async function openHalves(): Promise<OpenPicture> {
   // What decodes the pictures; the app has it from the canvas.
   await getCanvasKit()
   Object.assign(pictureSettings, defaultPictureSettings())
   const { store, id } = withPicture()
+  setActiveEditorStore(store)
   await openPicture(store, id)
   const mode = pictureMode(store)
   return { store, mode, id, session: expectDefined(mode.session, 'open picture') }

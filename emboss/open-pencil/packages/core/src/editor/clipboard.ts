@@ -38,6 +38,7 @@ import { restoreCopiedClips } from './clipboard/media'
 import { replaceTargetsWithCreated, selectedReplacementTargets } from './clipboard/paste/replace'
 import {
   cycleSafePasteTarget,
+  indexAboveCopied,
   indexAboveSelection,
   livePastedComponent,
   placeAtIndex,
@@ -201,9 +202,9 @@ export function createClipboardActions(
       const parentId = ctx.graph.getNode(id)?.parentId
       const top = parentId ? topSource.get(parentId) : undefined
       if (!parentId || top === undefined || top < 0) return []
-      const offset = stacked.get(parentId) ?? 0
-      stacked.set(parentId, offset + 1)
-      return [{ id, parentId, index: top + 1 + offset }]
+      const index = stacked.get(parentId) ?? indexAboveCopied(ctx.graph, id, top)
+      stacked.set(parentId, index + 1)
+      return [{ id, parentId, index }]
     })
     for (const { id, parentId, index } of stacking) ctx.graph.insertChildAt(id, parentId, index)
     if (newRootIds.length === 0) return

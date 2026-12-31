@@ -1,7 +1,8 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import TransformMatrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
-import type { Vector } from '@open-pencil/scene-graph/primitives'
+import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { clampRot, round2 } from './style'
 
@@ -43,13 +44,29 @@ export function pt(ctx: PPTXGeometryContext, px: number): number {
 }
 
 export function nodeBox(ctx: PPTXGeometryContext, node: SceneNode): SlideBox {
-  const transform = getNodeTransform(ctx, node)
-  const [centerX, centerY] = TransformMatrix.mapPoints(transform.matrix, [
-    node.width / 2,
-    node.height / 2
-  ])
-  const w = Math.max(inch(ctx, node.width * transform.scaleX), MIN_SIZE_IN)
-  const h = Math.max(inch(ctx, node.height * transform.scaleY), MIN_SIZE_IN)
+  return slideBox(ctx, getNodeTransform(ctx, node), node)
+}
+
+/** Where a picture of what layers draw goes, from its square area on the page. */
+export function pageAreaBox(ctx: PPTXGeometryContext, area: VisualBounds): SlideBox {
+  const matrix = TransformMatrix.multiply(
+    ctx.toSlideSpace,
+    TransformMatrix.translated(area.minX, area.minY)
+  )
+  return slideBox(ctx, transformOf(matrix), {
+    width: area.maxX - area.minX,
+    height: area.maxY - area.minY
+  })
+}
+
+function slideBox(
+  ctx: PPTXGeometryContext,
+  transform: NodeTransform,
+  { width, height }: Size
+): SlideBox {
+  const [centerX, centerY] = TransformMatrix.mapPoints(transform.matrix, [width / 2, height / 2])
+  const w = Math.max(inch(ctx, width * transform.scaleX), MIN_SIZE_IN)
+  const h = Math.max(inch(ctx, height * transform.scaleY), MIN_SIZE_IN)
   return {
     x: ctx.offsetX + inch(ctx, centerX) - w / 2,
     y: ctx.offsetY + inch(ctx, centerY) - h / 2,
@@ -92,7 +109,10 @@ export function nodeScale(ctx: PPTXGeometryContext, node: SceneNode): Vector {
 }
 
 function getNodeTransform(ctx: PPTXGeometryContext, node: SceneNode): NodeTransform {
-  const matrix = TransformMatrix.multiply(ctx.toSlideSpace, getWorldMatrix(node, ctx.graph))
+  return transformOf(TransformMatrix.multiply(ctx.toSlideSpace, getWorldMatrix(node, ctx.graph)))
+}
+
+function transformOf(matrix: Mat3): NodeTransform {
   const scaleX = Math.hypot(matrix[0], matrix[3])
   const scaleY = Math.hypot(matrix[1], matrix[4])
   const mirrored = matrix[0] * matrix[4] - matrix[1] * matrix[3] < 0

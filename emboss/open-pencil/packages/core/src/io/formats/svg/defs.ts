@@ -57,6 +57,8 @@ export interface SVGExportContext {
    * given out so far, defs included, so no two elements share one.
    */
   layerIds?: { names: Map<string, number>; taken: Set<string> }
+  /** The layer whose drop shadows and background blur are being written without the layer itself. */
+  behindId?: string
 }
 
 export function nextDefId(ctx: SVGExportContext, prefix: string): string {

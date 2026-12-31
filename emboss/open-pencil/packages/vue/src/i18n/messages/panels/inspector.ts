@@ -2,6 +2,8 @@
 export const inspectorPanelMessageDefaults = {
   /** A slice's export option: only its parent's layers, not what else lies in its region. */
   exportContentsOnly: 'Contents only',
+  /** A PNG export option: colour under see-through pixels, so a game shows no dark outline. */
+  exportBleedEdges: 'No dark edges in games',
   cornerSmoothing: 'Corner smoothing',
   pointCount: 'Count',
   starRatio: 'Ratio',

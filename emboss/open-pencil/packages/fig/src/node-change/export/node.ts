@@ -33,6 +33,7 @@ import { appendAll } from '@open-pencil/std/arrays'
 
 import { exportAnnotations } from '../annotations'
 import { exportCanvasGuides } from '../canvas-guides'
+import { showClippedPicture } from '../clipped-pictures'
 import { serializeHeldValues } from '../held-values'
 import {
   derivedOutlines,
@@ -722,6 +723,8 @@ function nodeToSerialize(context: SceneNodeToKiwiContext, source: SceneNode): Sc
     pluginData: context.pluginDataOverrides?.get(source.id) ?? resolved.pluginData
   }
   serializeHeldValues(source, node)
+  const clipped = context.clippedPictures?.get(source.id)
+  if (clipped) showClippedPicture(node, clipped)
   return node
 }
 

@@ -14,11 +14,7 @@ import type { CommentReply, SceneGraph, SceneNode } from '@open-pencil/scene-gra
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 import { stillFrameImages } from '@open-pencil/scene-graph/paints'
-import {
-  OPEN_PENCIL_PLUGIN_DATA,
-  readAllPluginData,
-  withAllPluginData
-} from '@open-pencil/scene-graph/plugin-data'
+import { withPicturesThere } from '@open-pencil/scene-graph/pictures'
 import { mapActionList, type PrototypeInteraction } from '@open-pencil/scene-graph/prototype'
 import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
 
@@ -295,19 +291,6 @@ function withoutPictures(node: SceneNode, names: ReadonlySet<string>): Partial<S
   return pickBy(changes, (value, field) => value.length !== node[field].length)
 }
 
-/** The layer's own data without the untouched pictures named here, which its cut-outs came from. */
-function withoutOriginals(
-  pluginData: SceneNode['pluginData'],
-  names: ReadonlySet<string>
-): Pick<SceneNode, 'pluginData'> | null {
-  const { pictureOriginal } = OPEN_PENCIL_PLUGIN_DATA
-  const entries = readAllPluginData(pluginData, pictureOriginal)
-  const kept = entries.filter(({ original }) => !names.has(original))
-  return kept.length === entries.length
-    ? null
-    : { pluginData: withAllPluginData(pluginData, pictureOriginal, kept) }
-}
-
 /** Whether a layer is left out of what is drawn that was not, and may not be. */
 const hidesALayer = (
   { type, internalOnly, sharedStyleType }: SceneNode,
@@ -439,11 +422,9 @@ export function createGuestEditLimits({
         const refused = refusedPictures(node, { graph, ydoc }, tooLarge.pictures, found)
         if (refused.size > 0) {
           const { pluginData } = { ...node, ...storable, ...changes }
-          Object.assign(
-            changes,
-            withoutPictures(node, refused),
-            withoutOriginals(pluginData, refused)
-          )
+          Object.assign(changes, withoutPictures(node, refused), {
+            pluginData: withPicturesThere(pluginData, (name) => !refused.has(name))
+          })
         }
         reach.remember(id)
         const type = keptType(node, layers.get(id), known, ownIds)

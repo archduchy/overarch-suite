@@ -29,7 +29,7 @@ const shapes = computed<AppSelectOption<GradientShape>[]>(() => [
 </script>
 
 <template>
-  <template v-if="tool === 'bucket'">
+  <div v-if="tool === 'bucket'" :class="styles.group()">
     <PictureModeNumber
       v-model="bucket.tolerance"
       :max="255"
@@ -48,8 +48,8 @@ const shapes = computed<AppSelectOption<GradientShape>[]>(() => [
       <PictureModeSwitch v-model="bucket.contiguous" :label="messages.contiguous" />
       <PictureModeSwitch v-model="bucket.soft" :label="messages.softEdge" />
     </PictureModeMore>
-  </template>
-  <template v-else>
+  </div>
+  <div v-else :class="styles.group()">
     <AppSelect
       v-model="gradient.shape"
       :label="messages.gradientShape"
@@ -67,5 +67,5 @@ const shapes = computed<AppSelectOption<GradientShape>[]>(() => [
       <PictureModeSwitch v-model="gradient.fade" :label="messages.gradientFade" />
       <PictureModeSwitch v-model="gradient.reverse" :label="messages.gradientReverse" />
     </PictureModeMore>
-  </template>
+  </div>
 </template>

@@ -5,6 +5,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { viewHiddenLayers } from '@open-pencil/scene-graph/view-hidden'
 
+import { renderTopLayers } from '#core/canvas/clip/row'
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import { recordSamplingDetail } from '#core/canvas/images/sampling'
 import { emptyTitleHits } from '#core/canvas/labels/title/hits'
@@ -79,9 +80,7 @@ export function renderSceneToCanvas(
   try {
     withoutTextEdit(r, () => {
       const pageNode = graph.getNode(pageId)
-      if (pageNode) {
-        for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, overlays)
-      }
+      if (pageNode) renderTopLayers(r, canvas, graph, pageNode.childIds, overlays)
     })
   } finally {
     r.worldViewport = prevViewport
@@ -585,9 +584,7 @@ function recordScenePicture(
     )
     const { value: picture, detail } = recordSamplingDetail(r, () =>
       recordPicture(r, bounds, (recCanvas) => {
-        for (const childId of pageNode?.childIds ?? []) {
-          r.renderNode(recCanvas, graph, childId, {})
-        }
+        renderTopLayers(r, recCanvas, graph, pageNode?.childIds ?? [], {})
       })
     )
     r.wholeScene.pictures.put({ picture, samplingDetail: detail })

@@ -57,7 +57,7 @@ test('it holds what it needs and nothing else', () => {
     'app/lib/config.mjs', 'app/lib/editor.mjs', 'app/lib/errors.mjs', 'app/lib/farewell.mjs',
     'app/lib/firefox.mjs', 'app/lib/first-answers.mjs', 'app/lib/given.mjs', 'app/lib/guard.mjs', 'app/lib/hidden.mjs', 'app/lib/launcher.mjs',
     'app/lib/link.mjs', 'app/lib/open.mjs', 'app/lib/other-copy.mjs', 'app/lib/own-window.mjs', 'app/lib/private-hosts.mjs',
-    'app/lib/profiles.mjs', 'app/lib/server.mjs', 'app/lib/static-files.mjs', 'app/lib/take-over.mjs',
+    'app/lib/profiles.mjs', 'app/lib/remove-folder.mjs', 'app/lib/server.mjs', 'app/lib/static-files.mjs', 'app/lib/take-over.mjs',
     'app/lib/window.mjs', 'app/make-shortcut.ps1', 'app/mcp.mjs', 'app/runtime/node.exe', 'app/version.json', 'licences/Emboss.txt',
     'licences/Node.js.txt', 'licences/Parts of the connection to Claude.txt', 'licences/Parts of the editor.txt'
   ])

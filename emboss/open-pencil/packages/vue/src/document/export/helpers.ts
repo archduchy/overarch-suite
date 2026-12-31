@@ -129,6 +129,20 @@ export function createExportTargetState(editor: Editor, selectedIds: ComputedRef
     )
     return values.length > 1 ? 'indeterminate' : (values.at(0) ?? true)
   })
+  /**
+   * Whether the PNG exports get colour under their see-through pixels, for games,
+   * `'indeterminate'` when they differ; null when no export is a PNG.
+   */
+  const bleedEdges = useSceneComputed(() => {
+    const values = uniq(
+      targetIds.value.flatMap((id) =>
+        (editor.graph.getNode(id)?.exportSettings ?? [])
+          .filter((setting) => setting.format === 'png')
+          .map((setting) => setting.bleedEdges ?? false)
+      )
+    )
+    return values.length > 1 ? 'indeterminate' : (values.at(0) ?? null)
+  })
   const mixed = useSceneComputed(() => {
     const [firstId, ...otherIds] = targetIds.value
     if (!firstId || otherIds.length === 0) return false
@@ -149,6 +163,7 @@ export function createExportTargetState(editor: Editor, selectedIds: ComputedRef
     activeSettings,
     formatOptions,
     contentsOnly,
+    bleedEdges,
     mixed
   }
 }
@@ -232,12 +247,21 @@ export function createExportSettingActions(editor: Editor, targetIds: ComputedRe
     )
   }
 
+  function updateBleedEdges(bleedEdges: boolean) {
+    updateEveryTarget(editor, targetIds, 'Update export edges', (settings) =>
+      settings.map((setting) =>
+        setting.format === 'png' ? compactExportSetting({ ...setting, bleedEdges }) : setting
+      )
+    )
+  }
+
   return {
     addSetting,
     removeSetting,
     updateScale,
     updateFormat,
     updateContentsOnly,
+    updateBleedEdges,
     addSelectionSetting: addSetting,
     addPageSetting: addSetting,
     removeSelectionSetting: removeSetting,

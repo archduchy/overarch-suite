@@ -1,3 +1,5 @@
+import { difference } from 'es-toolkit/array'
+
 import {
   assertRecordCount,
   bytesStream,
@@ -14,12 +16,14 @@ import {
   type NoteLeftOut
 } from '@open-pencil/fig'
 import {
+  dropBrokenRecipes,
   isUnusedDeletedComponent,
   placeKeyframeTracks,
   placeSlotContent,
   type FigBlobTable,
   type FigNodeChangeExportRuntime,
-  sceneNodeToKiwi
+  sceneNodeToKiwi,
+  shownPictures
 } from '@open-pencil/fig/node-change'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
@@ -27,6 +31,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 import { readComments } from '@open-pencil/scene-graph/comments'
 import { prepareImages, UnreadableImageError } from '@open-pencil/scene-graph/images'
 import { fractionalPosition } from '@open-pencil/scene-graph/order-keys'
+import { hasForgotten } from '@open-pencil/scene-graph/pictures'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 import { appendAll } from '@open-pencil/std/arrays'
 import { isMemoryShortage } from '@open-pencil/std/errors'
@@ -38,10 +43,13 @@ import { figArchive } from '#core/kiwi/fig/session/archive/access'
 import { hasPendingReaderPages, readerCheckpoint } from '#core/kiwi/fig/session/document-state'
 import { originalFigArchive } from '#core/kiwi/fig/session/original-archive'
 
+import { hasClippedPictures } from './clipped'
 import { compressFigCanvas } from './compress'
-import { imagesThatFit, namedImages } from './images'
+import { entryHash, imagesThatFit, namedImages } from './images'
 import { tellLeftOut } from './left-out'
+import type { FigFileExtrasOptions } from './options'
 import { archiveImagesNamedForFigma, writePatchedFigFile } from './patch'
+import { picturesToWrite } from './pictures'
 import {
   hasStructureFaults,
   hasTreeFaults,
@@ -56,7 +64,6 @@ import {
   figExportRecordOptions,
   type FigExportSetup,
   figFileExtras,
-  type FigFileExtrasOptions,
   type KiwiNodeChange,
   prepareFigExport,
   writePageMeasurements
@@ -201,11 +208,15 @@ async function exportPrepared(
   const reuseArchive = await archiveImagesNamedForFigma(sourceGraph)
   // The document's comments may be in the opened archive, and this write leaves them out.
   const dropsComments = !!options.withoutComments && readComments(sourceGraph).length > 0
+  // The opened archive has the pictures a clean copy, or one that forgot some, goes without.
+  const isChosen = options.onCleaned !== undefined || hasForgotten(sourceGraph.images)
   // A read that left out an instance whose component would contain itself changed the document,
   // and the archive still holds that instance.
   const repairedLoops = (readerCheckpoint(sourceGraph)?.droppedRecordIds?.length ?? 0) > 0
   const originalArchive =
-    reuseArchive && !dropsComments && !repairedLoops ? await originalFigArchive(sourceGraph) : null
+    reuseArchive && !isChosen && !dropsComments && !repairedLoops
+      ? await originalFigArchive(sourceGraph)
+      : null
   if (originalArchive) {
     const reused = options.documentName
       ? renameFigArchive(originalArchive, options.documentName)
@@ -213,8 +224,10 @@ async function exportPrepared(
     if (reused) return reused
   }
   // A layer a Shader effect draws is written with its frame standing in for it, and a patch keeps
-  // the archive's records of the frames written last time, so such a document is written whole.
-  const patches = reuseArchive && !hasShaderEffects(sourceGraph)
+  // the archive's records of the frames written last time, so such a document is written whole. So
+  // is one with a clipped picture, which any change of the layer below it changes.
+  const patches =
+    reuseArchive && !isChosen && !hasShaderEffects(sourceGraph) && !hasClippedPictures(sourceGraph)
   const written = await withFigExportRuntime(
     sourceGraph,
     options.ck,
@@ -408,6 +421,36 @@ function appendInternalRecords(
   appendAll(nodeChanges, keyframes)
 }
 
+/** The records of the pages nobody could read, as the opened archive has them. */
+function recordsOfUnreadPages(
+  unread: UnreadPages,
+  { canvasEntries, blobs }: FigExportSetup,
+  nodeChanges: KiwiNodeChange[],
+  records: ReadonlyMap<string, string> | undefined
+): NodeChange[] {
+  const canvases = new Map(canvasEntries.map((entry) => [entry.page.id, entry.canvasGuid]))
+  const canvasOf = (guid: string) => canvases.get(records?.get(guid) ?? '')
+  return unreadPageRecords(unread, nodeChanges, canvasOf, blobs)
+}
+
+function fileMessage(nodeChanges: KiwiNodeChange[], { blobs }: FigBlobTable) {
+  const message: Record<string, unknown> = {
+    type: 'NODE_CHANGES',
+    sessionID: 0,
+    ackID: 0,
+    nodeChanges
+  }
+  if (blobs.length > 0) message.blobs = blobs.map((bytes) => ({ bytes }))
+  return message
+}
+
+/**
+ * The document to write. A clean copy looks at every picture before it writes anything, while the
+ * person can go on changing theirs, so it has one of its own.
+ */
+const graphFor = (source: SceneGraph, graph: SceneGraph, { onCleaned }: FigFileExtrasOptions) =>
+  onCleaned && graph === source ? cloneSceneGraphForFigExport(source) : graph
+
 async function writeFigFile(
   sourceGraph: SceneGraph,
   runtime: FigNodeChangeExportRuntime,
@@ -418,16 +461,15 @@ async function writeFigFile(
   loadInternalPages(sourceGraph)
   const leftOut = repairs?.leftOut ?? []
   const noteLeftOut: NoteLeftOut = (value) => leftOut.push(value)
-  const { graph, checkpoint, unread } = await documentToWrite(
-    sourceGraph,
-    runtime,
-    repairs,
-    noteLeftOut
-  )
+  const written = await documentToWrite(sourceGraph, runtime, repairs, noteLeftOut)
+  const { checkpoint, unread } = written
+  const graph = graphFor(sourceGraph, written.graph, options)
   const archived = await figArchive(sourceGraph)?.info()
   /** The layer each record read from the file became. */
   const records = checkpoint && figCheckpointRecords(checkpoint)
+  const pictures = await picturesToWrite(graph, options, unread)
   const setup = await prepareFigExport(graph, limitedShaping(runtime), {
+    clippedPictures: pictures.clipped,
     withoutComments: options.withoutComments,
     // Records read from the file keep their GUIDs, slot content among them, and new ones start
     // past every GUID the file holds.
@@ -457,11 +499,8 @@ async function writeFigFile(
     noteLeftOut
   })
   writePageMeasurements(setup)
-  if (unread) {
-    const canvases = new Map(canvasEntries.map((entry) => [entry.page.id, entry.canvasGuid]))
-    const canvasOf = (guid: string) => canvases.get(records?.get(guid) ?? '')
-    appendAll(nodeChanges, unreadPageRecords(unread, nodeChanges, canvasOf, blobs))
-  }
+  const unreadRecords = unread ? recordsOfUnreadPages(unread, setup, nodeChanges, records) : []
+  appendAll(nodeChanges, unreadRecords)
   if (internalCanvasGuid) {
     appendInternalRecords(
       nodeChanges,
@@ -471,39 +510,42 @@ async function writeFigFile(
     )
   }
 
-  const msg: Record<string, unknown> = {
-    type: 'NODE_CHANGES',
-    sessionID: 0,
-    ackID: 0,
-    nodeChanges
+  const msg = fileMessage(nodeChanges, blobs)
+  const { images, imageNames } = namedImages(sourceGraph, graph, nodeChanges, pictures.made)
+  const cleaned = pictures.clean(nodeChanges, imageNames, unreadRecords)
+  const encoded = (left: FigLeftOutValue[]) => {
+    const kiwiData = encodeWholeMessage(compiled, msg, left)
+    assertRecordCount(compiled, kiwiData, nodeChanges.length)
+    return compressFigCanvas({
+      schemaDeflated,
+      kiwiData,
+      figKiwiVersion: graph.figKiwiVersion ?? undefined,
+      compressionLevel: figCompressionLevel(graph),
+      kind: graph.documentKind
+    })
   }
-
-  if (blobs.blobs.length > 0) {
-    msg.blobs = blobs.blobs.map((bytes) => ({ bytes }))
-  }
-
-  const { images, imageNames } = namedImages(sourceGraph, graph, nodeChanges)
-  const kiwiData = encodeWholeMessage(compiled, msg, leftOut)
-  assertRecordCount(compiled, kiwiData, nodeChanges.length)
   const extras = await figFileExtras(graph, images, imageNames, options)
-
-  const canvasFig = await compressFigCanvas({
-    schemaDeflated,
-    kiwiData,
-    figKiwiVersion: graph.figKiwiVersion ?? undefined,
-    compressionLevel: figCompressionLevel(graph),
-    kind: graph.documentKind
-  })
-  const contents = { canvasFig, thumbnailPNG: extras.thumbnailPNG, metaJSON: extras.metaJSON }
+  extras.images = cleaned(extras.images)
+  let canvasFig = await encoded(leftOut)
+  const { thumbnailPNG, metaJSON } = extras
   const fitting = imagesThatFit(graph, extras.images, {
     usedNames: imageNames.values(),
-    room: figImageRoom(contents),
+    shownNames: shownPictures(nodeChanges),
+    room: figImageRoom({ canvasFig, thumbnailPNG, metaJSON }),
     noteLeftOut
   })
-  if (repairs && fitting !== extras.images) repairs.repaired = true
+  if (fitting !== extras.images) {
+    // A picture clipped for the file takes room the whole one needs more.
+    if (pictures.clipped.size > 0)
+      return writeFigFile(sourceGraph, runtime, { ...options, drawClipped: null }, repairs)
+    if (repairs) repairs.repaired = true
+    const gone = new Set(difference(extras.images, fitting).map(entryHash))
+    // A recipe that lost a picture could make nothing any more, so it goes as a whole.
+    if (dropBrokenRecipes(nodeChanges, (name) => !gone.has(name))) canvasFig = await encoded([])
+  }
   // A repaired save can still be found not to have been needed, which its caller tells.
   if (!repairs) tellLeftOut(leftOut, options)
-  return streamFigArchive({ ...contents, images: fitting })
+  return streamFigArchive({ canvasFig, thumbnailPNG, metaJSON, images: fitting })
 }
 
 export type { FigFileExtrasOptions }

@@ -197,6 +197,8 @@ export type StyleProps = {
   opacity?: number | DesignVariable
   blendMode?: string
   mask?: boolean | 'alpha' | 'luminance' | 'vector'
+  /** Shows the layer only where the layer below it is drawn. */
+  clipToBelow?: boolean
   rotate?: number
   rotation?: number
   /** Leans the layer's y axis by this many degrees, before it turns; both axes keep their length. */

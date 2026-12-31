@@ -21,13 +21,17 @@ tests.
 | --------------- | -------------------------------------------------------------------------------- |
 | `tiles`, `edit` | `TileGrid`, places of tiles, edits, `undoOnlyBytes` for the memory limit         |
 | `mask`          | Selections: shapes, wand, colour range, grow, feather, smooth, border, outline    |
-| `blend`         | Blend modes; `paint` for one colour, `compose` for many, `quick` for the preview |
+| `blend`         | Blend modes; `paint` for one colour, `compose` for many, `quick` for the preview, `mix` for whole tiles without rounding |
 | `stroke`        | Pen points to dabs to pixels: `Stroke`, and `SplitStroke` for big brushes        |
 | `fill`          | Fill, paint bucket, gradients                                                    |
 | `transform`     | Taking pixels out and putting them down through a matrix                         |
 | `png`           | PNG in bands of 256 rows, so only changed bands are packed again                 |
 | `journal`       | The crash journal: tiles by content, states as lists of tiles                    |
 | `worker`        | Jobs for workers: `serve` in the worker, `WorkerPool` in the page                |
+| `work`          | Slow work tile by tile: `workTiles`, and the list of its kinds                   |
+| `cutout`        | Layer masks, quick selection, edge lasso, two lines, refining, fringe, trimming  |
+| `color`         | Colours under see-through pixels: `bleedEdges`                                   |
+| `settings`      | Rules and checks for settings that are stored in files                           |
 
 ## Which of them write into the grid
 
@@ -71,6 +75,49 @@ A worker's file is one line: `serve(self)`. The one that keeps the journal gets 
 puts them into a `WorkerPool`, and calls `pool.close(error)` when one of them crashes; everything
 still open then fails with that error instead of waiting for ever. Tiles are copied to workers in
 slices of about 4 ms.
+
+## Slow work
+
+`workTiles` does one kind of work for a list of tiles, shared out over the workers of a pool, or on
+the page in slices when the pool is `null`. The bytes are the same.
+
+```ts
+const settings = refineKind.check(stored) // fills in, or throws a RangeError
+const inputs = { pictures: {}, masks: { mask } }
+await workTiles(pool, refineKind, settings, inputs, keys, (key, { mask: tile }) => {
+  if (tile) refined.tiles.set(key, tile)
+  else if (tile === null) refined.tiles.delete(key)
+}, { signal, first: onScreen, onProgress })
+```
+
+| Kind         | Looks at                                             | Makes            | How far it looks                         |
+| ------------ | ---------------------------------------------------- | ---------------- | ---------------------------------------- |
+| `layer-mask` | `mask`, and `picture` when the mask is to be applied | mask or picture  | feather                                  |
+| `refine`     | `mask`                                               | mask             | smooth, shift and feather together       |
+| `fringe`     | `picture`, `selection`, `cover`                      | picture          | `width` + 1.5 × (`width` + `reach`)      |
+| `two-lines`  | `picture`                                            | mask and picture | the tile, and once the tiles along the lines |
+| `bleed`      | `picture`, `selection`                               | picture          | `distance`; everything for an average that isn't given |
+
+- **An answer of `undefined` means "as it was", `null` means "empty now".** Never write into a tile
+  that was handed over.
+- After a stop the promise fails with the signal's reason, `take` isn't called again, and no job is
+  left open. A tile that is being made is finished first.
+- Inputs may be painted on afterwards, but a stroke that is still going on writes into its own
+  tiles: give `workTiles` the grid only between strokes.
+- `tilesToRedo` says which tiles to make again after a change of an input.
+- Work that needs a whole picture runs in one worker of its own if the pool has `own`, which is
+  ended on a stop. Give `bleed` its `average` (`averageInSlices`) and it is shared out instead.
+- `onIdle` of a pool is also called between two tiles; wait a while before ending the workers.
+- A new kind gets its line in `work/kinds.ts`. Kinds are loaded with `import()`, so a worker's file
+  has to be built as a module.
+
+`QuickSelection` works on the page, for a moment in each frame:
+
+```ts
+quick.add(x, y) // for every pen point
+const changed = quick.flush(6) // once per frame, for about 6 ms, also while `quick.waiting`
+quick.flush() // at the end
+```
 
 ## Moving big selections
 

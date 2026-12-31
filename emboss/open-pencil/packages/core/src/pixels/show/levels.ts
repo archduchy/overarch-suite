@@ -10,6 +10,24 @@ export type Changed = Map<number, PixelRect>
 export const wholeTiles = (keys: Iterable<number>): Changed =>
   new Map([...keys].map((key) => [key, { ...WHOLE_TILE }]))
 
+/** The tiles of level `n` that tiles of the picture itself land in. */
+export const keysAtLevel = (keys: Iterable<number>, n: number): Set<number> =>
+  new Set([...keys].map((key) => keyOf(txOf(key) >> n, tyOf(key) >> n)))
+
+/** The tiles a box touches in a picture of this size. */
+export function keysInside(box: Readonly<PixelRect>, width: number, height: number): number[] {
+  const x0 = Math.max(0, box.x0)
+  const y0 = Math.max(0, box.y0)
+  const x1 = Math.min(width, box.x1)
+  const y1 = Math.min(height, box.y1)
+  const keys: number[] = []
+  if (x0 >= x1 || y0 >= y1) return keys
+  for (let ty = y0 >> 8; ty <= (y1 - 1) >> 8; ty++) {
+    for (let tx = x0 >> 8; tx <= (x1 - 1) >> 8; tx++) keys.push(keyOf(tx, ty))
+  }
+  return keys
+}
+
 /** Adds `box` of tile `key` to what changed. */
 export function addChanged(changed: Changed, key: number, box: Readonly<PixelRect>): void {
   const held = changed.get(key)
@@ -70,12 +88,21 @@ function averageRow(from: Tile, i: number, to: Tile, o: number, count: number): 
   }
 }
 
+/** Where the tiles of a level are looked up. */
+export type TileSource = Pick<ReadonlyMap<number, Tile>, 'get'>
+
+/** A smaller copy; what is `missing` is made when it is asked for. */
+interface Copy {
+  tiles: Map<number, Tile>
+  missing: Set<number>
+}
+
 /**
  * A picture with smaller copies of itself, each half the size of the one before, made when first
  * asked for and kept up to date where the picture changes.
  */
 export class PictureLevels {
-  private readonly copies: Map<number, Tile>[] = []
+  private readonly copies: Copy[] = []
   /** A level shown in place of the picture's own, while a stroke is only drawn there. */
   private cover: { level: number; grid: TileGrid } | null = null
 
@@ -84,6 +111,29 @@ export class PictureLevels {
   /** The tiles to show at level `n`. */
   level(n: number): ReadonlyMap<number, Tile> {
     return this.cover?.level === n ? this.cover.grid.tiles : this.own(n)
+  }
+
+  /** The same, of which only those asked for are made. */
+  tilesAt(n: number): TileSource {
+    return this.cover?.level === n ? this.cover.grid.tiles : { get: (key) => this.tile(n, key) }
+  }
+
+  /** Where level `n` has tiles to show. */
+  keysAt(n: number): number[] {
+    if (this.cover?.level === n) return [...this.cover.grid.tiles.keys()]
+    if (n === 0) return [...this.grid.tiles.keys()]
+    const { tiles, missing } = this.copyAt(n)
+    return [...tiles.keys(), ...missing]
+  }
+
+  /** Makes what level `n` still misses until `until`; false when some is left. */
+  fill(n: number, until: number): boolean {
+    if (n === 0) return true
+    for (const key of this.copyAt(n).missing) {
+      if (performance.now() > until) return false
+      this.tile(n, key)
+    }
+    return true
   }
 
   /**
@@ -102,16 +152,33 @@ export class PictureLevels {
     this.cover = null
   }
 
+  /** The tiles of level `n` in which what covers it differs from the picture's own. */
+  coveredKeys(n: number): number[] {
+    if (this.cover?.level !== n) return []
+    const { tiles } = this.cover.grid
+    const own = this.own(n)
+    const keys = new Set([...tiles.keys(), ...own.keys()])
+    return [...keys].filter((key) => tiles.get(key) !== own.get(key))
+  }
+
   private own(n: number): ReadonlyMap<number, Tile> {
     if (n === 0) return this.grid.tiles
+    this.fill(n, Number.POSITIVE_INFINITY)
+    return this.copyAt(n).tiles
+  }
+
+  private copyAt(n: number): Copy {
     for (let i = this.copies.length + 1; i <= n; i++) {
-      const copy = new Map<number, Tile>()
-      this.copies.push(copy)
-      const above = this.own(i - 1)
-      const keys = new Set([...above.keys()].map((key) => keyOf(txOf(key) >> 1, tyOf(key) >> 1)))
-      for (const key of keys) this.shrink(i, key, WHOLE_TILE)
+      this.copies.push({ tiles: new Map(), missing: keysAtLevel(this.grid.tiles.keys(), i) })
     }
     return this.copies[n - 1]
+  }
+
+  private tile(n: number, key: number): Tile | undefined {
+    if (n === 0) return this.grid.tiles.get(key)
+    const { tiles, missing } = this.copyAt(n)
+    if (missing.delete(key)) this.shrink(n, key, WHOLE_TILE)
+    return tiles.get(key)
   }
 
   /** Brings the smaller copies up to date and gives what changed in each level, 0 first. */
@@ -119,22 +186,22 @@ export class PictureLevels {
     const levels = [changed]
     for (let n = 1; n <= this.copies.length; n++) {
       const next = halved(levels[n - 1])
-      for (const [key, box] of next) this.shrink(n, key, box)
+      const { missing } = this.copies[n - 1]
+      for (const [key, box] of next) if (!missing.has(key)) this.shrink(n, key, box)
       levels.push(next)
     }
     return levels
   }
 
   private shrink(n: number, key: number, box: Readonly<PixelRect>): void {
-    const above = this.own(n - 1)
-    const copy = this.copies[n - 1]
-    const before = copy.get(key)
+    const { tiles } = this.copies[n - 1]
+    const before = tiles.get(key)
     const out = before ?? new Uint8ClampedArray(TILE * TILE * 4)
     let any = false
     for (let quarter = 0; quarter < 4; quarter++) {
       const qx = quarter & 1
       const qy = quarter >> 1
-      const from = above.get(keyOf(txOf(key) * 2 + qx, tyOf(key) * 2 + qy))
+      const from = this.tile(n - 1, keyOf(txOf(key) * 2 + qx, tyOf(key) * 2 + qy))
       any ||= from !== undefined
       const x0 = Math.max(0, box.x0 - qx * HALF)
       const x1 = Math.min(HALF, box.x1 - qx * HALF)
@@ -146,7 +213,7 @@ export class PictureLevels {
         else if (before) out.fill(0, to, to + (x1 - x0) * 4)
       }
     }
-    if (any) copy.set(key, out)
-    else copy.delete(key)
+    if (any) tiles.set(key, out)
+    else tiles.delete(key)
   }
 }

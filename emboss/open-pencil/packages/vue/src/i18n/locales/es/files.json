@@ -87,5 +87,45 @@
   "homeLocations": "Ubicaciones",
   "homeRecent": "Recientes",
   "homeStorage": "Almacenamiento",
-  "homeStorageSettings": "Ajustes de almacenamiento"
+  "homeStorageSettings": "Ajustes de almacenamiento",
+  "cleanCopyTitle": "Guardar una copia limpia",
+  "cleanCopyText": "Un archivo nuevo para compartir, solo con las imágenes que se ven. Este documento queda como está.",
+  "cleanCopyGoes": "No va en la copia",
+  "cleanCopyMasks": {
+    "one": "La máscara y otros pasos modificables de {count} capa. Se ve igual.",
+    "many": "Las máscaras y otros pasos modificables de {count} capas. Se ven igual."
+  },
+  "cleanCopyEarlier": {
+    "one": "{count} imagen anterior, como un original o una máscara",
+    "many": "{count} imágenes anteriores, como originales y máscaras"
+  },
+  "cleanCopyParts": {
+    "one": "Las partes de {count} imagen que oculta una máscara u otra capa",
+    "many": "Las partes de {count} imágenes que oculta una máscara u otra capa"
+  },
+  "cleanCopyHidden": {
+    "one": "{count} imagen en una capa oculta, que queda vacía en la copia",
+    "many": "{count} imágenes en capas ocultas, que quedan vacías en la copia"
+  },
+  "cleanCopyUnused": {
+    "one": "{count} imagen o vídeo que ninguna capa usa",
+    "many": "{count} imágenes y vídeos que ninguna capa usa"
+  },
+  "cleanCopyLibrary": "La versión publicada como biblioteca",
+  "cleanCopyNothing": "Nada: no se encontraron imágenes ocultas.",
+  "cleanCopyStays": "Sigue en la copia",
+  "cleanCopyWhole": {
+    "one": "{count} capa conserva su imagen entera, también las partes que oculta una máscara u otra capa.",
+    "many": "{count} capas conservan sus imágenes enteras, también las partes que oculta una máscara u otra capa."
+  },
+  "cleanCopyCropped": "Partes de una imagen fuera de su marco o quitadas con «Recortar»",
+  "cleanCopyComments": "Los comentarios, y los nombres y textos de las capas ocultas",
+  "cleanCopyDetails": "Lo que una foto dice de sí misma, como su cámara y su lugar",
+  "cleanCopySave": "Elegir un archivo…",
+  "cleanCopyName": "{name} (copia limpia)",
+  "cleanCopySaved": "Se guardó «{name}».",
+  "cleanCopyUnchecked": {
+    "one": "No se pudo comprobar {count} imagen editada. Puede que aún tenga colores donde es transparente.",
+    "many": "No se pudieron comprobar {count} imágenes editadas. Puede que aún tengan colores donde son transparentes."
+  }
 }

@@ -16,7 +16,7 @@ import { enabledLibraryBindingSchema } from '../libraries/schema'
 import { lottieSchema } from '../lottie/schema'
 import { meshPaintSchema } from '../mesh/schema'
 import { shapeTrackDataSchema } from '../motion/schema'
-import { pictureOriginalSchema } from '../pictures/schema'
+import { pictureOriginalSchema, RECIPE_LIMITS, storedRecipeSchema } from '../pictures/schema'
 import type { Rect } from '../primitives'
 import { robloxObjectSchema, robloxSettingsSchema } from '../roblox/schema'
 import { shaderPaintSchema } from '../shaders/schema'
@@ -39,6 +39,7 @@ import {
   jsonPluginDataField,
   textPluginDataField,
   withoutPluginData,
+  type PluginDataField,
   type PluginDataKey
 } from './field'
 
@@ -108,6 +109,7 @@ const exportSettingsSchema: v.GenericSchema<unknown, ExportSetting[]> = v.array(
         })
       ),
       contentsOnly: v.optional(v.boolean()),
+      bleedEdges: v.optional(v.boolean()),
       useAbsoluteBounds: v.optional(v.boolean()),
       colorProfile: v.optional(exportColorProfileSchema),
       svgOutlineText: v.optional(v.boolean()),
@@ -196,6 +198,13 @@ const sourceLibraryPublicationSchema: v.GenericSchema<unknown, SourceLibraryPubl
     catalogSource: v.optional(v.string())
   }
 )
+
+/** A field whose stored text, which can come from any file, is read only up to a length. */
+function noLongerThan<T>(length: number, field: PluginDataField<T>): PluginDataField<T> {
+  const decode: PluginDataField<T>['decode'] = (value) =>
+    value != null && value.length <= length ? field.decode(value) : undefined
+  return { ...field, decode }
+}
 
 /**
  * Every plugin-data entry OpenPencil writes under {@link OPEN_PENCIL_PLUGIN_ID}: state Figma's
@@ -335,6 +344,13 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   mesh: jsonPluginDataField('mesh', 'content', meshPaintSchema),
   /** One entry per paint whose picture was edited, naming the picture as it was before. */
   pictureOriginal: jsonPluginDataField('pictureOriginal', 'content', pictureOriginalSchema),
+  /** How a layer's picture is made: its untouched pixels, its mask, and what is done to them. */
+  picture: noLongerThan(
+    RECIPE_LIMITS.text,
+    jsonPluginDataField('picture', 'content', storedRecipeSchema)
+  ),
+  /** Marks a layer that is drawn only where the layer below it is. */
+  clipToBelow: jsonPluginDataField('clipToBelow', 'content', v.literal(true)),
   /** The block a spec's sublayer draws, on each sublayer of a spec. */
   specBlock: jsonPluginDataField('specBlock', 'content', specBlockSchema),
   /**

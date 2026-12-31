@@ -46,11 +46,11 @@ export function usePictureShortcutRows() {
       'actual-size': t.actualSize,
       'whole-picture': t.fitPicture
     }
-    // The second tool of a group stands with the key that goes on to it.
+    // The other tools of a group stand with the key that goes on to them.
     for (const { tools } of TOOL_GROUPS) {
-      labels[`tool-${tools[0]}`] = t[tools[0]]
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- some groups have one tool
-      if (tools[1]) labels[`next-${tools[0]}`] = t[tools[1]]
+      const [first, ...others] = tools
+      labels[`tool-${first}`] = t[first]
+      labels[`next-${first}`] = others.map((tool) => t[tool]).join(' / ')
     }
     const rows = PICTURE_KEYS.flatMap(({ id, keys }): KeyRow[] => {
       const label = labels[id]

@@ -105,7 +105,10 @@ const inputSchema = v.strictObject({
 
 const BLOCK_COLOR: Color = { r: 0.78, g: 0.83, b: 0.88, a: 1 }
 
-const rounded = ({ x, y }: Vector) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]
+const rounded = ({ x, y }: Vector): Vector => ({
+  x: Math.round(x * 100) / 100,
+  y: Math.round(y * 100) / 100
+})
 
 /** A vanishing point this many frame widths away is as good as none. */
 const FAR_AWAY = 50

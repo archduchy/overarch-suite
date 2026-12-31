@@ -24,6 +24,8 @@ import { cropped, fittedScale, hidesOverlap, tilesOf, tilingFor, type Tiling } f
 export type PicturePart =
   /** The layer with all it holds. */
   | { kind: 'whole' }
+  /** The same with the layers clipped to it; `ids` are all of these, bottom first. */
+  | { kind: 'clipped'; ids: readonly string[] }
   /** Its own fills, strokes, and effects, as if it were opaque. */
   | { kind: 'own' }
   /** Some of what it holds, without its own look, as for a mask and what it masks. */
@@ -133,11 +135,12 @@ export class PictureBook {
   /** A part of a layer as a picture, or null when it draws nothing. */
   draw(node: SceneNode, part: PicturePart): PlacedPicture | null {
     return this.#changed(this.#partOverrides(node, part), () => {
-      const bounds = exportBounds(this.graph, [node.id])
+      const ids = part.kind === 'clipped' ? [...part.ids] : [node.id]
+      const bounds = exportBounds(this.graph, ids)
       if (!bounds) return null
       const box = rectOf(bounds)
       const scale = this.#scaleFor((wanted) => fittedScale(Math.max(box.width, box.height), wanted))
-      const pixels = this.#pixels(node.id, scale)
+      const pixels = this.#pixels(ids, scale)
       return pixels && this.#placed(node, { pixels, box }, scale, pictureReason(node, part))
     })
   }
@@ -161,7 +164,7 @@ export class PictureBook {
 
   /** The scenery in tiles, or null when the edges between them would show. */
   #tiles(box: Rect, tiling: Tiling, scale: number): PlacedPicture[] | null {
-    const whole = this.#pixels(this.screen.id, scale)
+    const whole = this.#pixels([this.screen.id], scale)
     if (!whole) return null
     const tiles = tilesOf(whole, tiling)
     if (tiles.length > 1 && !hidesOverlap(whole, tiles)) return null
@@ -186,7 +189,9 @@ export class PictureBook {
    */
   drawBlended(node: SceneNode, part: PicturePart): PlacedPicture | null {
     const overrides = this.#partOverrides(node, part)
-    for (const layer of this.#paintedAfter(node)) overrides.set(layer, { visible: false })
+    const together = new Set(part.kind === 'clipped' ? part.ids : [])
+    for (const layer of this.#paintedAfter(node))
+      if (!together.has(layer.id)) overrides.set(layer, { visible: false })
     for (const holder of this.#holders(node))
       overrides.set(holder, { ...overrides.get(holder), opacity: 1 })
     return this.#changed(overrides, () => {
@@ -264,8 +269,8 @@ export class PictureBook {
     return picture
   }
 
-  #pixels(id: string, scale: number): RGBAImage | null {
-    return renderNodesToPixels(this.ck, this.renderer, this.graph, this.pageId, [id], {
+  #pixels(ids: readonly string[], scale: number): RGBAImage | null {
+    return renderNodesToPixels(this.ck, this.renderer, this.graph, this.pageId, [...ids], {
       scale,
       colorSpace: 'srgb',
       fillsImage: true
@@ -276,7 +281,7 @@ export class PictureBook {
   #part(area: Rect, scale: number): RGBAImage | null {
     const slice = this.graph.createNode('SLICE', this.pageId, { name: 'Part', ...area })
     try {
-      return this.#pixels(slice.id, scale)
+      return this.#pixels([slice.id], scale)
     } finally {
       this.graph.deleteNode(slice.id)
     }

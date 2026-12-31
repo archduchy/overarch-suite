@@ -1,6 +1,7 @@
 import { CONSTRAINT, MASK_TYPE } from '#design-jsx/enums'
 
 import type { ConstraintType, SceneNode } from '@open-pencil/scene-graph'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 
 function constraintValue(value: unknown): ConstraintType | undefined {
   return CONSTRAINT.parse(value)
@@ -29,7 +30,7 @@ function sizeLimit(value: unknown): number | undefined {
 }
 
 /**
- * Visibility, locking, mask, constraint, and size-limit props. Constraints follow Figma's
+ * Visibility, locking, mask, clipping, constraint, and size-limit props. Constraints follow Figma's
  * `constraints` object with its values in lowercase, as `blendMode` is.
  */
 export function applyStateOverrides(props: Record<string, unknown>, o: Partial<SceneNode>): void {
@@ -52,4 +53,6 @@ export function applyStateOverrides(props: Record<string, unknown>, o: Partial<S
     o.isMask = true
     o.maskType = maskType
   }
+  if (typeof props.clipToBelow === 'boolean')
+    o.pluginData = withClipToBelow({ pluginData: o.pluginData ?? [] }, props.clipToBelow)
 }

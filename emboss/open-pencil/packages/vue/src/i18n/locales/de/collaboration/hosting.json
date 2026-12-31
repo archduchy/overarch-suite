@@ -1,1 +1,6 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} Ebene hat frühere Bilder, etwa ihr Original oder was eine Maske verdeckt. Alle auf dem Board bekommen auch diese. Um sie für sich zu behalten, teilen Sie stattdessen eine saubere Kopie.",
+    "many": "{count} Ebenen haben frühere Bilder, etwa ihre Originale oder was eine Maske verdeckt. Alle auf dem Board bekommen auch diese. Um sie für sich zu behalten, teilen Sie stattdessen eine saubere Kopie."
+  }
+}

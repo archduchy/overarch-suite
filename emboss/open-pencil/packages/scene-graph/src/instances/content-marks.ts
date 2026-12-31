@@ -71,7 +71,7 @@ const iconTint: MarkRule = ({ copy, layer, kept }) => {
 
 /**
  * Entries matched to a paint or Shader effect by its frame's image: each image the copy's
- * synced lists show takes the entry of whichever of the copy and the layer that list comes from.
+ * synced lists show takes the entries of whichever of the copy and the layer that list comes from.
  */
 function stillPaints(
   field:
@@ -86,16 +86,33 @@ function stillPaints(
       { list: 'strokes', images: imagePaintHashes(synced.strokes) },
       ...(withEffects ? [{ list: 'effects', images: shaderEffectImages(synced.effects) }] : [])
     ]
-    const byImage = new Map<string, PluginDataEntry>()
+    const byImage = new Map<string, PluginDataEntry[]>()
     for (const { list, images } of lists) {
       const entries = entriesOf(kept(list) ? copy : layer, field)
       for (const image of images) {
-        const entry = entries.find((item) => field.decode(item.value)?.image === image)
-        if (entry && !byImage.has(image)) byImage.set(image, entry)
+        const own = entries.filter((item) => field.decode(item.value)?.image === image)
+        if (own.length > 0 && !byImage.has(image)) byImage.set(image, own)
       }
     }
-    return [...byImage.values()]
+    return [...byImage.values()].flat()
   }
+}
+
+/**
+ * A picture's recipe comes with the fill that shows what it made: the layer's, or the copy's own
+ * where the copy has a picture of its own. A copy that was given another fill has no use for the
+ * layer's; one whose own picture an older version changed keeps its recipe to put it back.
+ */
+const pictureRecipe: MarkRule = ({ copy, layer, kept }) => {
+  const field = OPEN_PENCIL_PLUGIN_DATA.picture
+  if (!kept('fills')) return entriesOf(layer, field)
+  const own = entriesOf(copy, field)
+  const shown = imagePaintHashes(copy.fills)
+  const ofLayer = readPluginData(layer.pluginData, field)?.shown
+  return own.filter((entry) => {
+    const made = field.decode(entry.value)?.shown
+    return made !== undefined && (shown.includes(made) || made !== ofLayer)
+  })
 }
 
 /** A Lottie frame's mark, unless the copy was made plain layers, which it then stays. */
@@ -118,6 +135,7 @@ const PROPERTY_MARKS: ReadonlyMap<string, MarkRule> = new Map([
     OPEN_PENCIL_PLUGIN_DATA.pictureOriginal.key,
     stillPaints(OPEN_PENCIL_PLUGIN_DATA.pictureOriginal, false)
   ],
+  [OPEN_PENCIL_PLUGIN_DATA.picture.key, pictureRecipe],
   [OPEN_PENCIL_PLUGIN_DATA.lottie.key, lottieMark]
 ])
 

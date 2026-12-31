@@ -11,6 +11,10 @@ export const hostingMessageDefaults = {
   networkNote:
     'Connecting uses a public introduction service, and people on the board can see each other’s internet address. Anyone with the link can see yours, even before you let them in.',
   joinInstead: 'Join a board…',
+  earlierPictures: count({
+    one: '{count} layer has earlier pictures, such as its original or what a mask hides. Everyone on the board gets those too. To keep them to yourself, share a clean copy instead.',
+    many: '{count} layers have earlier pictures, such as their originals or what a mask hides. Everyone on the board gets those too. To keep them to yourself, share a clean copy instead.'
+  }),
 
   // The Share panel while hosting.
   hostingStarting: 'Going online…',

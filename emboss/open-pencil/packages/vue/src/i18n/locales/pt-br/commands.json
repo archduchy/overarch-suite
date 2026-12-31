@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "Pesquisar comandos",
   "paletteDescription": "Pesquise e execute comandos do Emboss.",
   "paletteNoCommands": "Nenhum comando encontrado.",
-  "paletteBack": "Voltar"
+  "paletteBack": "Voltar",
+  "clipToBelow": "Limitar à camada de baixo",
+  "stopClipping": "Parar de limitar"
 }

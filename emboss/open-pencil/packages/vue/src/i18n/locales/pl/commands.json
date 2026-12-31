@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "Szukaj poleceń",
   "paletteDescription": "Wyszukuj i uruchamiaj polecenia Emboss.",
   "paletteNoCommands": "Nie znaleziono poleceń.",
-  "paletteBack": "Wstecz"
+  "paletteBack": "Wstecz",
+  "clipToBelow": "Ogranicz do warstwy poniżej",
+  "stopClipping": "Przestań ograniczać"
 }

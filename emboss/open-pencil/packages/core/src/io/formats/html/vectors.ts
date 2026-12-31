@@ -8,6 +8,7 @@ import { iconColor } from '#core/icons/render'
 import type { SVGBooleanOutlines } from '#core/io/formats/svg/boolean/outline'
 import { renderNodeSVGElement } from '#core/io/formats/svg/export'
 import type { SVGNode } from '#core/io/formats/svg/node'
+import type { SVGTextLayout } from '#core/io/formats/svg/text/lines'
 
 function designNode(node: SVGNode | string): DesignNode {
   if (typeof node === 'string') return { type: 'text', text: node }
@@ -38,26 +39,33 @@ function idPart(id: string): string {
  */
 export const vectorElement: VectorElementRenderer = vectorElementWith()
 
-/**
- * `vectorElement` with boolean operations drawn as `booleanOutlines` combines them, as an export
- * that can start a renderer draws them (`withBooleanOutlines`).
- */
-export function vectorElementWith(booleanOutlines?: SVGBooleanOutlines): VectorElementRenderer {
-  return (graph, node) => vectorSVG(graph, node, booleanOutlines)
+/** What an export that can start a renderer knows of the canvas. */
+export interface VectorDrawing {
+  /** Boolean operations as the canvas combines them (`withBooleanOutlines`). */
+  booleanOutlines?: SVGBooleanOutlines
+  /** Where the canvas breaks lines, for text clipped to a layer (`withCanvasTextLayout`). */
+  textLayout?: SVGTextLayout
+}
+
+/** `vectorElement` drawing boolean operations and text as the canvas does. */
+export function vectorElementWith(drawing: VectorDrawing = {}): VectorElementRenderer {
+  return (graph, node, over = []) => vectorSVG(graph, node, over, drawing)
 }
 
 function vectorSVG(
   graph: SceneGraph,
   node: SceneNode,
-  booleanOutlines: SVGBooleanOutlines | undefined
+  over: readonly SceneNode[],
+  drawing: VectorDrawing
 ): DesignElement | null {
   const idPrefix = `${idPart(node.id)}-`
-  const icon = readIcon(node)
+  const icon = over.length > 0 ? null : readIcon(node)
   const drawn = renderNodeSVGElement(graph, node, {
     idPrefix,
     colorSpace: graph.documentColorSpace,
     tint: icon ? readIconTint : undefined,
-    booleanOutlines,
+    ...drawing,
+    over,
     centredStrokes: trimsPath(node)
   })
   const element = drawn && designNode(drawn)

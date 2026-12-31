@@ -6,7 +6,13 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { colorToFill } from '@open-pencil/scene-graph/color'
 import { createShapeWithText } from '@open-pencil/scene-graph/generated'
 import { withIcon } from '@open-pencil/scene-graph/icons'
-import { OPEN_PENCIL_PLUGIN_ID } from '@open-pencil/scene-graph/plugin-data'
+import { stillFramePaint } from '@open-pencil/scene-graph/paints'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  OPEN_PENCIL_PLUGIN_ID,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 import { withWebPage } from '@open-pencil/scene-graph/web-page'
 import { createRect, firstPageId, makeSceneGraph } from '@open-pencil/test-support/scene'
 import {
@@ -30,6 +36,32 @@ describe('layer tree model', () => {
     graph.updateNode(group.id, { booleanOperation: 'EXCLUDE' })
     expect(patchLayerNode(row, group)).toBe(true)
     expect(row.booleanOperation).toBe('EXCLUDE')
+  })
+
+  test('marks a clipped layer and the mask of its picture, while the layer shows that picture', () => {
+    const graph = new SceneGraph()
+    const layer = graph.createNode('RECTANGLE', graph.getPages()[0].id, {
+      fills: [stillFramePaint('shown')]
+    })
+    const row = buildLayerTreeModel(graph, graph.getPages()[0].id).byId.get(layer.id)
+    if (!row) throw new Error('Expected the layer in the model')
+    expect([row.clip, row.pictureMask]).toEqual([false, undefined])
+    graph.updateNode(layer.id, { pluginData: withClipToBelow(layer, true) })
+    expect(patchLayerNode(row, layer)).toBe(true)
+    const mask = { image: 'grey', on: false, density: 1, feather: 0, linked: true }
+    const recipe = { version: 1, shown: 'shown', images: ['shown', 'colors', 'grey'] }
+    graph.updateNode(layer.id, {
+      pluginData: withPluginData(layer.pluginData, OPEN_PENCIL_PLUGIN_DATA.picture, {
+        ...recipe,
+        source: 'colors',
+        mask
+      })
+    })
+    expect(patchLayerNode(row, layer)).toBe(true)
+    expect([row.clip, row.pictureMask]).toEqual([true, { image: 'grey', isOn: false }])
+    graph.updateNode(layer.id, { fills: [stillFramePaint('another')] })
+    patchLayerNode(row, layer)
+    expect(row.pictureMask).toBeUndefined()
   })
 
   test('marks icon frames, so rows can show them as icons', () => {

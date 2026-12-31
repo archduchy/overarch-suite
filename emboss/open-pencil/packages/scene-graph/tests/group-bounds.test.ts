@@ -20,8 +20,9 @@ import {
   type BooleanMeasurer
 } from '@open-pencil/scene-graph/group-bounds'
 import { isEmptyBoolean } from '@open-pencil/scene-graph/layout'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
-import { expectDefined } from '@open-pencil/test-support/assert'
+import { expectDefined, getNodeOrThrow } from '@open-pencil/test-support/assert'
 import { polygonBlob } from '@open-pencil/test-support/geometry'
 
 // Live Figma 126: a group holding a rectangle, then a mask ellipse, then a larger rectangle
@@ -43,6 +44,22 @@ test('a group with a mask spans the layers below the mask and the mask', () => {
   graph.updateNode(masked.id, { x: 300, y: 300 })
   fitEnclosingGroups(graph, [group.id])
   expect(bounds()).toEqual({ x: 0, y: 0, width: 150, height: 150 })
+})
+
+test('a group spans what its layers are clipped to, not the clipped layers', () => {
+  const graph = new SceneGraph()
+  const group = graph.createNode('GROUP', graph.getPages()[0].id, { width: 1, height: 1 })
+  graph.createNode('RECTANGLE', group.id, { x: 10, y: 10, width: 50, height: 50 })
+  const clipped = graph.createNode('RECTANGLE', group.id, { width: 300, height: 300 })
+  const size = () => {
+    fitEnclosingGroups(graph, [group.id])
+    const { width, height } = getNodeOrThrow(graph, group.id)
+    return { width, height }
+  }
+  graph.updateNode(clipped.id, { pluginData: withClipToBelow(clipped, true) })
+  expect(size()).toEqual({ width: 50, height: 50 })
+  graph.updateNode(clipped.id, { pluginData: withClipToBelow(clipped, false) })
+  expect(size()).toEqual({ width: 300, height: 300 })
 })
 
 function worldBox(graph: SceneGraph, id: string) {

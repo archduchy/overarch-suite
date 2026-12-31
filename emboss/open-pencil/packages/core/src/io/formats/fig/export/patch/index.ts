@@ -30,12 +30,12 @@ import { appendAll } from '@open-pencil/std/arrays'
 import { figCompressionLevel } from '#core/io/formats/fig/compression'
 import { fitArchive, namedImages } from '#core/io/formats/fig/export/images'
 import { tellLeftOut } from '#core/io/formats/fig/export/left-out'
+import type { FigFileExtrasOptions } from '#core/io/formats/fig/export/options'
 import { hasStructureFaults, hasTreeFaults } from '#core/io/formats/fig/export/repair'
 import {
   figExportRecordOptions,
   type FigExportSetup,
   figFileExtras,
-  type FigFileExtrasOptions,
   type KiwiNodeChange,
   prepareFigExport,
   writePageMeasurements

@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "Поиск команд",
   "paletteDescription": "Поиск и выполнение команд Emboss.",
   "paletteNoCommands": "Команды не найдены.",
-  "paletteBack": "Назад"
+  "paletteBack": "Назад",
+  "clipToBelow": "Ограничить слоем ниже",
+  "stopClipping": "Снять ограничение"
 }

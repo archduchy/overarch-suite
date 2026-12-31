@@ -34,6 +34,34 @@ describe('createExportSettingActions', () => {
   })
 })
 
+test('No dark edges in games goes to the PNG exports only, and off is left out again', () => {
+  const editor = createEditor()
+  const rect = editor.graph.createNode('RECTANGLE', editor.state.currentPageId, {
+    width: 40,
+    height: 20,
+    exportSettings: [
+      { scale: 1, format: 'png' },
+      { scale: 2, format: 'jpg' }
+    ]
+  })
+  const { updateBleedEdges } = createExportSettingActions(
+    editor,
+    computed(() => [rect.id])
+  )
+  const settings = () => editor.graph.getNode(rect.id)?.exportSettings
+
+  updateBleedEdges(true)
+  expect(settings()).toEqual([
+    { scale: 1, format: 'png', bleedEdges: true },
+    { scale: 2, format: 'jpg' }
+  ])
+  updateBleedEdges(false)
+  expect(settings()).toEqual([
+    { scale: 1, format: 'png' },
+    { scale: 2, format: 'jpg' }
+  ])
+})
+
 describe('exporting slices', () => {
   test('offers pictures and Contents only, which changes every export setting', () => {
     const graph = new SceneGraph()
@@ -77,6 +105,13 @@ describe('exporting slices', () => {
     ).toEqual([false, false])
     editor.undo.undo()
     expect(state().contentsOnly.value).toBe(true)
+
+    expect(state().bleedEdges.value).toBe(false)
+    createExportSettingActions(editor, ids).updateBleedEdges(true)
+    expect(state().bleedEdges.value).toBe(true)
+    createExportSettingActions(editor, ids).updateFormat(0, 'jpg')
+    createExportSettingActions(editor, ids).updateFormat(1, 'jpg')
+    expect(state().bleedEdges.value).toBeNull()
     app.unmount()
     editor.dispose()
   })

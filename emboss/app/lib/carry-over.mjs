@@ -20,6 +20,7 @@ import { secretsMatch } from './guard.mjs'
 import { startHidden } from './hidden.mjs'
 import { isOwn, ownWindow } from './own-window.mjs'
 import { folderOf, freeProfile, profileFree, savedBrowser, saveBrowser } from './profiles.mjs'
+import { tidyFolder } from './remove-folder.mjs'
 import { moveIntoPlace } from './take-over.mjs'
 
 const PROFILE_MS = 15_000
@@ -106,15 +107,6 @@ const isSame = (from, wanted) =>
 
 const newName = () => join(DATA_DIR, `${COPYING}${process.pid}-${randomBytes(4).toString('hex')}`)
 
-/** Removes a folder; one that is still in use is removed the next time. */
-function remove(folder) {
-  try {
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-  } catch (error) {
-    console.error(`${folder} could not be removed yet: ${error.message}`)
-  }
-}
-
 /** What one browser last did in a move, for the log when nothing comes any more. */
 function createSide(name) {
   const began = Date.now()
@@ -197,7 +189,7 @@ export function createCarryOver({ route, farewell, log, hasWindow = false, stall
     const temp = newName()
     const copy = `${COPYING}read-${process.pid}`
     let hasSize = false
-    for (const name of readdirSync(DATA_DIR)) if (name.startsWith(COPYING)) remove(join(DATA_DIR, name))
+    for (const name of readdirSync(DATA_DIR)) if (name.startsWith(COPYING)) tidyFolder(join(DATA_DIR, name))
     try {
       if (from.engine === 'chromium' && wanted.engine === 'chromium') hasSize = await copyFiles(folderOf(from), temp)
       else {
@@ -209,8 +201,8 @@ export function createCarryOver({ route, farewell, log, hasWindow = false, stall
       }
       await moveIntoPlace(temp, folderOf(next))
     } finally {
-      remove(temp)
-      remove(join(DATA_DIR, copy))
+      tidyFolder(temp)
+      tidyFolder(join(DATA_DIR, copy))
     }
     // Before the browser is named: a start in between only opens it a size too small.
     if (hasSize) rmSync(paths.noWindowYet, { force: true })

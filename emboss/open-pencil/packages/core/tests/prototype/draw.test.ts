@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { variantSetProps } from '#core/editor/components/variants/set'
@@ -106,6 +107,23 @@ describe('drawing a prototype', () => {
     expect(fixedUnder({ scrollDirection: 'VERTICAL' }, true, true)).toEqual([0, 255, 0])
     // A frame that does not scroll keeps its order.
     expect(fixedUnder({}, false)).toEqual([0, 0, 255])
+  })
+
+  test('keeps a layer with the one it is clipped to when that stays in place', () => {
+    const graph = new SceneGraph()
+    const size = { width: 50, height: 50 }
+    const page = graph.getPages()[0].id
+    const screen = graph.createNode('FRAME', page, { ...size, scrollDirection: 'VERTICAL' }).id
+    const base = { ...size, height: 20, fills: fill(0, 1, 0), scrollBehavior: 'FIXED' as const }
+    graph.createNode('RECTANGLE', screen, base)
+    const clipped = graph.createNode('RECTANGLE', screen, { ...size, fills: fill(1, 0, 0) })
+    graph.updateNode(clipped.id, { pluginData: withClipToBelow(clipped, true) })
+    graph.createNode('RECTANGLE', screen, { ...size, fills: fill(0, 0, 1) })
+    const still = { x: 0, y: 0, opacity: 1, dim: 0 }
+    const surface = { graph, stage: size, frame: still, layers: new Map(), at: { x: 0, y: 0 } }
+    const at = drawn(graph, [{ ...surface, id: screen }])
+    expect(at(100, 30)).toEqual([255, 0, 0])
+    expect(at(100, 60)).toEqual([0, 0, 255])
   })
 
   /** The colours on a played white screen that holds a set of one green variant. */

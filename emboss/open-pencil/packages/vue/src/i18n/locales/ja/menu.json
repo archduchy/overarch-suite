@@ -115,5 +115,6 @@
   "textAlignRight": "テキストを右揃え",
   "textAlignJustified": "テキストを両端揃え",
   "shortcutDrawMove": "描画中に図形を移動（ドラッグ中に押し続ける）",
-  "shortcutContextMenu": "選択範囲のメニューを開く"
+  "shortcutContextMenu": "選択範囲のメニューを開く",
+  "saveCleanCopy": "きれいなコピーを保存…"
 }

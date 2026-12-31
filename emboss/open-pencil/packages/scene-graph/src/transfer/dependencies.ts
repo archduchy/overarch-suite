@@ -9,6 +9,7 @@ import { lottieSourceImages } from '../lottie/model'
 import { playedPaintHashes } from '../media'
 import { keyframeVariableIds } from '../motion/variables'
 import { pictureOriginalHashes } from '../pictures/model'
+import { recipeImages } from '../pictures/recipe'
 import { prototypeCollectionIds, prototypeVariableIds } from '../prototype/links'
 import { shaderEffectImages } from '../shaders/model'
 import { referencedStyleIds, sharedStyleLayers } from '../shared-styles'
@@ -67,14 +68,26 @@ export function layerImageHashes(node: SceneNode): string[] {
 }
 
 /**
- * Every stored file a layer needs: the images it paints with, the clips and GIFs it plays, and the
- * pictures its edited ones can go back to.
+ * Every stored file a layer needs: the images it paints with, the clips and GIFs it plays, the
+ * pictures its edited ones can go back to, and those its recipe makes its picture from.
  */
 export function layerMediaHashes(node: SceneNode): string[] {
   return [
     ...layerImageHashes(node),
     ...playedPaintHashes(layerPaints(node)),
-    ...pictureOriginalHashes(node)
+    ...pictureOriginalHashes(node),
+    ...recipeImages(node)
+  ]
+}
+
+/** Those of a layer's stored files that show, or play, while the layer does. */
+export function shownMediaHashes(node: SceneNode): string[] {
+  const paints = layerPaints(node).filter((paint) => paint.visible)
+  return [
+    ...imagePaintHashes(paints),
+    ...playedPaintHashes(paints),
+    ...shaderEffectImages(node.effects),
+    ...lottieSourceImages(node)
   ]
 }
 

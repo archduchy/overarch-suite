@@ -55,6 +55,12 @@ export const OBJECT_MENU: AppMenuGroupSchema = {
       command: 'selection.toggleMask'
     },
     {
+      id: 'selection.toggleClip',
+      label: 'Clip to Layer Below',
+      command: 'selection.toggleClip',
+      palette: { keywords: ['clipping', 'inside', 'only on', 'release'] }
+    },
+    {
       id: 'selection.toggleVisibility',
       label: 'Show/Hide',
       command: 'selection.toggleVisibility'

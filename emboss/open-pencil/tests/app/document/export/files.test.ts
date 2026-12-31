@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'bun:test'
 
+import { pngFormat } from '@open-pencil/core/io'
 import { asDouble } from '@open-pencil/test-support/doubles'
 
-import { saveExportedFile } from '@/app/document/export/files'
+import { getExportOptions, saveExportedFile } from '@/app/document/export/files'
 import * as capability from '@/app/document/io/capability'
 import { watchTauriFile } from '@/app/document/io/watch/targets'
 
@@ -12,6 +13,11 @@ afterEach(async () => {
   vi.restoreAllMocks()
   await clearTauriMocks()
   Reflect.deleteProperty(globalThis, 'window')
+})
+
+test('a picture export gets every option its settings name', () => {
+  const options = { scale: 2, contentsOnly: false, bleedEdges: true }
+  expect(getExportOptions(pngFormat, options)).toMatchObject(options)
 })
 
 describe('browser export delivery', () => {

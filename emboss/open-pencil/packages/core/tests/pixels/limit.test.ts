@@ -1,14 +1,16 @@
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { delay } from 'es-toolkit'
 
+import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import type { Editor } from '#core/editor'
 import { pictureStoreOf } from '#core/pixels/images'
+import { PictureLimit } from '#core/pixels/limit'
 
 import {
   closeEditors,
@@ -159,6 +161,46 @@ describe('the limit on what painting keeps', () => {
     expect(steps).toBeLessThan(16)
     editor.undoAction()
     expect(rgbaOf((await editor.pictures.open(node.id)).grid)).toEqual(states[14])
+  })
+
+  test('a picture being made is not one nothing names, however little room there is', async () => {
+    const { editor, node } = pictureDocument()
+    const session = await editor.pictures.open(node.id)
+    const store = expectDefined(pictureStoreOf(editor.graph), 'picture store')
+    const used = () => new Set([...editor.graph.getAllNodes()].flatMap(layerMediaHashes))
+    const nothing = () => undefined
+    const limit = new PictureLimit(
+      editor.graph,
+      editor.undo,
+      store,
+      () => [],
+      used,
+      nothing,
+      nothing
+    )
+    const add = store.add.bind(store)
+    const made: string[] = []
+    // What nothing names goes as soon as there is a new picture, which no layer shows yet.
+    const adds = spyOn(store, 'add').mockImplementation((...args) => {
+      const state = add(...args)
+      made.push(state.name)
+      queueMicrotask(() => limit.collect())
+      return state
+    })
+    await session.recipes.addMask('all')
+    adds.mockRestore()
+    expect(made.length).toBeGreaterThan(0)
+    expect(made.filter((name) => !store.get(name))).toEqual([])
+    expect((await savedAndReopened(editor)).graph.images.size).toBeGreaterThanOrEqual(3)
+
+    // Once it is on its layer, only what names it keeps it.
+    const left = store.add(session.grid.clone())
+    const release = store.reserve([left])
+    limit.collect()
+    expect(store.get(left.name)).toBe(left)
+    release()
+    limit.collect()
+    expect(store.get(left.name)).toBeUndefined()
   })
 
   test('pictures made without opening one are held to it too', async () => {

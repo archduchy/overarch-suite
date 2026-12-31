@@ -8,6 +8,7 @@ export type {
   LayerSelectionMode,
   LayerTreeContext,
   LayerOutline,
+  LayerPictureMask,
   LayerRole,
   LayerTreeVirtualizer
 } from '#vue/primitives/LayerTree/context'

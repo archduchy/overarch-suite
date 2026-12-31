@@ -5,7 +5,7 @@ const STOPS = 'input, button, [tabindex="0"]'
  * it, which the dialog mistakes for lost focus and answers by taking the focus itself. Moved from
  * here, the focus has arrived before the input goes.
  */
-function tabOn(event: KeyboardEvent): void {
+export function tabOn(event: KeyboardEvent): void {
   const { target, shiftKey } = event
   if (event.key !== 'Tab' || !(target instanceof HTMLInputElement)) return
   const dialog = target.closest('[role="dialog"]')

@@ -1,1 +1,7 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} warstwa ma wcześniejsze obrazy, na przykład oryginał lub to, co ukrywa maska. Dostają je też wszyscy na tablicy. Aby zachować je dla siebie, udostępnij zamiast tego czystą kopię.",
+    "few": "{count} warstwy mają wcześniejsze obrazy, na przykład oryginały lub to, co ukrywa maska. Dostają je też wszyscy na tablicy. Aby zachować je dla siebie, udostępnij zamiast tego czystą kopię.",
+    "many": "{count} warstw ma wcześniejsze obrazy, na przykład oryginały lub to, co ukrywa maska. Dostają je też wszyscy na tablicy. Aby zachować je dla siebie, udostępnij zamiast tego czystą kopię."
+  }
+}

@@ -1,6 +1,6 @@
 import type { FigLeftOutValue } from '@open-pencil/fig'
 
-import type { FigFileExtrasOptions } from './setup'
+import type { FigFileExtrasOptions } from './options'
 
 /**
  * Tells what a file just written goes without, if it goes without any of the document's values.

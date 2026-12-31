@@ -1,14 +1,19 @@
+import { expect } from 'bun:test'
+
 import { getTool, refused } from '#core-tests/helpers/tools'
 import {
   closeEditors,
+  imageFill,
   openEditor,
   pictureDocument,
   savedAndReopened,
   shownHash
 } from '#core-tests/pixels/helpers'
+import { toUint8Array } from 'js-base64'
 
-import type { TileGrid } from '@open-pencil/pixels'
-import { limitFollowedDrawing } from '@open-pencil/scene-graph'
+import { TileGrid, decodePNG, encodePNG } from '@open-pencil/pixels'
+import { limitFollowedDrawing, type SceneNode } from '@open-pencil/scene-graph'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import type { Editor } from '#core/editor'
@@ -69,4 +74,61 @@ export async function reopenedPixels(editor: Editor, name: string): Promise<Tile
 /** Makes the document a shared one, as joining a board does. */
 export function share(editor: Editor): void {
   limitFollowedDrawing(editor.graph, { mayDraw: () => true, mayKeep: () => true })
+}
+
+type PixelAt = (x: number, y: number) => readonly [number, number, number, number]
+
+/** A picture layer on a frame, with the pixels `at` gives, and the frame's own drawing. */
+export function drawn(width: number, height: number, at: PixelAt, layer: Partial<SceneNode> = {}) {
+  const { editor, pageId, figma, call: callTool } = setup(8, 8)
+  const rgba = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => {
+    const pixel = i >> 2
+    return at(pixel % width, Math.floor(pixel / width))[i & 3]
+  })
+  const file = encodePNG(TileGrid.fromRgba(rgba, width, height))
+  // Named by its content, as in the app: the renderer keeps pictures by this name.
+  const hash = computeImageHash(file)
+  editor.graph.images.set(hash, file)
+  const frame = editor.graph.createNode('FRAME', pageId, { name: 'Stage', width: 200, height: 200 })
+  const { id } = editor.graph.createNode('RECTANGLE', frame.id, {
+    name: 'Cut',
+    x: 20,
+    y: 30,
+    width,
+    height,
+    fills: [imageFill(hash)],
+    ...layer
+  })
+  const call = (name: string, args: Record<string, unknown>) => callTool(name, { id, ...args })
+  /** The frame as it looks, as RGBA. */
+  const look = async () => {
+    const image = await callTool('export_image', { ids: [frame.id], scale: 1 })
+    const grid = await decodePNG(toUint8Array(String(image.base64)))
+    return new Uint8Array(grid.toRgba())
+  }
+  return { editor, figma, call, id, look, frameId: frame.id }
+}
+
+/** The largest difference between two pictures of one size, and how many values differ at all. */
+export function difference(a: Uint8Array, b: Uint8Array): { most: number; count: number } {
+  expect(a.length).toBe(b.length)
+  let most = 0
+  let count = 0
+  for (let i = 0; i < a.length; i++) {
+    const gap = Math.abs(a[i] - b[i])
+    if (gap > 0) count++
+    if (gap > most) most = gap
+  }
+  return { most, count }
+}
+
+/** Checks that a tool refuses a call on the layer, and says `why`. */
+export async function refuses(
+  { figma, id }: { figma: FigmaAPI; id: string },
+  name: string,
+  args: Record<string, unknown>,
+  why: string
+): Promise<void> {
+  const { error } = await refused(() => getTool(name).execute(figma, { id, ...args }))
+  expect(error).toContain(why)
 }

@@ -8,9 +8,11 @@ import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { invertMatrix, outlineOf, thenMatrix, type AffineMatrix } from '@open-pencil/pixels'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 import {
   DASH,
   drawBrushTip,
+  drawColoredLine,
   drawDashes,
   drawLine,
   drawTransformBox,
@@ -22,10 +24,10 @@ import {
 } from '@open-pencil/vue/canvas/picture'
 
 import { picksColor } from './gesture'
+import { LINE_COLORS } from './gesture/lines'
 import type { PointerView } from './pointer'
-import { pictureSettings } from './settings'
-import type { PictureMode } from './state'
-import { isPaintingTool } from './tools'
+import { tipOf } from './settings'
+import type { LineSide, OpenLines, PictureMode } from './state'
 
 /** How often the dashes take a step. */
 const MARCH_MS = 120
@@ -35,7 +37,8 @@ const TOO_MANY_CORNERS = 50_000
 /** Whether the brush's own circle stands in for the cursor. */
 export function showsTip(mode: PictureMode, pointer: PointerView): boolean {
   if (pointer.tipAt) return true
-  if (!isPaintingTool(mode.tool) || mode.transform || pointer.panning || pointer.space) return false
+  if (!tipOf(mode.tool) || mode.transform || mode.lines || mode.refine) return false
+  if (pointer.panning || pointer.space) return false
   return pointer.at !== null && (pointer.gesture !== null || !picksColor(mode.tool, pointer.alt))
 }
 
@@ -65,28 +68,51 @@ export function usePictureOverlay(
   })
 
   function drawSelection(ctx: CanvasRenderingContext2D, matrix: AffineMatrix, accent: string) {
-    const { transform } = mode
+    const { transform, sheet } = mode
     const lifted = transform
       ? thenMatrix(placementMatrix(transform.box, transform.placed), matrix)
       : matrix
-    if (outline.value) drawDashes(ctx, placedPath(outline.value.path, lifted), step.value)
+    // What is being tried out stands in for the selection there was.
+    if (outline.value && !sheet) drawDashes(ctx, placedPath(outline.value.path, lifted), step.value)
     if (transform) drawTransformBox(ctx, transform.box, lifted, accent)
   }
 
   function drawTip(ctx: CanvasRenderingContext2D, matrix: AffineMatrix) {
-    if (!showsTip(mode, pointer) || !isPaintingTool(mode.tool)) return
+    const tip = tipOf(mode.tool)
+    if (!tip || !showsTip(mode, pointer)) return
     const at = pointer.tipAt ?? pointer.at
     const back = at && invertMatrix(matrix)
     if (!back) return
-    const { size } = pictureSettings[mode.tool]
-    drawBrushTip(ctx, matrix, mapPoint(back, at), { size, hard: mode.tool === 'pencil' })
+    drawBrushTip(ctx, matrix, mapPoint(back, at), { size: tip.size, hard: mode.tool === 'pencil' })
+  }
+
+  function drawLines(ctx: CanvasRenderingContext2D, matrix: AffineMatrix, work: OpenLines) {
+    const place = (line: readonly Vector[]) => line.map((corner) => mapPoint(matrix, corner))
+    const sides: readonly LineSide[] = ['outer', 'inner']
+    for (const side of sides) {
+      work.lines[side].forEach((line, i) => {
+        const { picked } = work
+        const isPicked = picked?.side === side && picked.line === i
+        drawColoredLine(ctx, place(line), LINE_COLORS[side], {
+          closed: true,
+          corners: side === work.side || isPicked,
+          picked: isPicked ? picked.corner : -1
+        })
+      })
+    }
+    if (work.open.length === 0) return
+    const open = place(work.open)
+    drawColoredLine(ctx, pointer.at ? [...open, pointer.at] : open, LINE_COLORS[work.side], {
+      closed: false,
+      corners: true
+    })
   }
 
   function draw() {
     frame = 0
     const element = canvas.value
     const ctx = element?.getContext('2d')
-    const { session, polygon } = mode
+    const { session, polygon, trace, lines, sheet } = mode
     if (!element || !ctx) return
     const [wide, high] = [
       Math.round(width.value * pixelRatio.value),
@@ -103,7 +129,16 @@ export function usePictureOverlay(
     const matrix = pictureToScreen(session, view())
 
     accent ||= getComputedStyle(element).getPropertyValue('--color-accent').trim() || '#0d99ff'
+    const area = { width: width.value, height: height.value }
+    if (sheet?.draw(ctx, matrix, area, pixelRatio.value)) schedule()
     drawSelection(ctx, matrix, accent)
+    if (lines) drawLines(ctx, matrix, lines)
+    if (trace) {
+      drawLine(
+        ctx,
+        trace.lasso.line().map((corner) => mapPoint(matrix, corner))
+      )
+    }
     pointer.gesture?.draw?.(ctx, matrix)
     if (polygon) {
       const corners = polygon.corners.map((corner) => mapPoint(matrix, corner))
@@ -124,8 +159,8 @@ export function usePictureOverlay(
         return `${panX} ${panY} ${zoom}`
       },
       () => ({ ...pointer }),
-      () => [mode.session, mode.tool, mode.transform, mode.polygon],
-      () => (isPaintingTool(mode.tool) ? pictureSettings[mode.tool].size : 0),
+      () => [mode.session, mode.tool, mode.transform, mode.polygon, mode.trace, mode.lines],
+      () => [mode.refine, mode.sheet, mode.drawn, tipOf(mode.tool)?.size],
       () => [width.value, height.value, pixelRatio.value, outline.value, step.value]
     ],
     schedule,

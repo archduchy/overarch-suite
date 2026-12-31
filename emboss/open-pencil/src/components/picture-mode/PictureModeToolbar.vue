@@ -7,7 +7,7 @@ import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { pictureMode } from '@/app/editor/picture-mode/state'
-import { TOOL_GROUPS } from '@/app/editor/picture-mode/tools'
+import { TOOL_CLUSTERS, TOOL_GROUPS } from '@/app/editor/picture-mode/tools'
 import paintingTheme from '@/theme/painting'
 import toolbarTheme from '@/theme/toolbar'
 
@@ -37,15 +37,27 @@ const own = computed(() => tv(paintingTheme)({ mobile }))
       :class="styles.bar({ class: own.tools() })"
       data-test-id="picture-mode-tools"
     >
-      <PictureModeToolGroup
-        v-for="(group, index) in TOOL_GROUPS"
-        :key="group.key"
-        :mode="mode"
-        :group="index"
-        :mobile="mobile"
-      />
-      <ToolbarSeparator orientation="vertical" :class="styles.separator()" />
-      <PictureModeColors :mobile="mobile" />
+      <div
+        v-for="cluster in TOOL_CLUSTERS"
+        :key="cluster[0]"
+        :class="own.toolCluster()"
+        data-test-id="picture-tool-cluster"
+      >
+        <PictureModeToolGroup
+          v-for="group in cluster"
+          :key="TOOL_GROUPS[group].key"
+          :mode="mode"
+          :group="group"
+          :mobile="mobile"
+        />
+      </div>
+      <div :class="own.toolCluster()" data-test-id="picture-tool-cluster">
+        <ToolbarSeparator
+          orientation="vertical"
+          :class="styles.separator({ class: own.toolsApart() })"
+        />
+        <PictureModeColors :mobile="mobile" />
+      </div>
     </ToolbarRoot>
   </div>
 </template>

@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "コマンドを検索",
   "paletteDescription": "Emboss のコマンドを検索して実行します。",
   "paletteNoCommands": "コマンドが見つかりません。",
-  "paletteBack": "戻る"
+  "paletteBack": "戻る",
+  "clipToBelow": "下のレイヤーの内側だけに表示",
+  "stopClipping": "内側だけの表示を解除"
 }

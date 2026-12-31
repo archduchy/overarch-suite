@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 
+import { recipeSchema } from '@open-pencil/scene-graph/pictures'
+
 /** Where a painted layer was, for one the reopened document does not have. */
 const placeSchema = v.object({
   page: v.string(),
@@ -15,8 +17,14 @@ const showsSchema = v.object({
   kind: v.literal('shows'),
   node: v.string(),
   name: v.nullable(v.string()),
+  /**
+   * How that picture is made, in the same note, so one never comes back without the other. Its
+   * own pixels are not in the journal then: they are made again from those of the recipe.
+   */
+  recipe: v.optional(recipeSchema),
   /** What it showed before its first note. */
   before: v.optional(v.string()),
+  recipeBefore: v.optional(recipeSchema),
   /** The name its pixels give it, kept when the state itself is left out. */
   content: v.optional(v.string()),
   /** The same for `before`. */

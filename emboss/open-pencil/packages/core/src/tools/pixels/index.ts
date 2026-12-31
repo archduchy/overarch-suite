@@ -1,5 +1,6 @@
 export { editPicture } from './edit-picture'
 export { editPixels } from './edit-pixels'
+export { layerMask } from './layer-mask'
 export { paint } from './paint'
 export { readPixels } from './read-pixels'
 export { selectPixels } from './select-pixels'

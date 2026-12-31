@@ -6,6 +6,7 @@ import { embedsLayer, isGeneratedFrame } from '@open-pencil/scene-graph/generate
 import { readIcon } from '@open-pencil/scene-graph/icons'
 import { readLottie } from '@open-pencil/scene-graph/lottie'
 import { isVisibleNonZeroPaint } from '@open-pencil/scene-graph/paints'
+import { isClippedToBelow, recipeOf, recipeState } from '@open-pencil/scene-graph/pictures'
 import type { ShapeWithTextType } from '@open-pencil/scene-graph/shape-with-text'
 import { slotPropertyId } from '@open-pencil/scene-graph/slots'
 import { readWebPage } from '@open-pencil/scene-graph/web-page'
@@ -14,6 +15,7 @@ import { LAYER_OUTLINE_FIELDS } from '#vue/primitives/LayerTree/context'
 import type {
   LayerNode,
   LayerOutline,
+  LayerPictureMask,
   LayerRole,
   LayerRow,
   LayerSelectionMode
@@ -57,6 +59,13 @@ function showsImage(node: SceneNode): boolean {
   )
 }
 
+function pictureMaskOf(node: SceneNode): LayerPictureMask | undefined {
+  const mask = recipeOf(node)?.mask
+  // With another picture put on the layer meanwhile, the mask hides nothing of it.
+  if (!mask || recipeState(node, { has: () => true }) !== 'fits') return undefined
+  return { image: mask.image, isOn: mask.on }
+}
+
 function sameOutline(target: LayerOutline | undefined, source: LayerOutline | undefined) {
   if (!target || !source) return target === source
   // The target may be a reactive row, which hands back proxies of the objects it holds.
@@ -75,6 +84,8 @@ function nodeToLayerNode(node: SceneNode): LayerNode {
     outline: outlineOf(node),
     image: showsImage(node),
     mask: node.isMask,
+    clip: isClippedToBelow(node),
+    pictureMask: pictureMaskOf(node),
     visible: node.visible,
     locked: node.locked,
     variableModes: explicitVariableModes(node)
@@ -182,6 +193,7 @@ export function indexLayerNodes(items: readonly LayerNode[]): Map<string, LayerN
 export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
   const outline = outlineOf(source)
   const role = layerRole(source)
+  const pictureMask = pictureMaskOf(source)
   const changed =
     target.name !== source.name ||
     target.type !== source.type ||
@@ -192,6 +204,8 @@ export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
     !sameOutline(target.outline, outline) ||
     target.image !== showsImage(source) ||
     target.mask !== source.isMask ||
+    target.clip !== isClippedToBelow(source) ||
+    !isEqual(target.pictureMask, pictureMask) ||
     target.visible !== source.visible ||
     target.locked !== source.locked ||
     !isEqual(target.variableModes, explicitVariableModes(source))
@@ -205,6 +219,8 @@ export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
   target.outline = outline
   target.image = showsImage(source)
   target.mask = source.isMask
+  target.clip = isClippedToBelow(source)
+  target.pictureMask = pictureMask
   target.visible = source.visible
   target.locked = source.locked
   target.variableModes = explicitVariableModes(source)

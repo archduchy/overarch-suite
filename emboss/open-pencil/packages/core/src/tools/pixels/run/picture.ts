@@ -5,6 +5,7 @@ import { TileGrid } from '@open-pencil/pixels'
 import { type Fill, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { imageSize } from '@open-pencil/scene-graph/images'
+import { indexAboveClipped } from '@open-pencil/scene-graph/masks'
 import MatrixMath from '@open-pencil/scene-graph/matrix'
 
 import { BLACK } from '#core/constants'
@@ -16,7 +17,6 @@ import { exportBounds } from '#core/io/formats/raster/area'
 import { rasterSize } from '#core/io/formats/raster/render'
 import { pictureStoreOf } from '#core/pixels/images'
 import { openPictureOf } from '#core/pixels/open-sessions'
-import { ensurePictureStore } from '#core/pixels/open-store'
 import {
   documentRefusal,
   pictureRefusal,
@@ -29,6 +29,7 @@ import { NodeNotFoundError, ToolRefusedError } from '#core/tools/schema'
 
 import { describeSelection, selectionOf, type PictureSize } from './selection'
 import { needed, pictureTarget, type Target } from './target'
+import { withNewPicture } from './workshop'
 
 type Args = v.InferOutput<typeof editPictureInputSchema>
 
@@ -126,19 +127,18 @@ async function addEmpty(figma: FigmaAPI, args: Args) {
   const width = needed(args.width, 'width', 'new')
   const height = needed(args.height, 'height', 'new')
   sized(width, height)
-  const parent = holderFor(figma, graph, args.parent_id)
-  const { store } = ensurePictureStore(graph)
-  const state = store.add(new TileGrid(width, height))
-  await store.prepare([state.name])
-  const { id } = graph.createNode('RECTANGLE', parent.id, {
-    name: args.name ?? 'Picture',
-    x: args.x ?? 0,
-    y: args.y ?? 0,
-    width,
-    height,
-    fills: [pictureFill(state.name)]
+  const { id: parentId } = holderFor(figma, graph, args.parent_id)
+  return withNewPicture(graph, new TileGrid(width, height), (picture) => {
+    const { id } = graph.createNode('RECTANGLE', holderFor(figma, graph, parentId).id, {
+      name: args.name ?? 'Picture',
+      x: args.x ?? 0,
+      y: args.y ?? 0,
+      width,
+      height,
+      fills: [pictureFill(picture)]
+    })
+    return { id, width, height }
   })
-  return { id, width, height }
 }
 
 /** Whether a layer's place in `parent` is its place on the page, moved only. */
@@ -196,7 +196,10 @@ async function fromLayers(figma: FigmaAPI, args: Args) {
     fills: [pictureFill(hash)],
     ...(parent.layoutMode === 'NONE' ? {} : { layoutPositioning: 'ABSOLUTE' })
   })
-  if (beside) placeAtIndex(graph, [id], parent.id, parent.childIds.indexOf(top.id) + 1)
+  if (beside) {
+    const above = indexAboveClipped(graph, beside, beside.childIds.indexOf(top.id) + 1)
+    placeAtIndex(graph, [id], beside.id, above)
+  }
   for (const node of nodes) graph.updateNode(node.id, { visible: false })
   return { id, width: size.width, height: size.height, hidden: ids }
 }

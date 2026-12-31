@@ -1,4 +1,4 @@
-import { params } from '@nanostores/i18n'
+import { count, params } from '@nanostores/i18n'
 
 export const filesMessageDefaults = {
   homeLocations: 'Locations',
@@ -108,6 +108,47 @@ export const filesMessageDefaults = {
     'The document is deleted for everyone who can open it. This can’t be undone.',
   deleteDocumentFailed: params('Couldn’t delete “{name}”. Try again.'),
   saveAsPrompt: 'Save as:',
+  cleanCopyTitle: 'Save a clean copy',
+  cleanCopyText:
+    'A new file to hand on, with only the pictures that show. This document stays as it is.',
+  cleanCopyGoes: 'Not in the copy',
+  cleanCopyMasks: count({
+    one: 'The mask and other changeable steps of {count} layer. It looks the same.',
+    many: 'The masks and other changeable steps of {count} layers. They look the same.'
+  }),
+  cleanCopyEarlier: count({
+    one: '{count} earlier picture, such as an original or a mask',
+    many: '{count} earlier pictures, such as originals and masks'
+  }),
+  cleanCopyParts: count({
+    one: 'Any part of {count} picture that a mask or another layer hides',
+    many: 'Any parts of {count} pictures that a mask or another layer hides'
+  }),
+  cleanCopyHidden: count({
+    one: '{count} picture on a hidden layer, which is empty in the copy',
+    many: '{count} pictures on hidden layers, which are empty in the copy'
+  }),
+  cleanCopyUnused: count({
+    one: '{count} picture or video that no layer uses',
+    many: '{count} pictures and videos that no layer uses'
+  }),
+  cleanCopyLibrary: 'The version published as a library',
+  cleanCopyNothing: 'Nothing: no hidden pictures were found.',
+  cleanCopyStays: 'Still in the copy',
+  cleanCopyWhole: count({
+    one: '{count} layer still has its whole picture, with the parts that a mask or another layer hides.',
+    many: '{count} layers still have their whole pictures, with the parts that a mask or another layer hides.'
+  }),
+  cleanCopyCropped: 'Parts of a picture outside its frame or cut away with Crop',
+  cleanCopyComments: 'Comments, and the names and texts of hidden layers',
+  cleanCopyDetails: 'What a photo says about itself, such as its camera and place',
+  cleanCopySave: 'Choose a file…',
+  cleanCopyName: params('{name} (clean copy)'),
+  cleanCopySaved: params('Saved “{name}”.'),
+  cleanCopyUnchecked: count({
+    one: '{count} edited picture couldn’t be checked. It may still have colors where it is see-through.',
+    many: '{count} edited pictures couldn’t be checked. They may still have colors where they are see-through.'
+  }),
   browserFileAPINotSupported:
     'This browser can’t save changes into the file you opened. Each save downloads a new copy instead. Everything else works.',
   preparingDocument: 'Preparing document',

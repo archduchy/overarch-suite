@@ -2,6 +2,7 @@ import type { PenPoint } from '@open-pencil/pixels'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { snapToAxis } from '@open-pencil/vue/canvas/picture'
 
+import { tellHiddenStroke } from '../hidden'
 import { reportFailure } from '../run'
 import { brushFor } from '../settings'
 import { isPaintingTool } from '../tools'
@@ -52,6 +53,7 @@ export const startPainting: StartGesture = ({ mode, point, keys, scale }) => {
   const line = createStraightener(scale)
   const before = mode.strokeEnd
   let last: PenPoint = point
+  const passed: PenPoint[] = [point]
   if (keys.shift && before) stroke.line({ ...point, ...before }, point)
   else stroke.add([point])
   return {
@@ -61,11 +63,13 @@ export const startPainting: StartGesture = ({ mode, point, keys, scale }) => {
       const end = drawn.at(-1)
       if (!end) return
       last = end
+      for (const passing of drawn) passed.push(passing)
       stroke.add(drawn)
     },
     end() {
       stroke.end()
       mode.strokeEnd = { x: last.x, y: last.y }
+      tellHiddenStroke(session, passed)
     },
     cancel: stroke.cancel
   }

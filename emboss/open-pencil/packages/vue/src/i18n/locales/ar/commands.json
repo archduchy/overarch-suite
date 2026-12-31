@@ -79,5 +79,7 @@
   "paletteSearchAriaLabel": "البحث في الأوامر",
   "paletteDescription": "البحث عن أوامر Emboss وتشغيلها.",
   "paletteNoCommands": "لم يُعثر على أوامر.",
-  "paletteBack": "رجوع"
+  "paletteBack": "رجوع",
+  "clipToBelow": "تقييد بالطبقة التي تحتها",
+  "stopClipping": "إيقاف التقييد"
 }

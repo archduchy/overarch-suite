@@ -19,6 +19,7 @@ import type {
   TextureEffectParams
 } from '@open-pencil/scene-graph'
 import { UNSET_GLASS, UNSET_NOISE, UNSET_TEXTURE } from '@open-pencil/scene-graph/constants'
+import type { ClippedPictures } from '@open-pencil/scene-graph/pictures'
 import type { Color, GUID, Matrix } from '@open-pencil/scene-graph/primitives'
 import { ownInstanceScale } from '@open-pencil/scene-graph/scaling'
 import { isFigmaShaderEffect } from '@open-pencil/scene-graph/shaders'
@@ -144,6 +145,8 @@ export interface SceneNodeToKiwiContext {
   keyframeRecords?: KiwiNodeChange[]
   /** Plugin data a node is written with instead of its own, by node ID. */
   pluginDataOverrides?: ReadonlyMap<string, PluginDataEntry[]>
+  /** What a file holds in place of a picture clipped to the layer below, by the layer's ID. */
+  clippedPictures?: ClippedPictures
   /** Told of what the layer holds that no record can, which is left out of its own. */
   noteLeftOut?: NoteLeftOut
   /** Nodes with their bindings resolved, kept for the length of one export. */

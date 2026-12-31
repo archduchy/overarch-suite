@@ -17,11 +17,12 @@ import { MAX_COORDINATE } from '#core/tools/pixels/limits'
 import type { selectPixelsInputSchema } from '#core/tools/pixels/schema'
 import { ToolRefusedError } from '#core/tools/schema'
 
+import { brushed, refined } from './cutout'
 import { describeSelection, select, selectionOf } from './selection'
-import { editableTarget, needed, paintColor, pixelsOf } from './target'
+import { editableTarget, needed, paintColor, pixelsOf, sameTarget } from './target'
 
 type Args = v.InferOutput<typeof selectPixelsInputSchema>
-type Shape = 'rectangle' | 'ellipse' | 'polygon' | 'wand' | 'color_range'
+type Shape = 'rectangle' | 'ellipse' | 'polygon' | 'wand' | 'color_range' | 'quick'
 
 function box(args: Args) {
   const x0 = needed(args.x, 'x', args.action)
@@ -31,16 +32,20 @@ function box(args: Args) {
   return { x0, y0, x1: x0 + width, y1: y0 + height }
 }
 
-const SHAPES: Record<Shape, (args: Args, grid: TileGrid) => Mask> = {
+const pointsOf = (args: Args) =>
+  needed(args.points, 'points', args.action).map(([x, y]) => {
+    if (Math.max(Math.abs(x), Math.abs(y)) > MAX_COORDINATE) {
+      throw new ToolRefusedError(`Points lie within ±${MAX_COORDINATE}.`)
+    }
+    return { x, y }
+  })
+
+const SHAPES: Record<Shape, (args: Args, grid: TileGrid) => Mask | Promise<Mask>> = {
   rectangle: (args, { width, height }) => rectangleMask(width, height, box(args)),
   ellipse: (args, { width, height }) => ellipseMask(width, height, box(args)),
   polygon: (args, { width, height }) => {
-    const points = needed(args.points, 'points', 'polygon').map(([x, y]) => {
-      if (Math.max(Math.abs(x), Math.abs(y)) > MAX_COORDINATE) {
-        throw new ToolRefusedError(`Corners lie within ±${MAX_COORDINATE}.`)
-      }
-      return { x, y }
-    })
+    const points = pointsOf(args)
+    if (points.length < 3) throw new ToolRefusedError('"polygon" needs at least 3 points.')
     return polygonMask(width, height, points)
   },
   wand: (args, grid) => {
@@ -51,29 +56,34 @@ const SHAPES: Record<Shape, (args: Args, grid: TileGrid) => Mask> = {
     const colors = needed(args.colors, 'colors', 'color_range')
     const rgb = colors.map((color) => paintColor(color, 'color_range').rgb)
     return colorRangeMask(grid, rgb, args.fuzziness)
-  }
+  },
+  quick: (args, grid) => brushed(grid, pointsOf(args), args)
 }
 
-function changed(args: Args, grid: TileGrid, current: Mask | null): Mask {
+const CHANGES = ['grow', 'shrink', 'feather', 'refine', 'invert'] as const
+
+const isChange = (action: Args['action']): action is (typeof CHANGES)[number] =>
+  CHANGES.some((change) => change === action)
+
+function changed(args: Args, grid: TileGrid, current: Mask | null): Mask | Promise<Mask> {
   const { width, height } = grid
   if (args.action === 'invert') return (current ?? Mask.all(width, height)).invert()
   if (!current) {
     throw new ToolRefusedError(`Nothing is selected to ${args.action}. Select an area first.`)
   }
+  if (args.action === 'refine') return refined(current, args)
   const amount = needed(args.amount, 'amount', args.action)
   if (args.action === 'feather') return featherMask(current, amount)
   return growMask(current, args.action === 'shrink' ? -amount : amount)
 }
 
-function combined(args: Args, grid: TileGrid, current: Mask | null): Mask | null {
+async function combined(args: Args, grid: TileGrid, current: Mask | null): Promise<Mask | null> {
   const { action, combine } = args
   if (action === 'all') return Mask.all(grid.width, grid.height)
   if (action === 'none') return null
   if (action === 'get') return current
-  if (action === 'grow' || action === 'shrink' || action === 'feather' || action === 'invert') {
-    return changed(args, grid, current)
-  }
-  const shape = SHAPES[action](args, grid)
+  if (isChange(action)) return changed(args, grid, current)
+  const shape = await SHAPES[action](args, grid)
   if (combine === 'replace') return shape
   if (current) return current.combine(shape, combine)
   // Without a selection every pixel counts as selected.
@@ -85,8 +95,12 @@ export async function runSelectPixels(figma: FigmaAPI, args: Args) {
   const target = editableTarget(figma, args.id)
   const grid = await pixelsOf(target)
   const current = selectionOf(target.graph, args.id, target.picture.hash, grid)
-  const mask = combined(args, grid, current)
-  if (args.action !== 'get') select(target.graph, args.id, mask)
+  const mask = await combined(args, grid, current)
+  if (args.action !== 'get') {
+    // The person can have started to paint, or changed the picture, while it was looked at.
+    sameTarget(figma, target)
+    select(target.graph, args.id, mask)
+  }
   return {
     id: args.id,
     picture: { width: grid.width, height: grid.height },

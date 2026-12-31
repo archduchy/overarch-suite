@@ -2,6 +2,7 @@ export { mapPoint, pictureToScreen, pixelScale } from './affine'
 export {
   DASH,
   drawBrushTip,
+  drawColoredLine,
   drawDashes,
   drawGradientLine,
   drawLine,
@@ -11,6 +12,7 @@ export {
 } from './draw'
 export { usePictureNavigation, type ViewGesture } from './navigation'
 export { pointerPressure, pointerTrail } from './pointer'
+export { TileSheet, tilesInView, type SheetSource } from './sheet'
 export { draggedBox, isEmptyBox, snapToAngle, snapToAxis, type PixelBox } from './shape'
 export {
   boxPartAt,

@@ -1,3 +1,4 @@
+import { askCleanCopy } from '@/app/document/clean-copy'
 import { saveWithFeedback } from '@/app/document/io/save/feedback'
 import { historyDocument, openVersionDialog, openVersionHistory } from '@/app/document/versions'
 import { getActiveEditorStore, type EditorStore } from '@/app/editor/active-store'
@@ -45,6 +46,7 @@ export function createSaveMenuActions() {
       })
     }),
     'save-to': onDocument((store) => void openSaveTo(store)),
+    'save-clean-copy': onDocument(askCleanCopy),
     'save-version': onDocument((store) => openVersionDialog(store), historyDocument),
     'version-history': onDocument((store) => openVersionHistory(store), historyDocument)
   }

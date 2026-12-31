@@ -711,6 +711,11 @@ export interface ExportSetting {
   size?: ExportSize
   /** Only the layer, without what overlaps it (default true). */
   contentsOnly?: boolean
+  /**
+   * PNG: colour under the see-through pixels, so an engine that draws the picture smaller blends
+   * no black into its edges (default false). Figma has no such option.
+   */
+  bleedEdges?: boolean
   /** The layer's box rather than everything it draws, for text (default false). */
   useAbsoluteBounds?: boolean
   colorProfile?: ExportColorProfile

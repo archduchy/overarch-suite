@@ -2,8 +2,7 @@ import { errorMessage } from '@open-pencil/std/errors'
 
 import type { FigmaAPI } from '#core/figma-api'
 import { graphOf } from '#core/figma-api/graph'
-import { storeImage } from '#core/figma-api/images'
-import { imageTarget } from '#core/tools/image-target'
+import { imageTarget, showNewImage } from '#core/tools/image-target'
 
 import { describePhoto, foundPhoto } from './found'
 import { getStockPhotoProvider, type StockPhotoProvider, type StockPhotoResult } from './providers'
@@ -71,9 +70,7 @@ export async function placePhotos(
     if ('failed' in target) return target.failed
     const { node } = target
     try {
-      node.fills = [
-        { type: 'IMAGE', imageHash: storeImage(graphOf(figma), bytes), scaleMode: 'FILL' }
-      ]
+      showNewImage(figma, node, bytes)
     } catch (error) {
       // One target that refuses its photo, such as a library's, leaves the others theirs.
       return { id: request.id, error: errorMessage(error) }

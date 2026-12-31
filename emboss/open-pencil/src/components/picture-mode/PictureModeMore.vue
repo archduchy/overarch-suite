@@ -9,7 +9,10 @@ import AppPopoverRoot from '@/components/ui/overlay/AppPopoverRoot.vue'
 import { usePopoverUI } from '@/components/ui/overlay/popover'
 import paintingTheme from '@/theme/painting'
 
-/** The options of a tool that are needed less often. */
+/** The options of a tool that are needed less often, or others behind a button of their own. */
+const { label } = defineProps<{ label?: string }>()
+defineOptions({ inheritAttrs: false })
+defineSlots<{ default(): unknown; icon?(): unknown }>()
 const messages = useMessages('painting')
 const popover = usePopoverUI({ content: tv(paintingTheme)().more() })
 
@@ -27,8 +30,13 @@ function focusList(event: Event) {
 <template>
   <AppPopoverRoot>
     <PopoverTrigger as-child>
-      <IconButton :label="messages.more" side="bottom" data-test-id="picture-mode-more">
-        <icon-lucide-sliders-horizontal class="size-3.5" />
+      <IconButton
+        :label="label ?? messages.more"
+        side="bottom"
+        data-test-id="picture-mode-more"
+        v-bind="$attrs"
+      >
+        <slot name="icon"><icon-lucide-sliders-horizontal class="size-3.5" /></slot>
       </IconButton>
     </PopoverTrigger>
     <PopoverPortal>
@@ -37,7 +45,7 @@ function focusList(event: Event) {
         align="end"
         :side-offset="8"
         :collision-padding="8"
-        :aria-label="messages.more"
+        :aria-label="label ?? messages.more"
         :class="popover.content"
         @open-auto-focus="focusList"
       >

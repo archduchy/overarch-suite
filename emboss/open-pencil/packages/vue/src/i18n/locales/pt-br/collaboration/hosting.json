@@ -1,1 +1,6 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} camada tem imagens anteriores, como o original ou o que uma máscara esconde. Todas as pessoas no quadro também as recebem. Para ficar com elas só para você, compartilhe uma cópia limpa.",
+    "many": "{count} camadas têm imagens anteriores, como os originais ou o que uma máscara esconde. Todas as pessoas no quadro também as recebem. Para ficar com elas só para você, compartilhe uma cópia limpa."
+  }
+}

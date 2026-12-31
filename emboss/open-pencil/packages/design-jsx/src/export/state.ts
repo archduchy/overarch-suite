@@ -1,4 +1,5 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 
 import { CONSTRAINT, MASK_TYPE } from '../enums'
 import { collectBindingProps, collectModeProps } from './bindings'
@@ -45,6 +46,7 @@ export function collectStateProps(
   collectConstraintProps(node, ctx, props)
   collectSizeLimitProps(node, props)
   if (node.isMask) props.push(['mask', MASK_TYPE.print(node.maskType)])
+  if (isClippedToBelow(node)) props.push(['clipToBelow', true])
   if (!node.visible) props.push(['visible', false])
   if (node.locked) props.push(['locked', true])
   collectModeProps(node, props, variables)

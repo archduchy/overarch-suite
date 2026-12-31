@@ -286,6 +286,13 @@ function onClose(e: MouseEvent, tabId: string) {
                     :class="baseStyles.dirtyDot()"
                   />
                 </Tip>
+                <!-- Its place stays free, or the dot would push the close button from under a press
+                     that takes the focus from a field and so makes the document unsaved. -->
+                <span
+                  v-else-if="!tab.isHome"
+                  aria-hidden="true"
+                  :class="baseStyles.dirtyDot({ class: 'invisible' })"
+                />
               </TabsTrigger>
               <Tip
                 v-if="!tab.isHome"

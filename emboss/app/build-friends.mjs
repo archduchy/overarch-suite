@@ -38,7 +38,7 @@ const PROMPT = 'Setup prompt.txt'
  */
 const LIBRARIES = [
   'browsers', 'carry-over', 'carry-page', 'chromium', 'config', 'editor', 'errors', 'farewell', 'firefox', 'first-answers', 'given', 'guard', 'hidden', 'launcher', 'link', 'open',
-  'other-copy', 'own-window', 'private-hosts', 'profiles', 'server', 'static-files', 'take-over', 'window'
+  'other-copy', 'own-window', 'private-hosts', 'profiles', 'remove-folder', 'server', 'static-files', 'take-over', 'window'
 ]
 /** Licences in the window's folder, which go where the others are, under these names. */
 const WINDOW_LICENCES = { 'LICENSE.electron.txt': 'Window (Electron).txt', 'LICENSES.chromium.html': 'Window (Chromium).html' }

@@ -115,5 +115,6 @@
   "textAlignRight": "텍스트 오른쪽 정렬",
   "textAlignJustified": "텍스트 양쪽 정렬",
   "shortcutDrawMove": "그리는 동안 도형 이동 (드래그 중 누르고 있기)",
-  "shortcutContextMenu": "선택 항목 메뉴 열기"
+  "shortcutContextMenu": "선택 항목 메뉴 열기",
+  "saveCleanCopy": "깨끗한 사본 저장…"
 }

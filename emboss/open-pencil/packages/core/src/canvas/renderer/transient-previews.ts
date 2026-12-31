@@ -1,6 +1,7 @@
 import type { Canvas, SkPicture } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
+import { renderTopLayers } from '#core/canvas/clip/row'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer/skia'
 
 /** Borrowed picture. The publisher owns disposal, including removal from every renderer. */
@@ -46,13 +47,15 @@ export function renderPageWithPreviews(
       insertions.set(index, atIndex)
     }
   }
-  for (let index = 0; index <= children.length; index++) {
+  const drawInsertions = (index: number) => {
     for (const preview of insertions.get(index) ?? []) canvas.drawPicture(preview.picture)
-    const id = children[index]
-    if (!id) continue
+  }
+  renderTopLayers(r, canvas, graph, children, overlays, (id, index) => {
+    drawInsertions(index)
     const replacement = replacements.get(id)
     if (replacement) canvas.drawPicture(replacement.picture)
-    else r.renderNode(canvas, graph, id, overlays)
-  }
+    return replacement !== undefined
+  })
+  drawInsertions(children.length)
   return true
 }

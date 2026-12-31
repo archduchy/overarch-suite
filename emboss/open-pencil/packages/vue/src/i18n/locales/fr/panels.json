@@ -580,5 +580,6 @@
   "variableModeHeading": "Mode",
   "scale": "Mettre à l’échelle",
   "scaleMultiplier": "Facteur d’échelle",
-  "scaleAnchor": "Ancre de mise à l’échelle"
+  "scaleAnchor": "Ancre de mise à l’échelle",
+  "exportBleedEdges": "Pas de bords sombres dans les jeux"
 }

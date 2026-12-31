@@ -17,6 +17,7 @@ import {
   isPaintedPicture,
   UnreadableImageError
 } from '@open-pencil/scene-graph/images'
+import { isClippedPicture, isForgotten } from '@open-pencil/scene-graph/pictures'
 import { layerMediaHashes } from '@open-pencil/scene-graph/transfer'
 
 import type { KiwiNodeChange } from './setup'
@@ -26,13 +27,16 @@ import type { KiwiNodeChange } from './setup'
  * names were taken from. The pixels of a painted picture may be away when undo showed it again
  * while the file was being made: then this throws, as `source` still has them, rather than leave
  * a layer without its picture. Painted pictures nothing in the document uses are not in the copy.
+ * `clipped` are those made for this file, by the names the records have for them.
  */
 export function namedImages(
   source: SceneGraph,
   graph: SceneGraph,
-  records: readonly KiwiNodeChange[]
+  records: readonly KiwiNodeChange[],
+  clipped: ReadonlyMap<string, Uint8Array> = new Map()
 ): { images: Map<string, Uint8Array>; imageNames: Map<string, string> } {
   const images = copyImageStore(graph.images)
+  for (const [name, bytes] of clipped) images.set(name, bytes)
   const imageNames = nameImagesForFigma(records, images)
   for (const name of unnamedPictures(records)) {
     if (isLazyImage(source.images, name)) throw new UnreadableImageError()
@@ -58,7 +62,8 @@ function namesInPluginData(graph: SceneGraph): Set<string> {
 /**
  * Leaves out painted pictures that neither a record nor a layer uses, such as strokes undone on a
  * board, which stay in memory for a redo there. A file that kept them would show others what was
- * taken back. Pictures that came as files stay, used or not.
+ * taken back. So are the clipped pictures of the file the document was opened from, and originals
+ * a person let the document forget. Other pictures that came as files stay, used or not.
  */
 function dropUnusedPainted(
   graph: SceneGraph,
@@ -66,7 +71,9 @@ function dropUnusedPainted(
   named: ReadonlyMap<string, string>
 ): void {
   const unnamed = [...images].flatMap(([name, bytes]) =>
-    !named.has(name) && isPaintedPicture(bytes) ? [name] : []
+    !named.has(name) && (isPaintedPicture(bytes) || isClippedPicture(bytes) || isForgotten(bytes))
+      ? [name]
+      : []
   )
   if (unnamed.length === 0) return
   // A save that writes only what changed has not all records, so the layers are asked as well.
@@ -95,6 +102,9 @@ export function fitArchive(
   return !exceedRoom(images, { entries: entries - others, bytes: bytes - LAYERS_BYTES })
 }
 
+/** The name of a picture or video in a file, without the folder it is in. */
+export const entryHash = ({ name }: FigImageEntry): string => name.slice(name.indexOf('/') + 1)
+
 /** What a save says it went without for each picture that is sound, but that the file has no room for. */
 export const FIG_PICTURES_WITHOUT_ROOM = 'picturesWithoutRoom'
 
@@ -102,18 +112,22 @@ export const FIG_PICTURES_WITHOUT_ROOM = 'picturesWithoutRoom'
  * The pictures and videos of a document that a `.fig` file has room for. Others can add more than
  * one holds, and that must not keep the document from being saved, so as few as need be are left
  * out: first those nothing in the document uses, then those others added, and what this person
- * added and uses only when nothing else is left; of each kind the ones added last.
+ * added and uses only when nothing else is left; of each kind the ones added last, and those no
+ * layer shows, such as a mask, before those one does.
  */
 export function imagesThatFit(
   graph: SceneGraph,
   entries: readonly FigImageEntry[],
   {
     usedNames,
+    shownNames = new Set(),
     room,
     noteLeftOut
   }: {
     /** The names records give them. */
     usedNames: Iterable<string>
+    /** Of those, the ones that layers show. */
+    shownNames?: ReadonlySet<string>
     room: ZipRoom
     noteLeftOut: NoteLeftOut
   }
@@ -121,12 +135,13 @@ export function imagesThatFit(
   if (!exceedRoom(entries, room)) return entries
   const used = new Set(usedNames)
   const kept = namesInPluginData(graph)
-  const isUsed = ({ name }: FigImageEntry) => {
-    const hash = name.slice(name.indexOf('/') + 1)
+  const isUsed = (entry: FigImageEntry) => {
+    const hash = entryHash(entry)
     return used.has(hash) || kept.has(hash)
   }
+  const isShown = (entry: FigImageEntry) => shownNames.has(entryHash(entry))
   const last = entries.toReversed()
-  const inOrder = sortBy(last, [isUsed, ({ data }) => !isImageOfOthers(data)])
+  const inOrder = sortBy(last, [isUsed, ({ data }) => !isImageOfOthers(data), isShown])
   const left = {
     entries: entries.length - room.entries,
     bytes: entries.reduce((sum, entry) => sum + zipEntryBytes(entry), -room.bytes)

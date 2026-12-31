@@ -5,6 +5,7 @@ import { randomHex } from '@open-pencil/std/random'
 
 import { TRANSPARENT } from '../constants'
 import { imagePaintHashes } from '../images'
+import { pictureOriginalRenamer, recipeRenamer } from '../pictures/names'
 import { readAllPluginData, withAllPluginData, type PluginDataField } from '../plugin-data/field'
 import { OPEN_PENCIL_PLUGIN_DATA } from '../plugin-data/fields'
 import type { Size } from '../primitives'
@@ -47,10 +48,21 @@ export function stillPaintOf<T extends StillPaint>(
   return readStillPaints(node, field).find((entry) => entry.image === paint.imageHash) ?? null
 }
 
+function entriesByImage<T extends StillPaint>(entries: readonly T[]): Map<string, T[]> {
+  const byImage = new Map<string, T[]>()
+  for (const entry of entries) {
+    const own = byImage.get(entry.image)
+    if (own) own.push(entry)
+    else byImage.set(entry.image, [entry])
+  }
+  return byImage
+}
+
 /**
  * The node's plugin data with `field`'s entries set by their image, keeping only entries a fill
  * or stroke of `paints`, or another of the layer's `images`, such as a Shader effect's, still
- * shows, so removing or replacing a paint leaves no entry behind.
+ * shows, so removing or replacing a paint leaves no entry behind. An image can have several, such
+ * as one for each picture an edited one was made from: `entries` take the place of all it had.
  */
 export function withStillPaints<T extends StillPaint>(
   node: Pick<SceneNode, 'pluginData'>,
@@ -60,12 +72,12 @@ export function withStillPaints<T extends StillPaint>(
   images: readonly string[] = []
 ): SceneNode['pluginData'] {
   const shown = new Set([...imagePaintHashes(paints), ...images])
-  const byImage = new Map(readStillPaints(node, field).map((entry) => [entry.image, entry]))
-  for (const entry of entries) byImage.set(entry.image, entry)
+  const byImage = entriesByImage(readStillPaints(node, field))
+  for (const [image, own] of entriesByImage(entries)) byImage.set(image, own)
   return withAllPluginData(
     node.pluginData,
     field,
-    [...byImage.values()].filter((entry) => shown.has(entry.image))
+    [...byImage].flatMap(([image, kept]) => (shown.has(image) ? kept : []))
   )
 }
 
@@ -140,31 +152,18 @@ function stillPaintRenamer<T extends StillPaint>(field: PluginDataField<T>) {
   }
 }
 
-/** Renames both pictures an edited one's entry names: the one shown and the one it came from. */
-const pictureOriginalRenamer = {
-  key: OPEN_PENCIL_PLUGIN_DATA.pictureOriginal.key,
-  rename(value: string, rename: (image: string) => string | null): string | null {
-    const entry = OPEN_PENCIL_PLUGIN_DATA.pictureOriginal.decode(value)
-    if (!entry) return null
-    const image = rename(entry.image) ?? entry.image
-    const original = rename(entry.original) ?? entry.original
-    return image === entry.image && original === entry.original
-      ? null
-      : OPEN_PENCIL_PLUGIN_DATA.pictureOriginal.encode({ image, original })
-  }
-}
-
-/** The plugin-data fields whose entries name a paint's image: shaders, meshes, edited pictures. */
+/** The plugin-data fields that name images: shaders, meshes, edited pictures and their recipes. */
 const STILL_PAINT_RENAMERS = [
+  recipeRenamer,
   pictureOriginalRenamer,
   stillPaintRenamer(OPEN_PENCIL_PLUGIN_DATA.shader),
   stillPaintRenamer(OPEN_PENCIL_PLUGIN_DATA.mesh)
 ]
 
 /**
- * The stored value of OpenPencil plugin-data entry `key` with the still frame it names renamed by
- * `rename`, so the paint is found under its image's new name; null when the entry names no still
- * frame or its name stays.
+ * The stored value of OpenPencil plugin-data entry `key` with the images it names renamed by
+ * `rename`, so its paint is found under its image's new name; null when the entry names none or
+ * their names stay.
  */
 export function renameStillPaintImage(
   key: string,

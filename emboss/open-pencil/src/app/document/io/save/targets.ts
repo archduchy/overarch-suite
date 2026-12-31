@@ -18,9 +18,13 @@ function fileTypeName(kind: DocumentKind): string {
   return names[kind]
 }
 
-export async function chooseTauriFigSavePath(kind: DocumentKind) {
+/** `name` is the file name the dialog suggests. */
+export async function chooseTauriFigSavePath(
+  kind: DocumentKind,
+  name = documentFileName('Untitled', kind)
+) {
   return save({
-    defaultPath: documentFileName('Untitled', kind),
+    defaultPath: name,
     filters: [{ name: fileTypeName(kind), extensions: [DOCUMENT_EXTENSIONS[kind]] }]
   })
 }

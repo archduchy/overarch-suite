@@ -13,11 +13,12 @@ import { robloxSettings } from '#core/io/formats/roblox/settings'
 import type { RobloxNoteKind } from '#core/io/formats/roblox/types'
 import { shownTextSlicer } from '#core/text/case'
 
-import { fittingLabel } from './fitted-text'
+import { fittingLabel, labelRead } from './fitted-text'
 import {
   lettersOf,
   pitchOf,
   plainText,
+  SPARE_WIDTH,
   textModifiers,
   X_ALIGNMENTS,
   type Line,
@@ -31,8 +32,6 @@ import { blends, flatColor, shownPaints } from './paint'
 const UNSEEN_SPACING = 0.055
 /** Lines this much closer than Roblox can set them are set in slightly smaller letters. */
 const TIGHTEST_LINES = 0.87
-/** How much wider than its measured text a label is, so a rounded size never wraps it. */
-const SPARE_WIDTH = 1.08
 /** How much wider than the design's own line the text may turn out before it is made smaller. */
 const WIDER_LINE = 1.04
 const SMALLEST_SHRINK = 0.75
@@ -213,7 +212,8 @@ function isCutShort(
 
 /**
  * A text layer as Roblox labels in the layer's own axes, or why it has to be a picture. Lines
- * break where the design breaks them, whatever the exported font's widths are.
+ * break where the design breaks them, whatever the exported font's widths are; those of a text from
+ * a Roblox screen, and of one that is to fit its box, where Roblox does.
  */
 export function nativeText(
   node: SceneNode,
@@ -237,13 +237,15 @@ export function nativeText(
     node.fontSize * lineRatio(base.font.family)
   )
   const labels: TextLabel[] = []
-  const { text: wanted = 'lines' } = robloxSettings(node)
-  if (wanted !== 'lines') {
-    const label = fittingLabel(style, lines, wanted)
-    return typeof label === 'string'
-      ? label
-      : { labels: [label], fonts: pieces.map(({ font }) => font) }
-  }
+  const { text: wanted } = robloxSettings(node)
+  const whole =
+    wanted === 'shrink' || wanted === 'fixed'
+      ? fittingLabel(style, lines, wanted)
+      : wanted === undefined && labelRead(style)
+  if (whole)
+    return typeof whole === 'string'
+      ? whole
+      : { labels: [whole], fonts: pieces.map(({ font }) => font) }
   for (const group of groups) {
     const label = labelOf(style, group)
     if (typeof label === 'string') return label

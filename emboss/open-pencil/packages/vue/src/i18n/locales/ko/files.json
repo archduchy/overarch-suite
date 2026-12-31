@@ -87,5 +87,38 @@
   "homeLocations": "위치",
   "homeRecent": "최근",
   "homeStorage": "저장 공간",
-  "homeStorageSettings": "저장 공간 설정"
+  "homeStorageSettings": "저장 공간 설정",
+  "cleanCopyTitle": "깨끗한 사본 저장",
+  "cleanCopyText": "보이는 이미지만 담은 전달용 새 파일입니다. 이 문서는 그대로 유지됩니다.",
+  "cleanCopyGoes": "사본에 없는 것",
+  "cleanCopyMasks": {
+    "many": "레이어 {count}개의 마스크와 변경할 수 있는 다른 단계. 모습은 같습니다."
+  },
+  "cleanCopyEarlier": {
+    "many": "원본이나 마스크 같은 이전 이미지 {count}개"
+  },
+  "cleanCopyParts": {
+    "many": "이미지 {count}개에서 마스크나 다른 레이어가 가리는 부분"
+  },
+  "cleanCopyHidden": {
+    "many": "숨겨진 레이어의 이미지 {count}개(사본에서는 비어 있음)"
+  },
+  "cleanCopyUnused": {
+    "many": "어떤 레이어도 사용하지 않는 이미지와 동영상 {count}개"
+  },
+  "cleanCopyLibrary": "라이브러리로 게시한 버전",
+  "cleanCopyNothing": "없음: 숨겨진 이미지를 찾지 못했습니다.",
+  "cleanCopyStays": "사본에 남는 것",
+  "cleanCopyWhole": {
+    "many": "레이어 {count}개에는 마스크나 다른 레이어가 가리는 부분까지 이미지 전체가 남아 있습니다."
+  },
+  "cleanCopyCropped": "프레임 바깥에 있거나 “자르기”로 잘라낸 이미지 부분",
+  "cleanCopyComments": "댓글, 그리고 숨겨진 레이어의 이름과 텍스트",
+  "cleanCopyDetails": "카메라와 장소처럼 사진에 담긴 정보",
+  "cleanCopySave": "파일 선택…",
+  "cleanCopyName": "{name}(깨끗한 사본)",
+  "cleanCopySaved": "“{name}” 파일을 저장했습니다.",
+  "cleanCopyUnchecked": {
+    "many": "편집한 이미지 {count}개를 확인하지 못했습니다. 투명한 부분에 아직 색이 남아 있을 수 있습니다."
+  }
 }

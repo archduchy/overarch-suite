@@ -72,6 +72,10 @@ export const EDITOR_COMMAND_METADATA = {
     aliases: ['Control+Meta+M'],
     contextTestId: 'context-toggle-mask'
   },
+  'selection.toggleClip': {
+    shortcut: 'Mod+Shift+M',
+    contextTestId: 'context-toggle-clip'
+  },
   'selection.bringForward': {
     shortcut: 'Mod+]',
     contextTestId: 'context-bring-forward'

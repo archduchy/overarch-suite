@@ -33,6 +33,14 @@ describe('the simple editor’s menus', () => {
     }
   })
 
+  test('offer to clip a layer to the one below, in the menu and on a right-click', () => {
+    const object = APP_MENU_SCHEMA.find((group) => group.label === 'Object')?.items ?? []
+    expect(idsOf(shortMenuItems(object))).toContain('selection.toggleClip')
+    const clip: MenuEntry = { id: 'selection.toggleClip', label: 'Clip to layer below' }
+    const flatten: MenuEntry = { id: 'selection.flatten', label: 'Flatten' }
+    expect(shortContextMenu([clip, flatten], back)).toEqual([clip, { separator: true }, back])
+  })
+
   test('keep a switch that is on, so it can be turned off', () => {
     const view = APP_MENU_SCHEMA.find((group) => group.label === 'View')?.items ?? []
     expect(idsOf(shortMenuItems(view))).not.toContain('view.toggleOutlines')

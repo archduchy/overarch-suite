@@ -3,6 +3,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 import type { EditorStore } from '@/app/editor/active-store'
 
 import { pictureOf } from '../picture/shown'
+import { pictureMode } from './state'
 
 /**
  * The way into picture mode for the rest of the editor. Everything behind it, the tools and the
@@ -20,6 +21,17 @@ export function openOnDoubleClick(store: EditorStore, node: SceneNode): void {
 
 export async function openPictureLayer(store: EditorStore, nodeId: string): Promise<boolean> {
   return (await loadOpening()).openPicture(store, nodeId)
+}
+
+/** Opens the mask of a layer's picture, to paint on it. */
+export async function openPictureMask(store: EditorStore, nodeId: string): Promise<boolean> {
+  return (await loadOpening()).openPicture(store, nodeId, 'mask')
+}
+
+/** Opens a layer's picture to cut it out between two lines. */
+export async function cutOutPicture(store: EditorStore, nodeId: string): Promise<void> {
+  if (!(await openPictureLayer(store, nodeId))) return
+  await (await import('./cutout')).startCutout(store, pictureMode(store))
 }
 
 /** Opens the one selected picture, or says that one has to be selected. */

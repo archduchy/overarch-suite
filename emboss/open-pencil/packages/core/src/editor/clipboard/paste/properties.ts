@@ -14,7 +14,12 @@ import {
 import { copyImages, imagePaintHashes } from '@open-pencil/scene-graph/images'
 import { playedPaintHashes } from '@open-pencil/scene-graph/media'
 import { readStillPaints, withStillPaints } from '@open-pencil/scene-graph/paints'
-import { pictureOriginalHashes } from '@open-pencil/scene-graph/pictures'
+import {
+  hasPictureMarks,
+  pictureOriginalHashes,
+  recipeImages,
+  withPictureMarksOf
+} from '@open-pencil/scene-graph/pictures'
 import { OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
 import { sharedStyleRefKey } from '@open-pencil/scene-graph/shared-styles'
 import { appendAll } from '@open-pencil/std/arrays'
@@ -48,6 +53,7 @@ const FRAME_FIELDS = [
 /** Text style fields, which move only from one text layer to another. */
 const TEXT_FIELDS = [...TEXT_STYLE_FIELDS, sharedStyleRefKey('text')] as const
 
+const { pictureOriginal } = OPEN_PENCIL_PLUGIN_DATA
 const NO_APPEARANCE: ReadonlySet<SceneNode['type']> = new Set(['CANVAS', 'SECTION', 'CONNECTOR'])
 const FRAME_TYPES: ReadonlySet<SceneNode['type']> = new Set(['FRAME', 'COMPONENT', 'INSTANCE'])
 
@@ -132,12 +138,14 @@ export function pastedPropertyChanges(
     replaced.has(fieldOf(key))
   )
   changes.boundVariables = Object.fromEntries([...kept, ...brought])
-  // The picture a cut-out came from is kept beside the paints, on the layer itself.
-  const paints = [...(changes.fills ?? target.fills), ...(changes.strokes ?? target.strokes)]
-  const { pictureOriginal } = OPEN_PENCIL_PLUGIN_DATA
-  const originals = readStillPaints(source, pictureOriginal)
-  if (originals.length > 0 || readStillPaints(target, pictureOriginal).length > 0)
-    changes.pluginData = withStillPaints(target, paints, pictureOriginal, originals)
+  // What a picture was made from is kept beside the paints, on the layer itself. A text layer with
+  // colours of its own keeps its fills, and so all that belongs to them.
+  if (hasPictureMarks(source) || hasPictureMarks(target)) {
+    const paints = [...(changes.fills ?? target.fills), ...(changes.strokes ?? target.strokes)]
+    changes.pluginData = changes.fills
+      ? withPictureMarksOf(target, source, paints)
+      : withStillPaints(target, paints, pictureOriginal, readStillPaints(source, pictureOriginal))
+  }
   return changes
 }
 
@@ -201,7 +209,8 @@ export function createClipboardPropertiesActions(
     copyImages(images, ctx.graph.images, [
       ...imagePaintHashes(paints),
       ...playedPaintHashes(paints),
-      ...pictureOriginalHashes(source)
+      ...pictureOriginalHashes(source),
+      ...recipeImages(source)
     ])
     return nodes.flatMap((target) => {
       const changes = pastedPropertyChanges(source, target)

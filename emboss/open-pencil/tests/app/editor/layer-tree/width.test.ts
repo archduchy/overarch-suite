@@ -13,6 +13,7 @@ const metrics: LayerRowMetrics = {
   badgeFont: 'badge',
   indent: 16,
   nameStart: 36,
+  pictureMark: 16,
   badge: 14,
   nameFadeWidth: 20,
   rowEnd: 8,
@@ -38,11 +39,14 @@ function row(name: string, level = 1, flags: { locked?: boolean; visible?: boole
   return { node, level, hasChildren: false } satisfies LayerRow
 }
 
-function decorations(options: { modes?: number; issue?: boolean } = {}): LayerRowDecorations {
+function decorations(
+  options: { modes?: number; issue?: boolean; marks?: number } = {}
+): LayerRowDecorations {
   return {
     modeCount: () => options.modes ?? 0,
     showsIssue: () => options.issue ?? false,
-    buttonsAlwaysShown: (layer) => layer.node.locked || !layer.node.visible
+    buttonsAlwaysShown: (layer) => layer.node.locked || !layer.node.visible,
+    pictureMarks: () => options.marks ?? 0
   }
 }
 
@@ -53,6 +57,12 @@ describe('layer rows overflow', () => {
 
   test('a long name widens the list by what its idle row needs', () => {
     expect(rowsOverflow([row('x'.repeat(20))], metrics, decorations(), measure)).toBe(44)
+  })
+
+  test('the clip sign and the small picture of a mask take their room before the name', () => {
+    expect(rowsOverflow([row('x'.repeat(20))], metrics, decorations({ marks: 2 }), measure)).toBe(
+      76
+    )
   })
 
   test('a deep short name widens the list for its hovered buttons, whole name, and badge', () => {

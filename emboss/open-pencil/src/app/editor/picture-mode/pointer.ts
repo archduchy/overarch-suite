@@ -17,8 +17,9 @@ import type { EditorStore } from '@/app/editor/active-store'
 import { appPreferences } from '@/app/settings/preferences/store'
 
 import { startGesture, type Gesture, type Keys } from './gesture'
+import { followEdge } from './gesture/edge'
 import { reportFailure } from './run'
-import { cleanSize, pictureSettings } from './settings'
+import { cleanSize, largestTip, pictureSettings, tipOf } from './settings'
 import { isDrawing, type PictureMode } from './state'
 import { isPaintingTool } from './tools'
 
@@ -88,6 +89,7 @@ export function usePicturePointer(
   const fingers = new Map<number, Vector>()
   let pinch: ViewGesture | null = null
   let penSeen = false
+  let hovering = 0
 
   function place(event: Pick<MouseEvent, 'clientX' | 'clientY'>): Vector {
     const rect = canvas.value?.getBoundingClientRect()
@@ -168,9 +170,11 @@ export function usePicturePointer(
   /** Alt and the right button: sideways sets the brush's size, up and down its hardness. */
   function startBrushDrag(event: PointerEvent): boolean {
     const { tool } = mode
-    if (!isPaintingTool(tool) || !mode.session) return false
-    const set = pictureSettings[tool]
-    const { size, hardness } = set
+    const tip = tipOf(tool)
+    if (!tip || !mode.session) return false
+    const { size } = tip
+    const edge = isPaintingTool(tool) && tool !== 'pencil' ? pictureSettings[tool] : null
+    const hardness = edge?.hardness ?? 1
     const from = place(event)
     const scale = pixelScale(pictureToScreen(mode.session, view()))
     pointer.tipAt = from
@@ -178,13 +182,16 @@ export function usePicturePointer(
       move(moved) {
         const at = place(moved)
         // The edge of the tip follows the pointer, whichever zoom the picture is shown at.
-        set.size = cleanSize(size + ((at.x - from.x) * 2) / scale)
-        if (tool === 'pencil') return
+        tip.size = cleanSize(size + ((at.x - from.x) * 2) / scale, largestTip(tool))
+        if (!edge) return
         const next = hardness - (at.y - from.y) / HARDNESS_TRAVEL
-        set.hardness = Math.round(Math.min(1, Math.max(0, next)) * 100) / 100
+        edge.hardness = Math.round(Math.min(1, Math.max(0, next)) * 100) / 100
       },
       end: () => undefined,
-      cancel: () => Object.assign(set, { size, hardness })
+      cancel() {
+        tip.size = size
+        if (edge) edge.hardness = hardness
+      }
     })
     return true
   }
@@ -220,6 +227,13 @@ export function usePicturePointer(
       end: gesture.end,
       cancel: gesture.cancel
     })
+  }
+
+  /** Lays the open line along the edge up to the pointer, once a frame at the most. */
+  function hover() {
+    hovering = 0
+    const pixels = !running && pointer.at && pixelsFrom(pointer.at)
+    if (pixels && pointer.at) followEdge(mode, pixels.toPixel(pointer.at))
   }
 
   function clickZoom(event: PointerEvent) {
@@ -284,7 +298,8 @@ export function usePicturePointer(
     pointer.touch = event.pointerType === 'touch'
     pointer.shift = event.shiftKey
     pointer.alt = event.altKey
-    running?.move(event)
+    if (running) running.move(event)
+    else if (mode.trace) hovering ||= requestAnimationFrame(hover)
   })
 
   function lift(event: PointerEvent) {
@@ -329,7 +344,10 @@ export function usePicturePointer(
   useEventListener(document, 'visibilitychange', () => {
     if (document.hidden) stop()
   })
-  onScopeDispose(stop)
+  onScopeDispose(() => {
+    stop()
+    cancelAnimationFrame(hovering)
+  })
 
   /** Space held moves the view with any tool, unless a button or field has the key. */
   function holdSpace(event: KeyboardEvent) {

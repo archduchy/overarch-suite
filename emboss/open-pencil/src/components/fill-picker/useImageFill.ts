@@ -2,6 +2,7 @@ import { useObjectUrl } from '@vueuse/core'
 import { shallowRef, watch, type MaybeRefOrGetter, toValue } from 'vue'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { usePictureFile } from '@/app/editor/picture/use-file'
 
 /**
  * The stored image an image fill names, as a URL to show. `measure` also decodes it for its size
@@ -16,14 +17,8 @@ export function useImageFill(
   const url = useObjectUrl(blob)
   const size = shallowRef<{ width: number; height: number } | null>(null)
 
-  // The bytes, not just the name: a shader's frame is drawn again under the same name, and its
-  // layer's update bumps the scene.
   watch(
-    () => {
-      void store.state.sceneVersion
-      const name = toValue(hash)
-      return name ? store.getImage(name) : undefined
-    },
+    usePictureFile(store, () => toValue(hash)),
     (data) => {
       // A copy owns a plain ArrayBuffer, which a Blob takes where shared memory is not allowed.
       blob.value = data ? new Blob([data.slice()]) : null

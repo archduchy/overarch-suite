@@ -25,7 +25,9 @@ const collab = useCollabPanelContext()
     v-model:name="collab.nameDraft"
     :placeholder="collab.state.localName"
     :starting="collab.startingToHost"
+    :earlier="collab.earlierPictures"
     @host="collab.hostBoard"
     @join="collab.openJoinDialog"
+    @clean-copy="collab.saveCleanCopy"
   />
 </template>

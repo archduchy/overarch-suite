@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "Hat eine Maske",
+  "editMask": "Maske bearbeiten",
+  "cutOut": "Mit zwei Linien freistellen…",
+  "cutOutHint": "Für Haare, Fell und unruhige Fotos.",
+  "forgetOriginal": "Original vergessen…",
+  "forgottenOnBoard": "Die Personen auf diesem Board haben das Original vielleicht noch. Um es auch vom Board zu nehmen, beenden Sie das Board und starten Sie es neu.",
+  "forgottenInLibrary": "Die als Bibliothek veröffentlichte Version enthält das Original vielleicht noch, bis Sie erneut veröffentlichen.",
+  "noOriginal": "Dieses Dokument hat kein Original dieses Bildes.",
+  "changedElsewhere": "Ein anderes Bild hat den Platz des Bildes mit der Maske eingenommen. Die Maske und die Einstellungen sind noch da.",
+  "putBack": "Zurücksetzen",
+  "keepThis": "Dieses Bild behalten",
+  "madeNewer": "Dieses Bild wurde mit einem neueren Emboss gemacht. Sie können es verschieben und exportieren. Wenn Sie darauf malen, gehen seine Maske und Einstellungen verloren.",
+  "madeIncomplete": "Ein Teil davon, wie dieses Bild entstanden ist, fehlt in diesem Dokument."
+}

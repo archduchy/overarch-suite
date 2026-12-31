@@ -66,6 +66,14 @@ describe('what a paint plays', () => {
     expect(mediaSourceOf(withImage(PAINT, 'still', STILL_GIF), images)).toBeNull()
   })
 
+  test('a painted picture stands still, and is not asked for its file', () => {
+    const images = new Map<string, Uint8Array>()
+    images.get = () => {
+      throw new Error('Its file was asked for')
+    }
+    expect(mediaSourceOf({ type: 'IMAGE', imageHash: 'px-1' }, images)).toBeNull()
+  })
+
   test('an image put in place of a video leaves nothing of the video', () => {
     const image = withImage(withVideo(PAINT, 'clip', 'poster'), 'still', STILL_GIF)
     expect(image).toEqual({ ...PAINT, type: 'IMAGE', imageHash: 'still', imageScaleMode: 'FILL' })

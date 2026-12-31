@@ -19,6 +19,7 @@ import {
   shapeTrackOfData,
   type KeyframeTrack
 } from '@open-pencil/scene-graph/motion'
+import { PICTURE_MARKS } from '@open-pencil/scene-graph/pictures'
 import {
   hasPluginData,
   OPEN_PENCIL_PLUGIN_DATA,
@@ -247,6 +248,26 @@ export function extractPluginData(nc: NodeChange): PluginDataEntry[] {
     key: entry.key,
     value: entry.value
   }))
+}
+
+/**
+ * A layer's plugin data under an instance's claim on it. The claim replaces it, save for what
+ * Emboss writes on a component's record only as the file is made, such as export settings, which
+ * the claim does not know of.
+ */
+export function claimedPluginData(
+  inherited: NodeChange['pluginData'],
+  claimed: readonly PluginData[]
+): PluginData[] {
+  const keys = new Set(claimed.map((entry) => entry.key))
+  const marks = new Set<string>(PICTURE_MARKS.map(({ key }) => key))
+  const missing = (inherited ?? []).filter(
+    (entry) =>
+      savedPluginId(entry) === OPEN_PENCIL_PLUGIN_ID &&
+      !keys.has(entry.key) &&
+      !marks.has(entry.key)
+  )
+  return [...missing, ...claimed]
 }
 
 export function extractLibrarySource(nc: NodeChange): SceneNode['librarySource'] {

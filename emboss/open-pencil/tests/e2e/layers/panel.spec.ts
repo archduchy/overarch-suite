@@ -58,6 +58,18 @@ async function getSelectedCount(): Promise<number> {
   })
 }
 
+/** A layer at any depth: what is drawn on the tour lies in one of its sections. */
+function findLayer(
+  { children }: SceneTreeNode,
+  wanted: (node: SceneTreeNode) => boolean
+): SceneTreeNode | undefined {
+  for (const child of children) {
+    const found = wanted(child) ? child : findLayer(child, wanted)
+    if (found) return found
+  }
+  return undefined
+}
+
 const NUMBERED_GROUP = /^Group \d+$/
 
 test('demo layers visible in panel', async () => {
@@ -141,7 +153,7 @@ test('Shift+A wraps selection in auto-layout frame', async () => {
   await editor.canvas.waitForRender()
 
   const tree = await getSceneTree()
-  const autoFrame = tree.children.find((c) => c.name === 'Frame' && c.type === 'FRAME')
+  const autoFrame = findLayer(tree, (c) => c.name === 'Frame' && c.type === 'FRAME')
   expect(autoFrame).toBeTruthy()
 
   const after = await getLayerNames()
@@ -167,7 +179,7 @@ test('grouping updates layers', async () => {
 
   // The canvas numbers a group past the highest "Group" number on the page, as Figma does.
   const tree = await getSceneTree()
-  const group = tree.children.find((c) => NUMBERED_GROUP.test(c.name) && c.type === 'GROUP')
+  const group = findLayer(tree, (c) => NUMBERED_GROUP.test(c.name) && c.type === 'GROUP')
   expect(group).toBeTruthy()
 
   const names = await getLayerNames()

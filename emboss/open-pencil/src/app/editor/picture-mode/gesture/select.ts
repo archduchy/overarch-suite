@@ -32,7 +32,7 @@ export function combineFor({ shift, alt }: Keys): Combine {
 }
 
 /** A click that draws nothing lets go of the selection, unless it was to be added to or cut. */
-function drewNothing(mode: PictureMode, combine: Combine): void {
+export function drewNothing(mode: PictureMode, combine: Combine): void {
   if (combine === 'replace' && mode.session?.selection) deselect(mode)
 }
 
@@ -76,7 +76,7 @@ export const startBox: StartGesture = ({ mode, point, keys }) => {
       const mask = round
         ? ellipseMask(width, height, box, pictureSettings.select.soft)
         : rectangleMask(width, height, box)
-      join(mode, mask, combine)
+      joinDrawn(mode, mask, combine)
     },
     cancel: () => undefined,
     draw(ctx, matrix) {
@@ -86,7 +86,7 @@ export const startBox: StartGesture = ({ mode, point, keys }) => {
 }
 
 /** Outside the picture there is nothing to select, which counts as a click beside it. */
-function join(mode: PictureMode, mask: Mask, combine: Combine): void {
+export function joinDrawn(mode: PictureMode, mask: Mask, combine: Combine): void {
   if (mask.empty && combine !== 'intersect') drewNothing(mode, combine)
   else joinSelection(mode, mask, combine)
 }
@@ -106,7 +106,7 @@ export const startLasso: StartGesture = ({ mode, point, keys }) => {
     },
     end() {
       const mask = shapeMask(mode, corners)
-      if (mask) join(mode, mask, combine)
+      if (mask) joinDrawn(mode, mask, combine)
       else drewNothing(mode, combine)
     },
     cancel: () => undefined,
@@ -125,7 +125,7 @@ export function finishPolygon(mode: PictureMode): void {
   mode.polygon = null
   if (!polygon) return
   const mask = shapeMask(mode, polygon.corners)
-  if (mask) join(mode, mask, polygon.combine)
+  if (mask) joinDrawn(mode, mask, polygon.combine)
 }
 
 export function dropCorner(mode: PictureMode): void {
@@ -136,9 +136,9 @@ export function dropCorner(mode: PictureMode): void {
 }
 
 /** How near, in CSS pixels, a click has to be to the first corner to close the shape. */
-const CLOSES = 8
+export const CLOSES = 8
 
-const isNear = (a: Vector, b: Vector, scale: number, reach: number) =>
+export const isNear = (a: Vector, b: Vector, scale: number, reach: number) =>
   Math.hypot(a.x - b.x, a.y - b.y) * scale <= reach
 
 /** One corner. A click on the first one, or a second click on the last, closes the shape. */
@@ -177,6 +177,6 @@ export const startWand: StartGesture = ({ mode, point, keys }) => {
     }
     mask = colorRangeMask(session.grid, [[red, green, blue]], tolerance)
   } else mask = wandMask(session.grid, point.x, point.y, { tolerance, contiguous, soft })
-  join(mode, mask, combine)
+  joinDrawn(mode, mask, combine)
   return null
 }

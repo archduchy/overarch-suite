@@ -10,6 +10,8 @@ import { recordEdit } from '#core/editor/history/edit'
 import { nextNumberedName } from '#core/editor/structure/rename'
 import type { EditorContext } from '#core/editor/types'
 
+import { clipPlace, setClipped } from './clip-keeping'
+
 export type WrapContainerType =
   | 'GROUP'
   | 'FRAME'
@@ -59,7 +61,8 @@ export function wrapParentId(ctx: EditorContext, nodes: readonly SceneNode[]): s
 /**
  * Wraps sibling layers in a new container that spans them, keeping them where they are on the
  * canvas. The container goes to `index` among the parent's remaining children, or on top when
- * `index` is omitted. The editor's wrap commands and the plugin API's `group`, boolean
+ * `index` is omitted, unless a layer clipped to another needs it in place. Around clipped layers
+ * alone, the container is clipped instead of them. The editor's wrap commands and the plugin API's `group`, boolean
  * operations, and `createComponentFromNode` all wrap through here; `props` gives the look.
  */
 export function wrapNodes(
@@ -71,6 +74,9 @@ export function wrapNodes(
   props: Partial<SceneNode> = {}
 ): SceneNode {
   const ordered = inStackOrder(graph, nodes, parentId)
+  const { isBound, isClipped } = clipPlace(graph, nodes, parentId)
+  const parent = graph.getNode(parentId)
+  const place = index ?? (isBound && parent ? canvasWrapIndex(parent, nodes) : undefined)
   // A group spans only the layers it shows, as Figma's does; other containers span them all, and
   // a section leaves FigJam's room around them.
   const spanned =
@@ -93,7 +99,15 @@ export function wrapNodes(
   for (const node of ordered) {
     graph.reparentNode(node.id, container.id)
   }
-  if (index !== undefined) graph.insertChildAt(container.id, parentId, index)
+  if (isClipped) {
+    setClipped(
+      graph,
+      ordered.map((node) => node.id),
+      false
+    )
+    setClipped(graph, [container.id], true)
+  }
+  if (place !== undefined) graph.insertChildAt(container.id, parentId, place)
   return container
 }
 

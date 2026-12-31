@@ -1,21 +1,23 @@
 import RBush from 'rbush'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { ClippedChildren } from '@open-pencil/scene-graph/masks'
 import { appendAll, maxOf, minOf } from '@open-pencil/std/arrays'
-
-import { backdropReach } from '#core/canvas/renderer/visual-bounds'
 
 import {
   buildChunks,
+  chunkBackdropReach,
   chunkContext,
   indexableChunkBounds,
   countDescendants,
   MAX_CHUNK_NODES,
+  nodeRequiresAtomicChunk,
   PAINTER_ORDER_SPAN,
   painterOrderOf,
   type RenderChunk,
   type RenderChunkBuildStats
 } from './build'
+import { clipsOfPage, isNewlyClipped, reclipped } from './clips'
 import { type ChunkSearch, createChunkSearchCache } from './searches'
 
 export { changeStaysWithinLayer, nodeRequiresAtomicChunk, subtreeBounds } from './build'
@@ -43,6 +45,8 @@ export class RenderChunkIndex {
   private cachedBounds: Pick<RenderChunk, 'minX' | 'minY' | 'maxX' | 'maxY'> | null | undefined
   /** At least the largest backdrop reach of any chunk: it only grows until the index is reset. */
   private maxBackdropReach = 0
+  /** Which page children are clipped to which, as the chunks were last built. */
+  private pageClips: ClippedChildren | null = null
   private readonly searchResults = createChunkSearchCache()
   private paintOrderedSearches = new WeakMap<ChunkSearch, readonly RenderChunk[]>()
 
@@ -66,10 +70,14 @@ export class RenderChunkIndex {
     }
 
     const { counts, visited } = countDescendants(graph, page.childIds)
+    const clips = clipsOfPage(graph, pageId)
     const chunks = page.childIds.flatMap((topId, topIndex) =>
-      buildChunks(graph, topId, topId, topIndex, counts)
+      clips?.clipped.has(topId)
+        ? []
+        : buildChunks(graph, topId, topId, topIndex, counts, clips?.over.get(topId))
     )
     index.bulkLoad(chunks, graph)
+    index.pageClips = clips
     return {
       index,
       stats: {
@@ -137,9 +145,12 @@ export class RenderChunkIndex {
     })
     for (const chunk of removed) this.unregister(chunk)
     const topIndex = graph.getNode(pageId)?.childIds.indexOf(topId) ?? -1
+    const clips = clipsOfPage(graph, pageId)
+    const over = clips?.over.get(topId)
+    const { counts } = countDescendants(graph, [topId, ...(over ?? [])])
     const added =
-      topIndex >= 0
-        ? buildChunks(graph, topId, topId, topIndex, countDescendants(graph, [topId]).counts)
+      topIndex >= 0 && !clips?.clipped.has(topId)
+        ? buildChunks(graph, topId, topId, topIndex, counts, over)
         : []
     for (const chunk of added) {
       this.insertIntoTree(chunk)
@@ -147,6 +158,21 @@ export class RenderChunkIndex {
     }
     if (removed.length > 0 || added.length > 0) this.cachedBounds = undefined
     return { removed, added }
+  }
+
+  /** Whether the page child `node` is clipped to another now and wasn't, or no longer is. */
+  clippingChanged(graph: SceneGraph, node: SceneNode): boolean {
+    return isNewlyClipped(graph, node, this.pageClips)
+  }
+
+  /**
+   * The page children that others are clipped to, or that are clipped themselves, in another way
+   * than at the last call, after the page's own children changed: `rebuildTop` is due for each.
+   */
+  takeReclipped(graph: SceneGraph, pageId: string): ReadonlySet<string> {
+    const before = this.pageClips
+    this.pageClips = clipsOfPage(graph, pageId)
+    return reclipped(before, this.pageClips)
   }
 
   /**
@@ -165,7 +191,9 @@ export class RenderChunkIndex {
     const found = this.chunkOwnerOf(graph, nodeId)
     if (!found) return null
     const { owner, ownerChunk, path } = found
-    if (ownerChunk.kind === 'subtree') return this.rebuildOwner(graph, pageId, owner, ownerChunk)
+    // Masks and clipped layers among its children make a split owner one chunk.
+    if (ownerChunk.kind === 'subtree' || nodeRequiresAtomicChunk(graph, owner))
+      return this.rebuildOwner(graph, pageId, owner, ownerChunk)
     // The owner draws itself and each child subtree apart: only the one on the path changes.
     const child = path.at(-1)
     if (!child) return this.rebuildOwner(graph, pageId, owner, ownerChunk)
@@ -477,7 +505,7 @@ export class RenderChunkIndex {
       }
       Object.assign(chunk, bounds, {
         context: chunkContext(graph, node),
-        backdropReach: backdropReach(graph, node, chunk.kind === 'subtree')
+        backdropReach: chunkBackdropReach(graph, node, chunk)
       })
       this.maxBackdropReach = Math.max(this.maxBackdropReach, chunk.backdropReach)
       this.insertIntoTree(chunk)
@@ -514,7 +542,7 @@ export class RenderChunkIndex {
       ancestor = ancestor.parentId ? graph.getNode(ancestor.parentId) : undefined
     }
     if (chunk.kind === 'subtree') {
-      const pending = [chunk.nodeId]
+      const pending = [chunk.nodeId, ...(chunk.clipped ?? [])]
       const visited = new Set<string>()
       while (pending.length > 0) {
         const id = pending.pop()
@@ -557,6 +585,7 @@ export class RenderChunkIndex {
     this.chunkIdsByTop.clear()
     this.cachedBounds = undefined
     this.maxBackdropReach = 0
+    this.pageClips = null
   }
 }
 

@@ -580,5 +580,6 @@
   "variableModeHeading": "Modus",
   "scale": "Skalieren",
   "scaleMultiplier": "Skalierungsfaktor",
-  "scaleAnchor": "Skalierungsanker"
+  "scaleAnchor": "Skalierungsanker",
+  "exportBleedEdges": "Keine dunklen Ränder in Spielen"
 }

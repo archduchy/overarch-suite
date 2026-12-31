@@ -6,7 +6,8 @@ import type { LayerRow } from '@open-pencil/vue/primitives/LayerTree'
 
 import { createLayerSweep, rowAt, type ReachedRow, type SweptAction } from './sweep'
 
-interface ActionSweepOptions {
+/** What following the pointer over the rows of the layer list needs. */
+export interface RowPointerOptions {
   editor: Editor
   viewport: Readonly<Ref<HTMLElement | null>>
   rowHeight: Readonly<Ref<number>>
@@ -20,7 +21,7 @@ function sweptAction(button: HTMLElement): SweptAction | null {
 }
 
 /** Follows the pointer from a layer's eye or lock button over other rows (`createLayerSweep`). */
-export function useActionSweep(options: ActionSweepOptions) {
+export function useActionSweep(options: RowPointerOptions) {
   const { editor, viewport, rowHeight, rows, enabled } = options
   let sweep: ReturnType<typeof createLayerSweep> | null = null
   let pointerId = -1

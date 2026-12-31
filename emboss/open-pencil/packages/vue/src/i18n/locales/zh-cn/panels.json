@@ -574,5 +574,6 @@
   "variableModeHeading": "模式",
   "scale": "缩放",
   "scaleMultiplier": "缩放倍数",
-  "scaleAnchor": "缩放锚点"
+  "scaleAnchor": "缩放锚点",
+  "exportBleedEdges": "在游戏中没有深色边缘"
 }

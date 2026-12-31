@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { createEditor, type Editor } from '@open-pencil/core'
+import { clippedChildren } from '@open-pencil/scene-graph/masks'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 
 let editor: Editor
 
@@ -42,6 +44,35 @@ describe('duplicating', () => {
     const copies = node(page).childIds.filter((id) => ![a, b, c].includes(id))
     expect(node(page).childIds).toEqual([a, b, ...copies, c])
     expect(copies.map((id) => node(id).x)).toEqual([0, 100])
+  })
+
+  test('keeps what is clipped to a layer clipped to it, not to its copy', () => {
+    const { page, a, b, c } = setup()
+    for (const id of [b, c]) {
+      editor.graph.updateNode(id, { pluginData: withClipToBelow(node(id), true) })
+    }
+    const over = () => clippedChildren(editor.graph, node(page).childIds)?.over
+    const copyOf = (...ids: string[]) => {
+      editor.select(ids)
+      editor.duplicateSelected()
+      return [...editor.state.selectedIds]
+    }
+    const [copy] = copyOf(a)
+    expect(node(page).childIds).toEqual([a, b, c, copy])
+    expect(over()).toEqual(new Map([[a, [b, c]]]))
+    editor.undo.undo()
+
+    const [clipped] = copyOf(b)
+    expect(over()).toEqual(new Map([[a, [b, clipped, c]]]))
+    editor.undo.undo()
+
+    const [base, both] = copyOf(a, b)
+    expect(over()).toEqual(
+      new Map([
+        [a, [b, c]],
+        [base, [both]]
+      ])
+    )
   })
 
   test('stacks the copies like their originals when selected top to bottom', () => {

@@ -881,9 +881,10 @@ export class SkiaRenderer {
     overlays: RenderOverlays,
     parentAbsX?: number,
     parentAbsY?: number,
-    frame?: Mat3 | null
+    frame?: Mat3 | null,
+    clipped?: readonly string[]
   ): void {
-    Scene.renderNode(this, canvas, graph, nodeId, overlays, parentAbsX, parentAbsY, frame)
+    Scene.renderNode(this, canvas, graph, nodeId, overlays, parentAbsX, parentAbsY, frame, clipped)
   }
 
   renderNodeSelf(

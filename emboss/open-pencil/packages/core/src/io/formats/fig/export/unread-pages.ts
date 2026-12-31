@@ -109,6 +109,21 @@ function loadOneByOne(
   return { graph, checkpoint: loaded, unread: { children, blobs, pages, deleted } }
 }
 
+/** The pages left out, by name, each with all its records as the archive holds them. */
+export function unreadPages({ pages, children }: UnreadPages): Map<string, NodeChange[]> {
+  const below = (guid: string): NodeChange[] =>
+    (children.get(guid) ?? []).flatMap((record) => [
+      record,
+      ...(record.guid ? below(guidToString(record.guid)) : [])
+    ])
+  const names = new Map(
+    [...children.values()]
+      .flat()
+      .flatMap(({ guid, name }) => (guid ? [[guidToString(guid), name]] : []))
+  )
+  return new Map(pages.map((guid) => [names.get(guid) ?? guid, below(guid)]))
+}
+
 /**
  * The records of the pages left out that `written` lacks, as the archive holds them, without the
  * layers deleted since. Variables are written on their own. The blobs the records cite join

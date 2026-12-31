@@ -574,5 +574,6 @@
   "variableModeHeading": "モード",
   "scale": "拡大縮小",
   "scaleMultiplier": "倍率",
-  "scaleAnchor": "基準点"
+  "scaleAnchor": "基準点",
+  "exportBleedEdges": "ゲームで縁を暗くしない"
 }

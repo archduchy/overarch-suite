@@ -4,6 +4,7 @@ import { buildP3BlendCells } from '#core-tests/helpers/display-p3'
 
 import type { CanvasKit } from '@open-pencil/canvaskit'
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { expectDefined, getNodeOrThrow } from '@open-pencil/test-support/assert'
 
@@ -73,6 +74,18 @@ describe('sampleSceneColor', () => {
     expect(bytes(sampleSceneColor(ck, renderer, graph, pageId, 1.5, 1.5))).toEqual([
       255, 255, 255, 255
     ])
+  })
+
+  test('reads what a clipped layer shows, and not what is cut away of it', () => {
+    const { graph, pageId } = scene()
+    graph.createNode('RECTANGLE', pageId, { width: 1, height: 1, fills: [solid(RED)] })
+    const clipped = graph.createNode('RECTANGLE', pageId, { width: 2, height: 2 })
+    graph.updateNode(clipped.id, {
+      fills: [solid(BLUE)],
+      pluginData: withClipToBelow(clipped, true)
+    })
+    expect(bytes(sampleSceneColor(ck, renderer, graph, pageId, 0.5, 0.5))).toEqual([0, 0, 255, 255])
+    expect(bytes(sampleSceneColor(ck, renderer, graph, pageId, 1.5, 0.5))).toEqual([0, 255, 0, 255])
   })
 
   test('outside every layer it returns the page background', () => {

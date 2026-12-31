@@ -115,5 +115,6 @@
   "textAlignRight": "文本右对齐",
   "textAlignJustified": "文本两端对齐",
   "shortcutDrawMove": "绘制时移动形状（拖动时按住）",
-  "shortcutContextMenu": "打开所选内容的菜单"
+  "shortcutContextMenu": "打开所选内容的菜单",
+  "saveCleanCopy": "保存干净的副本…"
 }

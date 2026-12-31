@@ -44,8 +44,11 @@ export function isPictureLocked(store: EditorStore, { node }: ShownPicture): boo
 
 /** Whether the picture is an animated GIF, of which only a still frame could be cut out. */
 export function isPictureMoving(store: EditorStore, { fill, hash }: ShownPicture): boolean {
+  if (fill.animatedImageHash) return true
+  // What is painted here never moves, and asking for its bytes would make its file.
+  if (isLazyImageName(hash)) return false
   const bytes = store.graph.images.get(hash)
-  return Boolean(fill.animatedImageHash) || (bytes !== undefined && isAnimatedGIF(bytes))
+  return bytes !== undefined && isAnimatedGIF(bytes)
 }
 
 /** Whether the stored picture `hash` holds something painted here. */

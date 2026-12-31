@@ -1,6 +1,7 @@
 import { resolveExportNodes } from '#core/io/targets'
 import type { ExportRequest, IOContext, IOFormatAdapter, RasterExportOptions } from '#core/io/types'
 
+import { bleedPNG } from './bleed'
 import { headlessRenderNodes } from './headless'
 import { renderNodesToImage, type RasterExportFormat } from './render'
 
@@ -15,26 +16,29 @@ async function renderRaster(
 ): Promise<Uint8Array | null> {
   const target = resolveExportNodes(request)
   if (!target) return null
+  const bleeds = options.bleedEdges === true && options.format === 'PNG'
   const renderOptions = {
     scale: options.scale ?? 1,
     format: options.format,
     quality: options.quality,
     contentsOnly: options.contentsOnly,
+    // Engines take a texture's colours as sRGB, whatever profile the file names.
+    colorSpace: bleeds ? 'srgb' : options.colorSpace,
     trimTransparent: request.target.scope === 'page' || request.target.scope === 'document'
-  }
+  } as const
 
-  if (context?.canvasKit && context.renderer) {
-    return renderNodesToImage(
-      context.canvasKit,
-      context.renderer,
-      request.graph,
-      target.pageId,
-      target.nodeIds,
-      renderOptions
-    )
-  }
-
-  return headlessRenderNodes(request.graph, target.pageId, target.nodeIds, renderOptions)
+  const drawn =
+    context?.canvasKit && context.renderer
+      ? renderNodesToImage(
+          context.canvasKit,
+          context.renderer,
+          request.graph,
+          target.pageId,
+          target.nodeIds,
+          renderOptions
+        )
+      : await headlessRenderNodes(request.graph, target.pageId, target.nodeIds, renderOptions)
+  return drawn && bleeds ? bleedPNG(drawn) : drawn
 }
 
 /** One layer drawn as a PNG at `scale`, as a raster export of it draws it. */
@@ -85,7 +89,8 @@ export function rasterFormat<F extends RasterExportFormat>(
           format,
           scale: options?.scale,
           quality: options?.quality,
-          contentsOnly: options?.contentsOnly
+          contentsOnly: options?.contentsOnly,
+          bleedEdges: options?.bleedEdges
         },
         context
       )

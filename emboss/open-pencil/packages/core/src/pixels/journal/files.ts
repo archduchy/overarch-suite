@@ -10,7 +10,8 @@ import {
 } from '@open-pencil/pixels'
 import { createMutex } from '@open-pencil/std/async'
 
-import { noteOf, type PictureNote } from './notes'
+import { contentOfRecipe } from './contents'
+import { noteOf, type PictureNote, type ShowsNote } from './notes'
 
 /** A picture's pixels as they come back from another thread. */
 export interface PackedState {
@@ -207,14 +208,24 @@ export class DocumentJournal {
   private async withContent(note: PictureNote): Promise<PictureNote> {
     if (note.kind !== 'shows') return note
     const [content, contentBefore] = await Promise.all([
-      this.contentOf(note.name),
-      this.contentOf(note.before)
+      this.contentOf(note.name, note.recipe),
+      this.contentOf(note.before, note.recipeBefore)
     ])
     return { ...note, ...(content && { content }), ...(contentBefore && { contentBefore }) }
   }
 
-  private async contentOf(name: string | null | undefined): Promise<string | undefined> {
+  private async contentOf(
+    name: string | null | undefined,
+    recipe: ShowsNote['recipe']
+  ): Promise<string | undefined> {
     if (!name) return undefined
+    if (recipe) {
+      const [source, mask] = await Promise.all([
+        this.contentOf(recipe.source, undefined),
+        this.contentOf(recipe.mask?.image, undefined)
+      ])
+      return contentOfRecipe(recipe, source, mask)
+    }
     const state = this.states.get(name)
     if (!state) return this.past.get(name)
     const content = await stateName(state.width, state.height, state.tiles)

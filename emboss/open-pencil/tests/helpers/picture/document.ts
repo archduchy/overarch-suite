@@ -66,6 +66,7 @@ export const removed = (
 ): BackgroundOutcome => ({
   status: 'done',
   png: bytes,
+  parts: null,
   doubt: null,
   removed: 0.5,
   holes: false,

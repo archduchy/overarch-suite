@@ -18,6 +18,7 @@ export {
   layerDependencies,
   layerImageHashes,
   layerMediaHashes,
+  shownMediaHashes,
   layerVariableIds,
   variableDependencies,
   type LayerDependencies

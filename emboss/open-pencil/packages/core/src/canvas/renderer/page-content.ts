@@ -1,6 +1,7 @@
 import type { Canvas } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
+import { renderTopLayers } from '#core/canvas/clip/row'
 import { drawOutlinePage } from '#core/canvas/outline-view'
 import { drawPixelPreview } from '#core/canvas/pixel-preview'
 import type { EditorState } from '#core/editor/types'
@@ -54,7 +55,5 @@ function renderPageLayers(
   if (renderPageWithPreviews(r, canvas, graph, overlays)) return
   const pageNode = graph.getNode(r.pageId ?? graph.rootId)
   if (!pageNode) return
-  for (const childId of pageNode.childIds) {
-    r.renderNode(canvas, graph, childId, overlays)
-  }
+  renderTopLayers(r, canvas, graph, pageNode.childIds, overlays)
 }

@@ -57,7 +57,13 @@ export type { Sampling } from './transform/place'
 export type { PreviewTarget } from './stroke/preview'
 export { SplitStroke } from './stroke/split-stroke'
 export { BackgroundJournal, decodeInBackground, encodeInBackground } from './worker/background'
-export { WorkerPool, sendInSlices, type OpenJob } from './worker/pool'
+export {
+  WorkerPool,
+  sendInSlices,
+  type OpenJob,
+  type OwnWorker,
+  type PoolOptions
+} from './worker/pool'
 export type { JobKind, Jobs, Port, SentTile } from './worker/protocol'
 export { serve, type ServeOptions } from './worker/serve'
 export { bucketFill, fillPixels, type BucketOptions } from './fill/fill'
@@ -69,3 +75,52 @@ export { colorRangeMask, wandMask, type WandOptions } from './mask/wand'
 export { traceAreas, type TracedLayer, type TraceOptions } from './trace/trace'
 export type { TraceSource } from './trace/areas'
 export { areaOf } from './trace/contours'
+export { averageColor, averageInSlices, bleedEdges, type BleedSettings } from './color/bleed'
+export { EdgeLasso, type LassoSettings } from './cutout/edge-lasso'
+export { removeFringe, type FringeSettings } from './cutout/fringe'
+export {
+  bleedKind,
+  fringeKind,
+  layerMaskKind,
+  refineKind,
+  twoLinesKind,
+  type BleedWork
+} from './cutout/kinds'
+export {
+  applyLayerMask,
+  combineLayerMask,
+  invertLayerMask,
+  layerMask,
+  newLayerMask,
+  selectionFromLayerMask,
+  shownMask,
+  type LayerMask,
+  type MaskSettings
+} from './cutout/layer-mask'
+export {
+  applyMaskEdit,
+  fillMask,
+  greyFromMask,
+  maskEditBetween,
+  maskFromGrey,
+  type MaskEdit
+} from './cutout/mask-edit'
+export { BLACK_MATTE, WHITE_MATTE, colorToAlpha, removeMatte } from './cutout/matte'
+export { QUICK_SPACING, QuickSelection, type QuickSettings } from './cutout/quick-selection'
+export { refineMask, type RefineSettings } from './cutout/refine'
+export { LayerStack, type StackLayer } from './cutout/stack'
+export { contentBox, cropMask, cropPixels, type TrimSettings } from './cutout/trim'
+export { TwoLineCutout, readTwoLines, type ClosedLine, type TwoLines } from './cutout/two-lines'
+export type { Given } from './settings'
+export {
+  NO_EDGES,
+  type Edges,
+  type Near,
+  type Size,
+  type TileResult,
+  type WorkInputs,
+  type WorkKind,
+  type WorkOptions
+} from './work/kind'
+export { isKind, kindOf } from './work/kinds'
+export { tilesToRedo, workTiles } from './work/run'

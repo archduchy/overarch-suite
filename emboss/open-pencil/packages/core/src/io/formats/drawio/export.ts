@@ -23,6 +23,12 @@ import {
   shapeWithTextLabel,
   stickySublayers
 } from '@open-pencil/scene-graph/generated'
+import {
+  childClipGroups,
+  clipGroupIds,
+  clipGroupsAmong,
+  type ClipGroup
+} from '@open-pencil/scene-graph/masks'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
@@ -204,10 +210,7 @@ class PageWriter {
       return !parentId || !this.graph.closest(parentId, (node) => chosen.has(node.id))
     })
     for (const id of roots) assign(id)
-    for (const id of roots) {
-      const node = this.graph.getNode(id)
-      if (node) this.layer(node, LAYER_ID)
-    }
+    for (const group of clipGroupsAmong(this.graph, roots)) this.group(group, LAYER_ID)
     this.freeStrandedEnds()
   }
 
@@ -262,8 +265,8 @@ class PageWriter {
   }
 
   /** The box a layer covers on the page, square to it, in its parent cell's axes. */
-  private bounds(node: SceneNode, parent: string): DrawIOGeometry {
-    const bounds = computeContentBounds(this.graph, [node.id])
+  private bounds(node: SceneNode, parent: string, ids = [node.id]): DrawIOGeometry {
+    const bounds = computeContentBounds(this.graph, ids)
     if (!bounds) return this.place(node, parent).geometry
     const from = this.originOf(parent)
     return {
@@ -276,10 +279,13 @@ class PageWriter {
   }
 
   private children(node: SceneNode) {
-    for (const id of node.childIds) {
-      const child = this.graph.getNode(id)
-      if (child) this.layer(child, this.idOf(node.id))
-    }
+    for (const group of childClipGroups(this.graph, node)) this.group(group, this.idOf(node.id))
+  }
+
+  /** draw.io can't clip one cell to another, so a layer with others clipped to it is a picture. */
+  private group(group: ClipGroup, parent: string) {
+    if (group.over.length > 0) this.picture(group.base, parent, clipGroupIds(group))
+    else this.layer(group.base, parent)
   }
 
   private layer(node: SceneNode, parent: string) {
@@ -420,10 +426,13 @@ class PageWriter {
     })
   }
 
-  /** A layer draw.io has no cell for, drawn as the SVG image it exports as, where it covers. */
-  private picture(node: SceneNode, parent: string) {
+  /**
+   * A layer draw.io has no cell for, drawn as the SVG image it exports as, where it covers; `ids`
+   * are all the layers in the picture.
+   */
+  private picture(node: SceneNode, parent: string, ids = [node.id]) {
     const { onWarning, booleanOutlines } = this.options
-    const svg = renderNodesToSVG(this.graph, this.pageId, [node.id], { onWarning, booleanOutlines })
+    const svg = renderNodesToSVG(this.graph, this.pageId, ids, { onWarning, booleanOutlines })
     if (!svg) return
     const data = fromUint8Array(new TextEncoder().encode(svg))
     this.push(node, parent, {
@@ -431,7 +440,7 @@ class PageWriter {
       value: '',
       // draw.io keeps a data URI in its style without `;base64`, which would end the value.
       style: style([], { shape: 'image', image: `data:image/svg+xml,${data}`, aspect: 'fixed' }),
-      geometry: this.bounds(node, parent)
+      geometry: this.bounds(node, parent, ids)
     })
   }
 

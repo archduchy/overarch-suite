@@ -1,1 +1,15 @@
-{}
+{
+  "masked": "A un masque",
+  "editMask": "Modifier le masque",
+  "cutOut": "Détourer avec deux lignes…",
+  "cutOutHint": "Pour les cheveux, la fourrure et les photos chargées.",
+  "forgetOriginal": "Oublier l’original…",
+  "forgottenOnBoard": "Les personnes présentes sur ce tableau ont peut-être encore l’original. Pour le retirer aussi du tableau, arrêtez de l’héberger, puis hébergez-le de nouveau.",
+  "forgottenInLibrary": "La version publiée comme bibliothèque contient peut-être encore l’original jusqu’à la prochaine publication.",
+  "noOriginal": "Ce document n’a pas l’original de cette image.",
+  "changedElsewhere": "Une autre image a pris la place de celle qui avait un masque. Le masque et les réglages sont toujours là.",
+  "putBack": "La remettre",
+  "keepThis": "Garder cette image",
+  "madeNewer": "Cette image a été faite avec une version plus récente d’Emboss. Vous pouvez la déplacer et l’exporter. Peindre dessus lui ferait perdre son masque et ses réglages.",
+  "madeIncomplete": "Une partie de la façon dont cette image a été faite manque dans ce document."
+}

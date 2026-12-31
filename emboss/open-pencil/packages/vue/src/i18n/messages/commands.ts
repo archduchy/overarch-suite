@@ -32,6 +32,8 @@ export const commandMessageDefaults = {
   addAutoLayout: 'Add auto layout',
   useAsMask: 'Use as mask',
   removeMask: 'Remove mask',
+  clipToBelow: 'Clip to layer below',
+  stopClipping: 'Stop clipping',
   bringForward: 'Bring forward',
   bringToFront: 'Bring to front',
   sendBackward: 'Send backward',

@@ -29,9 +29,9 @@ function cropped(grid: TileGrid, box: PixelRect): TileGrid {
   return out
 }
 
-/** The selected pixels, or all without a selection; null when there is nothing but see-through. */
-export function copyPixels({ grid, selection }: PictureSession): CopiedPixels | null {
-  const { pixels, box } = liftPixels(grid, selection)
+/** The selected pixels as they are shown, or all without a selection; null when there is nothing but see-through. */
+export function copyPixels(session: PictureSession): CopiedPixels | null {
+  const { pixels, box } = liftPixels(session.shownPixels(), session.selection)
   if (!box) return null
   const part = cropped(pixels, box)
   const bytes = new Uint8Array(encodePNG(part))

@@ -22,7 +22,7 @@ import PictureModeSwitch from './PictureModeSwitch.vue'
 const { tool } = defineProps<{ tool: PictureTool }>()
 const messages = useMessages('painting')
 const styles = tv(paintingTheme)()
-const settings = pictureSettings.select
+const { select: settings, edge } = pictureSettings
 const byColor = computed(() => tool === 'wand' || tool === 'range')
 
 const ICONS = {
@@ -40,43 +40,69 @@ const options = computed<{ value: Combine; label: string }[]>(() => [
 </script>
 
 <template>
-  <SegmentedControl
-    v-model="settings.combine"
-    :options="options"
-    :label="messages.selectionMode"
-    tooltips
-    data-test-id="picture-option-combine"
-  >
-    <template #option="{ option }">
-      <component :is="ICONS[option.value]" class="size-3.5" />
-    </template>
-  </SegmentedControl>
-  <PictureModeNumber
-    v-if="byColor"
-    v-model="settings.tolerance"
-    :max="255"
-    :label="messages.tolerance"
-    :class="styles.number()"
-    data-test-id="picture-option-tolerance"
-  />
-  <PictureModeMore>
+  <div :class="styles.group()">
+    <SegmentedControl
+      v-model="settings.combine"
+      :options="options"
+      :label="messages.selectionMode"
+      tooltips
+      data-test-id="picture-option-combine"
+    >
+      <template #option="{ option }">
+        <component :is="ICONS[option.value]" class="size-3.5" />
+      </template>
+    </SegmentedControl>
     <PictureModeNumber
-      v-model="settings.feather"
-      :max="250"
-      :label="messages.feather"
-      data-test-id="picture-option-feather"
+      v-if="byColor"
+      v-model="settings.tolerance"
+      :max="255"
+      :label="messages.tolerance"
+      :class="styles.number()"
+      data-test-id="picture-option-tolerance"
     />
-    <PictureModeSwitch
-      v-if="tool !== 'range'"
-      v-model="settings.soft"
-      :label="messages.softEdge"
-      data-test-id="picture-option-soft"
+    <PictureModeNumber
+      v-if="tool === 'edge'"
+      v-model="edge.width"
+      :min="1"
+      :max="40"
+      :label="messages.edgeWidth"
+      :class="styles.number()"
+      data-test-id="picture-option-edge-width"
     />
-    <PictureModeSwitch
-      v-if="tool === 'wand'"
-      v-model="settings.contiguous"
-      :label="messages.contiguous"
-      data-test-id="picture-option-contiguous"
-    />
-  </PictureModeMore>
+    <PictureModeMore>
+      <PictureModeNumber
+        v-if="tool === 'edge'"
+        v-model="edge.contrast"
+        :max="100"
+        :label="messages.edgeContrast"
+        data-test-id="picture-option-edge-contrast"
+      />
+      <PictureModeNumber
+        v-if="tool === 'edge'"
+        v-model="edge.interval"
+        :min="10"
+        :max="400"
+        :label="messages.edgeInterval"
+        data-test-id="picture-option-edge-interval"
+      />
+      <PictureModeNumber
+        v-model="settings.feather"
+        :max="250"
+        :label="messages.feather"
+        data-test-id="picture-option-feather"
+      />
+      <PictureModeSwitch
+        v-if="tool !== 'range'"
+        v-model="settings.soft"
+        :label="messages.softEdge"
+        data-test-id="picture-option-soft"
+      />
+      <PictureModeSwitch
+        v-if="tool === 'wand'"
+        v-model="settings.contiguous"
+        :label="messages.contiguous"
+        data-test-id="picture-option-contiguous"
+      />
+    </PictureModeMore>
+  </div>
 </template>

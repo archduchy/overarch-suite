@@ -69,22 +69,28 @@ export interface PaintedStep {
   nodeId: string
   before: string
   after: string
+  /** The pictures it is made from that the step changed too, each from one state to the next. */
+  parts: readonly (readonly [from: string, to: string])[]
+  /** Whether it only painted. Any other step is one to go back to, and never dropped. */
+  isPainting: boolean
 }
 
-/** A change with one layer's picture `from` named `to`, or null when nothing is left of it. */
+/** A painted step with the name it is undone and dropped by. */
+export type NamedStep = PaintedStep & { id: string }
+
+/** A change as it is once `step` is left out, or null when nothing is left of it. */
 function rewritten(
   change: UndoChange,
   layers: ReadonlySet<string>,
-  from: string,
-  to: string
+  step: PaintedStep
 ): UndoChange | null {
   if (change.kind !== 'document') return change
   const layer = (stored: StoredLayer) =>
-    layers.has(stored.id) ? { ...stored, ...renamedPictures(stored, from, to) } : stored
+    layers.has(stored.id) ? { ...stored, ...renamedPictures(stored, step) } : stored
   const updated = change.change.updated.flatMap((update): LayerUpdate[] => {
     if (!layers.has(update.id) || !update.fields) return [update]
-    const before = { ...update.fields.before, ...renamedPictures(update.fields.before, from, to) }
-    const after = { ...update.fields.after, ...renamedPictures(update.fields.after, from, to) }
+    const before = { ...update.fields.before, ...renamedPictures(update.fields.before, step) }
+    const after = { ...update.fields.after, ...renamedPictures(update.fields.after, step) }
     const fields = isEqual(before, after) ? null : { ...update.fields, before, after }
     return fields || update.source || update.fig ? [{ ...update, fields }] : []
   })
@@ -97,16 +103,22 @@ function rewritten(
   return { ...change, change: next }
 }
 
-/** The fields of a layer that name pictures. An original keeps its own name in plugin data. */
+/**
+ * The fields of a layer that name pictures, with those `step` painted on as it left them. An
+ * original keeps its own name in plugin data. What the picture was made from is renamed only beside
+ * that picture: another one may be made from the same.
+ */
 function renamedPictures(
-  fields: Partial<StoredLayer>,
-  from: string,
-  to: string
+  { fills, pluginData }: Partial<StoredLayer>,
+  { before, after, parts }: PaintedStep
 ): Partial<StoredLayer> {
   const next: Partial<StoredLayer> = {}
-  if (fields.fills) next.fills = renamed(fields.fills, from, to)
-  if (fields.pluginData && from.startsWith('px-')) {
-    next.pluginData = renamed(fields.pluginData, from, to)
+  if (fills) next.fills = renamed(fills, before, after)
+  if (!pluginData || !before.startsWith('px-')) return next
+  const isShown = pluginData.some(({ value }) => value.includes(before))
+  next.pluginData = renamed(pluginData, before, after)
+  for (const [from, to] of isShown ? parts : []) {
+    next.pluginData = renamed(next.pluginData, from, to)
   }
   return next
 }
@@ -127,7 +139,7 @@ export class PictureLimit {
     private readonly graph: SceneGraph,
     private readonly undo: EditorUndoManager,
     private readonly store: PictureStore,
-    private readonly inUse: () => string | null,
+    private readonly inUse: () => readonly string[],
     private readonly used: () => Set<string>,
     private readonly letGo: (state: PictureState) => void,
     private readonly onDropped: () => void
@@ -168,7 +180,7 @@ export class PictureLimit {
     if (!this.isFull(journal)) return
     let dropped = false
     while (journal.usable && journal.size > limit * ROOM) {
-      const painted = this.undo.stacks.undo.filter((step) => this.painted.has(step.id)).length
+      const painted = this.undo.stacks.undo.filter((step) => this.isDroppable(step)).length
       // About as many as are too much, as steps take about the same.
       let left = Math.ceil(painted * (1 - (limit * ROOM) / journal.size))
       if (this.undo.isReplaying || !this.dropSteps(() => left-- > 0, dropped)) return
@@ -178,13 +190,15 @@ export class PictureLimit {
     }
   }
 
-  /** The states named by the document, the history, or the open session. */
+  /** The states named by the document, the history, or the open session, and those in work. */
   private named(): Set<string> {
     const names = this.used()
     const { undo, redo } = this.undo.stacks
     for (const step of [...undo, ...redo]) namesIn(step, names)
-    const open = this.inUse()
-    if (open) names.add(open)
+    for (const name of [...this.inUse(), ...this.store.reservedNames]) names.add(name)
+    // A finished picture can be made again only while there is what it is made from.
+    const parts = Array.from(names, (name) => this.store.get(name)?.making?.from ?? [])
+    for (const name of parts.flat()) names.add(name)
     return names
   }
 
@@ -218,20 +232,32 @@ export class PictureLimit {
     const note = (name: string, far: number) => {
       distance.set(name, Math.min(far, distance.get(name) ?? Number.POSITIVE_INFINITY))
     }
-    back.forEach((step, i) => note(step.before, i + 1))
-    forth.forEach((step, i) => note(step.after, i + 1))
-    const open = this.inUse()
-    if (open) note(open, 0)
+    back.forEach((step, i) => {
+      for (const name of [step.before, ...step.parts.map(([from]) => from)]) note(name, i + 1)
+    })
+    forth.forEach((step, i) => {
+      for (const name of [step.after, ...step.parts.map(([, to]) => to)]) note(name, i + 1)
+    })
+    for (const name of [...this.inUse(), ...this.store.reservedNames]) note(name, 0)
     for (const name of this.used()) note(name, 0)
     const far = (state: PictureState) => distance.get(state.name) ?? Number.POSITIVE_INFINITY
+    // Those that can be made again go before all others.
+    const rank = (state: PictureState) => (state.making ? 0 : 1)
     return [...this.store.states.values()]
       .filter((state) => state.grid && far(state) > 0)
-      .sort((a, b) => far(b) - far(a))
+      .sort((a, b) => rank(a) - rank(b) || far(b) - far(a))
   }
 
   private canReturn(state: PictureState, journal: JournalKeeper | null): boolean {
     if (!this.store.has(state.name)) return this.graph.images.has(state.name)
-    return journal?.has(state.name) ?? false
+    if (journal?.has(state.name)) return true
+    return state.making?.from.every((name) => this.isThere(name, journal)) ?? false
+  }
+
+  private isThere(name: string, journal: JournalKeeper | null): boolean {
+    const state = this.store.get(name)
+    if (!state) return this.graph.images.has(name)
+    return state.grid !== null || this.canReturn(state, journal)
   }
 
   private spill(journal: JournalKeeper | null): void {
@@ -245,14 +271,21 @@ export class PictureLimit {
 
   /** Has the journal write the states it lacks, as those of pictures no layer was painted on. */
   private askFor(journal: JournalKeeper): void {
-    for (const { name } of this.farthestFirst()) if (this.store.has(name)) journal.hold(name)
+    for (const { name, making } of this.farthestFirst()) {
+      // One made from others comes back from those.
+      for (const kept of making?.from ?? [name]) if (this.store.has(kept)) journal.hold(kept)
+    }
+  }
+
+  private isDroppable({ id }: EditorUndoStep): boolean {
+    return this.painted.get(id)?.isPainting ?? false
   }
 
   /** Drops the oldest painted steps while there is too much, and says so. Whether any went. */
   private dropSteps(tooMuch: () => boolean, isTold = false): boolean {
     let dropped = false
     while (tooMuch()) {
-      const painted = this.undo.stacks.undo.filter((step) => this.painted.has(step.id))
+      const painted = this.undo.stacks.undo.filter((step) => this.isDroppable(step))
       if (painted.length <= NEAREST) break
       this.drop(painted[0])
       this.collect()
@@ -277,14 +310,19 @@ export class PictureLimit {
       if (reached) return candidate
       reached = candidate.id === step.id
       const changes = candidate.changes.flatMap(
-        (change) => rewritten(change, layers, before, after) ?? []
+        (change) => rewritten(change, layers, painted) ?? []
       )
       if (!reached) return { ...candidate, changes }
       const design = changes.filter((change) => !isPaintingOnly(change))
       return design.length > 0 ? { ...candidate, changes } : null
     })
     for (const older of this.painted.values()) {
-      if (older.nodeId === painted.nodeId && older.after === before) older.after = after
+      if (older.nodeId !== painted.nodeId) continue
+      if (older.after !== before) continue
+      older.after = after
+      older.parts = older.parts.map(([from, to]) => {
+        return [from, painted.parts.find(([was]) => was === to)?.[1] ?? to]
+      })
     }
   }
 }

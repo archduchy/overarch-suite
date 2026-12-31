@@ -7,6 +7,7 @@ import { graphOf } from '#core/figma-api/graph'
 import { PDF_MODES, PDFPlanError, planPDFPages } from '#core/io/formats/pdf/plan'
 import type { RasterExportFormat } from '#core/io/formats/raster'
 import { exportArea } from '#core/io/formats/raster/area'
+import { bleedPNG } from '#core/io/formats/raster/bleed'
 import type { ExportWarning } from '#core/io/types'
 import { toolNumber, defineTool, nodeNotFound } from '#core/tools/schema'
 import { undrawnTextStrokes } from '#core/tools/text-strokes'
@@ -177,6 +178,15 @@ export const exportImage = defineTool({
       v.pipe(v.picklist(['PNG', 'JPG', 'WEBP']), v.description('Image format')),
       'PNG'
     ),
+    bleed_edges: v.optional(
+      v.pipe(
+        v.boolean(),
+        v.description(
+          'PNG only: write colour under the see-through pixels, so a game that draws the picture smaller shows no dark line round it. Looks the same everywhere else (default: false)'
+        )
+      ),
+      false
+    ),
     ...rasterScaleInputs,
     size: v.optional(
       toolNumber(
@@ -199,6 +209,9 @@ export const exportImage = defineTool({
     const ids =
       args.ids && args.ids.length > 0 ? args.ids : figma.currentPage.children.map((node) => node.id)
     const format = args.format.toUpperCase() as RasterExportFormat
+    if (args.bleed_edges && format !== 'PNG') {
+      return { error: `bleed_edges works with format "PNG" only, not "${format}"` }
+    }
     const requestedScale = args.scale
     const maxEdge = args.maxEdge
     const missing = ids.find((id) => !figma.getNodeById(id))
@@ -228,13 +241,16 @@ export const exportImage = defineTool({
         ? boundedRasterScale(width, height, requestedScale, maxEdge)
         : (scaleToSize(graphOf(figma), ids, args.size) ?? 0)
     if (boundedScale <= 0) return { error: 'No visible nodes to export' }
-    const data = await figma.exportImage(ids, {
-      scale: boundedScale,
-      format
-    })
-    if (!data || data.length === 0) {
+    const drawn = await figma.exportImage(
+      ids,
+      args.bleed_edges
+        ? { scale: boundedScale, format, colorSpace: 'srgb' }
+        : { scale: boundedScale, format }
+    )
+    if (!drawn || drawn.length === 0) {
       return { error: 'The renderer returned no image for these nodes' }
     }
+    const data = args.bleed_edges ? await bleedPNG(drawn) : drawn
     const notes = undrawnTextStrokes(graphOf(figma), figma.renderer, ids)
     const base64 = fromUint8Array(data)
     const mimeMap = { PNG: 'image/png', JPG: 'image/jpeg', WEBP: 'image/webp' } as const

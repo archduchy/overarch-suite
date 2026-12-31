@@ -9,6 +9,7 @@ import type {
 import { DEFAULT_STROKE_WEIGHT } from '@open-pencil/scene-graph/constants'
 import { normalizeFontFamily } from '@open-pencil/scene-graph/font-style'
 import { fractionalPosition } from '@open-pencil/scene-graph/order-keys'
+import type { ClippedPictures } from '@open-pencil/scene-graph/pictures'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 
@@ -465,6 +466,8 @@ export interface SceneNodeToKiwiOptions {
   keyframeRecords?: KiwiNodeChange[]
   /** Plugin data a node is written with instead of its own, by node ID. */
   pluginDataOverrides?: ReadonlyMap<string, PluginDataEntry[]>
+  /** What a file holds in place of a picture clipped to the layer below, by the layer's ID. */
+  clippedPictures?: ClippedPictures
   /** Told of what a layer holds that no record can, which is left out of its own. */
   noteLeftOut?: NoteLeftOut
   recordOwners?: ReadonlyMap<string, string>
@@ -495,6 +498,7 @@ export function sceneNodeToKiwi(
     slotContentRecords,
     keyframeRecords,
     pluginDataOverrides,
+    clippedPictures,
     noteLeftOut,
     recordOwners,
     orderKeys,
@@ -515,6 +519,7 @@ export function sceneNodeToKiwi(
     slotContentRecords,
     keyframeRecords,
     pluginDataOverrides,
+    clippedPictures,
     noteLeftOut,
     recordOwners,
     orderKeys,

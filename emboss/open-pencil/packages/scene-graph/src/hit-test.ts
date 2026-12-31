@@ -1,8 +1,10 @@
+import { memoize } from 'es-toolkit'
+
 import { hitsConnectorLine } from './connectors/hit'
 import { getWorldMatrix, isTransformed } from './coordinate'
 import type { SceneGraph } from './graph'
 import { paintOrder } from './layout/stacking'
-import { asMaskShape, isVisibleMask, maskRuns, type MaskRun } from './masks'
+import { asMaskShape, clippedChildren, isVisibleMask, maskRuns, type MaskRun } from './masks'
 import Matrix from './matrix'
 import { clipsChildren } from './node-defaults'
 import { hitsShape, strokeReach } from './outline/hit'
@@ -199,9 +201,27 @@ function maskRunCursor(
 }
 
 /**
- * Whether the point lies on what a run's masks draw, or there is no run to hold it to. A container
- * mask draws its own paint and its layers, so a click between its layers is outside it.
+ * Whether the point lies on what `layer` draws, `shape` being the layer as its paints are taken
+ * here. A container draws its own paint and its layers, so a click between those is outside it.
  */
+function drawsAt(
+  graph: SceneGraph,
+  px: number,
+  py: number,
+  layer: SceneNode,
+  walk: HitWalk,
+  shape: SceneNode = layer
+): boolean {
+  const at = on(walk, layer, px, py)
+  if (!CONTAINER_TYPES.has(layer.type)) {
+    return hitsLeaf(graph, at.x, at.y, shape, walk.transformCache, 0)
+  }
+  if (showsPaint(layer) && containsPoint(at.x, at.y, layer, graph, walk.transformCache)) return true
+  const drawn: HitWalk = { ...walk, deep: true, pad: 0, locked: true }
+  return hitTestChildren(graph, px, py, layer.id, drawn) !== null
+}
+
+/** Whether the point lies on what a run's masks draw, or there is no run to hold it to. */
 function insideMasks(
   graph: SceneGraph,
   px: number,
@@ -213,20 +233,39 @@ function insideMasks(
   if (!run) return true
   return childIds.slice(run.start, run.maskedStart).some((id) => {
     const mask = graph.nodes.get(id)
-    if (!mask) return false
-    const at = on(walk, mask, px, py)
-    if (!CONTAINER_TYPES.has(mask.type)) {
-      return hitsLeaf(graph, at.x, at.y, asMaskShape(mask), walk.transformCache, 0)
-    }
-    if (showsPaint(mask) && containsPoint(at.x, at.y, mask, graph, walk.transformCache)) return true
-    const drawn: HitWalk = { ...walk, deep: true, pad: 0, locked: true }
-    return hitTestChildren(graph, px, py, mask.id, drawn) !== null
+    return mask !== undefined && drawsAt(graph, px, py, mask, walk, asMaskShape(mask))
   })
 }
 
 /**
+ * Tells of each child whether what it is clipped to shows at the point, which is so for a child
+ * that isn't clipped. What is clipped to a hidden layer is hidden with it.
+ */
+function clipTest(
+  graph: SceneGraph,
+  px: number,
+  py: number,
+  order: readonly string[],
+  walk: HitWalk
+): (id: string) => boolean {
+  const over = clippedChildren(graph, order)?.over
+  if (!over) return () => true
+  const baseOf = new Map([...over].flatMap(([base, ids]) => ids.map((id) => [id, base] as const)))
+  // Each base is tested once per query, however many layers are clipped to it.
+  const shows = memoize((id: string) => {
+    const base = graph.nodes.get(id)
+    if (!base?.visible || isViewHidden(graph, id)) return false
+    return drawsAt(graph, px, py, base, walk)
+  })
+  return (id) => {
+    const base = baseOf.get(id)
+    return base === undefined || shows(base)
+  }
+}
+
+/**
  * A container's children a point can reach, the top one first: those shown there, not clipped by
- * the container or cut away by their masks.
+ * the container or cut away by their masks or by the layer they are clipped to.
  */
 export function* reachableChildren(
   graph: SceneGraph,
@@ -256,6 +295,7 @@ export function* reachableChildren(
     }
     return hit
   }
+  const insideBase = clipTest(graph, px, py, order, walk)
   for (let i = order.length - 1; i >= 0; i--) {
     const run = runAt(i)
     const child = graph.nodes.get(order[i])
@@ -264,7 +304,7 @@ export function* reachableChildren(
     if (!child || child.internalOnly || !child.visible || (child.locked && !walk.locked)) continue
     if (isViewHidden(graph, child.id)) continue
     // Where its masks cut a layer away, a click falls through to what lies under it (Figma, live).
-    if (inside(run)) yield child
+    if (inside(run) && insideBase(child.id)) yield child
   }
 }
 
@@ -514,87 +554,4 @@ export function hitTestOpenContainer(
 export function isPointInNode(graph: SceneGraph, nodeId: string, px: number, py: number): boolean {
   const node = graph.nodes.get(nodeId)
   return node !== undefined && containsPoint(px, py, node, graph, new Map())
-}
-
-/** Which layers take a drop, and which are only looked through, as in Figma. */
-interface DropRules {
-  takes: (node: SceneNode) => boolean
-  passThrough: ReadonlySet<NodeType>
-}
-
-const LAYER_TARGETS = new Set<NodeType>(['FRAME', 'SECTION', 'COMPONENT', 'INSTANCE', 'SLIDE'])
-const COMPONENT_TARGETS = new Set<NodeType>(['FRAME', 'SECTION', 'INSTANCE', 'SLIDE'])
-
-function dropRules(options: DropTargetOptions): DropRules {
-  const { componentSetIds } = options
-  if (!componentSetIds) {
-    return {
-      takes: (node) => LAYER_TARGETS.has(node.type),
-      passThrough: new Set([...SLIDE_HOLDER_TYPES, 'GROUP', 'COMPONENT_SET'])
-    }
-  }
-  // Components never go into other components, and a set only takes back its own variants.
-  return {
-    takes: (node) =>
-      COMPONENT_TARGETS.has(node.type) ||
-      (node.type === 'COMPONENT_SET' && componentSetIds.has(node.id)),
-    passThrough: new Set([...SLIDE_HOLDER_TYPES, 'GROUP'])
-  }
-}
-
-function dropTargetIn(
-  graph: SceneGraph,
-  px: number,
-  py: number,
-  parent: SceneNode,
-  excludeIds: ReadonlySet<string>,
-  rules: DropRules,
-  transformCache: Map<string, boolean>
-): SceneNode | null {
-  // A clipped-away part of a child is not under the cursor.
-  if (clipsChildren(parent) && !containsPoint(px, py, parent, graph, transformCache)) return null
-
-  const order = paintOrder(parent)
-  for (let i = order.length - 1; i >= 0; i--) {
-    const childId = order[i]
-    if (excludeIds.has(childId)) continue
-    const child = graph.nodes.get(childId)
-    if (!child || child.internalOnly || !child.visible || child.locked) continue
-    if (isViewHidden(graph, child.id)) continue
-    const target = rules.takes(child)
-    if (!target && !rules.passThrough.has(child.type)) continue
-
-    const deeper = dropTargetIn(graph, px, py, child, excludeIds, rules, transformCache)
-    if (deeper) return deeper
-    if (target && containsPoint(px, py, child, graph, transformCache)) return child
-  }
-
-  return null
-}
-
-export interface DropTargetOptions {
-  /**
-   * Set when the dropped layers are all main components: the component sets they come from.
-   * Components then go only into frames, sections, instances, and those sets.
-   */
-  componentSetIds?: ReadonlySet<string>
-}
-
-/**
- * The topmost unlocked frame, section, component, or instance under the point, in its rotated
- * shape and inside its clipping ancestors. Groups and component sets are looked through but never
- * returned, except that a set takes dropped components; locked layers and their contents are
- * skipped.
- */
-export function hitTestDropTarget(
-  graph: SceneGraph,
-  px: number,
-  py: number,
-  excludeIds: ReadonlySet<string>,
-  scopeId?: string,
-  options: DropTargetOptions = {}
-): SceneNode | null {
-  const scope = graph.nodes.get(scopeId ?? graph.rootId)
-  if (!scope) return null
-  return dropTargetIn(graph, px, py, scope, excludeIds, dropRules(options), new Map())
 }

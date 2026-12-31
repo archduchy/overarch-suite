@@ -1,0 +1,2 @@
+- An SVG with a blending layer inside a frame that clips its content looks right in browsers, where the layer looked as if it did not blend.
+- Exporting a slice with "Contents only" leaves out what lies behind it.

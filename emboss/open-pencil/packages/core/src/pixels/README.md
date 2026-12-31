@@ -31,6 +31,34 @@ await session.close()
 - `openPictureOf(graph)` in `open-sessions.ts` gives the open picture to code without an editor.
 - `onNotice` gives sentences the person should read, such as that old steps can no longer be undone.
 
+## Masks
+
+A layer with a mask keeps a recipe beside its fill (`scene-graph/src/pictures`): the untouched
+picture (`source`), the mask as a grey picture, and the mask's settings. The fill shows the result,
+so everything that draws or exports the layer needs to know nothing of it. Fill and recipe always
+change together, in one undo step.
+
+```ts
+await session.recipes.addMask('selection') // or 'all' or 'nothing'
+await session.recipes.setMask('Feather', { feather: 12 }) // one undo step
+session.previewMask({ on: true, density: 0.5, feather: 12 }) // while a slider moves; null ends it
+const onMask = await editor.pictures.open(nodeId, 'mask') // paints on the mask, in greys
+await onMask.recipes.applyMask() // or removeMask()
+```
+
+- **`session.grid` is the part that is painted on**, never the result; `session.shownPixels()` gives
+  that.
+- **A second cut-out starts where the first one did.** `cutTwoLines` frees the colours along the edge
+  from the background, so the recipe notes the pixels before (`cut.from`) and after (`cut.made`).
+  Where nothing was painted since, the next cut and `removeMask` take those from before.
+- **`addMask` rejects when there is a mask already.** The person removes it or cancels; a new mask is
+  never mixed into an old one.
+- **`canOpen` says no with `flattens`** for a recipe of a newer version. `flatten(nodeId)` then keeps
+  what the layer shows and drops the recipe, which the person has to agree to.
+- **The result is worked out after a change**, by workers for all but small ones. Until then a frame
+  draws what is on screen itself (`recipe/live.ts`), and a save waits. `finished(ms)` tells whether
+  everything is there.
+
 ## What to know
 
 - **One picture is open at a time.** Opening another closes the first. A session also ends when its
@@ -57,8 +85,15 @@ await session.close()
   writes only the states layers show, named by their bytes; no file has a `px-` name. When the
   pixels of a shown picture are nowhere, the save fails with `UnreadableImageError`, whose message is
   for the person, and the file on disk stays as it was.
+- What nothing names is forgotten when room is short. A picture that no layer shows yet is therefore
+  held with `store.reserve([...])` until it is on its layer; call what that gives in a `finally`.
 - `host.ts` is what a session needs of the engine; `waiting.ts` keeps strokes, undo steps and edits
   that take a while in order, and lets go of all that wait when a session ends.
+- `drawing.ts` holds the stroke or transform in progress for its session.
+- `recipe/`: `parts.ts` turns stored recipes and pictures into the engine's settings and masks;
+  `result.ts` works a result out, from the one before where it can; `results.ts` names results, which
+  memory lets go of first as they can be made again; `live.ts` and `soft.ts` draw them while
+  something changes; `layer.ts` joins that to a session, and `actions.ts` are the edits.
 - `show/`: one texture for each level of a picture, to which only changed parts are sent. A new
   renderer, as after a lost GPU context, builds its own.
 - `big-stroke.ts`, `work/strokes/`: a big brush. The pen's points are kept, so when the pixels are

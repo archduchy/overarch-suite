@@ -6,6 +6,7 @@ import { toExtendedSRGB } from '@open-pencil/scene-graph/color'
 import { newStrokeGeometry } from '@open-pencil/scene-graph/node-defaults'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import { renderTopLayers } from '#core/canvas/clip/row'
 import { drawAtDetail } from '#core/canvas/images/sampling'
 import { documentImageInfo } from '#core/canvas/renderer/colors'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
@@ -81,9 +82,7 @@ export function sampleScenePixels(
     renderer.viewportImageRendering = false
     renderer.useDocumentColorSpace(graph.documentColorSpace)
     drawAtDetail(renderer, scale * renderer.dpr, () => {
-      for (const childId of page.childIds) {
-        renderer.renderNode(canvas, graph, childId, {})
-      }
+      renderTopLayers(renderer, canvas, graph, page.childIds, {})
     })
     surface.flush()
     const data = canvas.readPixels(0, 0, {

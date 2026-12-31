@@ -5,7 +5,7 @@ import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-gr
 import { nodeCornerRadii } from '@open-pencil/scene-graph/corners'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { paintOrder } from '@open-pencil/scene-graph/layout'
-import { isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
+import { clippedChildren } from '@open-pencil/scene-graph/masks'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
@@ -33,7 +33,8 @@ import {
   isDrawing,
   isPainted,
   paintedBounds,
-  paintNeedsBackdrop
+  paintNeedsBackdrop,
+  pictureRuns
 } from './looks'
 import type { ExportNotes } from './notes'
 import { fadedGroup, holderFor, objectFor, pictureFor, pictureParts } from './objects'
@@ -95,6 +96,11 @@ async function picture(
   if (placed?.shrunk) notes.add('picture-shrunk', node)
   if (placed && blended) notes.add('blend-as-picture', node)
   return placed
+}
+
+/** Whether what a layer draws as a whole mixes with what is behind it. */
+function needsBackdrop(node: SceneNode): boolean {
+  return blends(node) || (!isLayerContainer(node) && paintNeedsBackdrop(node))
 }
 
 async function wholePicture(
@@ -403,7 +409,7 @@ async function containerLook(
   return look
 }
 
-/** What a container holds, the masks and what they mask as pictures, in the order it paints. */
+/** What a container holds, what is masked or clipped as pictures, in the order it paints. */
 async function childObjects(
   context: ConvertContext,
   node: SceneNode,
@@ -411,10 +417,17 @@ async function childObjects(
   takes: (child: SceneNode) => boolean
 ): Promise<{ objects: RobloxObject[]; flow: FlowChild[] | null }> {
   const { graph } = context
-  const children = paintOrder(node)
+  const order = paintOrder(node)
+  // What is clipped goes with the layer it is clipped to, as they are one picture.
+  const bases = new Map(
+    [...(clippedChildren(graph, order)?.over ?? [])].flatMap(([base, over]) =>
+      over.map((id) => [id, graph.getNode(base)] as const)
+    )
+  )
+  const children = order
     .flatMap((id) => graph.getNode(id) ?? [])
-    .filter(takes)
-  const runs = maskRuns(children, isVisibleMask)
+    .filter((child) => takes(bases.get(child.id) ?? child))
+  const runs = pictureRuns(graph, children)
   const objects: RobloxObject[] = []
   const flow: FlowChild[] = []
   let next = 0
@@ -428,20 +441,22 @@ async function childObjects(
   }
   for (const run of runs) {
     await convert(run.start)
-    const masked = children.slice(run.start, run.end)
+    const together = children.slice(run.start, run.end)
     next = run.end
-    if (masked.every(({ id }) => context.scenery?.whole.has(id))) continue
-    const placed = await picture(context, node, {
-      kind: 'children',
-      ids: masked.map(({ id }) => id)
-    })
+    if (together.every(({ id }) => context.scenery?.whole.has(id))) continue
+    const ids = together.map(({ id }) => id)
+    const first = children[run.start]
+    const placed = run.clips
+      ? await picture(context, first, { kind: 'clipped', ids }, needsBackdrop(first))
+      : await picture(context, node, { kind: 'children', ids })
     if (!placed) continue
-    objects.push(pictureFor(children[run.start], placed, holder.opacity))
-    if (masked.some((layer) => holdsText(graph, layer))) context.notes.add('look-as-picture', node)
+    objects.push(pictureFor(first, placed, holder.opacity))
+    if (together.some((layer) => holdsText(graph, layer)))
+      context.notes.add('look-as-picture', node)
   }
   await convert(children.length)
-  const order = new Map(node.childIds.map((id, index) => [id, index]))
-  flow.sort((a, b) => (order.get(a.node.id) ?? 0) - (order.get(b.node.id) ?? 0))
+  const turns = new Map(node.childIds.map((id, index) => [id, index]))
+  flow.sort((a, b) => (turns.get(a.node.id) ?? 0) - (turns.get(b.node.id) ?? 0))
   return { objects, flow: runs.length > 0 ? null : flow }
 }
 
@@ -559,8 +574,7 @@ async function plainObjects(
   const drawn = absoluteRenderBounds(graph, node)
   if (!drawn && (!container || drawnBounds(graph, node))) return []
 
-  if (blends(node) || (!container && paintNeedsBackdrop(node)))
-    return wholePicture(context, node, holder, true)
+  if (needsBackdrop(node)) return wholePicture(context, node, holder, true)
   if (hasWholeLayerEffect(node) || castsWhatItHolds(node))
     return wholePicture(context, node, holder)
   if (node.type === 'TEXT') return textLayer(context, node, holder)

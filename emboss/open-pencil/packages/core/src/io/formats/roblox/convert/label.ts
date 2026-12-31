@@ -50,6 +50,9 @@ export interface Line extends TextSpan {
   width: number
 }
 
+/** How much wider than its measured text a label is, so a rounded size never wraps it. */
+export const SPARE_WIDTH = 1.08
+
 /** How far apart lines stand on average; 0 for one line. */
 export const pitchOf = (lines: readonly Line[]) =>
   lines.length > 1 ? (lines[lines.length - 1].baseline - lines[0].baseline) / (lines.length - 1) : 0

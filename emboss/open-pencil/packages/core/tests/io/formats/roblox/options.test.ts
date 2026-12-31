@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { BLACK } from '@open-pencil/scene-graph/constants'
+import { withClipToBelow } from '@open-pencil/scene-graph/pictures'
 import type { RobloxSettings } from '@open-pencil/scene-graph/plugin-data'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -164,6 +165,17 @@ describe('a frame that scrolls', () => {
     const { made, named } = await exported(graph, frame.id)
     expect(named('Close').parent?.name).toBe('Screen')
     expectPlaces(graph, frame.id, made)
+  })
+
+  test('scrolls what is clipped to a layer with that layer, whether or not it stays itself', async () => {
+    const { graph, frame, add, list } = shelf()
+    const place = { x: 200, y: 20, width: 60, height: 40 }
+    const pluginData = withClipToBelow({ pluginData: [] }, true)
+    add('RECTANGLE', { name: 'Shine', ...place, pluginData, scrollBehavior: 'FIXED' }, list.id)
+    const { made, named } = await exported(graph, frame.id)
+    expect(drawnChildren(named('Shelf'))).toHaveLength(6)
+    expect(made.pictures).toHaveLength(1)
+    expect(await lookDifference(graph, frame.id)).toBeLessThan(0.002)
   })
 
   test('lines its rows up in a list the length of its canvas', async () => {

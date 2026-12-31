@@ -12,7 +12,7 @@ import {
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import type { PictureStore } from '#core/pixels/store'
 
-import { PictureLevels, type Changed } from './levels'
+import { PictureLevels, keysInside, type Changed } from './levels'
 import { RendererTextures } from './textures'
 
 /** A level is used while each of its pixels covers less than this much of a device pixel. */
@@ -25,13 +25,44 @@ const KEPT_PICTURES = 24
 /** The picture being painted: one layer shows it as it grows, before it has a name. */
 export interface LivePicture {
   readonly nodeId: string
-  readonly levels: PictureLevels
+  /** What is shown: the painted pixels, or with a mask what that leaves of them. */
+  levels: PictureLevels
   /** The name of the state its layer shows; what the pixels are between strokes. */
   name: string
   /** Whether the pixels are ahead of `name`, so no other layer may show them. */
   ahead: boolean
-  /** Brings the pixels up to date just before `level` of them is drawn. */
-  settle: (level: number) => void
+  /**
+   * Brings the pixels up to date just before `level` of them is drawn. `visible` gives the tiles
+   * of that level that are on screen, which come first when there is no time for all.
+   */
+  settle: (level: number, visible: () => ReadonlySet<number>) => void
+}
+
+/** The tiles of level `n` that lie in what the canvas shows; none when that cannot be told. */
+function visibleTiles(
+  r: SkiaRenderer,
+  node: SceneNode,
+  graph: SceneGraph,
+  fill: Fill,
+  { width, height }: TileGrid,
+  n: number
+): Set<number> {
+  const placed = MatrixMath.multiply(
+    drawnWorldMatrix(r, node, graph),
+    imageFillMatrix(fill, node, width, height)
+  )
+  const inverse = MatrixMath.invert(placed)
+  if (!inverse) return new Set()
+  const { x, y, w, h } = r.worldViewport
+  const corners = MatrixMath.mapPoints(inverse, [x, y, x + w, y, x, y + h, x + w, y + h])
+  const [ax, ay, bx, by, cx, cy, dx, dy] = corners
+  const box = {
+    x0: Math.floor(Math.min(ax, bx, cx, dx)) >> n,
+    y0: Math.floor(Math.min(ay, by, cy, dy)) >> n,
+    x1: (Math.ceil(Math.max(ax, bx, cx, dx)) >> n) + 1,
+    y1: (Math.ceil(Math.max(ay, by, cy, dy)) >> n) + 1
+  }
+  return new Set(keysInside(box, Math.max(1, width >> n), Math.max(1, height >> n)))
 }
 
 /** Draws a document's painted pictures straight from their pixels. */
@@ -54,7 +85,9 @@ export class ShownPictures implements PaintedPictures {
     const { width, height } = levels.grid
     const textures = RendererTextures.of(r)
     const n = this.levelAt(r, node, graph, fill, levels.grid, textures.largestSide)
-    if (levels === this.live?.levels && node.id === this.live.nodeId) this.live.settle(n)
+    if (levels === this.live?.levels && node.id === this.live.nodeId) {
+      this.live.settle(n, () => visibleTiles(r, node, graph, fill, levels.grid, n))
+    }
     const image = textures.image(levels, n)
     return image && { image, originalWidth: width, originalHeight: height, withoutMipmaps: true }
   }

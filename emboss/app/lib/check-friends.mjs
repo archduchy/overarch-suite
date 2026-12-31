@@ -16,7 +16,7 @@ const ALLOWED = [
   /^app\/(?:config\.json|make-shortcut\.ps1|mcp\.mjs|version\.json)$/,
   /^app\/icon\/emboss-2\.ico$/,
   /^app\/runtime\/node\.exe$/,
-  /^app\/lib\/(?:browsers|carry-over|carry-page|chromium|config|editor|errors|farewell|firefox|first-answers|given|guard|hidden|launcher|link|open|other-copy|own-window|private-hosts|profiles|server|static-files|take-over|window)\.mjs$/,
+  /^app\/lib\/(?:browsers|carry-over|carry-page|chromium|config|editor|errors|farewell|firefox|first-answers|given|guard|hidden|launcher|link|open|other-copy|own-window|private-hosts|profiles|remove-folder|server|static-files|take-over|window)\.mjs$/,
   // Emboss's own window: the files of the runtime, and our own few in `resources/app`.
   /^app\/window\/(?:Emboss\.exe|[\w-]+\.(?:dll|pak|bin|dat)|vk_swiftshader_icd\.json|locales\/en-US\.pak)$/,
   /^app\/window\/resources\/app\/(?:[\w-]+\/)*[\w-]+\.(?:cjs|mjs|js|json|html|css|ico|exe|node)$/,

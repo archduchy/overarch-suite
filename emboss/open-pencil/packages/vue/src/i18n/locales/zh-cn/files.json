@@ -87,5 +87,38 @@
   "homeLocations": "位置",
   "homeRecent": "最近",
   "homeStorage": "存储",
-  "homeStorageSettings": "存储设置"
+  "homeStorageSettings": "存储设置",
+  "cleanCopyTitle": "保存干净的副本",
+  "cleanCopyText": "用于转交的新文件，只包含看得见的图片。此文档保持不变。",
+  "cleanCopyGoes": "副本中不包含",
+  "cleanCopyMasks": {
+    "many": "{count} 个图层的蒙版和其他可更改的步骤。外观不变。"
+  },
+  "cleanCopyEarlier": {
+    "many": "{count} 张较早的图片，例如原图和蒙版"
+  },
+  "cleanCopyParts": {
+    "many": "{count} 张图片中被蒙版或其他图层遮住的部分"
+  },
+  "cleanCopyHidden": {
+    "many": "隐藏图层上的 {count} 张图片，这些图层在副本中为空"
+  },
+  "cleanCopyUnused": {
+    "many": "{count} 个没有图层使用的图片和视频"
+  },
+  "cleanCopyLibrary": "作为库发布的版本",
+  "cleanCopyNothing": "无：未找到隐藏的图片。",
+  "cleanCopyStays": "副本中仍包含",
+  "cleanCopyWhole": {
+    "many": "{count} 个图层仍保留完整图片，包括被蒙版或其他图层遮住的部分。"
+  },
+  "cleanCopyCropped": "图片在边框之外或被“裁剪”裁掉的部分",
+  "cleanCopyComments": "评论，以及隐藏图层的名称和文字",
+  "cleanCopyDetails": "照片自带的信息，例如相机和地点",
+  "cleanCopySave": "选择文件…",
+  "cleanCopyName": "{name}（干净的副本）",
+  "cleanCopySaved": "已保存“{name}”。",
+  "cleanCopyUnchecked": {
+    "many": "有 {count} 张编辑过的图片无法检查。它们的透明处可能仍有颜色。"
+  }
 }

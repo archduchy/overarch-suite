@@ -604,5 +604,6 @@
   "gridSummaryFixed": "{summary} ({size}px)",
   "scale": "تحجيم",
   "scaleMultiplier": "معامل التحجيم",
-  "scaleAnchor": "نقطة الارتكاز"
+  "scaleAnchor": "نقطة الارتكاز",
+  "exportBleedEdges": "بلا حواف داكنة في الألعاب"
 }

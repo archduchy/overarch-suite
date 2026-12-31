@@ -3,11 +3,13 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 
 import type { FigBlobTable } from '../node-change/blobs'
-import { forEachImageReference, nameImagesForFigma } from '../node-change/images'
+import { dropBrokenRecipes, forEachImageReference, nameImagesForFigma } from '../node-change/images'
 
 /**
  * Clipboard recipients cannot fetch images from an OpenPencil source file, so the images the
  * pasted records use travel with them as blobs, each once, under the name Figma reads them by.
+ * Any program can read those, so a picture that is only a mask or the photo behind one stays here,
+ * and the layer arrives with its finished picture alone. A paste in this window has all of them.
  */
 export function embedClipboardImages(
   changes: NodeChange[],
@@ -31,4 +33,5 @@ export function embedClipboardImages(
     }
     image.dataBlob = index
   })
+  dropBrokenRecipes(changes, (name) => indexes.has(name))
 }

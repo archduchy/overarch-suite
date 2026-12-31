@@ -13,6 +13,7 @@ import type { CropHandle } from '@/app/editor/picture/crop/window'
 import { pictureState } from '@/app/editor/picture/state'
 import { useImageFill } from '@/components/fill-picker/useImageFill'
 import NumberField from '@/components/inputs/NumberField.vue'
+import { tabOn } from '@/components/picture-mode/tab-order'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import { AppDialogCancel, AppFormDialog } from '@/components/ui/dialog'
 import LeftToRight from '@/components/ui/direction/LeftToRight.vue'
@@ -234,7 +235,12 @@ const chosenShape = computed({ get: () => shape.value, set: (next) => crop.setSh
     </div>
     <span :id="frameHintId" role="status" class="sr-only">{{ frameHint }}</span>
     <div :class="styles.fields()">
-      <label v-for="{ field, label } in FIELDS" :key="field" :class="styles.field()">
+      <label
+        v-for="{ field, label } in FIELDS"
+        :key="field"
+        :class="styles.field()"
+        @keydown.capture="tabOn"
+      >
         <span aria-hidden="true">{{ messages[label] }}</span>
         <NumberField
           :model-value="fieldValue(field)"

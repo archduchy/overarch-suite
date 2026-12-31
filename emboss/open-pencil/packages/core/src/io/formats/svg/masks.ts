@@ -1,15 +1,21 @@
+import { compact } from 'es-toolkit'
+
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import { unionVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
-import { asMaskShape, isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
+import {
+  asMaskShape,
+  clippedChildren,
+  isVisibleMask,
+  maskRuns
+} from '@open-pencil/scene-graph/masks'
 import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 
 import { subtreeRenderBounds } from '#core/geometry/render-bounds'
 
+import { renderClipRun, type RenderSVGChild } from './clip'
 import { defRegion, nextDefId, type SVGExportContext } from './defs'
 import { svg, svgElement, type SVGNode } from './node'
-
-type RenderSVGChild = (node: SceneNode, ctx: SVGExportContext) => SVGNode | null
 
 function maskBounds(mask: SceneNode, ctx: SVGExportContext): VisualBounds | null {
   return subtreeRenderBounds(ctx.graph, mask, getNodeLocalMatrix(mask), { reach: 'drawn' })
@@ -63,7 +69,7 @@ function renderMask(
 /**
  * A container's children bottom to top, as the canvas draws them (`renderMaskedChildIds`): each
  * mask run's masked siblings in a group held to an alpha `<mask>` of what its masks draw. A run
- * with nothing to mask draws nothing.
+ * with nothing to mask draws nothing. A layer and those clipped to it are one element.
  */
 export function renderMaskedChildren(
   childNodes: readonly SceneNode[],
@@ -71,9 +77,23 @@ export function renderMaskedChildren(
   renderNode: RenderSVGChild
 ): SVGNode[] {
   const out: SVGNode[] = []
+  const clips = clippedChildren(
+    ctx.graph,
+    childNodes.map((node) => node.id)
+  )
   const renderInto = (target: SVGNode[], nodes: readonly SceneNode[]) => {
     for (const node of nodes) {
-      const rendered = renderNode(node, ctx)
+      if (clips?.clipped.has(node.id)) continue
+      const over = clips?.over.get(node.id)
+      const rendered = over
+        ? renderClipRun(
+            node,
+            compact(over.map((id) => ctx.graph.getNode(id))),
+            getNodeLocalMatrix(node),
+            ctx,
+            renderNode
+          )
+        : renderNode(node, ctx)
       if (rendered) target.push(rendered)
     }
   }

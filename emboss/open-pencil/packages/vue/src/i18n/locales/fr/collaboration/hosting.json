@@ -1,1 +1,6 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} calque a des images antérieures, comme son original ou ce qu’un masque cache. Toutes les personnes du tableau les reçoivent aussi. Pour les garder pour vous, partagez plutôt une copie propre.",
+    "many": "{count} calques ont des images antérieures, comme leurs originaux ou ce qu’un masque cache. Toutes les personnes du tableau les reçoivent aussi. Pour les garder pour vous, partagez plutôt une copie propre."
+  }
+}

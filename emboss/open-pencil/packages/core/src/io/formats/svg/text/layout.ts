@@ -11,6 +11,7 @@ import type {
   SVGTextLayout
 } from '#core/io/formats/svg/text/lines'
 import { withTextShaper } from '#core/io/shaping'
+import { picturesReady } from '#core/pixels/ready'
 import { shownText } from '#core/text/case'
 import { characterFace } from '#core/text/character/face'
 import { EMOJI_METRICS_FAMILY } from '#core/text/emoji'
@@ -28,7 +29,7 @@ export async function renderNodesToLaidOutSVG(
   options: SVGExportOptions = {}
 ): Promise<string | null> {
   const drawnIds = exportedLayers(graph, nodeIds, options).nodeIds
-  await prepareGraphFonts(graph, drawnIds)
+  await Promise.all([prepareGraphFonts(graph, drawnIds), picturesReady(graph.images)])
   return withCanvasTextLayout(async (textLayout) =>
     withBooleanOutlines(graph, drawnIds, async (booleanOutlines) =>
       renderNodesToSVG(graph, pageId, nodeIds, { textLayout, booleanOutlines, ...options })

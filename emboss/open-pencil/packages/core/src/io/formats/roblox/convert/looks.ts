@@ -1,8 +1,11 @@
+import { sortBy } from 'es-toolkit/array'
+
 import type { Effect, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
-import { isVisibleMask } from '@open-pencil/scene-graph/masks'
+import { clippedChildren, isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
 import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
+import { isClippedToBelow } from '@open-pencil/scene-graph/pictures'
 
 import {
   localPaintBounds,
@@ -171,13 +174,43 @@ export function isDrawing(graph: SceneGraph, node: SceneNode): boolean {
   )
 }
 
+/** A stretch of a container's children, from the bottom up, that only one picture can show. */
+export interface PictureRun {
+  start: number
+  end: number
+  /** Whether it is a layer with those clipped to it, and not masks with what they mask. */
+  clips: boolean
+}
+
+/**
+ * The masks among a container's children with what they mask, and the layers others are clipped to
+ * with those: Roblox cuts to boxes alone, so each is one picture.
+ */
+export function pictureRuns(graph: SceneGraph, children: readonly SceneNode[]): PictureRun[] {
+  const masked = maskRuns(children, isVisibleMask).map(({ start, end }) => ({
+    start,
+    end,
+    clips: false
+  }))
+  const place = new Map(children.map(({ id }, index) => [id, index]))
+  const clips = clippedChildren(graph, [...place.keys()])
+  const clipped = [...(clips?.over ?? [])].flatMap(([base, over]) => {
+    const start = place.get(base) ?? 0
+    const end = (place.get(over[over.length - 1]) ?? start) + 1
+    const inMask = masked.some((run) => run.start <= start && start < run.end)
+    const shown = over.some((id) => graph.getNode(id)?.visible)
+    return shown && !inMask ? [{ start, end, clips: true }] : []
+  })
+  return sortBy([...masked, ...clipped], [(run) => run.start])
+}
+
 const MOST_COMPARED = 80
 
 /** Whether what a see-through layer draws lies over itself, so each part cannot fade by itself. */
 export function fadesAsOne(graph: SceneGraph, node: SceneNode): boolean {
   const parts: VisualBounds[] = []
   for (const layer of [node, ...descendants(graph, node)]) {
-    if (isVisibleMask(layer)) return true
+    if (isVisibleMask(layer) || isClippedToBelow(layer)) return true
     if (isLayerContainer(layer) && !isPainted(layer)) continue
     const stroke = plainStroke(layer)
     const fills = shownPaints(layer.fills).length

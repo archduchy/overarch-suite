@@ -61,6 +61,40 @@ export function drawLine(ctx: Context, points: readonly Vector[], closed = false
   drawRimmed(ctx, path)
 }
 
+/**
+ * A line the person draws in a colour that tells it from others, dashed while it is still open.
+ * With `corners` each of them shows, the one numbered `picked` filled in.
+ */
+export function drawColoredLine(
+  ctx: Context,
+  points: readonly Vector[],
+  color: string,
+  { closed, corners, picked = -1 }: { closed: boolean; corners: boolean; picked?: number }
+): void {
+  const path = new Path2D()
+  trace(path, points, closed)
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 4
+  ctx.strokeStyle = 'rgb(255 255 255 / 0.85)'
+  ctx.stroke(path)
+  ctx.lineWidth = 2
+  ctx.strokeStyle = color
+  if (!closed) ctx.setLineDash([DASH * 2, DASH])
+  ctx.stroke(path)
+  ctx.setLineDash([])
+  if (corners) {
+    ctx.lineWidth = 1.5
+    points.forEach(({ x, y }, i) => {
+      const size = i === picked ? HANDLE + 2 : HANDLE - 2
+      ctx.fillStyle = i === picked ? color : LIGHT
+      ctx.fillRect(x - size / 2, y - size / 2, size, size)
+      ctx.strokeRect(x - size / 2, y - size / 2, size, size)
+    })
+  }
+  ctx.restore()
+}
+
 function drawRimmed(ctx: Context, path: Path2D): void {
   ctx.save()
   ctx.lineWidth = 3

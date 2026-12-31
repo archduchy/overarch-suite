@@ -12,6 +12,23 @@ export const pictureMessageDefaults = {
   removing: 'Removing the background…',
   removingOf: params('Removing the background: {current} of {count}'),
   backgroundRemoved: 'Background removed',
+  masked: 'Has a mask',
+  editMask: 'Edit the mask',
+  cutOut: 'Cut out with two lines…',
+  cutOutHint: 'For hair, fur and busy photos.',
+  forgetOriginal: 'Forget the original…',
+  forgottenOnBoard:
+    'People on this board may still have the original. To take it from the board too, stop hosting and host it again.',
+  forgottenInLibrary:
+    'The version published as a library may still have the original until you publish again.',
+  noOriginal: 'This document has no original of this picture.',
+  changedElsewhere:
+    'Another picture took the place of the one with a mask. The mask and the settings are still here.',
+  putBack: 'Put it back',
+  keepThis: 'Keep this picture',
+  madeNewer:
+    'This picture was made with a newer Emboss. You can move and export it. Painting on it would give up its mask and settings.',
+  madeIncomplete: 'A part of how this picture was made is missing in this document.',
   bringBack: 'Bring back the original',
   bringBackOf: params('Bring back the originals ({count})'),
   bringBackSome: params('Bring back the originals ({count} of {all})'),

@@ -1,0 +1,1 @@
+- Saving a document with a big photo clipped to the layer below no longer freezes the window, and takes no extra time while nothing about the two changed.

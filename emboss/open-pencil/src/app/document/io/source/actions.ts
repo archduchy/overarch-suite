@@ -579,6 +579,7 @@ export function createDocumentSourceActions({
     hasUnsavedChanges: recovery.hasUnsavedChanges,
     hasUnsavedDocumentEdits: changes.hasUnsavedDocumentEdits,
     lastEditedAt: changes.editedAt,
+    documentRevision: changes.revision,
     markDocumentSaved,
     /** Notes the file's time the document was read at: `modified` when it was read beforehand. */
     noteSourceRead: (modified?: number | null) => void noteSourceModified(modified),

@@ -14,17 +14,28 @@ import {
   type TileGrid
 } from '@open-pencil/pixels'
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { indexAboveClipped } from '@open-pencil/scene-graph/masks'
+import { isClippedToBelow, withClipToBelow } from '@open-pencil/scene-graph/pictures'
 
 import { placeAtIndex } from '#core/editor/clipboard/paste/target'
 import type { FigmaAPI } from '#core/figma-api'
-import { ensurePictureStore } from '#core/pixels/open-store'
-import { pictureFillOf } from '#core/pixels/placement'
 import { insertionRefusal } from '#core/tools/create/parent'
 import type { editPixelsInputSchema } from '#core/tools/pixels/schema'
 import { ToolRefusedError } from '#core/tools/schema'
 
+import { removeBackgroundColor, removeFringeOf } from './cutout'
 import { moveSelection, selectionOf } from './selection'
-import { changePicture, editableTarget, needed, paintColor, pixelsOf, type Target } from './target'
+import {
+  changePicture,
+  editableTarget,
+  needed,
+  paintColor,
+  pixelsOf,
+  sameTarget,
+  type Target
+} from './target'
+import { trimPicture } from './trim'
+import { withNewPicture } from './workshop'
 
 type Args = v.InferOutput<typeof editPixelsInputSchema>
 type Moving = 'move' | 'scale' | 'rotate' | 'flip'
@@ -76,17 +87,25 @@ async function moved(figma: FigmaAPI, args: Args, action: Moving, selection: Mas
 
 /** Puts the selected pixels on a layer of their own above the picture's, in the same place. */
 async function copyToNewLayer(figma: FigmaAPI, target: Target, selection: Mask | null) {
-  const grid = await pixelsOf(target)
-  const { graph, node, picture } = editableTarget(figma, target.node.id)
+  const grid = await pixelsOf(target, 'shown')
+  parentFor(sameTarget(figma, target))
+  const { pixels, box } = liftPixels(grid, selection)
+  if (!box) throw new ToolRefusedError(NOTHING)
+  return withNewPicture(target.graph, pixels, (name) => showCopy(sameTarget(figma, target), name))
+}
+
+/** The layer a copy of the target goes into, beside it. */
+function parentFor({ graph, node }: Target): SceneNode {
   const parent = node.parentId ? graph.getNode(node.parentId) : undefined
   if (!parent) throw new ToolRefusedError('This layer no longer exists.')
   const refusal = insertionRefusal(graph, parent.id, 'appendChild')
   if (refusal) throw new ToolRefusedError(refusal)
-  const { pixels, box } = liftPixels(grid, selection)
-  if (!box) throw new ToolRefusedError(NOTHING)
-  const { store } = ensurePictureStore(graph)
-  const state = store.add(pixels)
-  await store.prepare([state.name])
+  return parent
+}
+
+function showCopy(target: Target, imageHash: string) {
+  const { graph, node, picture } = target
+  const parent = parentFor(target)
   const place: (keyof SceneNode)[] = [
     'x',
     'y',
@@ -101,12 +120,14 @@ async function copyToNewLayer(figma: FigmaAPI, target: Target, selection: Mask |
   const { id } = graph.createNode('RECTANGLE', parent.id, {
     ...pick(node, place),
     name: `${node.name} copy`,
-    fills: [
-      { ...structuredClone(pictureFillOf(node)?.fill ?? picture.fill), imageHash: state.name }
-    ],
-    ...(parent.layoutMode === 'NONE' ? {} : { layoutPositioning: 'ABSOLUTE' })
+    fills: [{ ...structuredClone(picture.fill), imageHash }]
   })
-  placeAtIndex(graph, [id], parent.id, parent.childIds.indexOf(node.id) + 1)
+  // The pixels of a clipped layer show no more of themselves on the new layer than before.
+  const isClipped = isClippedToBelow(node)
+  if (isClipped) graph.updateNode(id, { pluginData: withClipToBelow({ pluginData: [] }, true) })
+  if (parent.layoutMode !== 'NONE') graph.updateNode(id, { layoutPositioning: 'ABSOLUTE' })
+  const above = parent.childIds.indexOf(node.id) + 1
+  placeAtIndex(graph, [id], parent.id, isClipped ? above : indexAboveClipped(graph, parent, above))
   return { id, source_id: node.id, name: `${node.name} copy` }
 }
 
@@ -119,6 +140,23 @@ export async function runEditPixels(figma: FigmaAPI, args: Args) {
   const within = { within_selection: selection !== null }
   const { action } = args
 
+  if (action === 'trim') return { id: args.id, ...(await trimPicture(figma, target, args)) }
+  if (action === 'remove_fringe') {
+    const { changed } = await changePicture(
+      figma,
+      args.id,
+      (grid) => removeFringeOf(target, grid, args.edge),
+      { isCleanup: true }
+    )
+    return { id: args.id, changed, within_selection: false }
+  }
+  if (action === 'remove_background_color') {
+    const { changed } = await changePicture(figma, args.id, (grid) =>
+      removeBackgroundColor(target, grid, args, selection)
+    )
+    const isWithin = selection !== null && args.from === 'everywhere'
+    return { id: args.id, changed, within_selection: isWithin }
+  }
   if (action === 'copy_to_new_layer') return copyToNewLayer(figma, target, selection)
   if (action === 'delete') {
     const { changed } = await changePicture(figma, args.id, (grid) => [

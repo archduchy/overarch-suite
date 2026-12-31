@@ -115,5 +115,6 @@
   "textAlignRight": "Allinea testo a destra",
   "textAlignJustified": "Giustifica testo",
   "shortcutDrawMove": "Sposta la forma mentre la disegni (tieni premuto trascinando)",
-  "shortcutContextMenu": "Apri il menu della selezione"
+  "shortcutContextMenu": "Apri il menu della selezione",
+  "saveCleanCopy": "Salva una copia pulita…"
 }

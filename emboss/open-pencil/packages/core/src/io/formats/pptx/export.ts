@@ -3,13 +3,19 @@ import type PptxGenJS from 'pptxgenjs'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { imageDataURL } from '@open-pencil/scene-graph/images'
+import {
+  childClipGroups,
+  clipGroupIds,
+  clipGroupsAmong,
+  type ClipGroup
+} from '@open-pencil/scene-graph/masks'
 import TransformMatrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
-import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
 import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
 import { slideSettings } from '@open-pencil/scene-graph/slides'
 import { showsVaryingStroke } from '@open-pencil/scene-graph/stroke-widths'
 import { lineHeightPixels, styleRunPieces, textLengthPixels } from '@open-pencil/scene-graph/text'
 
+import { exportBounds } from '#core/io/formats/raster/area'
 import { shownTextSlicer } from '#core/text/case'
 
 import {
@@ -17,10 +23,12 @@ import {
   inch,
   nodeBox,
   nodeScale,
+  pageAreaBox,
   pt,
   transformNodeVector,
   type SlideBox
 } from './geometry'
+import { CONTAINER_TYPES, clipsOverflowingContent, isVectorOnlyContainer } from './overflow'
 import { makeIsolatedRasterize } from './rasterize'
 import {
   effectiveRadius,
@@ -57,8 +65,6 @@ import type {
  */
 
 const BASE_SLIDE_WIDTH_IN = 13.333
-/** Sub-pixel slack when testing whether a clipped container actually crops. */
-const CLIP_EPSILON_PX = 0.5
 const SIMPLE_BLENDS = new Set<SceneNode['blendMode']>(['NORMAL', 'PASS_THROUGH'])
 /** Node types that map to native PPT shapes. Others recurse or fall back to PNG. */
 const SHAPE_TYPES = new Set<SceneNode['type']>([
@@ -68,7 +74,6 @@ const SHAPE_TYPES = new Set<SceneNode['type']>([
   'ELLIPSE',
   'LINE'
 ])
-const CONTAINER_TYPES = new Set<SceneNode['type']>(['FRAME', 'GROUP', 'SECTION'])
 
 interface ExportCtx {
   slide: PptxGenJS.Slide
@@ -91,14 +96,14 @@ export async function renderNodesToPPTX(
   nodeIds: string[],
   options: PPTXExportOptions = {}
 ): Promise<Uint8Array | null> {
-  const roots = nodeIds
-    .map((id) => graph.getNode(id))
-    .filter((node): node is SceneNode => node?.visible === true && node.type !== 'SLICE')
+  const roots = clipGroupsAmong(graph, nodeIds).filter(
+    ({ base }) => base.visible && base.type !== 'SLICE'
+  )
   if (!roots.length) return null
 
   const { default: PptxGen } = await import('pptxgenjs')
 
-  const first = roots[0]
+  const first = roots[0].base
   const firstWidth = Math.max(first.width, 1)
   const firstHeight = Math.max(first.height, 1)
   const slideW = firstWidth >= firstHeight ? BASE_SLIDE_WIDTH_IN : 7.5
@@ -112,7 +117,8 @@ export async function renderNodesToPPTX(
 
   const stats: PPTXExportStats = { editable: 0, fallback: 0, skipped: 0, fallbackReasons: {} }
 
-  for (const root of roots) {
+  for (const group of roots) {
+    const root = group.base
     const rootWidth = Math.max(root.width, 1)
     const rootHeight = Math.max(root.height, 1)
     const inchesPerPixel = Math.min(slideW / rootWidth, slideH / rootHeight)
@@ -140,6 +146,11 @@ export async function renderNodesToPPTX(
     if (settings?.notes) slide.addNotes(settings.notes)
     if (settings?.skipped) slide.hidden = true
 
+    if (group.over.length > 0) {
+      await addClippedLayers(ctx, group, 1)
+      continue
+    }
+
     if (root.type !== 'FRAME' && root.type !== 'SLIDE') {
       // Non-frame root: export as a single image on its own slide.
       await addFallbackImage(ctx, root, root.opacity, `root node type ${root.type}`)
@@ -154,10 +165,7 @@ export async function renderNodesToPPTX(
 
     await addSlideFramePaint(ctx, root)
 
-    for (const childId of root.childIds) {
-      const child = graph.getNode(childId)
-      if (child) await walkNode(ctx, child, root.opacity)
-    }
+    await walkChildren(ctx, root, root.opacity)
   }
 
   const raw = (await pptx.write({ outputType: 'arraybuffer' })) as ArrayBuffer
@@ -195,11 +203,32 @@ async function walkNode(ctx: ExportCtx, node: SceneNode, inheritedOpacity: numbe
   if (SHAPE_TYPES.has(node.type)) addEditableShape(ctx, node, opacity)
 
   if (CONTAINER_TYPES.has(node.type)) {
-    for (const childId of node.childIds) {
-      const child = ctx.graph.getNode(childId)
-      if (child) await walkNode(ctx, child, opacity)
-    }
+    await walkChildren(ctx, node, opacity)
   }
+}
+
+async function walkChildren(ctx: ExportCtx, node: SceneNode, opacity: number): Promise<void> {
+  for (const group of childClipGroups(ctx.graph, node)) {
+    if (group.over.length > 0) await addClippedLayers(ctx, group, opacity)
+    else await walkNode(ctx, group.base, opacity)
+  }
+}
+
+/** A layer and those clipped to it as one picture, since PowerPoint can't clip one to another. */
+async function addClippedLayers(
+  ctx: ExportCtx,
+  group: ClipGroup,
+  inheritedOpacity: number
+): Promise<void> {
+  const ids = clipGroupIds(group)
+  const area = exportBounds(ctx.graph, ids)
+  const data = area && (await ctx.rasterize(ids, ctx.fallbackScale))
+  if (!data) {
+    ctx.stats.skipped += 1
+    return
+  }
+  addPicture(ctx, data, pageAreaBox(ctx, area), inheritedOpacity)
+  countFallback(ctx, 'clipped layers')
 }
 
 /**
@@ -243,7 +272,8 @@ function rootContentFallbackReason(ctx: ExportCtx, root: SceneNode): string | nu
   ) {
     return 'contains mask'
   }
-  if (clipsOverflowingContent(ctx.graph, root)) return 'clipped content'
+  if (CONTAINER_TYPES.has(root.type) && clipsOverflowingContent(ctx.graph, root))
+    return 'clipped content'
   return null
 }
 
@@ -305,7 +335,8 @@ function getCommonFallbackReason(ctx: ExportCtx, node: SceneNode): string | null
     return 'multiple strokes'
   }
   if (node.childIds.some((id) => graph.getNode(id)?.isMask)) return 'contains mask'
-  if (clipsOverflowingContent(graph, node)) return 'clipped content'
+  if (CONTAINER_TYPES.has(node.type) && clipsOverflowingContent(graph, node))
+    return 'clipped content'
   if (isVectorOnlyContainer(graph, node)) return 'vector graphics'
   return null
 }
@@ -348,47 +379,6 @@ function getShapeFallbackReason(node: SceneNode): string | null {
 
 function isImageLeaf(node: SceneNode): boolean {
   return node.childIds.length === 0 && node.fills.some((f) => f.visible && f.type === 'IMAGE')
-}
-
-/** True when `node` clips and some descendant actually reaches past its bounds. */
-function clipsOverflowingContent(graph: SceneGraph, node: SceneNode): boolean {
-  if (!clipsChildren(node) || !CONTAINER_TYPES.has(node.type)) return false
-  const toNodeSpace = TransformMatrix.invert(getWorldMatrix(node, graph))
-  if (!toNodeSpace) return false
-
-  const pending = [...node.childIds]
-  while (pending.length > 0) {
-    const childId = pending.pop()
-    const child = childId ? graph.getNode(childId) : undefined
-    if (!child?.visible || child.type === 'SLICE') continue
-    const local = TransformMatrix.multiply(toNodeSpace, getWorldMatrix(child, graph))
-    const corners = TransformMatrix.mapPoints(local, [
-      0,
-      0,
-      child.width,
-      0,
-      child.width,
-      child.height,
-      0,
-      child.height
-    ])
-    for (let i = 0; i < corners.length; i += 2) {
-      const outsideX = corners[i] < -CLIP_EPSILON_PX || corners[i] > node.width + CLIP_EPSILON_PX
-      const outsideY =
-        corners[i + 1] < -CLIP_EPSILON_PX || corners[i + 1] > node.height + CLIP_EPSILON_PX
-      if (outsideX || outsideY) return true
-    }
-    for (const childId of child.childIds) pending.push(childId)
-  }
-  return false
-}
-
-function isVectorOnlyContainer(graph: SceneGraph, node: SceneNode): boolean {
-  if (!CONTAINER_TYPES.has(node.type)) return false
-  const children = node.childIds
-    .map((id) => graph.getNode(id))
-    .filter((child): child is SceneNode => child?.visible === true)
-  return children.length > 0 && children.every((child) => child.type === 'VECTOR')
 }
 
 // ── Native element conversion ─────────────────────────────
@@ -530,7 +520,11 @@ async function addFallbackImage(
     ctx.stats.skipped += 1
     return
   }
-  const box = nodeBox(ctx, node)
+  addPicture(ctx, data, nodeBox(ctx, node), opacity)
+  if (reason) countFallback(ctx, reason)
+}
+
+function addPicture(ctx: ExportCtx, data: Uint8Array, box: SlideBox, opacity: number): void {
   ctx.slide.addImage({
     data: imageDataURL(data),
     x: box.x,
@@ -541,10 +535,11 @@ async function addFallbackImage(
     flipH: box.flipH,
     transparency: transparency(opacity)
   })
-  if (reason) {
-    ctx.stats.fallback += 1
-    ctx.stats.fallbackReasons[reason] = (ctx.stats.fallbackReasons[reason] ?? 0) + 1
-  }
+}
+
+function countFallback(ctx: ExportCtx, reason: string): void {
+  ctx.stats.fallback += 1
+  ctx.stats.fallbackReasons[reason] = (ctx.stats.fallbackReasons[reason] ?? 0) + 1
 }
 
 // ── Unit and style mapping (exact formulas, no hand tuning) ──

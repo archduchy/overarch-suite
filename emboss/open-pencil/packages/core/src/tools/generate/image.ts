@@ -3,8 +3,7 @@ import * as v from 'valibot'
 import { errorMessage } from '@open-pencil/std/errors'
 
 import { graphOf } from '#core/figma-api/graph'
-import { storeImage } from '#core/figma-api/images'
-import { imageTarget } from '#core/tools/image-target'
+import { imageTarget, showNewImage } from '#core/tools/image-target'
 import { defineTool, SLOW_TOOL_DEADLINE_MS } from '#core/tools/schema'
 
 import { closestAspectRatio } from './aspect'
@@ -104,9 +103,7 @@ export const generateImage = defineTool({
     const filled = imageTarget(figma, id)
     if ('failed' in filled) return { error: filled.failed.error }
     try {
-      filled.node.fills = [
-        { type: 'IMAGE', imageHash: storeImage(graphOf(figma), bytes), scaleMode: 'FILL' }
-      ]
+      showNewImage(figma, filled.node, bytes)
     } catch (error) {
       return { error: errorMessage(error) }
     }

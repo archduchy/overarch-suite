@@ -115,5 +115,6 @@
   "textAlignRight": "Aligner le texte à droite",
   "textAlignJustified": "Justifier le texte",
   "shortcutDrawMove": "Déplacer la forme en la dessinant (maintenir pendant le glissement)",
-  "shortcutContextMenu": "Ouvrir le menu de la sélection"
+  "shortcutContextMenu": "Ouvrir le menu de la sélection",
+  "saveCleanCopy": "Enregistrer une copie propre…"
 }

@@ -1,1 +1,6 @@
-{}
+{
+  "earlierPictures": {
+    "one": "{count} capa tiene imágenes anteriores, como su original o lo que oculta una máscara. Todas las personas del tablero las reciben también. Para que solo las tengas tú, comparte una copia limpia.",
+    "many": "{count} capas tienen imágenes anteriores, como sus originales o lo que oculta una máscara. Todas las personas del tablero las reciben también. Para que solo las tengas tú, comparte una copia limpia."
+  }
+}

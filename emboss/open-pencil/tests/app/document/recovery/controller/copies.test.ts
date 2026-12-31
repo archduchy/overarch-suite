@@ -492,4 +492,53 @@ describe('document recovery controller', () => {
       jest.useRealTimers()
     }
   })
+
+  test('a copy waits for a picture being worked out; the one before stays when that is slow', async () => {
+    jest.useFakeTimers()
+    const version = ref(0)
+    const store = createMemoryRecoveryStore()
+    const limits: number[] = []
+    const answers = [createDeferred<boolean>(), createDeferred<boolean>()]
+    const recovery = createDocumentRecovery({
+      state: reactive({ documentName: 'Draft' }),
+      version: () => version.value,
+      store,
+      recoveryId: 'recovery-1',
+      autosaves: () => false,
+      timing: { quietMs: 100, maxWaitMs: 100, costSpacing: 0 },
+      now: () => 0,
+      finished(limit) {
+        limits.push(limit)
+        return answers[limits.length - 1].promise
+      },
+      buildFigFile: () => new Uint8Array([version.value])
+    })
+    const pass = async () => {
+      await settle()
+      jest.advanceTimersByTime(100)
+      await settle()
+    }
+    const copied = async () => (await store.read('recovery-1'))?.figBytes[0]
+    try {
+      // There is none yet, so the first waits for nothing here.
+      version.value = 1
+      await pass()
+      expect(await copied()).toBe(1)
+      expect(limits).toEqual([])
+      version.value = 2
+      await pass()
+      expect(limits).toEqual([10_000])
+      expect(await copied()).toBe(1)
+      answers[0].resolve(false)
+      await pass()
+      expect(limits).toHaveLength(2)
+      expect(await copied()).toBe(1)
+      answers[1].resolve(true)
+      await settle()
+      expect(await copied()).toBe(2)
+    } finally {
+      recovery.disposeRecovery()
+      jest.useRealTimers()
+    }
+  })
 })

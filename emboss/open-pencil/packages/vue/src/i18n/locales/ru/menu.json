@@ -115,5 +115,6 @@
   "textAlignRight": "Текст по правому краю",
   "textAlignJustified": "Текст по ширине",
   "shortcutDrawMove": "Двигать фигуру при рисовании (удерживать при перетаскивании)",
-  "shortcutContextMenu": "Открыть меню выделения"
+  "shortcutContextMenu": "Открыть меню выделения",
+  "saveCleanCopy": "Сохранить чистую копию…"
 }

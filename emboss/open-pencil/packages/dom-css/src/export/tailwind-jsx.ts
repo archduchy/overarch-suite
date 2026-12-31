@@ -1,5 +1,6 @@
 import { es, jsx, type SyntaxNode } from '@open-pencil/emit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { clipGroupIds, clipGroupsAmong } from '@open-pencil/scene-graph/masks'
 import type { ShaderComponent, ShaderPreset } from '@open-pencil/scene-graph/shaders'
 
 import type { DesignDocument, DesignElement, DesignNode } from '../types'
@@ -7,7 +8,7 @@ import { reactAttribute } from './attributes'
 import { shaderEffectAttributes } from './components/shaders'
 import { SHADER_UTILITIES } from './components/styling'
 import { mergeClassNames, serializeTailwindClasses } from './html'
-import { sceneNodeToDesignDocument, type ProjectionServices } from './projection'
+import { sceneNodesToDesignDocument, type ProjectionServices } from './projection'
 
 /** Engine services the projection takes, such as drawing vector layers as SVG. */
 
@@ -132,8 +133,8 @@ export function sceneNodesToTailwindJSXWithLayers(
 ): TailwindJSXWithLayers {
   const layerIds: Array<string | null> = []
   const blocks: string[] = []
-  for (const id of nodeIds) {
-    const document = sceneNodeToDesignDocument(graph, id, {
+  for (const group of clipGroupsAmong(graph, nodeIds)) {
+    const document = sceneNodesToDesignDocument(graph, clipGroupIds(group), {
       includeSourceIds: false,
       ...services
     })

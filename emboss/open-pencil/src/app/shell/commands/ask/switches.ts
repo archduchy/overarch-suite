@@ -4,6 +4,7 @@
  */
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { createTextFormattingActions } from '@open-pencil/vue/canvas/text-edit'
+import { clipChange } from '@open-pencil/vue/editor/commands'
 import type { CommandPaletteItem } from '@open-pencil/vue/primitives/CommandPalette'
 
 import { floatingChatOpen, openChat, propertiesTab } from '@/app/ai/chat/panel'
@@ -147,6 +148,11 @@ export function switchOf(
       }, flip)
     case 'selection.toggleMask':
       return flipped(() => store.getSelectedNodes().some(({ isMask }) => isMask), flip)
+    case 'selection.toggleClip':
+      return flipped(
+        () => clipChange(store.graph, store.getSelectedNodes())?.isClipped === false,
+        flip
+      )
     case 'selection.toggleLock':
       return layerSwitch(
         store,

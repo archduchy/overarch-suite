@@ -35,6 +35,7 @@ export const menuMessageDefaults = {
   shortcutPalette: 'Command palette',
   save: 'Save',
   saveAs: 'Save as…',
+  saveCleanCopy: 'Save a clean copy…',
   saveTo: 'Save to…',
   showVersionHistory: 'Show version history',
   saveToVersionHistory: 'Save to version history…',

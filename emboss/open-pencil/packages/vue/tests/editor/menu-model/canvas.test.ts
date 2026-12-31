@@ -117,6 +117,7 @@ describe('buildCanvasContextMenu', () => {
       'selection.frameSelection',
       'selection.wrapInAutoLayout',
       'selection.toggleMask',
+      'selection.toggleClip',
       'selection.flatten',
       'selection.outlineStroke',
       '---',

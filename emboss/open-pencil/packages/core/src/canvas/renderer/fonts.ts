@@ -22,6 +22,7 @@ import {
   VALUE_FONT_SIZE
 } from '#core/constants'
 import { withTextBaselineMeasurer, withTextMeasurer } from '#core/layout/text/measurement'
+import { picturesReady } from '#core/pixels/ready'
 import { EMOJI_METRICS_FAMILY } from '#core/text/emoji'
 import { resetFontCollection } from '#core/text/font/collection'
 import { fontManager } from '#core/text/font/manager'
@@ -252,7 +253,7 @@ export async function prepareForExport(
   nodeIds: string[]
 ): Promise<void> {
   const { computeAllLayouts } = await import('#core/layout')
-  await prepareGraphFonts(graph, nodeIds)
+  await Promise.all([prepareGraphFonts(graph, nodeIds), picturesReady(graph.images)])
   syncFontGeneration(r)
   withTextMeasurer(
     (node, maxWidth) => r.measureTextNode(node, maxWidth),

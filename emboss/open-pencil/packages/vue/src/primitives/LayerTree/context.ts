@@ -31,6 +31,11 @@ export type LayerOutline = Pick<SceneNode, (typeof LAYER_OUTLINE_FIELDS)[number]
 /** What a layer stands for beyond its kind, which its row shows in place of the kind's glyph. */
 export type LayerRole = 'slot' | 'icon' | 'web-page' | 'lottie'
 
+export interface LayerPictureMask {
+  image: string
+  isOn: boolean
+}
+
 export interface LayerNode {
   id: string
   name: string
@@ -51,6 +56,10 @@ export interface LayerNode {
   image?: boolean
   /** Whether the layer masks the layers above it. */
   mask?: boolean
+  /** Whether the layer asks to be drawn only inside the one below it. */
+  clip?: boolean
+  /** The mask of the layer's own picture, by the name of its image. */
+  pictureMask?: LayerPictureMask
   visible: boolean
   locked: boolean
   /** The variable modes set on the layer itself by collection id, which Figma tags its row with. */

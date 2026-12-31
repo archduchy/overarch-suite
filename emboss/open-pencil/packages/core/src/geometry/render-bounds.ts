@@ -16,7 +16,7 @@ import {
   unionVisualBounds,
   type VisualBounds
 } from '@open-pencil/scene-graph/geometry'
-import { isVisibleMask, maskRuns } from '@open-pencil/scene-graph/masks'
+import { isVisibleMask, maskRuns, unclippedChildIds } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import { clipsChildren } from '@open-pencil/scene-graph/node-defaults'
 import { paintShows } from '@open-pencil/scene-graph/paints'
@@ -372,6 +372,7 @@ function maskRunBounds(run: MaskRunDrawn, reach: EffectReach): VisualBounds | nu
 /**
  * What a node's children draw, held to `clip`. Masks act on their siblings in runs (`maskRuns`),
  * as the canvas draws them, and the siblings they mask draw only inside them (`maskRunBounds`).
+ * A layer clipped to another draws only where that one does, so it counts for nothing.
  */
 function drawnChildren(
   graph: SceneGraph,
@@ -380,7 +381,7 @@ function drawnChildren(
   clip: VisualBounds | null,
   options: RenderBoundsOptions
 ): VisualBounds | null {
-  const children = compact(node.childIds.map((childId) => graph.getNode(childId)))
+  const children = compact(unclippedChildIds(graph, node).map((childId) => graph.getNode(childId)))
   const childMatrix = (child: SceneNode) =>
     Matrix.multiply(matrix, getNodeLocalMatrix(projectedNode(child, options.preview)))
   const drawnChild = (child: SceneNode) =>

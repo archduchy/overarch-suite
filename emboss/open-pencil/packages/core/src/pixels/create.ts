@@ -9,7 +9,8 @@ import { resolveEditorProfile } from '#core/editor/views/profile'
 import type { EmptyPictureOptions } from './actions'
 import type { JournalOptions, PictureEngine } from './engine'
 import type { PictureLimits } from './limit'
-import { documentRefusal, pictureRefusal } from './placement'
+import { documentRefusal, pictureRefusal, recipeRefusal } from './placement'
+import type { PartName } from './recipe/parts'
 import type { PictureSession } from './types'
 
 type UpdateNode = (id: string, changes: Partial<SceneNode>, label: string) => void
@@ -62,23 +63,37 @@ export function createPictures(ctx: EditorContext, nodes: { updateNodeWithUndo: 
   }
 
   return {
-    /** Whether a layer's picture can be painted on, or why not, in plain words. */
-    canOpen(nodeId: string): { ok: true } | { ok: false; reason: string } {
+    /**
+     * Whether a layer's picture can be painted on, or why not, in plain words. `flattens` says that
+     * it can once `flatten` was called for it, which the person is asked about first.
+     */
+    canOpen(nodeId: string): { ok: true } | { ok: false; reason: string; flattens?: true } {
       const reason = refusal(nodeId)
-      return reason ? { ok: false, reason } : { ok: true }
+      if (!reason) return { ok: true }
+      const node = ctx.graph.getNode(nodeId)
+      const flattens = node !== undefined && recipeRefusal(ctx.graph, node) === reason
+      return { ok: false, reason, ...(flattens && { flattens }) }
     },
     /** The picture open for painting, or null. */
     get session(): PictureSession | null {
       return engine?.graph === ctx.graph ? engine.session : null
     },
-    /** Opens a layer's picture for painting. The one open before is closed. */
-    open(nodeId: string): Promise<PictureSession> {
+    /**
+     * Opens a layer's picture for painting, or its mask. The one open before is closed; the
+     * selection stays when it was the same layer.
+     */
+    open(nodeId: string, part: PartName = 'source'): Promise<PictureSession> {
       return turn.run(async () => {
         const refused = refusal(nodeId)
         if (refused) throw new Error(refused)
-        return (await load()).open(nodeId)
+        return (await load()).open(nodeId, part)
       })
     },
+    /** Has a layer show its picture without how it was made; see `canOpen`. */
+    flatten: (nodeId: string): Promise<void> =>
+      making(async (made) => (await import('./actions')).flattenPicture(made, nodeId)),
+    /** The workers for slow work on pictures, such as a cut-out's; null where there are none. */
+    workers: async (): Promise<WorkerPool | null> => (await load()).strokeWorkers(),
     /** Adds a layer with an empty picture; gives its id. */
     addEmpty: (options: EmptyPictureOptions): Promise<string> =>
       making(async (made) => (await import('./actions')).addEmptyPicture(made, options)),
@@ -126,6 +141,11 @@ export function createPictures(ctx: EditorContext, nodes: { updateNodeWithUndo: 
     get hasUnsaved(): boolean {
       return engine?.hasUnsaved ?? false
     },
+    /**
+     * Resolves to true once every picture the document shows has its pixels, which takes a moment
+     * after its mask changed, and to false when that takes longer than `within` milliseconds.
+     */
+    finished: async (within: number): Promise<boolean> => (await engine?.finished(within)) ?? true,
     /** The document's file holds everything painted so far. */
     saved: async (): Promise<void> => engine?.saved(),
     /** Resolves once everything painted so far is in the journal. */

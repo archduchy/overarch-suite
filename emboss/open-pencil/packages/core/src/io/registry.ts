@@ -1,5 +1,6 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { prepareImages } from '@open-pencil/scene-graph/images'
+
+import { picturesReady } from '#core/pixels/ready'
 
 import type { ExportRequest, IOContext, IOFormatAdapter, ReadDocumentInput } from './types'
 
@@ -76,10 +77,7 @@ export class IORegistry {
     if (!adapter?.exportContent) {
       throw new Error(`Format does not support exportContent: ${formatId}`)
     }
-    // An export shows what there is; only a save must have every picture.
-    await prepareImages(request.graph.images).catch((error: unknown) => {
-      console.warn('[Export] A painted picture is missing:', error)
-    })
+    await picturesReady(request.graph.images)
     return adapter.exportContent(request, options, context)
   }
 }

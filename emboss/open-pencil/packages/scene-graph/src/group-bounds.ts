@@ -11,7 +11,7 @@ import {
 import type { SceneGraph } from './graph'
 import { isEmptyBoolean } from './layout/flow'
 import { layoutSizing } from './layout/sizing'
-import { isVisibleMask, maskRuns } from './masks'
+import { clippedChildren, isVisibleMask, maskRuns } from './masks'
 import Matrix, { type Mat3 } from './matrix'
 import { FITTED_CONTAINER_TYPES } from './node-defaults'
 import type { Rect, Vector } from './primitives'
@@ -155,10 +155,13 @@ function fittedAncestors(graph: SceneGraph, parentIds: Iterable<string>): SceneN
  * The layers a group's box covers, bottom to top. Hidden layers do not count, as in Figma, nor do
  * booleans with no operands unless they keep a finite saved fill and a box sized to it, since a
  * group counts a layer by its box. A mask hides the layers above it outside its shape, so they
- * count only through the mask: the box is the layers below it and the masks.
+ * count only through the mask: the box is the layers below it and the masks. A layer clipped to
+ * another shows only inside that one, so it doesn't count either.
  */
 function groupBoundingLayers(children: readonly SceneNode[]): SceneNode[] {
-  const shown = children.filter((child) => child.visible)
+  const byId = new Map(children.map((child) => [child.id, child]))
+  const clips = clippedChildren({ getNode: (id) => byId.get(id) }, [...byId.keys()])
+  const shown = children.filter(({ id, visible }) => visible && !clips?.clipped.has(id))
   const runs = maskRuns(shown, isVisibleMask)
   const covered =
     runs.length === 0

@@ -24,6 +24,7 @@ export const FILE_MENU: AppMenuGroupSchema = {
     { id: 'save', feature: 'document', label: 'Save', shortcut: 'Mod+S' },
     { id: 'save-as', feature: 'document', label: 'Save As…', shortcut: 'Mod+Shift+S' },
     { id: 'save-to', feature: 'document', label: 'Save To…' },
+    { id: 'save-clean-copy', feature: 'document', label: 'Save a Clean Copy…' },
     {
       id: 'save-version',
       label: 'Save to Version History…',

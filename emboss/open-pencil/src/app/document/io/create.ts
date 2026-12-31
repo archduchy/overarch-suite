@@ -121,6 +121,8 @@ export function createDocumentIOActions(
     lastEditedAt: () => sourceActions.lastEditedAt() ?? sourceState.getSourceModified(),
     /** When the document was last edited here; null before it is, unlike `lastEditedAt`. */
     editedHereAt: sourceActions.lastEditedAt,
+    /** Counts up with every change to what the document holds. */
+    documentRevision: sourceActions.documentRevision,
     markDocumentSaved: () => sourceActions.markDocumentSaved(),
     markDocumentChanged: sourceActions.markDocumentChanged,
     adoptChanges: sourceActions.adoptChanges,
