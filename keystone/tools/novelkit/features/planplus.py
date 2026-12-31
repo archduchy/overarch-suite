@@ -25,7 +25,7 @@ import time
 
 import yaml
 
-from . import action, history, loose_chapter, planning, store
+from . import action, history, log_unless_gone, loose_chapter, planning, store
 from .. import lint as lintmod
 from ..book import NO_PAYOFF, BookError, as_list, parse_yaml
 from ..brief import BINDING_QUOTES, plan_value
@@ -806,8 +806,8 @@ def _chapter_sigs(book) -> dict:
             for e in it:
                 st = e.stat()
                 out[os.path.normcase(e.path)] = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        pass
+    except OSError as exc:
+        log_unless_gone("_chapter_sigs", exc)
     return out
 
 

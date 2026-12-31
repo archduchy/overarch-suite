@@ -18,7 +18,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from .book import Book, BookError
+from .book import Book, BookError, _log
 
 COLUMNS = ["chapter", "published", "logged", "views", "comments", "likes", "follows", "favorites", "rating",
            "judge", "words", "audit_flags", "phrase_per_1k", "word_per_1k", "contrast_per_1k", "fragment_per_1k",
@@ -96,8 +96,10 @@ def _write_atomic(p: Path, text: str, name: str) -> None:
     finally:
         try:
             os.unlink(tmp)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            _log(f"{tmp}: {exc}")
 
 
 def load(book: Book) -> dict[int, dict]:

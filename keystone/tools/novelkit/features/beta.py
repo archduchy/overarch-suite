@@ -16,7 +16,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import action
+from . import _log, action, rm_tree
 
 MARK = "beta-build.json"
 LOCK = "beta.lock"
@@ -31,7 +31,10 @@ def build(root) -> dict | None:
     try:
         d = json.loads((Path(root) / MARK).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else None
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _log(f"beta.build: {exc}")
         return None
 
 
@@ -65,7 +68,7 @@ def mirror(src: Path, dst: Path, base: Path, skip=SKIP) -> int:
     for e in os.scandir(dst):
         if e.name.lower() not in seen and not e.name.endswith(".lock"):   # the beta's own lock files stay
             if e.is_dir() and not e.is_symlink():
-                shutil.rmtree(e.path, ignore_errors=True)
+                rm_tree(e.path)
             else:
                 os.unlink(e.path)
     return n
@@ -78,6 +81,7 @@ def hold(root) -> None:
         _HELD.append(f)
     else:
         f.close()
+        _log(f"beta.hold: {LOCK} could not be locked")
 
 
 def _lock(f) -> bool:
@@ -101,8 +105,11 @@ def running(folder) -> bool:
             import msvcrt
             f.seek(0)
             msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-    except (OSError, ImportError):
-        pass
+    except ImportError:   # not Windows: no locks
+        return False
+    except OSError as exc:   # not known: its data is not replaced under it
+        _log(f"beta.running: {exc}")
+        return True
     return False
 
 

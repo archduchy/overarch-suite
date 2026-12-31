@@ -33,7 +33,7 @@ import yaml
 from .. import metrics
 from ..book import FRONTMATTER, NUM_FILE, BookError, _Loader, as_list, parse_yaml, split_frontmatter
 from ..model import READER, Story, is_number
-from . import _log, action, canon, editing, history, lore, planning, reading, safety, store
+from . import _log, action, canon, editing, history, lore, planning, reading, rm_tree, safety, store
 from .editing import _int
 
 HOLD = ".bookops"
@@ -1503,7 +1503,8 @@ def _say(C: Change, book) -> None:
             if p.suffix.lower() in (".md", ".txt") or p.name in ("arcs.yaml", "plan.yaml"):
                 try:
                     text = p.read_text(encoding="utf-8", errors="replace")
-                except OSError:
+                except OSError as exc:
+                    _log(f"chapter references in {p.name}: {exc}")
                     continue
                 got += sum(1 for m in _SAID.finditer(text) if int(m[1]) > n)
         if got:
@@ -1612,7 +1613,7 @@ def _mv(a: Path, b: Path) -> None:
             if getattr(exc, "winerror", None) != 17 and exc.errno != errno.EXDEV:     # not "on another drive"
                 raise
             tmp = b.with_name(f".{b.name}.bookops.tmp")
-            shutil.rmtree(tmp, ignore_errors=True)
+            rm_tree(tmp)
             (shutil.copytree if a.is_dir() else shutil.copy2)(a, tmp)
             os.rename(tmp, b)
             shutil.rmtree(a) if a.is_dir() else a.unlink()
@@ -1639,8 +1640,8 @@ def _stage(todo: list[tuple[Path, bytes]]) -> None:
 
 
 def _set_created(p: Path, ns: int) -> None:
-    """Best effort: Chapters shows when a chapter was written, and Windows gives a renamed file the date of the file that
-    had its name a moment ago."""
+    """Chapters shows when a chapter was written, and Windows gives a renamed file the date of the file that had its name
+    a moment ago. A date that can't be set is logged."""
     if os.name != "nt" or abs(p.stat().st_ctime_ns - ns) < 10 ** 9:
         return
     try:
@@ -1653,14 +1654,15 @@ def _set_created(p: Path, ns: int) -> None:
         k.CloseHandle.argtypes = [W.HANDLE]
         h = k.CreateFileW(str(p), 0x100, 7, None, 3, 0, None)   # FILE_WRITE_ATTRIBUTES, OPEN_EXISTING
         if h in (None, W.HANDLE(-1).value):
-            return
+            raise ctypes.WinError(ctypes.get_last_error())
         try:
             t = ns // 100 + 116444736000000000
-            k.SetFileTime(h, ctypes.byref(W.FILETIME(t & 0xFFFFFFFF, t >> 32)), None, None)
+            if not k.SetFileTime(h, ctypes.byref(W.FILETIME(t & 0xFFFFFFFF, t >> 32)), None, None):
+                raise ctypes.WinError(ctypes.get_last_error())
         finally:
             k.CloseHandle(h)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_set_created, {p.name}: {exc}")
 
 
 def _fix_index(d: Path, path: str) -> None:
@@ -1677,15 +1679,50 @@ def _fix_index(d: Path, path: str) -> None:
         store._replace(tmp, f)
 
 
+class ListDamaged(ValueError):
+    """Nobody can tell any more where the old files in a hold folder belong. Its text says where they are and what to do."""
+
+
+def _spec(d: Path) -> dict:
+    """The list of moved files in a hold folder. ValueError when it is damaged."""
+    spec = json.loads((d / "list.json").read_bytes().decode("utf-8"))
+    if not (isinstance(spec, dict) and isinstance(spec.get("book"), str) and isinstance(spec.get("index"), dict)
+            and all(isinstance(x, list) and len(x) == 2 for x in spec["index"].values())
+            and all(isinstance(spec.get(k), list) and all(
+                isinstance(x, list) and len(x) == 4 and isinstance(x[0], str) and isinstance(x[1], str) for x in spec[k])
+                for k in ("old", "new"))):
+        raise ValueError("it is not a list of moved files")
+    return spec
+
+
+def _give_up(now: Path) -> ListDamaged:
+    """The list is damaged: the folder with the old files is set aside whole, so the novel can be split and joined again."""
+    aside = safety.set_aside(now)
+    return ListDamaged(
+        f"The app's list of the moved files of the novel in the folder {now.parent.name} is damaged, so it can't put them back. "
+        "Chapters may be missing from the novel, or be there twice. Nothing was deleted. The old files are in this folder: "
+        f"{aside or now}. To get the whole novel back, restore the last checkpoint (Settings, Backups)." + (
+            "" if aside else " Another program has a file in that folder open. Close it and start the app again; until then this "
+                             "novel can't be split or joined."))
+
+
 def _take_back(now: Path) -> list[str]:
-    """Put everything back as the list says. Safe to run again after being cut off. -> names that could not be put back."""
+    """Put everything back as the list says. Safe to run again after being cut off. -> names that could not be put back.
+    ListDamaged when the list can't be used: then nothing is moved and nothing deleted."""
     try:
-        spec = json.loads((now / "list.json").read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):                # the list is written before anything moves
-        shutil.rmtree(now, ignore_errors=True)
-        return []
-    except OSError:
+        spec = _spec(now)
+    except FileNotFoundError:                              # the list is written before anything moves
+        if (now / "list.done").exists() or not _left(now):
+            _away(now)
+            return []
+        _log(f"the list of moved files in {now} is gone")
+        raise _give_up(now) from None
+    except OSError as exc:                                 # it may be readable at the next start
+        _log(f"the list of moved files in {now}: {exc}")
         return ["the list of moved files"]
+    except ValueError as exc:
+        _log(f"the list of moved files in {now} is damaged: {exc}")
+        raise _give_up(now) from None
     stuck, real = [], _checked([Path(p) for p, *_ in (*spec["new"], *spec["old"])])
 
     def tried(fn, name):
@@ -1722,20 +1759,38 @@ def _take_back(now: Path) -> list[str]:
     if not stuck:
         try:
             _put_jobs(_dict(json.loads((now / "jobs.json").read_text(encoding="utf-8"))))
-        except (OSError, ValueError):                      # not there, or cut off while it was written: no job was changed yet
+        except (FileNotFoundError, ValueError):            # not there, or cut off while it was written: no job was changed yet
             pass
-        shutil.rmtree(Path(spec["book"]) / ".cache", ignore_errors=True)
+        except OSError:
+            _log()
+            return ["the list of Claude jobs"]
+        rm_tree(Path(spec["book"]) / ".cache")
+        if _left(now):
+            _log(f"the list in {now} does not name all the old files")
+            raise _give_up(now)
         _away(now)
     return stuck
 
 
+def _left(now: Path) -> bool:
+    """Old files are still in this hold folder."""
+    return (now / "old").is_dir() and any((now / "old").iterdir())
+
+
 def _away(d: Path) -> None:
-    """Remove a finished hold folder. Its list goes first: without it, nothing would ever be put back from it."""
+    """Remove a finished hold folder. Its list gets another name first, so nothing is ever put back from it; it goes last,
+    as old files without any list count as lost."""
     try:
-        (d / "list.json").unlink(missing_ok=True)
+        if (d / "list.json").exists():
+            store._replace(d / "list.json", d / "list.done")
+        if (d / "old").exists():
+            rm_tree(d / "old")
+        if (d / "old").exists():                           # a file in it is in use: the next start removes it
+            return
     except OSError:
         _log()
-    shutil.rmtree(d, ignore_errors=True)
+        return
+    rm_tree(d)
 
 
 def _busy():
@@ -1780,9 +1835,12 @@ def _swap(root: Path, new: list, old: list, index: dict, stage: list[tuple[str, 
         _many(lambda x: _move_in(now, *x), inner)
         for d, (_, path) in index.items():
             _fix_index(Path(d), path)
-        shutil.rmtree(root / ".cache", ignore_errors=True)
+        rm_tree(root / ".cache")
     except Exception as exc:
-        stuck = _take_back(now) if now.exists() else []
+        try:
+            stuck = _take_back(now) if now.exists() else []
+        except ListDamaged as lost:
+            raise ValueError(f"It did not work. {lost}") from exc
         if stuck:
             raise ValueError(f"It did not work, and {len(stuck)} {'file' if len(stuck) == 1 else 'files'} could not be put back "
                              f"yet ({', '.join(stuck[:3])}). Close other programs that use them and start the app again: it "
@@ -1892,7 +1950,15 @@ def _keep(now: Path, root: Path, jobs: dict) -> None:
                  "place": store.stamp(store.book_file(root, "reading"))}
         _write_new(now / "after.json", json.dumps(after, ensure_ascii=False).encode("utf-8"))
         if last.exists():
-            _away(last)
+            try:
+                _spec(last)
+            except FileNotFoundError:
+                (_away if (last / "list.done").exists() else safety.set_aside)(last)
+            except (OSError, ValueError) as exc:           # its old files may be the only ones left
+                _log(f"the list of moved files in {last} can't be used: {exc}")
+                safety.set_aside(last)
+            else:
+                _away(last)
         if last.exists():
             _mv(last, last.with_name(f"old-{time.time_ns()}"))
         _mv(now, last)
@@ -2047,13 +2113,29 @@ def join(ctx, book: str, n: int, key: str, typed=None) -> dict:
 def _last(root: Path) -> tuple[Path, dict, dict] | None:
     d = _hold_root() / root.name / "last"
     try:
-        spec, after = (json.loads((d / x).read_text(encoding="utf-8")) for x in ("list.json", "after.json"))
-    except (OSError, ValueError):
+        spec, after = _spec(d), json.loads((d / "after.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _log(f"_last, the change that could be undone: {exc}")
         return None
     return (d, spec, after) if os.path.normcase(str(spec.get("book"))) == os.path.normcase(str(root)) else None
 
 
 STILL = "The checkpoint made before it is still there (Settings, Backups)."
+
+
+def _lost_undo(root: Path) -> str:
+    """Why there is no Undo although a split or join was made ("" = none was made)."""
+    d = _hold_root() / root.name / "last"
+    try:
+        _spec(d)
+        json.loads((d / "after.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError):
+        return f"The list of the last split or join can't be read, so it can't be undone. The old files are in this folder: {d}. {STILL}"
+    return ""
 
 
 def _undo_gap(root: Path, after: dict) -> str:
@@ -2075,7 +2157,8 @@ def last(ctx, book: str) -> dict:
     root = Path(_whole(ctx, book).path)
     got = _last(root)
     if not got:
-        return {"last": None}
+        why = _lost_undo(root)
+        return {"last": None, "why": why} if why else {"last": None}
     _, spec, after = got
     return {"last": {"op": spec["op"], "n": spec["n"], "at": spec["at"], "why": _undo_gap(root, after)}}
 
@@ -2093,7 +2176,7 @@ def undo(ctx, book: str) -> dict:
         try:
             got = _last(root)
             if not got:
-                raise ValueError("There is no split or join to undo.")
+                raise ValueError(_lost_undo(root) or "There is no split or join to undo.")
             d, spec, after = got
             why = _undo_gap(root, after)
             if why:
@@ -2166,21 +2249,23 @@ def recover(ctx) -> dict:
         let_go = _busy()
     except ValueError:                                             # another window is in the middle of one
         return {"done": False}
-    stuck, cut = [], False
+    stuck, lost, cut = [], [], False
     try:
         for now in root.glob("*/now"):
             cut = cut or (now / "list.json").exists()
             try:
                 stuck += _take_back(now)
+            except ListDamaged as exc:
+                lost.append(str(exc))
             except Exception:
                 _log()
                 stuck.append(now.parent.name)
     finally:
         let_go()
-    if not cut:                                                    # it had only been writing down what it was going to do
+    if not cut and not lost:                                       # it had only been writing down what it was going to do
         return {"done": False}
     said = "The app was closed in the middle of splitting or joining chapters. "
-    return {"done": True, "ok": not stuck, "message": said + (
-        "Everything was put back as it was before." if not stuck else
-        f"{len(stuck)} {'file' if len(stuck) == 1 else 'files'} could not be put back yet ({', '.join(stuck[:3])}). Close "
-        "programs that use them, then start the app again.")}
+    if stuck:
+        lost.append(f"{len(stuck)} {'file' if len(stuck) == 1 else 'files'} could not be put back yet ({', '.join(stuck[:3])}). "
+                    "Close programs that use them, then start the app again.")
+    return {"done": True, "ok": not lost, "message": said + (" ".join(lost) or "Everything was put back as it was before.")}

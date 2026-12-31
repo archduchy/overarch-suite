@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import metrics as reader_metrics
-from .book import Book, BookError
+from .book import Book, BookError, _log
 from .graph import graph_data
 from .lint import lint
 from .metrics import shape
@@ -42,7 +42,8 @@ def written_dates(book: Book, n: int, meta: dict) -> dict:
         return {}
     try:
         st = book.cache.stat(p)
-    except OSError:
+    except OSError as exc:
+        _log(f"written_dates, {p.name}: {exc}")
         return {}
     iso = lambda t: dt.datetime.fromtimestamp(t).isoformat(timespec="minutes")  # noqa: E731
     # st_ctime is the creation time on Windows; a copied file can have an older change time than its creation
@@ -123,7 +124,8 @@ def _reader(book: Book) -> dict | None:
     so one bad CSV can't mark the whole novel broken in All novels."""
     try:
         rows = reader_metrics.load(book)
-    except (OSError, BookError, csv.Error, UnicodeError, ValueError):
+    except (OSError, BookError, csv.Error, UnicodeError, ValueError) as exc:
+        _log(f"_reader: {exc}")
         return None
     if not rows:
         return None
@@ -162,8 +164,8 @@ def book_stats(book: Book, story: Story | None = None, issues: list | None = Non
     for n, p in book.chapter_files().items():
         try:
             days[dt.date.fromtimestamp(book.cache.stat(p).st_mtime).isoformat()] += 1
-        except OSError:
-            pass
+        except OSError as exc:
+            _log(f"book_stats, {p.name}: {exc}")
     over_time, run = [], 0
     for d in sorted(days):
         run += days[d]

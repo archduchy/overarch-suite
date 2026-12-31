@@ -34,7 +34,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import action, history, store, user_message
+from . import _log, action, history, log_unless_gone, store, user_message
 
 STEPS = ["planned", "briefed", "drafted", "audited", "checked", "ingested", "exported", "published"]
 RULES = {
@@ -65,7 +65,10 @@ def _json(path: Path):
     except ValueError:  # outside the project folder
         try:
             return json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            _log(f"_json, {path.name}: {exc}")
             return None
 
 
@@ -109,10 +112,10 @@ def _scan(folder: Path) -> dict[str, float]:
                 try:
                     if e.is_file():
                         out[e.name] = e.stat().st_mtime
-                except OSError:
-                    pass
-    except OSError:
-        pass
+                except OSError as exc:
+                    log_unless_gone("_scan", exc)
+    except OSError as exc:
+        log_unless_gone("_scan", exc)
     return out
 
 
@@ -171,8 +174,8 @@ def _published(book, book_path: Path) -> dict[int, str]:
             v = str(row.get("published") or "").strip()
             if v:
                 out[n] = v
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_published: {exc}")
     for e in _calendar(book_path):
         if e["published"] and e["ch"] is not None:
             out.setdefault(e["ch"], e["date"] or "yes")
@@ -197,7 +200,8 @@ def _next_release(book) -> dict | None:
     try:
         from . import publishing
         st = publishing.calendar_state(book)
-    except Exception:
+    except Exception as exc:
+        _log(f"_next_release: {exc}")
         return None
     if st.get("sites"):  # some sites have their own schedule: the earliest release of all of them, with its site
         rows = [(s, x["name"]) for x in st["sites"] for s in x["slots"][:1]]
@@ -402,8 +406,8 @@ def _goal(book_path: Path) -> dict:
             g = int(settings.load().get("daily_goal") or 0)
             if g > 0:
                 out["daily"], out["source"] = g, out["source"] or "settings"
-        except Exception:
-            pass
+        except Exception as exc:
+            _log(f"_goal: {exc}")
     return out
 
 
@@ -552,8 +556,8 @@ def find_cli() -> dict:
         own = str(settings.load().get("claude_cli") or "").strip()
         if own:
             cands.append((own, "your setting"))
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"find_cli, your setting: {exc}")
     w = _which_claude()
     if w:
         cands.append((w, "PATH"))
@@ -728,7 +732,7 @@ class _WinJob:
             k.CreateJobObjectW.restype = wintypes.HANDLE
             h = k.CreateJobObjectW(None, None)
             if not h:
-                return
+                raise ctypes.WinError(ctypes.get_last_error())
 
             class BASIC(ctypes.Structure):
                 _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
@@ -744,18 +748,24 @@ class _WinJob:
             info = EXT()
             info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if not k.SetInformationJobObject(wintypes.HANDLE(h), 9, ctypes.byref(info), ctypes.sizeof(info)):
+                error = ctypes.get_last_error()
                 k.CloseHandle(wintypes.HANDLE(h))
-                return
+                raise ctypes.WinError(error)
             self.k, self.h, self.wt = k, h, wintypes
-        except Exception:
+        except Exception as exc:
+            _log(f"_WinJob: {exc}")
             self.h = None
 
     def add(self, proc) -> bool:
         if not self.h:
             return False
         try:
-            return bool(self.k.AssignProcessToJobObject(self.wt.HANDLE(self.h), self.wt.HANDLE(int(proc._handle))))
-        except Exception:
+            if self.k.AssignProcessToJobObject(self.wt.HANDLE(self.h), self.wt.HANDLE(int(proc._handle))):
+                return True
+            import ctypes
+            raise ctypes.WinError(ctypes.get_last_error())
+        except Exception as exc:
+            _log(f"_WinJob.add: {exc}")
             return False
 
     def kill(self):
@@ -763,8 +773,8 @@ class _WinJob:
             try:
                 self.k.TerminateJobObject(self.wt.HANDLE(self.h), 1)
                 self.k.CloseHandle(self.wt.HANDLE(self.h))
-            except Exception:
-                pass
+            except Exception as exc:
+                _log(f"_WinJob.kill: {exc}")
             self.h = None
 
 
@@ -866,16 +876,15 @@ class Runner:
             folder.mkdir(parents=True, exist_ok=True)
             out_path = folder / f"{jid}.jsonl"
             argv = standin_argv(STANDIN_SECONDS) if dry else [*exe, *job["args"]]
+            fh = None
             try:
                 fh = open(out_path, "w", encoding="utf-8")
                 proc = subprocess.Popen(argv, cwd=job["cwd"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, env=_clean_env(),
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except OSError as exc:
-                try:
+                if fh is not None:
                     fh.close()
-                except Exception:
-                    pass
                 return {"error": f"could not start: {exc}"}
             wj = _WinJob()
             wj.add(proc)
@@ -906,8 +915,8 @@ class Runner:
         try:
             proc.stdin.write(text.encode("utf-8"))
             proc.stdin.close()
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:  # it ended before it read the whole prompt
+            _log(f"_feed: {exc}")
 
     def _read(self, proc, fh, jid, jobs_file=None):
         usage, result, is_err = None, "", False
@@ -932,14 +941,14 @@ class Runner:
                             drop = len(self.lines) - MAX_LINES
                             del self.lines[:drop]
                             self.base += drop
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            _log(f"_read: {exc}")
         finally:
             for f in (fh, proc.stdout):
                 try:
                     f.close()
-                except Exception:
-                    pass
+                except OSError as exc:
+                    _log(f"_read, closing the output: {exc}")
         code = proc.wait()
         with self.lock:
             if not self.job or self.job["id"] != jid:
@@ -964,7 +973,7 @@ class Runner:
             try:
                 self.notify(snap)
             except Exception:
-                pass
+                _log()
 
     def stop(self) -> dict:
         with self.lock:
@@ -975,14 +984,12 @@ class Runner:
                 self.job["state"] = "stopped"
         if wj:
             wj.kill()
-        try:
-            p.kill()
-        except OSError:
-            pass
+        p.kill()
         try:
             p.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            pass
+            _log(f"stop: process {p.pid} did not stop")
+            return {"ok": False, "error": "Claude could not be stopped. It is still running."}
         return {"ok": True}
 
     def status(self, since: int = 0) -> dict:
@@ -1002,7 +1009,7 @@ class Runner:
             if self.running():
                 self.stop()
         except Exception:
-            pass
+            _log()
 
 
 RUNNER = Runner()
@@ -1027,7 +1034,6 @@ def _record(job: dict, jobs_file=None):
     try:
         store.update(jobs_file or store.global_file("jobs"), apply, {"jobs": []})
     except Exception:
-        from . import _log
         _log()
 
 
@@ -1044,7 +1050,8 @@ def _saved_jobs() -> list[dict]:
             if not end:
                 try:
                     end = (store.PATHS["appdata"] / "jobs" / f"{x.get('id')}.jsonl").stat().st_mtime
-                except OSError:
+                except OSError as exc:
+                    log_unless_gone("_saved_jobs", exc)
                     end = x.get("started")
             x = {**x, "state": "stopped", "ended": end}
         out.append(x)
@@ -1060,8 +1067,8 @@ def _notify_windows(job: dict):
         from . import settings
         if settings.load().get("job_notify_windows") is False:
             return
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_notify_windows: {exc}")
     script = (
         "$ErrorActionPreference='Stop';"
         "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];"
@@ -1082,8 +1089,8 @@ def _notify_windows(job: dict):
             subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env, timeout=20,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except (OSError, subprocess.SubprocessError):
-            pass
+        except (OSError, subprocess.SubprocessError) as exc:
+            _log(f"the Windows notice about a finished job: {exc}")
     threading.Thread(target=run, daemon=True).start()
 
 

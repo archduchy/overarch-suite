@@ -25,7 +25,6 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
 SCRAPER = PROJECT / "scraper"
 PLATFORMS = PROJECT / "research" / "platforms"
-BACKUP_SCRAPER = PROJECT / "backups" / "app-2026-12-17-before-features" / "scraper" / "scraper.py"
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
@@ -456,30 +455,16 @@ class ScraperSide(unittest.TestCase):
             shutil.copy(f, raw / f.name)
         return today, raw
 
-    def test_candidate_books_unchanged_without_tracked(self):
-        if not BACKUP_SCRAPER.exists():
-            self.skipTest("backup of the old scraper.py is gone")
-        old = load("_t_scraper_old", BACKUP_SCRAPER, SCRAPER)
+    def test_a_tracked_book_is_left_out_before_the_cap(self):
         today, raw = self.fixture_day()
-        old.DATA = self.data
-        try:
-            run_new = self.S.Run(raw.parent, [], set(), None, phases=[])
-            run_old = old.Run(raw.parent, [], set(), None, phases=[])
-            with contextlib.redirect_stdout(io.StringIO()):
-                for cap in (300, 25):
-                    a = old.candidate_books(run_old, today, cap)
-                    b = self.S.candidate_books(run_new, today, cap)
-                    c = self.S.candidate_books(run_new, today, cap, frozenset())
-                    self.assertGreater(len(a), 10)
-                    self.assertEqual(a, b)
-                    self.assertEqual(a, c)
-                # a tracked book is left out of the plan before the cap, so the cap still buys `cap` other books
-                drop = frozenset({a[0]["key"][5:], a[3]["key"][5:]})
-                d = self.S.candidate_books(run_new, today, 25, drop)
-                self.assertEqual(len(d), 25)
-                self.assertEqual(d, [j for j in old.candidate_books(run_old, today, 27) if j["key"][5:] not in drop])
-        finally:
-            old.DATA = self.data
+        run = self.S.Run(raw.parent, [], set(), None, phases=[])
+        with contextlib.redirect_stdout(io.StringIO()):
+            a = self.S.candidate_books(run, today, 25)
+            self.assertEqual(len(a), 25)
+            self.assertEqual(a, self.S.candidate_books(run, today, 25, frozenset()))
+            drop = frozenset({a[0]["key"][5:], a[3]["key"][5:]})
+            more = self.S.candidate_books(run, today, 27)
+            self.assertEqual(self.S.candidate_books(run, today, 25, drop), [j for j in more if j["key"][5:] not in drop])
 
     def run_phases(self, project):
         """_cmd_run with the network parts replaced: returns the phase names and the queued jobs."""
@@ -524,6 +509,12 @@ class ScraperSide(unittest.TestCase):
         self.assertIn("skipped mybook/app/publish.json link 3", text)
         self.assertIn("dry run: 3 page(s) would be read; nothing was opened", text)
         self.assertFalse(self.data.exists())
+
+    def test_a_backslash_in_the_text_does_not_lose_the_page(self):
+        page = r"""<script>g_data.book= {"bookInfo":{"bookName":"A\ made-up\ book","description":"up\\Side, it\'s \"so\""}};</script>"""
+        info = self.S.P._embedded_book(page)
+        self.assertEqual(info.get("bookName"), "A made-up book")
+        self.assertEqual(info.get("description"), "up\\Side, it's \"so\"")
 
     def test_process_tracked_real_page(self):
         pages = sorted((SCRAPER / "data").glob("*/raw/book_*.html.gz"))

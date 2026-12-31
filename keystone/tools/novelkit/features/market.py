@@ -53,8 +53,8 @@ def _history(platform: str, book_id: str) -> list[dict]:
         for date, r in ownstats._market_readings(root).get(platform, {}).get(str(book_id), []):
             by[date] = {"date": date, "views": r.get("views"), "chapters": r.get("chapters"),
                         "followers": r.get("followers"), "rating": r.get("rating")}
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_history: {exc}")
     for r in ownstats._csv(ownstats._exports(root) / "own_daily.csv"):
         if r.get("platform") == platform and str(r.get("book_id")) == str(book_id) and r.get("date"):
             by[r["date"]] = {"date": r["date"], "views": r.get("views"), "chapters": r.get("chapters"),
@@ -268,10 +268,12 @@ def _gaps(kind: str, min_books: int, limit: int) -> dict:
     try:
         loader, find_gaps, lbrief = _lab()
     except Exception as exc:
+        _log()
         return {**base, "empty": f"The market lab could not be loaded ({user_message(exc)})", "problems": [str(exc)]}
     try:
         market = loader.load_market(_root())
     except Exception as exc:
+        _log(f"_gaps, market data: {exc}")
         return {**base, "empty": "No market data yet. Run the scraper once so the lab has books to read.",
                 "problems": [user_message(exc)]}
     books = [b for b in market.books if b.type == "novel"]
@@ -280,7 +282,8 @@ def _gaps(kind: str, min_books: int, limit: int) -> dict:
     found = find_gaps(books, market.tag_supply, min_books=min_books, kinds=kinds)
     try:
         flt = lbrief._filter_label(market)
-    except Exception:
+    except Exception as exc:
+        _log(f"_gaps, filter label: {exc}")
         flt = None
     rows = [{"name": g.name, "kind": g.kind, "books": g.supply if g.supply != g.books else g.books, "season": g.season,
              "rpb": round(g.rpb, 2), "median_vpd": None if g.median_vpd is None else round(g.median_vpd),
@@ -331,7 +334,10 @@ SITES = [("royalroad", "Royal Road"), ("novelupdates", "NovelUpdates"), ("tapas"
 def _site_rows(path: Path) -> list:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        _log(f"_site_rows, {path.name}: {exc}")
         return []
     if not isinstance(d, list):
         return []

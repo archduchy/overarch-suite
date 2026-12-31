@@ -662,13 +662,10 @@ class ScaleTests(unittest.TestCase):
             slow = {}
             for name, a in (("steps", {}), ("brief", {}), ("brief", {"n": 700}), ("findings", {}), ("findings", {"n": 700}),
                             ("rule_items", {}), ("findings_collect", {"ch": 1200})):
-                best = 9e9
-                for _ in range(3):
-                    t = time.perf_counter()
-                    r = api.x("claudeplus." + name, {"book": str(big), **a})
-                    best = min(best, time.perf_counter() - t)
-                    self.assertNotIn("error", r, name)
-                slow[f"{name} {a}"] = round(best, 3)
+                t = time.perf_counter()
+                r = api.x("claudeplus." + name, {"book": str(big), **a})
+                slow[f"{name} {a}"] = round(time.perf_counter() - t, 3)
+                self.assertNotIn("error", r, name)
         print("\n  claudeplus on 1,200 chapters:", slow)
         self.assertTrue(all(v < 1 for v in slow.values()), slow)
 

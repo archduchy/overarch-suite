@@ -154,8 +154,11 @@ def _flag_state(b, n: int, entry: dict) -> bool:
         return False
     try:
         return _hash(_chapter_path(b, n).read_bytes()) != entry.get("ingest_hash")
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return False
+    except OSError as exc:  # not known now: the mark of the edit stands
+        _log(f"_flag_state, chapter {n}: {exc}")
+        return True
 
 
 def _note_edit(b, n: int, before: bytes) -> tuple[bool, bool]:

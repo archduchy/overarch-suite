@@ -23,7 +23,7 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 from . import filedialog, shellwin, suitewin, winmotion
-from .features import settings as feat_settings
+from .features import _log, settings as feat_settings
 
 ORIGIN = "app://keystone"  # the page's own address; the window shows nothing else
 SIZE, MIN_SIZE = (1280, 860), (800, 500)
@@ -31,8 +31,7 @@ LONGEST = 100_000_000  # characters of one message from the page: a whole novel,
 ASK_LIMIT = 5.0  # seconds a page that hangs gets to answer when the window closes
 SETTLE_LIMIT = 0.1  # seconds the first maximized size gets to settle, under the morph's first picture
 FLUSH_LIMIT = 2.0  # seconds the page gets to hand over what was just typed, when Windows signs out
-# a second start waits longer than a closing copy can take (its last calls, its window program, that one stopped by force):
-# on a full PC Windows needs up to 23 s to clear the window program away, and only then is the way free
+# a second start waits longer than a closing copy can take: its last calls, its window program, that one stopped by force
 FIRST_LIMIT = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 5.0
 
 _vp, _int = ctypes.c_void_p, ctypes.c_int
@@ -232,20 +231,22 @@ class Window(suitewin.Window):
                 self.log(f"{name} was damaged and is kept as {name}.damaged: {e}")
                 return {}
 
-    def _write(self, name: str, d: dict) -> None:
+    def _write(self, name: str, d: dict) -> bool:
+        """False: it is not on the disk (the log says why), so the caller must not take it for saved."""
         try:
             tmp = self.data / (name + ".tmp")
             tmp.write_text(json.dumps(d), encoding="utf-8")
             for left in range(20, -1, -1):
                 try:
                     os.replace(tmp, self.data / name)
-                    break
+                    return True
                 except PermissionError:  # somebody reads the file just now (a virus scanner): once more in a moment
                     if not left:
                         raise
                     time.sleep(0.05)
         except OSError:
             self.log(traceback.format_exc())
+        return False
 
     # ---- what the page may call --------------------------------------------------------------------------------------------
     def allowed(self, name, args) -> bool:
@@ -440,14 +441,14 @@ class Window(suitewin.Window):
             self.level(self.hwnd)
         return over
 
-    def _stage_begin(self, seq: int, why: str) -> bool:
+    def _stage_begin(self, seq: int, why: str, drawn: bool = True) -> bool:
         path = os.environ.get("NOVELKIT_STAGE_PATH") if self.hidden else None  # the self-test's mixed-DPI round
         if path and path != "stage" and self.full.stage:
             self.full.path = path
             self.full.stage.cancel("mixed-dpi")
             return False
-        staged = super()._stage_begin(seq, why)
-        if self.full.path != "stage":
+        staged = super()._stage_begin(seq, why, drawn)
+        if self.full.path != "stage" and not self._off_screen():
             self.log(f"window switch {why}: {self.full.path}")
         return staged
 
@@ -502,5 +503,6 @@ def current_theme() -> str:
         return env
     try:
         return "light" if feat_settings.load().get("theme") == "light" else "dark"
-    except Exception:
+    except Exception as exc:
+        _log(f"current_theme: {exc}")
         return "dark"

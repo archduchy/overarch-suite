@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -162,6 +164,12 @@ class TestLint(DemoCase):
         codes = self.codes()
         self.assertIn("secret-unknown", codes)
         self.assertIn("thread-after-close", codes)
+
+    def test_a_summary_with_a_damaged_header_is_reported(self):
+        self.write("summaries/arcs/broken-arc.md", "---\ntitle: [\n---\nThey left the city.\n")
+        b = self.book()
+        self.assertIn("They left the city.", b.summary("arc", "broken-arc"))
+        self.assertTrue(any("broken-arc" in e[0] for e in b.load_errors), b.load_errors)
 
     def test_not_ingested_and_missing_summary(self):
         self.write("chapters/0005.md", "x")
@@ -345,7 +353,7 @@ class TestScaffold(unittest.TestCase):
 
 
 class TestReviewFixes(DemoCase):
-    """Regression tests for the 2026-12-15 review findings."""
+    """Damaged and unusual input."""
 
     def test_broken_fact_file_fails_chapter_lint(self):
         self.write("facts/0004.yaml", "chapter: 4\nsummary: [unclosed\n")
@@ -458,6 +466,21 @@ class TestReviewFixes(DemoCase):
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             rc = main(["status", "--book", str(self.root)])
         self.assertEqual(rc, 0, out.getvalue())
+
+
+class TestRunner(unittest.TestCase):
+    def test_a_failed_file_with_odd_characters_does_not_end_the_run(self):
+        """run_all.py prints every failed file, also when the console has no sign for a character in it."""
+        code = ("import sys, run_all\n"
+                "run_all.run = lambda n, k=0, parts=1: (n, 1, 1, 0.0, 'odd \\ufffd sign')\n"
+                "sys.exit(run_all.main(['test_graph', 'test_library']))\n")
+        p = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent, capture_output=True,
+                           env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        out = p.stdout.decode("cp1252")
+        self.assertEqual(p.stderr.decode("cp1252"), "")
+        self.assertEqual(out.count("odd \\ufffd sign"), 2, out)
+        self.assertEqual(set(out.rpartition("FAILED: ")[2].strip().split(", ")), {"test_graph", "test_library"})
+        self.assertEqual(p.returncode, 1)
 
 
 if __name__ == "__main__":

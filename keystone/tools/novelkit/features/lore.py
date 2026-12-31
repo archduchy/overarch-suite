@@ -14,7 +14,7 @@ import time
 
 from ..book import as_list
 from ..model import READER, Story, is_number
-from . import action, bad_note, loose_chapter, store
+from . import action, bad_note, log_unless_gone, loose_chapter, store
 from .world import _kind, _story_at
 
 _CURLY = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
@@ -1480,7 +1480,8 @@ def calendar_text(ctx, path: str, n: int | None = None, frm: int = 0) -> dict:
         try:
             z = p.stat()
             stamp = (z.st_mtime_ns, z.st_size, sig)
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("calendar_text", exc)
             continue
         hit = _CLAIMS.get(str(p))
         if not hit or hit[0] != stamp:

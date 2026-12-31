@@ -27,7 +27,7 @@ import time
 from collections import Counter, OrderedDict
 from pathlib import Path
 
-from . import action, bad_note, loose_chapter, store
+from . import _log, action, bad_note, log_unless_gone, loose_chapter, store
 from ..audit import BANNED_RE
 from ..lint import name_matches
 from ..model import ENGINE_KEYS, READER, NameIndex, Story, is_number
@@ -314,7 +314,8 @@ def _chapter_lines(ctx, path, book, ni, only, sig) -> tuple[dict[int, list], dic
         try:
             stt = p.stat()
             stamp = (stt.st_mtime_ns, stt.st_size)
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("voices", exc)
             continue
         hit = per.get(n)
         if hit is None or hit[0] != stamp:
@@ -422,7 +423,10 @@ def _read_map(book) -> dict:
 def _data_uri(p: Path) -> str | None:
     try:
         raw = store.check(p).read_bytes()
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _log(f"_data_uri, {p.name}: {exc}")
         return None
     mime = "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/png"
     return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
@@ -530,8 +534,8 @@ def _open_image(raw: bytes):
         try:  # phone photos: turn them the way the camera was held
             from PIL import ImageOps
             im = ImageOps.exif_transpose(im)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log(f"_open_image, turning the picture: {exc}")
     except ValueError:
         raise
     except Exception:                                   # corrupt, truncated, or not a picture at all
@@ -574,8 +578,8 @@ def map_image(ctx, path: str, data: str | None = None, clear: bool = False) -> d
         if old:
             try:
                 store.check(media / old).unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                log_unless_gone("map_image", exc)
         return {"ok": True, "image": None}
     im = _open_image(_decode(data))
     from PIL import Image
@@ -603,8 +607,8 @@ def map_image(ctx, path: str, data: str | None = None, clear: bool = False) -> d
     if old and old != name:
         try:
             store.check(media / old).unlink()
-        except OSError:
-            pass
+        except OSError as exc:
+            log_unless_gone("map_image", exc)
     return {"ok": True, "image": name, "width": im.width, "height": im.height}
 
 
@@ -689,7 +693,8 @@ def _thumbs(book) -> dict:
         p = media / name
         try:
             key = (str(p), p.stat().st_mtime_ns)
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("_thumbs", exc)
             continue
         uri = _THUMBS.get(key)
         if uri is None:
@@ -700,7 +705,8 @@ def _thumbs(book) -> dict:
                     buf = io.BytesIO()
                     im.save(buf, "PNG", optimize=True)
                 uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-            except Exception:
+            except Exception as exc:
+                _log(f"_thumbs, {name}: {exc}")
                 continue
             if len(_THUMBS) > 400:
                 _THUMBS.clear()
@@ -768,8 +774,8 @@ def portrait_clear(ctx, path: str, id: str) -> dict:
             from . import history
             history.save(media / _pname(id), None, "portrait removed")
         store.check(media / _pname(id)).unlink()
-    except OSError:
-        pass
+    except OSError as exc:
+        log_unless_gone("portrait_clear", exc)
     return {"ok": True}
 
 

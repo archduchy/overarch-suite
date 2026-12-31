@@ -245,10 +245,10 @@ PLACE_CARD = """\
 """
 
 
-def new_book(slug: str, title: str, genre: str = "") -> Path:
+def new_book(slug: str, title: str, genre: str = "", books: Path | None = None) -> Path:
     if not ID_RE.match(slug):
         raise BookError("book slug must be lowercase-with-dashes, e.g. my-novel")
-    path = BOOKS_DIR / slug
+    path = (books or BOOKS_DIR) / slug
     if path.exists():
         raise BookError(f"{path} already exists")
     for d in ["chapters", "facts", "outline", "summaries/arcs", "summaries/volumes", "summaries/chunks", "briefs",

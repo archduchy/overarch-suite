@@ -845,6 +845,133 @@ class MoveHalfWayTests(MoveBase):
         self.same()
         self.assertEqual(self.ok("safety.move_recover"), {})
 
+    def test_a_damaged_line_keeps_the_old_files_and_is_told(self):
+        self.crash()
+        d = store.PATHS["backups"] / ".move-undo"
+        lines = (d / "list.jsonl").read_text(encoding="utf-8").splitlines()
+        (d / "list.jsonl").write_text("\n".join([lines[0][:9], *lines[1:]]) + "\n", encoding="utf-8")
+        kept = {p.name for p in d.iterdir()} - {"list.jsonl"}
+        r = self.ok("safety.move_recover")
+        self.assertFalse(r["ok"], r)
+        self.assertIn("damaged", r["message"])
+        aside = list(store.PATHS["backups"].glob(".move-undo-damaged-*"))
+        self.assertEqual(len(aside), 1)
+        self.assertLessEqual(kept, {p.name for p in aside[0].iterdir()})
+        self.assertEqual(self.ok("safety.move_recover"), {})
+
+    def damage(self, change):
+        """Cut an import off, then `change` the lines of its list. -> (its folder, {the old files' names: what is in them})."""
+        self.crash()
+        d = store.PATHS["backups"] / ".move-undo"
+        f = d / "list.jsonl"
+        f.write_bytes(change(f.read_bytes()))
+        olds = {p.name: p.read_bytes() for p in d.glob("*.old")}
+        self.assertGreater(len(olds), 1)
+        return d, olds
+
+    @staticmethod
+    def a_file_line(raw):
+        """The list with the line of its first kept file cut short."""
+        lines = raw.split(b"\n")
+        i = next(i for i, x in enumerate(lines) if b".old" in x)
+        lines[i] = lines[i][:9]
+        return b"\n".join(lines)
+
+    def next_import(self):
+        """What a next import does first: it makes an empty journal."""
+        j = safety._Journal()
+        j.f.close()
+        j.busy()
+        shutil.rmtree(j.dir)
+
+    def kept(self, olds):
+        """The one folder that still has all the old files."""
+        got = [p for p in store.PATHS["backups"].glob(".move-undo*") if {x.name: x.read_bytes() for x in p.glob("*.old")} == olds]
+        self.assertEqual(len(got), 1, "the old files are gone")
+        return got[0]
+
+    def test_no_kind_of_damage_deletes_an_old_file(self):
+        def gone(raw):
+            return b""
+
+        def zeros(raw):
+            return b"\0" * len(raw)
+
+        def last_line(raw):
+            return raw.rstrip(b"\n")[:-4] + b"\n"           # ends like a whole line, so no crash cut it off
+
+        def strange(raw):
+            return raw + b'{"path": 5, "copy": null}\n'
+        for change in (self.a_file_line, gone, zeros, last_line, strange):
+            with self.subTest(change.__name__):
+                d, olds = self.damage(change)
+                r = self.ok("safety.move_recover")
+                self.assertFalse(r["ok"], r)
+                aside = self.kept(olds)
+                self.assertNotEqual(aside, d)
+                for part in ("damaged", str(aside), "Nothing was deleted", "Settings, Backups"):
+                    self.assertIn(part, r["message"])
+                self.assertNotIn("start the app again", r["message"])
+                self.assertEqual(self.ok("safety.move_recover"), {})
+                self.next_import()
+                self.assertEqual(self.kept(olds), aside)
+                shutil.rmtree(aside)
+                self.tearDown(), self.setUp()
+
+    @unittest.skipUnless(os.name == "nt", "Windows file locks")
+    def test_a_damaged_list_with_an_old_file_in_use_deletes_nothing(self):
+        d, olds = self.damage(self.a_file_line)
+        rows = [json.loads(x) for x in (d / "list.jsonl").read_bytes().splitlines() if x.endswith(b"}")]
+        written = Path(next(r["path"] for r in rows if r.get("copy")))
+        with open(d / min(olds), "rb"):                    # another program reads one, over two starts of the app
+            r = self.ok("safety.move_recover")
+            self.assertIn(f"{d}.", r["message"])
+            self.assertIn("Another program has a file in that folder open", r["message"])
+            self.assertEqual(self.kept(olds), d)
+            self.assertEqual(written.read_bytes(), olds[next(r["copy"] for r in rows if r.get("copy"))])
+            written.write_text("written after the first start", encoding="utf-8")
+            self.assertFalse(self.ok("safety.move_recover")["ok"])
+            self.assertEqual(written.read_text(encoding="utf-8"), "written after the first start")
+            with self.assertRaises(ValueError):
+                safety._Journal()
+            self.assertEqual(self.kept(olds), d)
+        r = self.ok("safety.move_recover")
+        self.assertFalse(r["ok"])
+        self.assertIn(str(self.kept(olds)), r["message"])
+        self.next_import()
+        self.assertNotEqual(self.kept(olds), d)
+
+    def test_a_damaged_list_that_lost_its_file_still_keeps_the_old_ones(self):
+        d, olds = self.damage(self.a_file_line)
+        with mock.patch.object(safety, "set_aside", return_value=None):
+            self.ok("safety.move_recover")
+        (d / "list.jsonl").unlink()
+        self.next_import()
+        self.assertNotEqual(self.kept(olds), d)
+
+    def test_old_files_without_any_list_are_kept_and_told(self):
+        for start_first in (True, False):
+            with self.subTest(start_first=start_first):
+                d, olds = self.damage(lambda raw: raw)
+                (d / "list.jsonl").unlink()
+                if start_first:
+                    r = self.ok("safety.move_recover")
+                    self.assertFalse(r["ok"], r)
+                    self.assertIn(str(self.kept(olds)), r["message"])
+                self.next_import()
+                self.assertNotEqual(self.kept(olds), d)
+                self.tearDown(), self.setUp()
+
+    @unittest.skipUnless(os.name == "nt", "Windows file locks")
+    def test_a_finished_import_that_could_not_be_cleared_is_not_called_damaged(self):
+        d, olds = self.damage(lambda raw: raw)
+        with open(d / max(olds), "rb"):
+            self.assertTrue(self.ok("safety.move_recover")["ok"])
+        self.assertTrue(d.exists())
+        self.assertEqual(self.ok("safety.move_recover"), {})
+        self.next_import()
+        self.assertEqual(list(d.parent.glob(".move-undo*")), [])
+
     def test_a_file_in_use_is_tried_again_next_time(self):
         self.crash()
         real = os.utime

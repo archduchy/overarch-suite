@@ -19,7 +19,7 @@ from datetime import date
 from .. import audit
 from ..book import as_list
 from ..model import READER
-from . import action, canon, editing, finding, history, loose_chapter, publishing, reading, store, world
+from . import _log, action, canon, editing, finding, history, log_unless_gone, loose_chapter, publishing, reading, store, world
 from .canon import _int, _name, _norm, _show, _stem
 
 LATER_CAP = 12
@@ -252,7 +252,8 @@ def _ingest_text(b, n: int) -> tuple[str, bool]:
         for v in history.versions(p)[:200]:
             try:
                 old = history.read_bytes(p, v["id"])
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError) as exc:
+                _log(f"_ingest_text, version {v.get('id')}: {exc}")
                 continue
             if editing._hash(old) == entry.get("ingest_hash"):
                 return editing._lf(editing._split_chapter(old, p.name)[2]), True
@@ -325,7 +326,8 @@ def repeats(ctx, book: str, n: int, token: str = "") -> dict:
                 continue
             try:
                 s = p.stat()
-            except OSError:
+            except OSError as exc:
+                log_unless_gone("repeats", exc)
                 continue
             text = reading._text_cached(str(p), s.st_mtime_ns, s.st_size)
             for k, r in rx.items():

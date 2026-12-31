@@ -264,7 +264,7 @@ class TestMetrics(DemoCase):
 
 
 class TestReviewFixesCraft(DemoCase):
-    """Regression tests for the 2026-12-15 craft-layer review."""
+    """The craft layer."""
 
     def run_check(self, text: str) -> dict:
         t = audit.Text(text)

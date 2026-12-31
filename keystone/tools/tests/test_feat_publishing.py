@@ -403,6 +403,15 @@ class ExportTests(Base):
             self.assertIn("error", self.x("pub.export_write", book=self.b, folder=str(self.out), **kw), kw)
         self.assertFalse(self.out.exists())
 
+    def test_no_export_while_the_books_cannot_be_listed(self):
+        for error in (PermissionError(13, "Access is denied", str(self.books)), RuntimeError("no list")):
+            with mock.patch.object(app, "find_books", side_effect=error):
+                r = self.x("pub.export_write", book=self.b, chapters=[1], formats=["txt"], folder=str(self.out))
+            self.assertIn("list of your books could not be read", r.get("error", ""), r)
+            self.assertFalse(self.out.exists())
+        r = self.x("pub.export_write", book=self.b, chapters=[1], formats=["txt"], folder=str(self.out))
+        self.assertNotIn("error", r)
+
     def test_default_folder_is_exports_at_the_project_root(self):
         info = self.x("pub.export_info", book=self.b)
         self.assertEqual(Path(info["folder"]), app.ROOT / "exports")
@@ -515,6 +524,22 @@ class CheckTests(Base):
         self.assertIn("dead-on-page", c["examples"][0])
         self.assertNotEqual(by_id(r1["items"])["continuity"]["status"], "fail")
 
+    def test_a_failed_lint_is_shown_and_no_chapter_counts_as_clean(self):
+        with mock.patch("novelkit.features.Ctx.issues", side_effect=RuntimeError("the facts could not be replayed")):
+            one = self.x("pub.check_chapter", book=self.b, chapter=1)
+            every = self.x("pub.check_all", book=self.b)
+        c = by_id(one["items"])["continuity"]
+        self.assertEqual(c["status"], "fail")
+        self.assertIn("was not checked for continuity", c["detail"])
+        self.assertIn("the facts could not be replayed", c["detail"].lower())
+        self.assertGreaterEqual(one["fail"], 1)
+        self.assertFalse(one["ready"])
+        self.assertEqual(len(every["rows"]), 4)
+        for row in every["rows"]:
+            self.assertIn("Continuity could not be checked", row["problems"])
+            self.assertGreaterEqual(row["fail"], 1)
+            self.assertFalse(row["ready"])
+
     def test_check_all_rows_and_empty(self):
         r = self.x("pub.check_all", book=self.b)
         self.assertEqual([x["n"] for x in r["rows"]], [1, 2, 3, 4])
@@ -536,7 +561,7 @@ class CheckTests(Base):
 
 # ------------------------------------------------------------------------------------------------ rules
 class AuditTests(Base):
-    """Audit 2026-12-21, table P."""
+    """Damaged files and edge cases."""
 
     def test_p8_a_chapter_that_is_not_utf8_does_not_close_the_checklist(self):
         (self.book / "chapters" / "0002.md").write_bytes(b"---\ntitle: Caf\xe9 night\n---\nThe caf\xe9 was open.\n")
@@ -750,8 +775,9 @@ class TitleTests(Base):
 
     def test_real_lab_scores_when_market_data_exists(self):
         r = self.x("pub.title_score", book=self.b, title="Reborn as a Dragon: The Last Bride", blurb="He died once. Then he woke up.", tags=["system"])
-        if "error" in r:
+        if r.get("error", "").startswith("No market data yet, so the title cannot be scored."):
             self.skipTest(r["error"])
+        self.assertNotIn("error", r)
         for k in ("title_score", "blurb_score", "combined"):
             self.assertTrue(isinstance(r[k], int) and 0 <= r[k] <= 100, (k, r[k]))
         self.assertIn("Title check", r["markdown"])
@@ -842,6 +868,17 @@ class CoverTests(Base):
         with mock.patch.object(P, "MAX_IMAGE_BYTES", 1000):
             self.assertIn("error", self.x("pub.cover_add", book=self.b, filename="x.png", b64=image_b64()[0]))
         self.assertEqual(len(self.x("pub.cover_list", book=self.b)["covers"]), 1)    # only the good one is kept
+
+    def test_a_cover_that_cannot_be_read_is_not_called_missing(self):
+        self.x("pub.cover_add", book=self.b, filename="one.png", b64=image_b64()[0])
+        c = self.x("pub.cover_list", book=self.b)["covers"][0]
+        p = self.book / "app" / "media" / c["file"]
+        with mock.patch.object(P, "_data_url", side_effect=PermissionError(13, "locked")):
+            c = self.x("pub.cover_list", book=self.b)["covers"][0]
+        self.assertTrue(c.get("unreadable"))
+        self.assertNotIn("missing", c)
+        p.unlink()
+        self.assertTrue(self.x("pub.cover_list", book=self.b)["covers"][0]["missing"])
 
     def test_choose_remove_and_rivals(self):
         a = self.x("pub.cover_add", book=self.b, filename="a.png", b64=image_b64()[0])["added"]

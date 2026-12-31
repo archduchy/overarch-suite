@@ -1,3 +1,26 @@
+/* Overarch motion: shapes that morph. One motion system for the desktop app (views, tabs, dropdowns, dialogs, reader,
+   panels, lists, switches); done from here by observing the page and wrapping reachable globals (render, placeLens,
+   tabStrip, ddOpen, ddClose, ddAct, openChapter); no other file depends on it.
+   Rules it keeps (docs/overarch-features-spec.md, "Motion"). Things change where they stand; travel is capped at
+   TRAVEL px. What a piece does (plan()):
+   1. same thing, new place (same id, data key or title): it slides there if that is at most TRAVEL px, and reshapes
+      if its size changed; a longer trip is a morph at the destination (the old spot squeezes away);
+   2. a different or new thing in that spot: its outline morphs from the old piece's shape (width, height and corners
+      each on their own; a flat bar when the two are nearly the same) into its own, the old shape first pulled to
+      within TRAVEL px of the new box (pull()). The content sits still at its final
+      size inside the opening shape (clip-path inset ... round r plus a translate), never squashed;
+   3. an old piece with nothing replacing it: a plain box in its colour, behind the new screen, squeezes shut away
+      from the nearest new piece and is gone in the first 45% of the time; it takes no clicks;
+   4. same thing, same place, same size: it stays still.
+   At most 16 moving pieces (a list or table is one piece), each warping box drawn by a shell of canvas slices (see
+   makeShell); at most 4 squeezing boxes. Nothing passes its target and comes back (no bounce). 220 to 480 ms.
+   Never in the way: no fill "forwards", a watchdog finishes anything still running, a new action continues from the
+   current shape, a failure only logs. Closing popups squeeze back into what opened them (the popup itself is closed
+   at once; a stand-in squeezes). A bar that stays but changes size (the second tab row from group to group, pills,
+   the picker) stretches or compresses; it never replays its opening.
+   No screen-wide slide-ins: a whole screen or block opens in place out of a flat bar (openWhole). Only the selection
+   lens, the segment pills, switch thumbs and the dropdown highlight glide to what was picked.
+   Reduced motion (Windows, or the reduce_motion setting) = a short fade or nothing. Hidden window = no motion. */
 (function(){
 "use strict";
 
@@ -9,15 +32,13 @@ const TRAVEL=40;
 /* clipPath draws the morphing outline (inset ... round r); width only for the small pills */
 /* --oa-pin (a registered, non-inherited number that draws nothing): an effect that has it runs on the main thread. A
    panel's clip-path outline and the rim shell drawn on it both carry it, so the two are sampled in the same frame and
-   never drift apart (a clip on the main thread with its rim on the compositor fell behind under load: the user's
-   "the emboss will lagg behind on the animation", 2026-12-19) */
+   never drift apart (a clip on the main thread falls behind a rim on the compositor) */
 const ALLOWED=new Set(["transform","translate","scale","rotate","opacity","clipPath","width","transformOrigin","offset","easing","composite","--oa-pin"]);
 const allowed=fr=>Array.isArray(fr)&&fr.length>0&&fr.every(k=>k&&Object.keys(k).every(p=>ALLOWED.has(p)));
 /* A run whose keyframes are all the same (a part that holds still while the rest of its shape moves) is not composited:
-   Chromium flags it "animation has no visible change" and runs it on the main thread, and one such run makes every
-   frame of the change a main-thread frame that recalculates the style of every animated element (DevTools trace,
-   2026-12-19: 3-36 such runs per change, a main-thread frame at every refresh, 2-6 ms each). A 0.01 px (or 0.001
-   opacity) difference in its first frame keeps it on the compositor; the last frame is untouched. */
+   Chromium runs it on the main thread, and one such run makes every frame of the change a main-thread frame that
+   recalculates the style of every animated element. A 0.01 px (or 0.001 opacity) difference in its first frame keeps it
+   on the compositor; the last frame is untouched. */
 function nudge(fr){if(!Array.isArray(fr)||fr.length<2)return fr;
  const sig=k=>JSON.stringify(Object.keys(k).filter(p=>p!=="offset"&&p!=="easing"&&p!=="composite").sort().map(p=>[p,k[p]]));
  const s0=sig(fr[0]);if(!fr.every(k=>sig(k)===s0))return fr;const k0=Object.assign({},fr[0]);let did=false;
@@ -33,12 +54,12 @@ function makeCore(env){
  const chan=c=>{let s=chans.get(c);if(!s)chans.set(c,s=new Set());return s};
  const opOnly=fr=>{const o=fr.map(k=>k&&("opacity" in k)?Object.assign({opacity:k.opacity},"offset" in k?{offset:k.offset}:{}):null);return o.length&&o.every(Boolean)?o:null};
  function done(rec,how){const s=chans.get(rec.c);if(!s||!s.has(rec))return false;s.delete(rec);env.clearTimeout(rec.timer);stats[how]++;
-  if(rec.onEnd){try{rec.onEnd(how)}catch(e){}}return true}
+  if(rec.onEnd){try{rec.onEnd(how)}catch(e){console.error("motion: onEnd",e)}}return true}
  /* run(channel, element, keyframes, {duration, delay, easing, exit, still, pseudo, pin, onEnd}) -> Animation or null.
     pin: keep it on the main thread (see --oa-pin), in step with another pinned run started in the same frame.
     exit: a closing animation (skipped in reduced mode: the caller hides at once); still: a pure movement with no fade
     (skipped in reduced mode). onEnd runs once, also when the run is refused or skipped (how = "skipped"). */
- function run(c,el,frames,o){o=o||{};const m=mode(),skip=how=>{stats[how]++;if(o.onEnd){try{o.onEnd("skipped")}catch(e){}}return null};
+ function run(c,el,frames,o){o=o||{};const m=mode(),skip=how=>{stats[how]++;if(o.onEnd){try{o.onEnd("skipped")}catch(e){console.error("motion: onEnd",e)}}return null};
   if(!allowed(frames))return skip("refused");
   if(m==="off"||!el||typeof el.animate!=="function")return skip("skipped");
   let fr=frames,dur=Math.min(T.cap,Math.max(0,o.duration==null?T.mid:+o.duration)),delay=Math.max(0,+o.delay||0);
@@ -49,6 +70,10 @@ function makeCore(env){
    if(/noclip/.test(V)&&fr.some(k=>k&&k.clipPath)){fr=fr.map(k=>{const x=Object.assign({},k);delete x.clipPath;return x});if(fr.every(k=>Object.keys(k).every(p=>p==="offset")))return skip("skipped")}}
   if(o.pin&&m==="full"){const n=fr.length;fr=fr.map((k,i)=>Object.assign({},k,{"--oa-pin":String(n>1?+(i/(n-1)).toFixed(4):1)}))}
   else fr=nudge(fr);
+  /* fill "backwards" on every run, also with no delay: a run's start time is set when its frame is committed, and after
+     a stalled main thread a frame can be drawn with the run's current time a hair below 0 (its before phase). With fill
+     "none" that frame draws every element of the change at rest: the old and the new page title both fully shown. Never
+     "forwards": a stopped run shows the real state. */
   const opts={duration:dur,delay,easing:m==="reduced"?"ease":(o.easing||(frames.linear?"linear":env.ease)||"ease"),fill:"backwards"};if(o.pseudo)opts.pseudoElement=o.pseudo;
   let a;try{a=el.animate(fr,opts)}catch(e){return skip("skipped")}
   const rec={a,c,el,timer:0,onEnd:o.onEnd||null};chan(c).add(rec);stats.started++;
@@ -133,7 +158,7 @@ const flatBar=o=>({left:o.left,top:o.top,width:o.width,height:Math.min(o.height,
    o.via: squeeze into a lower, narrower box (half the height) halfway between the two (by 25%), then open into G.
    o.exit: collapse into G with an accelerating curve, o.lead ("x" or "y") first. */
 function warpSamples(F,G,r0,r1,o){o=o||{};const n=o.n||20,out=[];
- /* o.one (the app's motion since 2026-12-19, "smooth and like cohesive"): every edge and the corners go straight from F to G,
+ /* o.one (the app's motion): every edge and the corners go straight from F to G,
     evenly sampled in progress; the effect's own easing (the one curve, EASE) gives the timing. No flat bar, no lead axis */
  if(o.one){const E=G;for(let i=0;i<=n;i++){const t=+(i/n).toFixed(4),l=(a,b)=>a+(b-a)*t;
    const s=i===n?{left:E.left,top:E.top,width:Math.max(0,E.width),height:Math.max(0,E.height)}:{left:l(F.left,G.left),top:l(F.top,G.top),width:Math.max(0,l(F.width,G.width)),height:Math.max(0,l(F.height,G.height))};
@@ -171,11 +196,12 @@ function partAt(S,G,m){m=m==null?2:m;const E=S[S.length-1],ec=Math.max(0,E.r||0)
    soon as there is room for it in the box, in reading order, instead of waiting until the box has reached its place */
 function sampleAt(S,t){if(t<=S[0].t)return S[0];for(let i=1;i<S.length;i++)if(S[i].t>=t){const a=S[i-1],b=S[i],f=(t-a.t)/Math.max(1e-6,b.t-a.t),l=(x,y)=>x+(y-x)*f;
   return{t,left:l(a.left,b.left),top:l(a.top,b.top),width:l(a.width,b.width),height:l(a.height,b.height),r:l(a.r||0,b.r||0)}}return S[S.length-1]}
+/* lockX: on a screen change content never rides sideways */
 function anchorOf(S,G,lockX){return lockX?{ax:"l",ay:"t",lockX:true}:{ax:"l",ay:"t"}}
 /* how far the content is moved along with the outline: never more than TRAVEL px (a big old box shrinking into a small
    new one only uncovers it; a part waits until it fits) */
 function shiftAt(s,G,an){const x=an.lockX?0:an.ax==="r"?s.left+s.width-G.left-G.width:s.left-G.left,y=an.ay==="b"?s.top+s.height-G.top-G.height:s.top-G.top,k=Math.min(1,TRAVEL/Math.max(1e-9,Math.hypot(x,y)));
- return{dx:x*k,dy:y*k}} /* capped by distance, not per axis (40 px across and down was 57 px) */
+ return{dx:x*k,dy:y*k}} /* capped by distance, not per axis (40 px across and down is 57 px) */
 /* the time (0..1) from which part g (at rest inside box G), riding with the outline, lies inside it for good: m px in,
    or as far in as it is at rest */
 function fitAt(S,G,g,an,m){m=m==null?3:m;const gap=a=>Math.min(m,a)-1.5;
@@ -215,9 +241,8 @@ function shellFrames(S,R,E,ox,oy,unit){ox=ox||0;oy=oy||0;R=Math.max(2,R||0);E=Ma
   p(0,L+r-.5,T+r-.5,iw,ih);p(1,L+r-.5,T-e,iw,k);p(2,L+r-.5,T+H-r,iw,k);p(3,L-e,T+r-.5,k,ih);p(4,L+W-r,T+r-.5,k,ih);
   p(5,L-e,T-e,k,k);p(6,L+W-r,T-e,k,k);p(7,L-e,T+H-r,k,k);p(8,L+W-r,T+H-r,k,k)});
  out.forEach(fr=>{fr.linear=!S.one});out.Lx=Lx;out.Ly=Ly;return out}
-/* one shape drawn whole, rim and shadow included, on the layer's three levels (eighth pass, 2026-12-20: the rim shell
-   per shape in #oa-under was 8 of a shape's 17 animated slices, and the animation count sets how late a screen change's
-   first moved frame comes). Ten slices: 0 and 9 are the fill as a cross (0 full height between the corners, 9 full
+/* one shape drawn whole, rim and shadow included, on the layer's three levels (the animation count
+   sets how late a screen change's first moved frame comes). Ten slices: 0 and 9 are the fill as a cross (0 full height between the corners, 9 full
    width between them; `hi` keeps a border or inner highlight on view), 1-4 the edges (rim, shadow, a fill band), 5-8
    the corners. The layer paints all corners first, then all edges, then all fills (z-index by slice, `.oa-lv`), so where
    shapes touch or overlap the fills cover the rims inside and one rim and one shadow show around their union. A tile
@@ -225,7 +250,7 @@ function shellFrames(S,R,E,ox,oy,unit){ox=ox||0;oy=oy||0;R=Math.max(2,R||0);E=Ma
    its edges, so no corner or rim line shows inside the group; the reach is gone after the first 40 % of the divide */
 function soloFrames(S,R,E,ox,oy,hi){ox=ox||0;oy=oy||0;R=Math.max(2,R||0);E=Math.max(0,E||0);hi=Math.max(0,hi||0);const f=v=>+v.toFixed(2),g=v=>+Math.max(1e-4,v).toFixed(5);
  const kk=s=>Math.min(1,Math.max(0,s.width)/(2*R),Math.max(0,s.height)/(2*R)),X=S.ext||null;
- /* S.extFrom (a leaving row, fourteenth pass): joined from that sample on, so the reach grows in over the last 40 % before it */
+ /* S.extFrom (a leaving row): joined from that sample on, so the reach grows in over the last 40 % before it */
  const xf=S.extFrom;
  let Q=S;if(X&&xf!=null){Q=[];S.forEach((s,i)=>{const b=S[i+1];Q.push(s);if(b&&s.t<xf-1e-9&&b.t>=xf-1e-9){const u=s.t+(b.t-s.t)*.6,l=(p,q)=>p+(q-p)*.6;
    Q.push({t:+u.toFixed(5),left:l(s.left,b.left),top:l(s.top,b.top),width:l(s.width,b.width),height:l(s.height,b.height),r:l(s.r,b.r),off:1})}})}
@@ -260,7 +285,7 @@ function warpClip(F,n,r0,r1,pad,o){pad=pad==null?48:pad;o=o||{};const y0=n.y0||0
  /* fr.S: the outline on screen at each sample (for a shell drawing the rim on it). o.R: the corners are those of a
     shell of corner radius R (R, or less while the outline is smaller than two corners) */
  /* o.inside (a panel whose rim a shell draws): the outline is the shape cut to the panel's own box, so the rim is never
-    drawn where the panel has no body (it used to trail outside it, from the source to the panel) and nothing moves */
+    drawn where the panel has no body and nothing moves */
  const scr=[];const fr=S.map((s,i)=>{let w,h,l,t,dx=0,dy=0;
   if(o.inside){l=clampv(s.left,n.left,n.left+n.width);t=clampv(s.top,n.top,n.top+n.height);w=Math.max(0,clampv(s.left+s.width,n.left,n.left+n.width)-l);h=Math.max(0,clampv(s.top+s.height,n.top,n.top+n.height)-t)}
   else{w=Math.min(s.width,n.width+2*pad);h=Math.min(s.height,n.height+2*pad);l=s.left+(s.width-w)/2;t=s.top+(s.height-h)/2;
@@ -296,6 +321,7 @@ const sameSize=(a,b)=>Math.abs(a.width-b.width)<=Math.max(3,.04*a.width)&&Math.a
    Old pieces nothing took: merge = they overlap the new piece they are nearest to and flow into it;
    squeeze = they squeeze shut towards the side facing the nearest new piece (side). */
 function plan(olds,news,cap,col){cap=cap==null?TRAVEL:cap;const pr=pair(olds,news),used=new Set(pr.filter(j=>j>=0)),far=new Set(),near=(a,b)=>Math.abs(a-b)<2;
+ /* col (a screen change): every shape stays in the content column; it moves in both directions, at most cap px */
  const acts=news.map((n,i)=>{const j=pr[i];if(j<0)return{kind:"enter",o:-1,from:flatBar(n.r)};const r=olds[j].r,q=n.r,f=inCol(pull(r,q,cap),col),gone=moved(f,r);
   if(n.key!=null&&olds[j].key===n.key){if(near(r.left,q.left)&&near(r.top,q.top)&&near(r.width,q.width)&&near(r.height,q.height))return{kind:"still",o:j};
    if(sameSize(r,q)&&Math.hypot(r.left-q.left,r.top-q.top)<=cap)return{kind:"slide",o:j,from:r};
@@ -348,8 +374,8 @@ function closeGaps(rs){return rs.map((a,i)=>{const ar=a.left+a.width,ab=a.top+a.
 /* the line a shape o merges into (or splits out of): o collapsed along its shorter side (the least travel), on the
    side that faces its neighbour N, at N's near edge but at most TRAVEL px past o, in the column. With no neighbour:
    its top line */
-/* fourteenth pass: the line is half the shape's length, centred on it (a bud on the neighbour's edge), so a shape that
-   opens or merges changes in width as well as height (the whole-length line made every opening and merge up and down only) */
+/* the line is half the shape's length, centred on it (a bud on the neighbour's edge), so a shape that
+   opens or merges changes in width as well as height */
 const BUD=.65;
 function edgeLine(o,N,col){const L=edgeLine_(o,N,col);if(!L)return L;
  if(L.height<.5&&L.width>1){const w=L.width*BUD;return{left:+(L.left+(L.width-w)/2).toFixed(2),top:L.top,width:+w.toFixed(2),height:0}}
@@ -374,8 +400,8 @@ function sideMap(ot,nt){const take=nt.map((q,k)=>{let best=-1,bo=0;ot.forEach((r
   for(const k of ks){const w=r.width*nt[k].width/W;from[k]={left:x,top:r.top,width:w,height:r.height};x+=w}});
  return{from,free:ot.map((r,j)=>j).filter(j=>!take.includes(j)),splits}}
 /* the line at x that an old tile r nobody took closes into (it merges sideways into the new tile N): BUD of its own height,
-   centred, but inside the rows it shares with N. Without that a tall tile beside a flat one closed half below N's edge:
-   it merged into nothing there, and the seam between them was gone before it had closed (2026-12-26, Characters > Readers) */
+   centred, but inside the rows it shares with N. Without that a tall tile beside a flat one closes half below N's
+   edge and merges into nothing there */
 function sideLine(r,N,x){const a=Math.max(r.top,N.top),b=Math.min(r.top+r.height,N.top+N.height),h=Math.min(r.height*BUD,b>a?b-a:1e9),y=r.top+(r.height-h)/2;
  return{left:+x.toFixed(2),top:+(b>a?clampv(y,a,b-h):y).toFixed(2),width:0,height:+h.toFixed(2)}}
 /* how far a shape's content rides with it: the part of the move from F to G that is not a change of size (a box
@@ -386,7 +412,7 @@ function rideOf(F,G){const{dx,dy}=exOf(F,G),k=Math.min(1,TRAVEL/Math.max(1e-9,Ma
  return{dx:+(dx*k).toFixed(2),dy:+(dy*k).toFixed(2)}}
 rideOf.raw=exOf;
 const nearestTo=(r,rs,skip)=>{let k=-1,bd=1e18;const[a,b]=centre(r);rs.forEach((q,i)=>{if(i===skip||!q)return;const[c,d]=centre(q),dd=(a-c)**2+(b-d)**2;if(dd<bd){bd=dd;k=i}});return k};
-/* a joined group drawn as one shape until its tiles take over (thirteenth pass, 2026-12-20: the animation count sets how
+/* a joined group drawn as one shape until its tiles take over (the animation count sets how
    late a change's first moved frame comes; a group of 7 tiles is 70 shell runs at the click, its union 10). list: the
    tiles' samples ([0, JOIN, 1], all of one look of corner radius R). Returns the union's samples, or null unless the tiles
    are one joined shape all the way from 0 to JOIN: no gap and no overlap between them, their union moving on one straight
@@ -400,7 +426,7 @@ function unionSamples(list,R){if(!list||list.length<2)return null;R=Math.max(2,R
   const a=q.reduce((s,r)=>s+area(r),0),au=area(u);if(Math.abs(a-au)>Math.max(4,.004*au))return null;
   /* a flat line (no area) is joined when its tiles cover the union's length end to end */
   if(au<1){const len=q.reduce((s,r)=>s+Math.max(r.width,r.height),0);
-   /* or (sixteenth pass) when every tile is that same line: a pair's bud on its seam, both tiles at width 0 there */
+   /* or when every tile is that same line: a pair's bud on its seam, both tiles at width 0 there */
    const same=q.every(r=>Math.abs(r.left-u.left)<.5&&Math.abs(r.top-u.top)<.5&&Math.abs(r.width-u.width)<.5&&Math.abs(r.height-u.height)<.5);
    if(!same&&Math.abs(len-Math.max(u.width,u.height))>1)return null}
   const cu=cr(u.width,u.height);for(const r of q){const touch=Math.abs(r.left-u.left)<.5||Math.abs(r.left+r.width-u.left-u.width)<.5||Math.abs(r.top-u.top)<.5||Math.abs(r.top+r.height-u.top-u.height)<.5;
@@ -409,6 +435,9 @@ function unionSamples(list,R){if(!list||list.length<2)return null;R=Math.max(2,R
  const S=[smp(0,U0),smp(JOIN,Uj),smp(1,unionOf(list.map(S=>S[2])))];S.one=true;return S}
 /* the one curve of the app's motion: a soft ease-in-out whose speed is zero at both ends (no step), slightly front-loaded */
 const EASE="cubic-bezier(.35,0,.15,1)";
+/* a group stays joined until JOIN and divides after it; a leaving row's tiles close their seams until LEAVEJ and close
+   into their line as one after it. JOIN = .55 = EASE at a third of the time (147 ms; the union shell hands over at
+   HAND = 90 ms, before it), so seams open sideways for two thirds of the time. LEAVEJ = .81 = EASE at half the time */
 const JOIN=.55,LEAVEJ=.81;
 /* the seams of a row fan out from its middle while it divides and close towards it while it merges: x moved towards the
    middle of U by at most FAN px and at most half its distance from the middle and from U's sides, so U's outline stays,
@@ -482,16 +511,14 @@ function rimInside(el,s){const op=el.offsetParent;if(!op||op===s||!s.contains(op
    back, grow (the panel solid from its first frame), r0 (F's corners), pad, n, lead, via, exit/still,
    z (else zOf, else a page layer clipped to the scroller), fades ([[frames, opts]]: the opacity runs of what holds the
    panel, mirrored on the rim), onEnd (once). Returns the panel's animation or null */
-/* a panel in a fixed layer opening out of its outline (ninth pass, 2026-12-20): before, the outline was a clip-path on the
-   panel and its rim was pinned to it on the main thread, so a busy page could hold a menu or dialog still mid-open.
-   Now a copy of the panel (a clone, in a layer with the page's styles, at the panel's z) is shown through four nested
+/* a panel in a fixed layer opening out of its outline: a copy of the panel (a clone, in a layer with the page's styles, at the panel's z) is shown through four nested
    windows that only translate, one per corner (each rounds its own corner by R, the panel's corner radius): together
    they cut exactly the outline's rectangle with its corners. The rim shell runs on the same samples, curve and length,
    started in the same task, unpinned: everything on the compositor. The real panel stays where it is, clickable, at
    opacity 0 (.oa-winhide), and takes over in the frame the windows end. While the outline is smaller than two
    corners (the first frames of an opening) window A is scaled by k = min(1, w/2R, h/2R) (never below .1), so every
    window's corner is R*k, as round as the rim's; the inner translates are in A's scaled units and K scales back by 1/k,
-   so the copy is always drawn at its own size (tenth pass). window.__oaClipPath: the old path */
+   so the copy is always drawn at its own size. window.__oaClipPath (measuring only): a clip-path on the panel instead */
 /* the corner windows' runs for outline samples S ({t,left,top,width,height}, screen) over a panel at rest at r0: A (top
    left) at the outline's top left, B (top right) inside A, C (bottom right) inside B, D (bottom left) inside C, each
    Wm x Hm; K (the copy's holder, inside D) keeps the copy on r0. Translates only; play linear (sampled) */
@@ -540,7 +567,7 @@ function winClip(ch,el,fr,dur,lk,z,o,fin){const S=fr.S;if(!S||S.length<2||!S.eve
  cl.style.setProperty("width",px(r0.width),"important");cl.style.setProperty("height",px(r0.height),"important");cl.style.setProperty("box-sizing","border-box","important");
  cl.style.setProperty("max-width","none","important");cl.style.setProperty("max-height","none","important");cl.style.setProperty("min-width","0","important");cl.style.setProperty("min-height","0","important");
  cl.style.setProperty("box-shadow","none","important");cl.style.setProperty("border-color","transparent","important");cl.style.setProperty("animation","none","important");cl.style.setProperty("transition","none","important");
- cl.style.opacity="1";/* not important: a closing's opacity run on the copy must win (sixteenth pass: it never did, so a closing dialog or reader vanished whole at its end) */cl.style.setProperty("visibility","visible","important");cl.style.setProperty("pointer-events","none","important");
+ cl.style.opacity="1";/* not important: a closing's opacity run on the copy must win */cl.style.setProperty("visibility","visible","important");cl.style.setProperty("pointer-events","none","important");
  K.appendChild(cl);D.appendChild(K);C.appendChild(D);B.appendChild(C);A.appendChild(B);wrap.appendChild(A);
  for(const d of[cl,...cl.querySelectorAll("*")])if(d._oaScroll){d.scrollLeft=d._oaScroll[0];d.scrollTop=d._oaScroll[1]}
  const{fa,fb,fc,fd,fk}=pwFrames(SW,r0,Wm,Hm,RR);
@@ -562,14 +589,13 @@ function winClip(ch,el,fr,dur,lk,z,o,fin){const S=fr.S;if(!S||S.length<2||!S.eve
   for(const[f,oo]of o.fades||[]){M.run(ch,Lr,f,Object.assign({},oo,{still:true}));M.run(ch,host,f,Object.assign({},oo,{still:true}))}}catch(e){fail("rim",e)}
  /* content that arrives or grows while it opens (a late line, a chapter's title and text, a list that fills in): the copy
     would end on the old content and the real panel snap to the new one at the hand-over. It is re-aimed instead: a new run
-    from the outline as drawn now to the panel's new box, with a fresh copy (sixteenth pass, 2026-12-20: "everything
-    jumps"). At most 3 times per opening; a closing is going away and is never re-aimed */
+    from the outline as drawn now to the panel's new box, with a fresh copy. At most 3 times per opening; a closing is going away and is never re-aimed */
  if(!o.back&&(o.reaim||0)<3){W.mo=new MutationObserver(recs=>{if(ended||W.q||!recs.some(contentRec))return;W.q=1;requestAnimationFrame(()=>{if(ended)return;
    const a=anims[0],p=a&&a.effect.getComputedTiming().progress;if(p==null)return;const s=sampleAt(S,p);if(!(s.width>0&&s.height>0))return;
    end("re-aim",true);clipRun(ch,el,{left:s.left,top:s.top,width:s.width,height:s.height},Object.assign({},o,{r0:s.r!=null?s.r:o.r0,box:null,fades:null,reaim:(o.reaim||0)+1}))})});
   W.mo.observe(el,{childList:true,subtree:true,characterData:true})}
  return anims[0]}
-function clipRun(ch,el,F,o){o=o||{};let ended=false;const fin=how=>{if(ended)return;ended=true;el.classList.remove("oa-rim");if(o.onEnd)try{o.onEnd(how)}catch(e){}};
+function clipRun(ch,el,F,o){o=o||{};let ended=false;const fin=how=>{if(ended)return;ended=true;el.classList.remove("oa-rim");if(o.onEnd)try{o.onEnd(how)}catch(e){console.error("motion: onEnd",e)}};
  const r=R(el.getBoundingClientRect());if(!r.width||!r.height){fin("skipped");return null}
  const rad=o.rad!=null?o.rad:radOf(el),lk=full()?rimLook(el):null,RR=lk?Math.max(2,lk.rad||0):null;
  if(!F||!F.width)F={left:r.left+r.width*.3,top:r.top,width:r.width*.4,height:Math.min(10,r.height)};
@@ -617,6 +643,8 @@ const kids=el=>[...el.children].filter(e=>e.tagName!=="SCRIPT"&&e.tagName!=="STY
 /* what a piece looks like: its fill as one solid colour (blended over the canvas), corner radius; null = no box */
 let CANVAS="rgb(17,17,21)";
 const canvasColor=()=>{try{return getComputedStyle(document.body).backgroundColor||CANVAS}catch(e){return CANVAS}};
+/* how see-through a piece is drawn at rest: its own opacity and its parents' up to main (the plan board's written
+   chapters are .78). A piece hidden for its window (.oa-winhide) counts its opacity from before it was hidden */
 function opOf(el){let o=1;for(let x=el;x&&x!==main&&x.nodeType===1;x=x.parentElement){let v;
   if(x.classList.contains("oa-winhide"))v=x._oaOp!=null?x._oaOp:1;else{v=+getComputedStyle(x).opacity;if(x===el)el._oaOp=v}
   if(!(v>=0))v=1;o*=v}return o}
@@ -651,13 +679,13 @@ function box(el,c){const r=DRAWN&&DRAWN.get(el)||el.getBoundingClientRect(),top=
  return{left:r.left,top,width:r.width,height:Math.max(1,bot-top),y0:Math.max(0,top-r.top),full:r.height}}
 function snap(c){const _t=performance.now();try{return snap_(c)}finally{PROF.snap=performance.now()-_t}}
 /* the old screen's pieces, measured at rest: a change always ends the running one first (settleAll), so no box is
-   measured mid-warp (a plan made from shapes still moving piled shells up and pushed them out of the column) */
+   measured mid-warp (a plan made from shapes still moving piles shells up and pushes them out of the column) */
 function snap_(c){if(isLoading()||document.body.classList.contains("gfull"))return[];CANVAS=canvasColor();
  const out=pieces(c).map(el=>({key:keyOf(el),r:box(el,c),rad:radOf(el),look:look(el),el}));
  /* the old screen's root at rest: after the render it is shown once more in #oa-old, so the old content is covered by
     its shapes as they close or morph instead of vanishing at the first frame */
  const root=main.firstElementChild;if(root){const rr=root.getBoundingClientRect();out.root=root;out.rootR={left:rr.left,top:rr.top,width:rr.width};
-  /* a big old screen is laid again without what lies below the visible area (twelfth pass, scale; read here, at rest) */
+  /* a big old screen is laid again without what lies below the visible area (read here, at rest) */
   if(bigOf(root))out.rootSkip=belowOf(root,c.bottom+120)}return out}
 /* the layer the shells live in: fixed, under everything in the page (z-index -1), clipped to the scrolling area (so it
    never passes under the top bar's glass), never takes clicks */
@@ -706,7 +734,7 @@ function buildShell(lk,R,E){const sh=document.createElement("div"),m=master(lk,R
   sh.appendChild(e)}
  return sh}
 function poolOf(key){let p=POOL.get(key);if(!p){if(POOL.size>60)POOL.clear();POOL.set(key,p=[])}return p}
-function release(sh){sh._gen=(sh._gen||0)+1;sh.remove();if(sh._bk){const b=sh._bk;sh._bk=null;if(b._front===sh){b._front=null;release(b)}}sh._So=null;sh._pend=null;sh.style.translate="";sh._scroll=null;sh._oaBody=null;sh._oaPiece=null;/* its own runs, kept when they started: getAnimations() on a just-removed shell recalculated the style of every animated element, once per shell, in the frame a change ends (profile 2026-12-19) */for(const x of sh._anims||[])if(x.playState!=="finished")try{x.cancel()}catch(_){}sh._anims=[];const p=poolOf(sh._key);if(p.length<PMAXPOOL&&!p.includes(sh))p.push(sh)}
+function release(sh){sh._gen=(sh._gen||0)+1;sh.remove();if(sh._bk){const b=sh._bk;sh._bk=null;if(b._front===sh){b._front=null;release(b)}}sh._So=null;sh._pend=null;sh.style.translate="";sh._scroll=null;sh._oaBody=null;sh._oaPiece=null;/* its own runs, kept when they started: getAnimations() on a just-removed shell recalculates the style of every animated element, once per shell */for(const x of sh._anims||[])if(x.playState!=="finished")try{x.cancel()}catch(_){}sh._anims=[];const p=poolOf(sh._key);if(p.length<PMAXPOOL&&!p.includes(sh))p.push(sh)}
 function makeShell(L,S,lk,cls,ch,dur,onEnd,pin){const o=L._o||{left:0,top:0},R=Math.max(2,lk.rad||0),E=lk.E||0,fr=lk.solo?soloFrames(S,R,E,o.left,o.top,lk.hi):shellFrames(S,R,E,o.left,o.top,true);
  const m=master(lk,R,E),sh=poolOf(m.key).pop()||buildShell(lk,R,E),gen=sh._gen=(sh._gen||0)+1;sh.className=lk.solo?cls+" oa-lv":cls;const parts=[...sh.children];
  parts.forEach((e,k)=>{e.style.transform=fr[k][fr[k].length-1].transform});
@@ -714,23 +742,21 @@ function makeShell(L,S,lk,cls,ch,dur,onEnd,pin){const o=L._o||{left:0,top:0},R=M
  /* a fixed layer over the scrolling area: the shell keeps up with the page when it scrolls meanwhile (scrollFollow) */
  sh._scroll=L._scroll||null;if(sh._scroll){const p=scrollOf(sh._scroll);sh._sx=p.sx;sh._sy=p.sy;scrollFollow()}
  /* gen: a shell the watchdog took back (and maybe gave to another box) is never released twice */
- const end=()=>{if(fin||--left>0)return;fin=true;if(sh._gen===gen)release(sh);if(onEnd)try{onEnd()}catch(e){}};
+ const end=()=>{if(fin||--left>0)return;fin=true;if(sh._gen===gen)release(sh);if(onEnd)try{onEnd()}catch(e){console.error("motion: onEnd",e)}};
  /* a rim shell under a fill shell (lk.under): its middle is always covered by the fill over it, so it is neither drawn
     nor animated (the largest area of the two, drawn twice per shape before: GPU fill at 2,560 px) */
  const skip0=!!lk.under;parts[0].style.display=skip0?"none":"";if(skip0)left--;
- /* eighteenth pass: in a screen change, a slice that holds still for the whole run (the top corners and edge of a card
-    that grows downwards, a tile that only changes height) is not run at all: it keeps its place by its own transform
-    (set above to its last frame, which is every frame). Before, each was a run nudged by 0.01 px to stay on the
-    compositor (nudge): 10-30 % of a change's runs, each one more animation to start, style and commit before the first
+ /* in a screen change, a slice that holds still for the whole run (the top corners and edge of a card that grows
+    downwards, a tile that only changes height) is not run at all: it keeps its place by its own transform (set above to
+    its last frame, which is every frame), so there are fewer animations to start, style and commit before the first
     frame. The fill (part 0) always runs: drawnNow and the self-tests read a shell's progress from it */
  const held=(k,f)=>!pin&&k>0&&(ch==="view-sh"||ch==="view-sq")&&!NOHELD()&&f.length>1&&f.every(x=>x.transform===f[0].transform&&Object.keys(x).length===2);
  sh._anims=[];for(let k=skip0?1:0;k<parts.length;k++){if(held(k,fr[k])){left--;continue}const a=M.run(ch,parts[k],fr[k],{duration:dur,still:true,onEnd:end,pin});if(!a){fin=true;if(sh._gen===gen)release(sh);break}sh._anims.push(a)}
  return sh}
-/* measuring only (self-test variant "noheld"): every slice and window part runs, as before the eighteenth pass */
+/* measuring only (self-test variant "noheld"): every slice and window part runs */
 const NOHELD=()=>!!(window.__selftest&&/noheld/.test(window.__oaVariant||""));
-/* a piece takes over from its shell or window with its transitions off for two frames (seventeenth pass): a card
-   whose box-shadow has a transition (.oapl-c, .lcard) grew its shadow for 150-200 ms after the change had ended, and
-   one whose opacity has one faded in, both after the hand-over */
+/* a piece takes over from its shell or window with its transitions off for two frames: a card whose box-shadow or
+   opacity has a transition (.oapl-c, .lcard) would play it after the change had ended */
 const NOTR=new Set();let NOTRF=0;
 const notr=el=>{el.classList.add("oa-notr");NOTR.add(el);if(!NOTRF)NOTRF=requestAnimationFrame(()=>{NOTRF=requestAnimationFrame(()=>{NOTRF=0;for(const e of NOTR)e.classList.remove("oa-notr");NOTR.clear()})})};
 function unbare(el){if(!el)return;const had=el.classList.contains("oa-bare")||el.classList.contains("oa-shelled");el.classList.remove("oa-shelled","oa-bare");if(had)notr(el)}
@@ -743,15 +769,28 @@ const movable=e=>!/^(inline|contents|none)$/.test(getComputedStyle(e).display);
 /* while a screen changes, pieces passing the right edge must not make the page scroll sideways */
 let XC=0;function xclip(){main.classList.add("oa-xclip");if(XC)return;XC=1;
  /* a timer, not requestAnimationFrame: a rAF loop asks for a main-thread frame at every refresh, and each such frame
-    recalculates the style of every animated element (the profile, 2026-12-19: 2-6 ms per frame at 360 Hz) */
+    recalculates the style of every animated element */
  const tick=()=>{sweepBare();if(M.running("view")>0||M.running("view-sh")>0)setTimeout(tick,60);else{main.classList.remove("oa-xclip");XC=0}};setTimeout(tick,60)}
 /* shells drawn in a fixed layer over the scrolling area (#oa-shapes, a rim layer over the page) move with the page when
    it scrolls during their run, so a box and its rim never part */
 let SF=0;function scrollFollow(){if(SF)return;SF=1;const s=scr();if(!s)return;
  s.addEventListener("scroll",()=>{for(const sh of document.querySelectorAll("#oa-under>div,#oa-shapes>div,#oa-flat>div,#oa-old>div,#oa-win>div,.oa-rims>div"))if(sh._scroll===s)
   sh.style.translate=`${px(sh._sx-s.scrollLeft)} ${px(sh._sy-s.scrollTop)}`},{passive:true})}
+/* a whole screen (or a block of many boxes) opens in place out of a line at the top of what shows of it: the outline
+   grows, the content never moves */
 function openWhole(el){el=el||main;const c=clipRect(),n=box(el,c);if(!n.width||!n.height)return null;if(el===main)xclip();
  return M.run("view",el,warpClip(flatBar({left:n.left+n.width*.08,top:n.top,width:n.width*.84,height:n.height}),n,5,radOf(el),48,{n:8}),{duration:T.warp,still:true,pin:true})}
+/* ---------- one smooth, cohesive morph ----------
+   One clock: everything in a change starts in the same frame, on one curve (EASE) and one duration (T.warp), pinned to
+   the main thread so outlines and the content cut to them never drift. One technique: an old shape that has a
+   counterpart morphs straight into it; an old shape with none merges into the edge of its nearest neighbour; a new
+   shape with none splits out of its nearest neighbour's edge. Few, calm shapes: boxes side by side in a row move as
+   one group (at most MAXG groups), joined edge to edge until the last third, when the group divides into its tiles.
+   One surface: shapes in flight are plain fills with no rim or shadow of their own; the layer they sit in draws one
+   rim (a 1 px ring) and one shadow around their union (#oa-shapes, a compositor filter), so where shapes touch or
+   overlap their outlines join. Content moves with its shape: each box's content is cut to its own outline (no fade,
+   no pop) and rides along up and down (never sideways, at most TRAVEL px). An interrupted change starts the next one
+   from the shapes as drawn at that moment (drawnNow). */
 const MAXLV=16,LVT=6;let LASTPLAN=null,DRAWN=null,GSEQ=0;
 /* a shape in flight: its fill only (no rim, no shadow); the layer draws the union's one rim and shadow */
 const flatLook=lk=>({solid:lk.solid,rad:lk.rad,E:0,css:"flat|"+lk.solid,bw:0,bc:[],sh:[]});
@@ -763,8 +802,7 @@ function surfaceOf(lk){const sh=(lk&&lk.sh||[]).filter(x=>!x.inset),ring=sh.find
 function flatLayer(c){let l=document.getElementById("oa-flat");
  if(!l){l=document.createElement("div");l.id="oa-flat";l.setAttribute("aria-hidden","true");l.inert=true;document.body.prepend(l)}
  if(c){l.style.left=px(c.left);l.style.top=px(c.top);l.style.width=px(Math.max(0,c.right-c.left));l.style.height=px(Math.max(0,c.bottom-c.top));l._o=c}l._scroll=scr();return l}
-/* one surface without a filter (second pass, 2026-12-19: the layer filter cost slow frames and let edges lag behind,
-   measured): every shape is drawn twice on the same clock. Its rim and shadow (its own look without the inner
+/* one surface without a filter: every shape is drawn twice on the same clock. Its rim and shadow (its own look without the inner
    highlights) go in #oa-under, under every shape; its fill goes in #oa-shapes over all of them, inset by the border's
    width. So where shapes touch or overlap the fills cover the rims inside, and one rim and one shadow show around their
    union; nothing is filtered, every frame is transforms of textures */
@@ -775,8 +813,8 @@ function underLayer(c){let l=document.getElementById("oa-under");
  if(c){l.style.left=px(c.left);l.style.top=px(c.top);l.style.width=px(Math.max(0,c.right-c.left));l.style.height=px(Math.max(0,c.bottom-c.top));l._o=c}l._scroll=scr();return l}
 const underLook=lk=>({under:true,solid:lk.solid,rad:lk.rad,E:lk.E||0,css:"rim|"+lk.css,bw:lk.bw||0,bc:lk.bc||[],sh:(lk.sh||[]).filter(x=>!x.inset)});
 const hasRim=lk=>!!lk&&((lk.bw||0)>0&&(lk.bc||[]).some(Boolean)||(lk.sh||[]).some(x=>!x.inset));
-/* the surface mode: "solo" (default since the eighth pass: each shape one 10-slice shell with its rim, on the layer's
-   levels), or for measuring only "under" (a rim shell per shape in #oa-under), "filter" (the first pass's layer filter)
+/* the surface mode: "solo" (default: each shape one 10-slice shell with its rim, on the layer's
+   levels), or for measuring only "under" (a rim shell per shape in #oa-under), "filter" (a layer filter)
    and "none" */
 /* the measuring switches (__oaSurface, __oaVariant, __oaClipPath) work only in the self-test (window.__selftest) */
 const surfMode=()=>!window.__selftest?"solo":window.__oaSurface||(window.__oaNoSurface||/nosurf/.test(window.__oaVariant||"")?"none":/undersurf/.test(window.__oaVariant||"")?"under":"solo");
@@ -800,9 +838,9 @@ function shapeShell_(L,U,S,lk,cls,ch,D,onEnd){if(L._solo){const sh=makeShell(L,S
 function drawnNow(){const m=new Map();for(const sh of document.querySelectorAll("#oa-shapes>.oa-shell,#oa-flat>.oa-shell")){const p=sh._oaPiece,S=sh._So||sh._S;if(!(p||sh._pend)||!S||!S.one)continue;
   const a=sh.children[0]&&sh.children[0].getAnimations()[0];if(!a)continue;const pr=a.effect.getComputedTiming().progress;if(pr==null)continue;
   const sc=sh._scroll,dx=sc?sh._sx-sc.scrollLeft:0,dy=sc?sh._sy-sc.scrollTop:0,put=(el,q)=>{const l=q.left+dx,t=q.top+dy;m.set(el,{left:l,top:t,width:q.width,height:q.height,right:l+q.width,bottom:t+q.height})};
-  /* a union shell (thirteenth pass) stands for its tiles until they take over: each tile as its own samples draw it now */
+  /* a union shell stands for its tiles until they take over: each tile as its own samples draw it now */
   if(sh._pend){for(const x of sh._pend)put(x.el,sampleAt(x.S,pr))}else put(p,sampleAt(S,pr))}return m}
-/* the hand-over of a union shell to its tiles (thirteenth pass, 2026-12-20). The tiles' shells are made HAND ms after the
+/* the hand-over of a union shell to its tiles. The tiles' shells are made HAND ms after the
    click, after the change's first frames are on screen, while the compositor runs it; each of their runs is put on the
    union's own start time, so at every moment the tiles draw the outline the union draws, and the union goes in the same
    task (one commit, one frame). make(n,S): the tile's shell (tileShell) */
@@ -813,8 +851,8 @@ function unionRun(sh,list,make){const gen=sh._gen;let tries=0;
   /* self-test (cohere, window.__oaHandProbe): every outer corner slice of the union against the nearest corner slice of
      its tiles in this very frame, as laid out (px); seamless when none is more than 1 px off */
   const P=window.__selftest&&window.__oaHandProbe,R4=e=>{const r=e.getBoundingClientRect();return[r.left,r.top,r.right,r.bottom]},ub=P?[5,6,7,8].map(k=>R4(sh.children[k])):null,ts=[];
-  /* the tiles take the union's place among the layer's levels (seventeenth pass): appended last they covered the
-     group's own old content, laid right after the union, from the hand-over on */
+  /* the tiles take the union's place among the layer's levels: appended last they would cover the
+     group's own old content, laid right after the union */
   const UL=sh.parentNode;if(UL)UL._at=sh.nextSibling;
   try{for(const[n,S]of list){if(n.el._oaShell===sh)n.el._oaShell=null;let t=null;try{t=make(n,S)}catch(e){fail("union tiles",e)}
    if(!t){unbare(n.el);continue}
@@ -825,7 +863,7 @@ function unionRun(sh,list,make){const gen=sh._gen;let tries=0;
    P.push({max:+mx.toFixed(2),tiles:ts.length,of:list.length,progress:+(a.effect.getComputedTiming().progress||0).toFixed(3)})}catch(e){}
   release(sh)};
  setTimeout(go,HAND)}
-/* design point 5 (second pass): the old content is covered, never gone at frame 0. The old screen's root (taken out of
+/* the old content is covered, never gone at frame 0. The old screen's root (taken out of
    #main by the render) is laid once more, inert and hidden, in #oa-old over the shapes and under the page, at the place
    and width it had; only its pieces show, each cut to an outline on the change's clock. Ids and names are taken off
    first, so nothing finds or groups with the old copy */
@@ -848,14 +886,13 @@ function oldDone(){const l=document.getElementById("oa-old");if(l){l.textContent
    content arrives and the change plays from it; at most HOLD ms, then "Loading" shows as before */
 const HOLD=1200;
 /* the timer ends only its own hold, and only while the hold is still on (#main.oa-hold): once the content arrived, the
-   change owns #oa-old and its windows end it (twelfth pass: the timer wiped the old screen mid-morph when the content
-   came 760-1,200 ms after the click). On expiry "Loading" shows, and content that comes later opens in place out of
+   change owns #oa-old and its windows end it. On expiry "Loading" shows, and content that comes later opens in place out of
    flat bars instead of bringing the old screen back over it (its pending olds become none) */
 function holdOld(olds,c){const L=oldLayer(olds,c);if(!L)return false;const root=olds.root;root.style.visibility="visible";
  const h=L._hold=performance.now();main.classList.add("oa-hold");
  setTimeout(()=>{if(L._hold!==h||!main.classList.contains("oa-hold"))return;holdEnd();oldDone();if(PEND&&PEND.olds===olds)PEND.olds=[]},HOLD);return true}
 function holdEnd(keep){main.classList.remove("oa-hold");const l=document.getElementById("oa-old");if(l&&!keep)l._hold=0}
-/* the old copy laid out and read before the change writes anything else (fifth pass: read once, then only writes, so
+/* the old copy laid out and read before the change writes anything else (read once, then only writes, so
    the change costs one layout, not one per window) */
 function oldPrep(olds,c){const L=oldLayer(olds,c);if(!L)return null;const els=olds.map(o=>o.el&&L.contains(o.el)?o.el:null);
  return{L,rs:els.map(e=>e?e.getBoundingClientRect():null)}}
@@ -876,15 +913,29 @@ function oldCover(olds,OB,og,OGO,c,D,TS,lineOf,st,OP){st.old=0;if(!OP)return;con
   j.el.style.position="static";j.el.style.margin="0";j.el.style.boxSizing="border-box";j.el.style.visibility="visible";if(j.o.look)j.el.classList.add("oa-oldbare");
   if(ctx.inner){ctx.inner.appendChild(j.el);fw.appendChild(ctx.top)}else fw.appendChild(j.el);
   j.el.style.width=px(eb.width/z);j.el.style.height=px(eb.height/z);left++;
+  /* where it is drawn: over every new shape, old text would stand on the new panels coming in. In the
+     solo surface each old window is laid among the shapes' levels instead: text under every shape (first, level -1),
+     a leaving piece's content right over its own closing shape (whose fill is one level down, .oa-lvlo, level 0), a morphing piece's over its group's shapes; every
+     shape laid after it (the new panels) covers it */
   let PL=L;if(LS){PL=LS;const after=G&&(G.leave?[...LS.children].find(x=>x._So===G.leave):[...LS.children].filter(x=>x._grp!=null&&x._grp===G.gt).pop());
    if(after){LS._at=after.nextSibling;LS._z=G.leave?0:1}else if(G&&!G.leave){LS._at=null;LS._z=1}else{LS._at=LS.firstChild;LS._z=-1}}
   let w=null;try{w=winRun(PL,fw,eb,ws,"view-old",D,()=>{if(--left<=0)oldDone()},1)}finally{if(LS){LS._at=null;LS._z=null}}if(w){j.el._oaWinA=w.A;w.A._oaOld=1;w.A._oaKind=!G?"text":G.leave?"leave":"morph";w.A._oaGrp=G&&G.gt||null;w.A._oaCopy=j.el;st.old++}else left--});
  if(left<=0)oldDone()}
+/* ---------- windows: content cut to a moving rectangle by transforms only ----------
+   A clip-path animated per frame makes the main thread repaint every piece every frame. A window is three boxes: A (overflow hidden) whose top-left corner is the rectangle's top-left, B inside
+   it (overflow hidden) whose bottom-right corner is the rectangle's bottom-right, so their overlap is the rectangle, and
+   C inside B, moved back so its content sits at its page place (plus its ride). All three only translate, on one clock,
+   so the compositor runs them and the main thread is idle while they move. The content is a copy of the piece laid in
+   shallow copies of its parents (their classes, none of their layout), so the page's rules match it as they match the
+   piece; the real piece is hidden meanwhile (.oa-winhide) and takes over in the frame the window ends. */
 function ctxWrap(el,stop){let top=null,inner=null;
  for(let a=el.parentElement;a&&a!==stop&&a!==document.body;a=a.parentElement){const c=a.cloneNode(false);c.removeAttribute("id");c.removeAttribute("style");c.removeAttribute("name");
   for(const[k,v]of[["display","block"],["position","static"],["padding","0"],["margin","0"],["border","0"],["width","auto"],["height","auto"],["min-height","0"],["max-width","none"],["background","none"],["box-shadow","none"],["transform","none"],["overflow","visible"],["gap","0"],["filter","none"]])c.style.setProperty(k,v,"important");
   if(inner)c.appendChild(top);else inner=c;top=c}
  return{top,inner}}
+/* the line height a copy inherits: the page's is a number (body 14px/1.45), so a 13 px line in a card is 18.85 px; the
+   computed font of #main gives it as 20.3px, which every copied line would inherit, each 1.5 px too tall. A probe at
+   twice the font size tells a number (its line doubles) from a length; kept until #main's font changes */
 let LHK=null,LHV="normal";
 const lineOf_=el=>{const cs=getComputedStyle(el),k=cs.font+"|"+cs.lineHeight;if(k===LHK)return LHV;LHK=k;const lh=cs.lineHeight;if(lh==="normal"||!el.isConnected)return LHV=lh;
  const p=document.createElement("i");p.setAttribute("aria-hidden","true");p.style.cssText="position:absolute;visibility:hidden;font-size:200%";el.appendChild(p);const l2=parseFloat(getComputedStyle(p).lineHeight),a=parseFloat(lh);p.remove();
@@ -895,8 +946,7 @@ function winLayer(c){let l=document.getElementById("oa-win");
  const old=document.getElementById("oa-old"),after=old&&old.parentNode===document.body?old:[...document.body.children].filter(e=>/^oa-(under|shapes|flat|old)$/.test(e.id)).pop();
  if(!l.children.length&&(l.parentNode!==document.body||l.previousElementSibling!==after)){if(after)after.after(l);else document.body.prepend(l)}
  if(c){l.style.left=px(c.left);l.style.top=px(c.top);l.style.width=px(Math.max(0,c.right-c.left));l.style.height=px(Math.max(0,c.bottom-c.top));l._o=c}l._scroll=scr();return l}
-/* where a window's content lands (2026-12-26, Chapter plan > Board: at the hand-over the cards' text stepped one pixel
-   row, a panel read 1.02 darker, limit 1.0). The browser rounds a line of text to a pixel row inside its layer, and the
+/* where a window's content lands. The browser rounds a line of text to a pixel row inside its layer, and the
    layer to a pixel on its own; a copy laid at 0 in a layer moved to 848.95 rounds otherwise than the page's own line at
    848.95 + 12.2. So the layer lands on a whole device pixel and the rest of the place is padding inside it (winRun_), as
    on the page; and the three translates, which add up to that place, keep four decimals (px rounds each to a tenth) */
@@ -915,17 +965,17 @@ function winRun_(parent,node,base,ws,ch,D,onEnd,z){const o=parent._o||{left:0,to
  A.style.transform=fa[0].transform;B.style.transform=fb[0].transform;C.style.transform=fc[0].transform;if(parent._z!=null)A.style.zIndex=parent._z;
  if(parent._at&&parent._at.parentNode===parent)parent.insertBefore(A,parent._at);else parent.appendChild(A);
  A._scroll=parent._scroll||null;if(A._scroll){const p=scrollOf(A._scroll);A._sx=p.sx;A._sy=p.sy;scrollFollow()}A._ws=ws;A._base=base;
- /* eighteenth pass: a part of the window that holds still for the whole run (A of a tile whose line runs down it, B of a
+ /* a part of the window that holds still for the whole run (A of a tile whose line runs down it, B of a
     window that only moves) keeps its place by its own transform instead of a run; C (the content) always runs */
  const still=fr=>(ch==="view"||ch==="view-old")&&!NOHELD()&&fr.every(x=>x.transform===fr[0].transform);
  const ps=[[A,fa],[B,fb],[C,fc]].filter(([e,fr],i)=>i===2||!still(fr));
- let left=ps.length,fin=false;const end=how=>{if(fin||--left>0&&how!=="cancelled")return;fin=true;A.remove();if(onEnd)try{onEnd(how)}catch(e){}};
+ let left=ps.length,fin=false;const end=how=>{if(fin||--left>0&&how!=="cancelled")return;fin=true;A.remove();if(onEnd)try{onEnd(how)}catch(e){console.error("motion: onEnd",e)}};
  const xs=ps.map(([e,fr])=>M.run(ch,e,fr,{duration:D,still:true,onEnd:end}));if(xs.some(x=>!x)){xs.forEach(x=>{try{x&&x.cancel()}catch(_){}});end("cancelled");return null}
  return{A,anim:xs[xs.length-1]}}
-/* ---------- pills by transforms only (second pass, 2026-12-19: "also it feels a little bit choppy in the app") ----------
+/* ---------- pills by transforms only ----------
    A pill that changes width (the tab lens, the second row's lens and bar, the title row's "as of" and chapter pills)
-   was a width or clip-path animation: re-laid and repainted on the main thread every frame. Now it is two clippers of
-   the pill's height and radius that only translate: A (its left end at the pill's left edge) holds B (its right end at
+   is not a width or clip-path animation (re-laid and repainted on the main thread every frame) but two clippers of the
+   pill's height and radius that only translate: A (its left end at the pill's left edge) holds B (its right end at
    the pill's right edge), so their overlap is the pill with both ends round. B carries the pill's own fill and inner
    rim; A carries its outer shadow (a filter, drawn by the GPU); a content copy (o.node) rides in C at its page place.
    el: the real pill, hidden while the copy runs (visibility; o.hide "op": opacity, so it stays clickable). x/w: left
@@ -935,7 +985,7 @@ const innerShadow=bs=>(!bs||bs==="none")?"none":bs.split(SHADOW).filter(s=>/\bin
 function pillRun(ch,el,x0,w0,x1,w1,y,D,o){o=o||{};if(!el||!el.parentNode)return null;const h=o.h||el.offsetHeight;if(!h||!(w0>0)||!(w1>0))return null;
  const cs=getComputedStyle(el),Wm=Math.ceil(Math.max(w0,w1))+1,rad=Math.min(h/2,parseFloat(cs.borderTopLeftRadius)||h/2),top=o.top!=null?o.top:el.offsetTop;
  /* the wrappers are <i>: each says font-style/weight inherit, or the browser's own i{font-style:italic} reaches a copy
-    of the second row's labels (labelsOpen) and draws them italic for the whole change (2026-12-21, __fontHand) */
+    of the second row's labels (labelsOpen) and draws them italic for the whole change */
  const A=document.createElement("i"),B=o.node?document.createElement("i"):el.cloneNode(false);A.className="oa-pill";A.setAttribute("aria-hidden","true");
  if(!o.node){B.removeAttribute("id");B.classList.add("oa-pillb")}
  A.style.cssText=`font-style:inherit;font-weight:inherit;position:absolute;display:block;left:0;top:${px(top)};width:${px(Wm)};height:${px(h)};margin:0;padding:0;overflow:hidden;border-radius:${px(rad)};pointer-events:none;z-index:${cs.zIndex==="auto"?0:cs.zIndex};filter:${o.node?"none":outerShadow(cs.boxShadow)};transform-origin:0 0`;
@@ -949,11 +999,11 @@ function pillRun(ch,el,x0,w0,x1,w1,y,D,o){o=o||{};if(!el||!el.parentNode)return 
  A.style.transform=fa[0].transform;B.style.transform=fb[0].transform;if(C)C.style.transform=fc[0].transform;A.appendChild(B);A._oaOwner=el;A._oaCopy=o.node||null;A._oaB=B;
  const hide=o.hide==="op"?"opacity":"visibility",hv=o.hide==="op"?"0":"hidden";
  /* in a row (o.parent): inside a box of the row's size that clips (overflow:clip), so the clippers' spare width never
-    widens the scrolling area (themeSweep "sideways", 2026-12-19) */
+    widens the scrolling area */
  let W=null;if(o.parent){W=document.createElement("i");W.className="oa-pillbox";W.setAttribute("aria-hidden","true");
   W.style.cssText="font-style:inherit;font-weight:inherit;position:absolute;display:block;left:0;top:0;right:0;bottom:0;overflow:clip;pointer-events:none;z-index:"+(cs.zIndex==="auto"?0:cs.zIndex);W.appendChild(A);o.parent.appendChild(W)}else el.after(A);
  const prev=el._oaPill;if(prev&&prev.isConnected){const pw=prev.parentNode;prev.remove();if(pw&&pw.classList&&pw.classList.contains("oa-pillbox"))pw.remove()}el._oaPill=A;if(!o.keep)el.style.setProperty(hide,hv,"important");
- let fin=false;const end=how=>{if(fin)return;fin=true;A.remove();if(W)W.remove();if(el._oaPill===A){el._oaPill=null;if(!o.keep)el.style.removeProperty(hide)}if(o.onEnd)try{o.onEnd(how)}catch(e){}};
+ let fin=false;const end=how=>{if(fin)return;fin=true;A.remove();if(W)W.remove();if(el._oaPill===A){el._oaPill=null;if(!o.keep)el.style.removeProperty(hide)}if(o.onEnd)try{o.onEnd(how)}catch(e){console.error("motion: onEnd",e)}};
  const xs=[[A,fa],[B,fb]].concat(C?[[C,fc]]:[]).map(([e,fr])=>M.run(ch,e,fr,{duration:D,still:!o.exit,exit:!!o.exit,onEnd:how=>{if(how!=="finished"||e===A)end(how)}}));
  if(xs.some(x=>!x)){xs.forEach(x=>{try{x&&x.cancel()}catch(_){}});end("skipped");return null}
  /* a leaving pill ends as a line on its edge: it goes over the last 20 % like every closing, never whole in one frame */
@@ -962,7 +1012,7 @@ function pillRun(ch,el,x0,w0,x1,w1,y,D,o){o=o||{};if(!el||!el.parentNode)return 
 /* the samples of a window: rect(t) -> {l,T,r,B}, ride d0 going to 0 on the same samples; ts: the sample offsets */
 const winSamples=(ts,rect,d0)=>ts.map(t=>Object.assign({t,dx:d0?d0.dx*(1-t):0,dy:d0?d0.dy*(1-t):0},rect(t)));
 const tsOf=(...S)=>[...new Set([0,.125,.25,.375,.5,.625,.75,.875,1].concat(...S.filter(Boolean).map(x=>x.map(s=>s.t))))].sort((a,b)=>a-b);
-/* scale (twelfth pass): a piece with more than CAP elements (a 1,200-row chapter list is ~21,000) is copied without
+/* scale: a piece with more than CAP elements (a 1,200-row chapter list is ~21,000) is copied without
    the parts that lie wholly below the visible area, and the old screen's root is laid again without them, so a change
    adds a screenful of copied elements instead of doubling the page's style and layout work. Only what lies below goes:
    leaving out later siblings never moves earlier ones, and every copy keeps its box size from the real piece. The
@@ -993,13 +1043,13 @@ function backRun(A,D){const LS=document.getElementById("oa-shapes");if(!LS||!LS.
  if(w)w.A.classList.add("oa-back");return w}
 /* the screen change. Returns the animations of the real pieces */
 /* CR: what a change reads of the page (scroll, zoom, font), taken once before its first write; the shells and windows
-   use it instead of reading again after writing, which forced a style and layout pass per shell (fifth pass) */
+   use it instead of reading again after writing, which would force a style and layout pass per shell */
 let CR=null;const scrollOf=s=>CR&&CR.s===s?CR:{sx:s.scrollLeft,sy:s.scrollTop};
 let PROF={},AP={};function changeScreen(olds,c,opt){try{return morphScreen(olds,c,opt)}finally{CR=null}}
 function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{};CANVAS=canvasColor();const ps=pieces(c),out=[];PROF.pieces=performance.now()-_t0;if(!ps.length){holdEnd();oldDone();return out}
  /* xclip before any read: it clamps the scroller's sideways scroll, which the shells take as their start (a read before
     it put every shell 4 px off in the stalled pileup run) */
- /* both early returns end a hold first (twelfth pass): otherwise #main stayed hidden behind the frozen old screen until
+ /* both early returns end a hold first: otherwise #main stays hidden behind the frozen old screen until
     the hold's timer */
  xclip();if(ps.length===1&&ps[0]===main&&olds.length){holdEnd();oldDone();openWhole(main);return M.anims("view")}
  /* every read first: the new boxes, the text pieces, scroll and font, then the old copy laid out and read once */
@@ -1026,7 +1076,7 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
  const GT=++GSEQ;let lvt=0;
  let lv=0;for(const z of P.squeeze.concat(P.merge)){const g=og[z.o],N=ng[z.to]?ng[z.to].r:null,U=g.r,Lw=edgeLine(U,N,col),o=OB[g.m[0]];st.leaving++;if(lv>=MAXLV)continue;lv++;
   if(Lw.width<.5&&Lw.height>.5)st.sideways++;const tok=GT+":o"+z.o,rs=g.m.map(i=>OB[i].r);
-  /* a leaving row of tiles side by side (fourteenth pass): its tiles merge sideways first, their seams closing towards
+  /* a leaving row of tiles side by side: its tiles merge sideways first, their seams closing towards
      the row's middle until LEAVEJ, then close into the line as one. At most LVT tiles a change go this way (each is a
      shell of 10 runs; the animation count sets how late the first frame comes); a longer row closes as one shape */
   if(g.m.length>1&&lvt+g.m.length<=LVT&&sideBy(rs)){lvt+=g.m.length;st.sideways++;const gl=closeGaps(rs),fl=gl.map(r=>fanR(r,U)),Uj=lerpR(U,Lw,LEAVEJ),tiles=new Map();
@@ -1076,7 +1126,7 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
   /* a row of tiles side by side that opens with nothing old to come from (or from too far away): neighbours pair up and
      each pair splits sideways out of an up-and-down bud on its seam (a quarter of the height), a tile left alone opens
      from a bud at its middle; the seams open over the whole run and no tile rides more than half a gap (one bud for the
-     whole row spread its outer tiles sideways past TRAVEL, or had to stay nearly the row's length) */
+     whole row would spread its outer tiles sideways past TRAVEL, or have to stay nearly the row's length) */
   const own=(a.kind==="enter"||a.far)&&g.m.length>1&&F.height<.5&&sideBy(rs),pr=rs.map(()=>-1);
   if(own)for(let k=0;k+1<rs.length;k++){if(pr[k]>=0)continue;const a1=rs[k],b1=rs[k+1],vo=Math.min(a1.top+a1.height,b1.top+b1.height)-Math.max(a1.top,b1.top);
    if(vo>=.5*Math.min(a1.height,b1.height)&&b1.left>=a1.left+a1.width-1&&b1.left-(a1.left+a1.width)<=40){pr[k]=k+1;pr[k+1]=k}}
@@ -1098,14 +1148,14 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
    /* a group: joined edge to edge while it moves, it divides into its tiles after JOIN (a third of the time; keyframe
       offsets are progress along EASE). Side by side tiles start as the slices of a row whose seams sit nearer its
       middle (fanR) and fan out to their places while the seams open: the division runs sideways for two thirds of
-      the time (fourteenth pass; before, the seams opened only in the slow last third and the row read as one band) */
-   /* sixteenth pass (2026-12-20): a pair is one joined shape until JOIN, like any group (its bud a line on its seam,
+      the time */
+   /* a pair is one joined shape until JOIN, like any group (its bud a line on its seam,
       the pair's union growing out of it), so it starts as one union shell (10 runs at the click instead of 20) and
       its seam opens sideways from a third of the time to the end. A pair the union cannot draw (tiles of other heights)
       still moves as these two tiles, joined until JOIN */
    if(own){const p=pr[k];
-    /* the bud is a short pill on the seam, long enough that its narrower tile starts 2 corner radii wide (a line of width 0 gave tiles narrower than their corners
-       early on, so the union's corners and the tiles' differed and no union was drawn); the seam stays where it is */
+    /* the bud is a short pill on the seam, long enough that its narrower tile starts 2 corner radii wide (a line of width 0 gives tiles narrower than their corners
+       early on, so the union's corners and the tiles' differ and no union is drawn); the seam stays where it is */
     if(p>=0&&!(window.__selftest&&/nopair/.test(window.__oaVariant||""))){const a0=Math.min(k,p),pg=closeGaps([rs[a0],rs[a0+1]]),Up=unionOf(pg),hb=Up.height*.25,x=pg[0].left+pg[0].width,
       bw=Math.min(Up.width*.5,2*Math.max(2,rad||0)*Up.width/Math.max(1,Math.min(pg[0].width,pg[1].width))),Fp={left:+(x-bw*pg[0].width/Up.width).toFixed(2),top:+(Up.top+(Up.height-hb)/2).toFixed(2),width:+bw.toFixed(2),height:+hb.toFixed(2)},u=pg[k-a0];
      const S=[sample(0,mapTo(u,Up,Fp),rad),sample(JOIN,mapTo(u,Up,lerpR(Fp,Up,JOIN)),rad),sample(1,q,rad)];
@@ -1127,17 +1177,16 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
      x=clampv(rt?N.left+N.width:N.left,r.left-TRAVEL,r.left+r.width+TRAVEL),Lw=inCol(sideLine(r,N,x),col);st.leaving++;if(Lw.width<.5&&Lw.height>.5)st.sideways++;
     const S=[sample(0,r,lk.rad),sample(1,Lw,0)];S.one=true;const sq=shell(S,lk,"oa-sq","view-sq",null);if(sq)sq._grp=GT+":n"+gi})}});
  /* the screen as a whole never lurches: the mean sideways move of all shapes (the part that is not a change of size)
-    is taken out of the shapes that move sideways, so they change in place relative to each other. Fourteenth pass: a
-    joined group shifts as one (its fanned tiles ride unevenly, and shifting only the riding ones broke the joints and
+    is taken out of the shapes that move sideways, so they change in place relative to each other. A
+    joined group shifts as one (its fanned tiles ride unevenly, and shifting only the riding ones breaks the joints and
     the union shell); the shift is found by bisection on the sum (a growing tile's ride stays 0 when it shifts a little,
     a tile of fixed width takes all of it) */
  {const ky=j=>j.kg!=null?"g"+j.kg:j.grp!=null?"g"+j.grp:j.side&&j.G?j.G:j,lim=TRAVEL-.5;
   /* drawn shapes: a joined group is one union shell until its tiles take over, then each tile is one shape; the shift
-     balances both counts at once (sixteenth pass: with pairs drawn as unions, the per-tile mean left the drawn mean at
-     4.4-4.9 px while the unions showed) */
+     balances both counts at once */
   let units,NU;
   /* a group whose union cannot be drawn (its tiles' corners or looks differ, unionMiss below) shows its tiles from the
-     first frame, so it counts as tiles here too: counted as one shape, the drawn mean was up to 9.9 px (2026-12-29) */
+     first frame, so it counts as tiles here too */
   const asTiles=()=>{let n=0;const by=new Map();for(const j of jobs)if(j.grp!=null)(by.get(j.grp)||by.set(j.grp,[]).get(j.grp)).push(j);
    for(const[k,g]of by){const lk=g[0].n.look;if(SM!=="solo"||g.some(j=>j.n.look.css!==lk.css||j.n.look.rad!==lk.rad)||!unionSamples(g.map(j=>j.S),lk.rad)){n++;(st.unionMiss=st.unionMiss||[]).push("tiles");for(const j of g){j.kg=k;delete j.grp}}}return n>0};asTiles();
   const mkUnits=()=>{units=[];const gm=new Map();jobs.forEach((j,i)=>{if(j.grp!=null){let u=gm.get(j.grp);if(!u){u={is:[]};gm.set(j.grp,u);units.push(u)}u.is.push(i)}else units.push({is:[i]})});NU=Math.max(1,units.length)};mkUnits();
@@ -1183,7 +1232,7 @@ function morphScreen(olds,c,opt){const _t0=performance.now();PROF={};opt=opt||{}
   const blk=!!n.el.querySelector(CARD);if(blk)st.open++;else st.text++;
   const w=newWin(LW,n.el,eb,winSamples(TS,blk?t=>({l:eb.left+eb.width*.08*(1-t),r:eb.left+eb.width*(1-.08*(1-t)),T:eb.top,B:eb.top+Math.min(eb.height,10)+(eb.height-Math.min(eb.height,10))*t})
    :t=>({l:eb.left-8,r:eb.left+eb.width+8,T:eb.top,B:eb.top+eb.height*t}),null),"view",D,false);if(w)out.push(w.anim);
-  /* new text over old content (seventeenth pass): a text piece (or a block) that comes in where an old piece's content still shows
+  /* new text over old content: a text piece (or a block) that comes in where an old piece's content still shows
      brings the page's own canvas with it, laid among the shapes over the old content and under every new shape, on its
      window's samples; so the new lines are never drawn over old ones */
   if(w)try{backRun(w.A,D)}catch(e){fail("text backing",e)}});
@@ -1202,7 +1251,7 @@ function placeSubLens(animate,from){const st=document.getElementById("subtabs");
  SUB={x,w,g}}
 const _tabStrip=tabStrip;
 tabStrip=function(){const r=_tabStrip.apply(this,arguments);if(!inRender)try{placeSubLens(false)}catch(e){fail("sub lens",e)}return r};
-/* the main tab lens (bible_page.html placeLens): it now jumps (no CSS transition) and this slides and stretches it */
+/* the main tab lens (bible_page.html placeLens): it jumps (no CSS transition) and this slides and stretches it */
 if(typeof placeLens==="function"){const _placeLens=placeLens;
  placeLens=function(){let x0=null,w0=null;try{x0=lensX;w0=lensW}catch(e){}const r=_placeLens.apply(this,arguments);
   try{if(x0!=null&&lensX!=null&&(x0!==lensX||w0!==lensW)&&lensW){M.cancel("lens");pillRun("lens",LENS,x0,w0,lensX,lensW,0,T.warp)}}catch(e){fail("tab lens",e)}
@@ -1234,8 +1283,8 @@ function subSnap(){const row=document.getElementById("subrow"),st=document.getEl
  const b=subBar(),run=b&&M.running("subbar")>0,r=(run?b:st).getBoundingClientRect(),ln=st.querySelector(":scope>.oa-sublens");
  return{r:R(r),lens:ln&&ln.offsetWidth?R(ln.getBoundingClientRect()):null,bg:getComputedStyle(run?b:st).backgroundColor,sh:getComputedStyle(run?b:st).boxShadow}}
 function subEnd(){const b=subBar();if(b)b.remove();const st=document.getElementById("subtabs");if(st)st.classList.remove("oa-barmorph","oa-labhide")}
-/* the second row's labels uncovered by the bar's edges as it grows (sixth pass: by transforms only; the clip-path it
-   was ran on the main thread and held the screen change's first frames back). A copy of the labels rides in a pill
+/* the second row's labels uncovered by the bar's edges as it grows, by transforms only (a clip-path runs on the main
+   thread and holds the screen change's first frames back). A copy of the labels rides in a pill
    window (pillRun with a node) cut to the bar's moving outline; the real labels stay clickable underneath at opacity 0
    while the real lens keeps sliding. A row scrolled sideways keeps the clip-path (its copy would show the wrong part) */
 function labelsOpen(st,n,rr,l,r,rad){
@@ -1295,7 +1344,7 @@ function ctlMove(pre){if(!pre)return;M.cancel("ctrl");const c=ctrlsEl(),p=picker
  for(const a of pre.atc){const el=a.el,rad=radOf(el)||a.h/2;
   if(g&&(a.shown||a.cur)){/* leaving: it stays where it was (out of the flow) and squeezes shut into its own right edge */
    if(el._oaGhost)leaveDone(el._oaGhost);const gh=ghostOf(el);gh.style.left=px(pre.ctr.left+a.l-ctr.left);gh.style.top=px(pre.ctr.top+a.t-ctr.top);
-   /* a re-render while it moves carries on from the outline it shows now, still through clipRun (a bare clip cut its rim) */
+   /* a re-render while it moves carries on from the outline it shows now, still through clipRun (a bare clip would cut its rim) */
    const gr=gh.getBoundingClientRect(),st=a.cur&&a.cur.pill;
    /* never drawn over another control (the picker may now stand where it was): then it just goes */
    if(covers(gr)){leaveDone(gh);continue}
@@ -1317,11 +1366,11 @@ function ctlPill(c,el,r,x0,w0,x1,w1,o){const cr=c.getBoundingClientRect(),cl=cr.
  let node;if(o.ghost){node=el;el.style.position="static";el.style.left=el.style.top="";el.style.margin="0"}
  else{node=el.cloneNode(true);node.removeAttribute("id");pillIds(el,node);node.inert=true;node.style.margin="0"}
  node.style.width=px(r.width);node.style.height=px(r.height);node.style.boxSizing="border-box";
- /* out of the line box of its holder (an inline-flex pill sat on a baseline there: its text 2 px and the pill's content
-    7 px off the real one at the hand-over, sixteenth pass); absolute keeps its own layout inside */
+ /* out of the line box of its holder (an inline-flex pill would sit on a baseline there, a few px off the real one);
+    absolute keeps its own layout inside */
  node.style.position="absolute";node.style.left=node.style.top="0px";
  /* text set after the copy was taken (the chapter number of "as of") is copied in as it lands, so the copy's content
-    sits where the real one's does at the hand-over (sixteenth pass: a range input 6.9 px off) */
+    sits where the real one's does at the hand-over */
  let mo=null;if(!o.ghost){mo=new MutationObserver(()=>{const f=el.cloneNode(true);
    pillIds(el,f);node.replaceChildren(...f.childNodes)});mo.observe(el,{childList:true,subtree:true,characterData:true})}
  const done=o.onEnd;
@@ -1332,6 +1381,14 @@ function covers(r){const row=document.querySelector(".titlerow");if(!row)return 
  for(const e of row.querySelectorAll("#pageTitle,#refresh,.ctrls>*")){if(e.classList.contains("oa-leaving")||e.classList.contains("atctl"))continue;const q=e.getBoundingClientRect();
   if(q.width&&q.height&&Math.min(r.right,q.right)-Math.max(r.left,q.left)>1&&Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1)return true}return false}
 
+/* ---------- ending a change, and the watchdog ----------
+   settleAll: a new screen change first ends the running one completely: every run of the screen, the title row, the
+   title and the second row is cancelled (each element is back at rest at once), every shell, rim and leaving copy
+   is gone, and only then is the old screen measured. So there is one generation of shells at a time and no plan is
+   made from boxes that are still moving.
+   sweep: anything with no running animation left (a shell, rim layer, leaving copy, a piece still marked as drawn by
+   its shell, a rim, closing or veiled class, a stand-in) is removed or cleared and logged. The watchdog runs it every
+   250 ms while anything of the kind is on the page; every run also has its own timer (M.run) besides its finish event. */
 const CHANGE=["view","view-sh","view-sq","view-old","rows","ctrl","chrome","subbar","sublens"];
 const SWEPT={n:0,log:[]};
 const live=e=>e.getAnimations().some(a=>a.pending||a.playState==="running"||a.playState==="paused");
@@ -1356,8 +1413,7 @@ function sweep(why){let n=0;const note=(k,e)=>{n++;SWEPT.n++;if(SWEPT.log.length
 const WATCH="#oa-win>div,.oa-winhide,#oa-old>div,#main.oa-hold,#oa-under>div,#oa-shapes>div,#oa-flat>div,.oa-rims,.oa-leaving,.oa-rim,.oa-bare,.oa-shelled,.oa-closing,.oa-veil,.oa-veiled,.oa-ddshape,#oa-subbar,#main.oa-xclip";
 let WD=0;function armWatch(){if(!WD)WD=setTimeout(watchdog,250)}
 /* while runs go, the sweep waits (each run has its own end and a timer that forces it): the sweep reads every piece's
-   animations, which recalculates the style of every animated element (3-7 ms in the middle of a change, profile
-   2026-12-19). It still runs at least once a second while things keep moving */
+   animations, which recalculates the style of every animated element (3-7 ms in the middle of a change). It still runs at least once a second while things keep moving */
 let SWEPT_AT=0;
 function watchdog(){WD=0;try{const now=performance.now();if(M.running()===0||now-SWEPT_AT>1000){SWEPT_AT=now;sweep("watchdog")}if(M.running()>0||document.querySelector(WATCH))armWatch()}catch(e){fail("watchdog",e)}}
 {const run0=M.run;M.run=function(){const _t=performance.now();if(M.running()===0)SWEPT_AT=_t;const a=run0.apply(this,arguments);PROF.run=(PROF.run||0)+performance.now()-_t;PROF.runs=(PROF.runs||0)+1;if(a)armWatch();return a}}
@@ -1383,8 +1439,8 @@ render=function(){let pre=null,t0=performance.now();
   {const pt=document.getElementById("pageTitle");if(pt&&pt.offsetParent){const r=pt.getBoundingClientRect(),cs=getComputedStyle(pt),tx=parseFloat((cs.translate||"").split(" ")[0])||0;
    if(r.width)pre.title={x:tx,r:R(r),w:tw0||r.width,text:pt.textContent,font:cs.font,ls:cs.letterSpacing,color:cs.color}}}
   if(full()){try{pre.ctl=ctlSnap()}catch(e){fail("title row (before)",e)}try{pre.sub=subSnap()}catch(e){fail("second row (before)",e)}}
-  /* the sideways clip first (sixth pass): it clamps a sideways scroll to 0, and the old boxes must be measured after
-     that, like the new ones (measured before it, every old shape and old copy sat 3 px off: pileup "scrolled sideways") */
+  /* the sideways clip first: it clamps a sideways scroll to 0, and the old boxes must be measured after
+     that, like the new ones */
   if(full()&&!SKIP.has(t)&&(moving||pre.moved&&!SKIP.has(LAST.tab))){xclip();pre.clip=clipRect()}
   if(full()&&!SKIP.has(t)){
    if(moving)pre.olds=snap(pre.clip);
@@ -1392,15 +1448,17 @@ render=function(){let pre=null,t0=performance.now();
    else if(!pre.arrive&&userRecent(900))pre.rows=rowSnap(pre.clip)}
   DRAWN=null;
   if(pre.moved){M.cancel("view");M.cancel("view-sh");M.cancel("view-sq");M.cancel("view-old");M.cancel("rows");RUN=null;PEND=null}
-  /* only a real change ends the title's glide; content replacing "Loading" never does (twelfth pass: pre.arrive snapped
-     the title and the refresh button) */
+  /* only a real change ends the title's glide; content replacing "Loading" never does */
   if(pre.moved)M.cancel("chrome")}catch(e){fail("render (before)",e);pre=null}
  const tb=performance.now()-t0;cost(t0);const r0=performance.now();inRender++;let out;try{out=_render.apply(this,arguments)}finally{inRender--}
  if(pre)pre.ms=performance.now()-r0;const tr=performance.now()-r0;
  t0=performance.now();try{if(pre)afterRender(pre)}catch(e){fail("render (after)",e)}LASTCOST={before:+tb.toFixed(1),render:+tr.toFixed(1),after:+(performance.now()-t0).toFixed(1),prof:Object.fromEntries(Object.entries(PROF).map(([k,v])=>[k,+(+v).toFixed(1)])),ap:Object.fromEntries(Object.entries(AP).map(([k,v])=>[k,+(+v).toFixed(1)]))};cost(t0);
- /* self-test only: how many elements the change added, by layer (seventh pass: the style pass of the click scales with it) */
+ /* self-test only: how many elements the change added, by layer (the style pass of the click scales with it) */
  if(window.__selftest)try{const nd={all:document.getElementsByTagName("*").length,main:main.getElementsByTagName("*").length};for(const id of["oa-win","oa-old","oa-under","oa-shapes","oa-flat"]){const l=document.getElementById(id);nd[id]=l?l.getElementsByTagName("*").length:0}nd.canvas=document.getElementsByTagName("canvas").length;LASTCOST.nodes=nd}catch(e){}
  try{REMO.takeRecords()}catch(e){}return out};
+/* content that arrives or grows while a screen change runs without a render (a module filling in a list, an image, a
+   line added by itself): the change ends on the old layout and every piece below it would jump at the hand-over. It is
+   re-aimed instead, like a same-tab re-render: from the shapes as drawn now to the new layout. Mutations made by render itself are dropped (takeRecords above) */
 let REAIMQ=0;
 function reaim(){REAIMQ=0;try{if(inRender||!RUN||!full()||isLoading()||RUN.tab!==OA.tab()||SKIP.has(OA.tab()))return;
   if(!(M.running("view")>0||M.running("view-sh")>0)||(RUN.reaims||0)>=3)return;RUN.reaims=(RUN.reaims||0)+1;
@@ -1414,8 +1472,8 @@ function afterRender(pre){const t=OA.tab(),g=OA.groupOf(t),root=main.firstElemen
  if(t==="Settings")try{injectSetting()}catch(e){fail("settings",e)}
  const _ap=performance.now();AP={};if(pre.ctl)try{ctlMove(pre.ctl)}catch(e){fail("title row",e)}AP.ctl=performance.now()-_ap;
  const titleOn=pre.arrive&&pre.from!==t&&pre.from!=null;let TP=null;if(titleOn)try{TP=titlePrep(pre.title)}catch(e){fail("title (read)",e)}AP.tprep=performance.now()-_ap;
- /* the second row and its lens before the screen (eighth pass): they read their layout, and read after the screen's
-    shells and windows were written that was a style pass over all of them (~5-8 ms of the click, profile 2026-12-20);
+ /* the second row and its lens before the screen: they read their layout, and read after the screen's
+    shells and windows were written that would be a style pass over all of them;
     here it shares the one the title's reads just took. Their runs still start in the same frame as the screen's */
  if(titleOn&&g!==LAST.group&&LAST.group!=null)try{subMove(pre.sub)}catch(e){fail("second row",e)}AP.sub=performance.now()-_ap;
  placeSubLens(pre.from!=null&&pre.from!==t,SUBFROM);SUBFROM=null;AP.lens=performance.now()-_ap;
@@ -1444,6 +1502,17 @@ let WL=0;function warmLater(){if(WL)return;WL=1;const go=()=>{WL=0;try{if(M.runn
  const need=new Map();for(const el of pieces(c)){const lk0=look(el);if(!lk0)continue;for(const lk of surfMode()==="solo"?[soloLook(lk0)]:hasRim(lk0)?[frontLook(lk0,true),underLook(lk0)]:[flatLook(lk0)]){const R=Math.max(2,lk.rad||0),E=lk.E||0,m=master(lk,R,E),n=need.get(m.key);need.set(m.key,{lk,R,E,n:(n?n.n:0)+1})}}
  for(const[k,v]of need){const p=poolOf(k);for(let i=p.length;i<Math.min(8,v.n+1);i++)p.push(buildShell(v.lk,v.R,v.E))}}catch(e){fail("warm",e)}};
  (window.requestIdleCallback||setTimeout)(go,{timeout:1500})}
+/* the page title is plain text: it never slides and never stretches. The title's own width goes from the old title's
+   width to the new one's (one width animation, the engine's curve), so the refresh button and anything else after it in
+   the row is carried along by the layout in every frame, glued to the title's right edge, and ends exactly at its place
+   (this glide is allowed past TRAVEL, like the selection pills). Meanwhile the old title squeezes shut towards the line across its
+   middle and the new one opens out of the same line, both cut to that moving width, in the title row itself: no copy
+   is laid over the page. The old one is gone by 52 %, the
+   new one starts at 40 %: they only meet as two thin slices. A new change while one runs starts from the width the
+   title has at that moment (pre.title.w is measured before settleAll) */
+/* the reads apart from the writes. titlePrep runs before the screen change writes its
+   shells and windows (the page is laid out once for both); run after them, its first layout read would restyle and re-lay
+   the whole page with every new shell in it */
 function titlePrep(old){const pt=document.getElementById("pageTitle"),row=pt&&pt.parentElement;if(!pt||!pt.offsetParent||!old||!old.text||!row)return null;
  if(old.text===pt.textContent&&Math.abs((old.w||0)-pt.getBoundingClientRect().width)<.5)return null;
  const n=pt.getBoundingClientRect();if(!n.width)return null;const w0=old.w||old.r.width,w1=n.width;
@@ -1453,7 +1522,7 @@ function titlePrep(old){const pt=document.getElementById("pageTitle"),row=pt&&pt
  const cs=getComputedStyle(pt);return{pt,row,old,n,w0,w1,rr,items,now,was,text:pt.textContent,font:cs.font,ls:cs.letterSpacing,color:cs.color,pad:cs.padding}}
 function titleGo(P){if(!P)return;const{pt,row,old,n,w0,w1,rr,items,now,was}=P;if(!pt.isConnected||pt.textContent!==P.text)return;
  const h=n.height,pv=Math.ceil(h*.35),mid=Math.max(0,h/2-1),D=T.warp;
- /* compositor only (2026-12-19, "it feels a little bit choppy"): the title keeps its new width from the first frame and
+ /* compositor only: the title keeps its new width from the first frame and
     the items after it in the row glide (translate) from where the old width put them; both titles are shown through
     windows in the row (nested boxes that only translate), cut to the same moving width, so no frame re-lays the row */
  const L={_o:{left:rr.left,top:rr.top},_scroll:null,appendChild:e=>{e.style.left="0px";e.style.top="0px";e.style.zIndex="1";e.style.pointerEvents="none";row.appendChild(e)}};
@@ -1632,7 +1701,7 @@ document.addEventListener("click",safe("controls",e=>{if(!e.target.closest)retur
 /* ---------- toasts (00-core.js toast): they open out of a thin bar at their right end and squeeze back into it through
    clipRun, so their ring, coloured edge and shadow ride on the outline (a CSS clip cut them, and they showed up only at
    the end). The CSS animation and fades are off for them (.oa-js); a closed toast stays hidden until it is removed ---------- */
-/* r is an R() box (no right edge: r.right gave NaN until 2026-12-20, so the outline was never drawn) */
+/* r is an R() box: it has no right edge */
 function toastBar(r){return{left:r.left+r.width-6,top:r.top+r.height*.3,width:6,height:r.height*.4}}
 function toastSeen(el){if(el._oaT)return;el._oaT=1;el.classList.add("oa-js");
  new MutationObserver(safe("toast",()=>{const on=el.classList.contains("on");if(on===el._oaOn)return;el._oaOn=on;const r=R(el.getBoundingClientRect());if(!r.width){if(!on)el.style.visibility="hidden";return}
@@ -1665,11 +1734,11 @@ function injectSetting(){const size=document.getElementById("oasSize");if(!size|
 {let tries=0;const t=setInterval(()=>{syncMode();if(OA.settings||++tries>40)clearInterval(t)},250)}
 
 /* ---------- for checks: state of the motion system ---------- */
-/* title bar (2026-12-21): on a book's screen the logo stands a few px higher with the book's title under it; on a screen
+/* title bar: on a book's screen the logo stands a few px higher with the book's title under it; on a screen
    with no book (#wtitle.nb, set by the page's render) the logo rests in the middle of the bar and the title is squeezed
    shut. The page only switches the class; this plays the move as a run of the change: made in the same task, the warp's
    duration and curve, and from where the last one had got to when a change is cut short (a CSS transition shortens
-   itself when it turns round, which broke "one duration" in the cohere gate). The two rest states are read from the
+   itself when it turns round, and a change has one duration). The two rest states are read from the
    CSS at the first move (not at load: the bar is not drawn yet then), so the numbers live only there. */
 {const wt=document.getElementById("wtitle"),lg=wt&&wt.querySelector(".wlogo"),bk=document.getElementById("wtt");
  if(wt&&lg&&bk&&window.MutationObserver&&window.DOMMatrixReadOnly)safe("title bar",()=>{

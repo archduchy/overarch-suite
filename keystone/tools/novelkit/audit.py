@@ -20,8 +20,10 @@ from pathlib import Path
 
 import yaml
 
-from .book import Book, BookError, as_list, parse_yaml, read_text
+from .book import Book, BookError, _log, as_list, parse_yaml, read_text
 
+# ---- word lists (sources: antislop-sampler and slop-score data files, Hamilton & Mimno, LAMP; see the report) ----
+# Banned names: no book, card or setting can switch these off.
 BANNED_NAMES = ["Kael", "Kaelen", "Elara", "Vale", "Vance", "Voss"]
 BANNED_RE = re.compile(r"\b(?:Kael[a-z]*|Elara|Vale|Vance|Voss|KAEL[A-Z]*|ELARA|VALE|VANCE|VOSS)\b")  # "the vale" is a plain word
 DEFAULT_NAMES = ["Elias", "Mara", "Silas", "Lyra", "Thorne", "Seraphina", "Aldric",
@@ -287,7 +289,10 @@ def _own_words(book: Book) -> set[str]:
     longer name count too, except an ordinary word that has its own limit (the "Whisper" in "Silver Whisper")."""
     try:
         words = json.loads((book.path / "app" / "spelling.json").read_text(encoding="utf-8")).get("words")
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, AttributeError) as exc:
+        _log(f"{book.path / 'app' / 'spelling.json'}: {exc}")
         return set()
     out: set[str] = set()
     counted = {f for forms in WORDS.values() for f in forms.split()}

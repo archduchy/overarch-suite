@@ -36,7 +36,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from . import NOT_UTF8, _log, action, bad_note, loose_chapter, store
+from . import NOT_UTF8, _log, action, bad_note, loose_chapter, store, user_message
 from .. import filedialog
 from ..book import BookError, count_words, read_text, split_frontmatter
 
@@ -104,9 +104,10 @@ def _title_of(bk, n: int, strict: bool = False) -> str:
     """A chapter's title. `strict` (exports) lets a read error through instead of leaving the title out."""
     try:
         info = bk.chapter_info(n) or {}
-    except OSError:  # locked for a moment: the lists still open
+    except OSError as exc:  # locked for a moment: the lists still open
         if strict:
             raise
+        _log(f"_title_of, chapter {n}: {exc}")
         info = {}
     t = (info.get("meta") or {}).get("title")
     return str(t).strip() if t is not None else ""
@@ -130,8 +131,10 @@ def _atomic_bytes(path: Path, data: bytes) -> None:
     except BaseException:
         try:
             os.unlink(tmp)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            _log(f"_atomic_bytes: {exc}")
         raise
 
 
@@ -188,8 +191,10 @@ def _write_all(folder: Path, files: dict[str, bytes]) -> None:
         for f in [*tmps.values(), *olds]:
             try:
                 f.unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as exc:
+                _log(f"_write_all: {exc}")
 
 
 def _bf(bk, name):
@@ -1123,7 +1128,8 @@ def _fallback_fonts(missing: set[int]) -> list[tuple[str, set]]:
             try:
                 f = _load_ttf("OAFB-" + fn.split(".")[0], p) if p else None
                 _FONTS[key] = (f.fontName, set(f.face.charToGlyph)) if f else None
-            except Exception:
+            except Exception as exc:
+                _log(f"_fallback_fonts, {fn}: {exc}")
                 _FONTS[key] = None
         ent = _FONTS[key]
         if ent and left & ent[1]:
@@ -1249,12 +1255,13 @@ def _safe_name(s: str, default: str = "export") -> str:
 def _export_dir_ok(ctx, folder: Path) -> Path:
     folder = Path(folder).expanduser().resolve()
     books = Path(store.PATHS["books"]).resolve()
-    inside = [books]
     try:
         from ..app import find_books
-        inside += [Path(b["path"]).resolve() for b in find_books()]
-    except Exception:
-        pass
+        inside = [books, *(Path(b["path"]).resolve() for b in find_books())]
+    except Exception as exc:
+        _log()
+        raise ValueError("The list of your books could not be read, so the app cannot tell whether that folder belongs "
+                         f"to a book. Nothing was written. ({user_message(exc)})") from None
     for bad in inside:
         if folder == bad or bad in folder.parents:
             raise ValueError("Exports cannot go inside a book's folder or the books folder. Pick another folder (the default is exports/).")
@@ -1436,7 +1443,8 @@ def guide_limits(root) -> dict:
     out = dict(_DEFAULT_LIMITS, source="built-in defaults (the guide could not be read)", file=GUIDE_REL)
     try:
         text = (Path(root) / GUIDE_REL).read_text(encoding="utf-8")
-    except OSError:
+    except OSError as exc:
+        _log(f"guide_limits: {exc}")
         return out
     num = lambda s: int(s.replace(",", ""))
     found = 0
@@ -1662,16 +1670,18 @@ MANUAL_BOOK = [("ai_tag", "Royal Road: the AI-Assisted tag is set on the fiction
                ("warnings", "Content warnings are set on the site if it has a place for them.")]
 
 
-def _issues_by_chapter(ctx, bk) -> dict:
-    """Lint problems grouped by chapter, read once (lint of a long book is the slow part)."""
+def _issues_by_chapter(ctx, bk) -> tuple[dict, str]:
+    """(lint problems grouped by chapter, ""), or ({}, why) when lint itself failed. Read once: lint of a long book is
+    the slow part."""
     out: dict = {}
     try:
         for i in ctx.issues(str(bk.path)):
             if i.ch is not None and i.level in ("error", "warn"):
                 out.setdefault(i.ch, []).append(i)
-    except Exception:
-        pass
-    return out
+    except Exception as exc:
+        _log()
+        return {}, user_message(exc)
+    return out, ""
 
 
 def check_chapter_data(ctx, bk, n: int, limits=None, titles=None, notes=None, issues_by_ch=None, title_counts=None,
@@ -1685,14 +1695,19 @@ def check_chapter_data(ctx, bk, n: int, limits=None, titles=None, notes=None, is
     plan_words = None
     try:
         plan_words = (bk.plan().get(n) or {}).get("words")
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"check_chapter_data, planned words of chapter {n}: {exc}")
     items, words, title, _ = _check_file(bk, n, mine, limits, plan_words, dup, read)
     # continuity from lint
     if issues_by_ch is None:
         issues_by_ch = _issues_by_chapter(ctx, bk)
-    issues = issues_by_ch.get(n, [])
-    if issues:
+    by_ch, lint_failed = issues_by_ch
+    issues = by_ch.get(n, [])
+    if lint_failed:
+        items.append({"id": "continuity", "label": "Continuity could not be checked", "status": "fail", "by": "app",
+                      "detail": f"The continuity check failed, so this chapter was not checked for continuity. {lint_failed}",
+                      "examples": []})
+    elif issues:
         worst = "fail" if any(i.level == "error" for i in issues) else "warn"
         items.append({"id": "continuity", "label": "Continuity (lint)", "status": worst, "by": "app",
                       "detail": f"{len(issues)} lint problem(s) for this chapter. Open Problems to read them.",
@@ -1886,7 +1901,10 @@ def _report(ctx) -> dict:
     out = {"path": REPORT_REL, "found": False, "date": "", "age_days": None, "text": ""}
     try:
         text = p.read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
+        return out
+    except OSError as exc:
+        _log(f"_report: {exc}")
         return out
     out["found"] = True
     out["text"] = re.sub(r"\s+", " ", text)
@@ -2025,7 +2043,7 @@ def title_save(ctx, book: str, title: str, blurb: str = "", tags: list | str | N
         if "error" not in r:
             scores = {"title": r["title_score"], "blurb": r["blurb_score"], "combined": r["combined"], "data_date": r["data_date"]}
     except Exception:
-        scores = None
+        _log()
     v = {"id": uuid.uuid4().hex[:8], "at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "title": title, "blurb": blurb, "tags": tg,
          "note": note, "scores": scores, "blurb_stats": blurb_stats(blurb)}
 
@@ -2099,9 +2117,11 @@ def cover_list(ctx, book: str) -> dict:
         item = dict(c)
         try:
             item["src"] = _data_url(store.check(p))
-        except Exception:
-            item["src"] = ""
-            item["missing"] = True
+        except FileNotFoundError:
+            item.update(src="", missing=True)
+        except Exception as exc:
+            _log(f"cover_list, {p.name}: {exc}")
+            item.update(src="", unreadable=True)
         out.append(item)
     return {"covers": out, "rivals": d["rivals"], "chosen": d["chosen"], "book_title": bk.title,
             "empty": None if out else "No covers yet. Add an image file (JPEG, PNG or WebP) to see it at thumbnail size beside other titles."}
@@ -2185,8 +2205,10 @@ def cover_remove(ctx, book: str, id: str) -> dict:
     if gone.get("file"):
         try:
             store.check(Path(bk.path) / "app" / "media" / gone["file"]).unlink()
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            _log(f"cover_remove: {exc}")
     return cover_list(ctx, book)
 
 

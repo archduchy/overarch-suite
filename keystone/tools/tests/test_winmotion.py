@@ -1,9 +1,11 @@
-"""The pure parts of the window-motion stage (tools/novelkit/winmotion.py, fifteenth pass 2026-12-20): the curve
+"""The pure parts of the window-motion stage (tools/novelkit/winmotion.py): the curve
 and duration shared with the page, the morph path, the cross-over, READY and the end, and the second-click race."""
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
@@ -22,7 +24,9 @@ class Tokens(unittest.TestCase):
         self.assertEqual(wm.DUR_MS, float(warp))
 
     def test_missing_page_falls_back(self):
-        t = wm.motion_tokens(Path("Z:/nowhere"))
+        with mock.patch.object(wm, "_problems", []) as told, mock.patch.object(wm.sys, "stderr", None):
+            t = wm.motion_tokens(Path("Z:/nowhere"))
+        self.assertIn("FileNotFoundError", told[0])
         self.assertEqual(t, {"ease": [0.35, 0.0, 0.15, 1.0], "ms": 440.0})
 
 
@@ -167,7 +171,6 @@ class StageMachine(unittest.TestCase):
     thread would, between compositions)."""
 
     def setUp(self):
-        from unittest import mock
         self.mock = mock
         self.saved = getattr(wm._api, "ns", None)
         api = mock.MagicMock()
@@ -187,6 +190,8 @@ class StageMachine(unittest.TestCase):
         st.lock, st._cl, st.cover, st.calls = threading.RLock(), threading.Lock(), None, collections.deque()
         st.run = st.hand = st.handed_at = None
         st.app, st.tid, st.ok, st.error = 1, 1, True, ""
+        st.said, st.told = [], set()
+        st.tell = st.said.append
         st.S, st.P_old, st.P_new, st.T_old, st.T_new = 10, 11, 12, "t_old", "t_new"
         st.pics = {11: [0, None], 12: [0, None]}
         st.shown, st.vs, st.log, st.cur = True, (0, 0, 1920, 1080), collections.deque(maxlen=48), None
@@ -218,16 +223,42 @@ class StageMachine(unittest.TestCase):
         self.assertIsNone(st.hand)
         self.assertFalse(st.shown)
         self.assertEqual(st.log[-1]["end"], "hand-timeout")
+        self.assertEqual(st.said, [f"window animation: hand-over: the window was not shown within {wm.HAND_LIMIT_MS} ms"])
+
+    def test_a_failure_is_in_the_apps_log_once(self):
+        st = self.st
+        for _ in range(3):
+            st._failed("frame", OSError(5, "no"))
+        self.assertEqual(st.said, ["window animation: frame: OSError 5"])
+        st._failed("frame", ValueError("x"))
+        self.assertEqual(len(st.said), 2)
+
+    def test_a_log_that_fails_does_not_end_the_switch(self):
+        def tell(text):
+            raise OSError(28, "full")
+        self.st.tell = tell
+        with mock.patch.object(wm, "_problems", []) as told, mock.patch.object(wm.sys, "stderr", None):
+            self.st._failed("frame", ValueError("x"))
+            self.assertEqual(told, ["the app's log can't be written: OSError 28"])
+
+    def test_page_files_without_the_curve_are_told(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(wm, "_problems", []) as told, mock.patch.object(wm.sys, "stderr", None):
+            for n in ("95-motion.js", "95-motion.css"):
+                (Path(d) / n).write_text("", encoding="utf-8")
+            self.assertEqual(wm.motion_tokens(Path(d))["ms"], 440.0)
+            self.st._pass_on()
+            self.assertEqual(len(told), 1)
+        self.assertIn("the curve", self.st.said[0])
 
     def test_stuck_before_the_move_ends_in_a_hand_over(self):
         import time
         self._running(4, t_begin=time.perf_counter() - (wm.DUR_MS + wm.LATE_LIMIT_MS + 50) / 1000)
         self.st._frame()
-        self.assertEqual(self.st.ends, [4])  # app.py reveals on it; the hand-over timeout is the next net
+        self.assertEqual(self.st.ends, [4])  # the window reveals on it; the hand-over timeout is the next net
         self.assertIsNotNone(self.st.hand)
 
     def test_moved_between_step_and_draw_is_no_error(self):
-        """The reviewer's KeyError: phase 'morph' without the run's clock (moved() landing mid-frame)."""
+        """Phase 'morph' without the run's clock (moved() landing mid-frame)."""
         r = self._running(5)
         r.phase = "morph"  # t0 still None, as if moved() had set the phase only
         self.st._frame()
@@ -308,12 +339,12 @@ class StageMachine(unittest.TestCase):
         self.assertFalse(r.snapped[0])
         self.assertIn("stage thread", r.snapped[1]["error"])
         late[0]()
-        self.assertIsNone(slot[1])  # a freed picture in the window was a black frame at the end of a morph
+        self.assertIsNone(slot[1])  # the picture in the window is freed only after the last frame of a morph (freed early it is a black frame)
         pic.free.assert_called_once()
 
 
 class WinFrame(unittest.TestCase):
-    """Review finding 7: once the stage has the page's matching frame, win_frame says so and the page stops asking."""
+    """Once the stage has the page's matching frame, win_frame says so and the page stops asking."""
 
     def _call(self, stage_takes):
         import tempfile

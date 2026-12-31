@@ -352,7 +352,7 @@ class WhatIfTests(Base):
         self.ok("whatif.delete", path=self.p, id=b["id"])
         self.assertEqual(self.ok("whatif.list", path=self.p)["branches"], [])
 
-    def test_a_plan_that_does_not_parse_is_never_replaced(self):  # review finding 3
+    def test_a_plan_that_does_not_parse_is_never_replaced(self):
         b = self.ok("whatif.save", path=self.p, branch={"name": "B"})["branch"]
         b["chapters"]["7"]["goal"] = "changed"
         self.ok("whatif.save", path=self.p, branch={"id": b["id"], "name": "B", "chapters": b["chapters"]})

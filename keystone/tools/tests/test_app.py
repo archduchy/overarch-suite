@@ -46,6 +46,21 @@ class AppApiTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_a_book_that_cannot_be_opened_is_logged_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "bad"
+            bad.mkdir()
+            (bad / "book.yaml").write_text("title: [unclosed\n", encoding="utf-8")
+            with mock.patch.object(app, "list_books", return_value=[bad]), mock.patch.object(app, "_log") as log:
+                self.assertEqual([app.find_books()[0]["label"] for _ in range(3)], ["bad"] * 3)
+                self.assertEqual(log.call_count, 1)
+                self.assertIn("bad can't be opened: book.yaml: YAML error", log.call_args[0][0])
+                (bad / "book.yaml").write_text("title: Mended\n", encoding="utf-8")
+                self.assertEqual(app.find_books()[0]["label"], "Mended")
+                (bad / "book.yaml").write_text("title: [unclosed\n", encoding="utf-8")
+                app.find_books()
+                self.assertEqual(log.call_count, 2)
+
     def test_load_matches_bible_data(self):
         # pinned to the demo book: a real book in books/ may have no ingested chapters yet
         with mock.patch.object(app, "list_books", return_value=[]):
@@ -112,7 +127,7 @@ class FirstPaintTests(unittest.TestCase):
 
 
 class SelftestWindowTests(unittest.TestCase):
-    """A self-test whose window never opens ends with an error; it used to hang until its caller gave up."""
+    """A self-test whose window never opens ends with an error instead of hanging."""
 
     class Window:
         def __init__(self, up, breaks):

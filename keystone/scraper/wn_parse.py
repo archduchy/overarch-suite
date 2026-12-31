@@ -1,6 +1,6 @@
 """HTML parsers for webnovel.com pages (offline: they only read saved HTML).
 
-Ranking rows follow the markup noted on 2026-12-15:
+Ranking rows follow this markup:
   section.g_hr -> rank in i.ff_number, title/link in h3 a, tags in a[href^="/tags/"],
   blurb in p.c_s, last <p> holds score <strong> | genre a[href^="/stories/"] . author <strong>.
 Everything is defensive: a missing field becomes "" rather than an error, and the raw HTML
@@ -8,6 +8,7 @@ is archived so a parser fix can be re-run with `python scraper.py process <date>
 """
 import json
 import re
+import sys
 from bs4 import BeautifulSoup
 
 BASE = "https://www.webnovel.com"
@@ -171,15 +172,21 @@ def parse_home(html):
     return out
 
 
+def _js_to_json(text):
+    """Drops the escapes JSON does not know (`\\ `, `\\'`, `\\&`). An escaped backslash is one escape: its second half stays."""
+    return re.sub(r'\\(["\\/bfnrtu])|\\', lambda m: m[0] if m[1] else "", text)
+
+
 def _embedded_book(html):
     """The page embeds `g_data.book= {"bookInfo": {...}}` (JS-escaped JSON). Returns bookInfo or {}."""
     i = html.find("g_data.book=")
     if i < 0:
         return {}
-    seg = re.sub(r'\\(?!["\\/bfnrtu])', "", html[i + 12:i + 600000])  # drop JS-only escapes
+    seg = _js_to_json(html[i + 12:i + 600000])
     try:
         return json.JSONDecoder().raw_decode(seg.lstrip())[0].get("bookInfo", {})
-    except Exception:
+    except ValueError as e:
+        print(f"warning: g_data.book could not be read: {e}", file=sys.stderr)
         return {}
 
 
@@ -187,7 +194,9 @@ def _ms_date(ms):
     import datetime as _dt
     try:
         return _dt.datetime.fromtimestamp(ms / 1000, _dt.timezone.utc).strftime("%Y-%m-%d")
-    except Exception:
+    except (TypeError, ValueError, OverflowError, OSError) as e:
+        if ms:
+            print(f"warning: not a time: {ms!r} ({e})", file=sys.stderr)
         return ""
 
 
@@ -199,7 +208,8 @@ def parse_book(html):
     for sc in s.select("script[type='application/ld+json']"):
         try:
             data = json.loads(sc.string or "")
-        except Exception:
+        except ValueError as e:
+            print(f"warning: a ld+json block could not be read: {e}", file=sys.stderr)
             continue
         for it in (data if isinstance(data, list) else [data]):
             if isinstance(it, dict) and it.get("@type") == "Book" and it.get("name"):
@@ -286,10 +296,11 @@ def _embedded_full(html):
     i = html.find("g_data.book=")
     if i < 0:
         return {}
-    seg = re.sub(r'\\(?!["\\/bfnrtu])', "", html[i + 12:i + 800000])
+    seg = _js_to_json(html[i + 12:i + 800000])
     try:
         return json.JSONDecoder().raw_decode(seg.lstrip())[0]
-    except Exception:
+    except ValueError as e:
+        print(f"warning: g_data.book could not be read: {e}", file=sys.stderr)
         return {}
 
 

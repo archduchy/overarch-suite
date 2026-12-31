@@ -331,7 +331,7 @@ class MemoTests(TempCase):
 
 
 class OptimizeTests(TempCase):
-    """The 2026-12-21 speed-ups: the same answers as before, and every cache rebuilt by exactly the files it reads."""
+    """The kept results: the same answers as a fresh read, and every cache rebuilt by exactly the files it reads."""
 
     def test_allowed_is_the_find_books_set(self):
         other = copy_demo(self.tmp / "other")

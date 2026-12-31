@@ -326,7 +326,7 @@ class GoalsTests(Base):
 
 
 class AuditTests(Base):
-    """Audit 2026-12-21, table P."""
+    """Damaged files and edge cases."""
 
     def test_p3_damaged_wordlog_keeps_the_four_screens_open(self):
         f = self.book / "app" / "wordlog.json"
@@ -479,6 +479,34 @@ class TrackTests(Base):
         self.assertFalse(self.x("stats.track_status")["running"])
         self.assertTrue(self.x("stats.readers", book=self.b)["lock"]["fresh"] is False)
 
+    def test_nothing_starts_while_it_is_unknown_whether_a_run_is_going(self):
+        live = app.Api(dry_scrape=False)
+        live._scrape = mock.Mock()
+        live._scrape.status.side_effect = RuntimeError("no answer")
+        with mock.patch.object(stats.RUNNER, "start", side_effect=AssertionError("started a run")):
+            self.assertIn("Could not check for a running research run", live.x("stats.track_start", {"confirmed": True})["error"])
+            live._scrape.status.side_effect = None
+            live._scrape.status.return_value = {"running": False}
+            lock = self.tmp / "proj" / "scraper" / ".run.lock"
+            real = Path.stat
+
+            def stat(p, *a, **k):
+                if p == lock:
+                    raise PermissionError(13, "locked")
+                return real(p, *a, **k)
+            with mock.patch.object(Path, "stat", stat):
+                self.assertIn("Could not check whether another collector", live.x("stats.track_start", {"confirmed": True})["error"])
+
+    def test_a_run_that_does_not_stop_is_not_called_stopped(self):
+        p = mock.Mock(pid=0)
+        p.poll.return_value = None
+        p.wait.side_effect = subprocess.TimeoutExpired("x", 1)
+        run = stats.TrackRunner()
+        run.proc = p
+        with mock.patch.object(stats.subprocess, "run"):
+            self.assertIn("still running", run.stop()["error"])
+        p.kill.assert_called_once()
+
 
 class EmptyAndScaleTests(Base):
     def test_every_view_works_on_an_empty_book(self):
@@ -500,16 +528,15 @@ class EmptyAndScaleTests(Base):
         write_metrics(big, [(n, 100000 - n * 50, n % 7, 70 + n % 20) for n in range(1, 1201)])
         api = app.Api(dry_scrape=True)
         api._entry(str(big))                 # the app has the book open already
-        # warm the chapter word cache like Overview does: on the app's own Book (a fresh Book(big) here left the
-        # app's copy cold, so the first view re-counted 1,200 chapters, ~0.95 s, and failed under load)
+        # warm the chapter word cache like Overview does, on the app's own Book
         stats.book_totals(api._entry(str(big))["book"])
         api._entry(str(big))["book"].chapter_numbers()
         api.x("settings.get", {})            # the first action imports the feature modules
         for name, kw in (("stats.readers", {}), ("stats.works", {"n": 1200}), ("stats.feedback", {"n": 600}),
                          ("stats.goals", {}), ("stats.writing", {"n": 1200}), ("stats.writing", {"n": 300})):
-            t0 = time.thread_time()          # CPU time of this thread: other programs on the PC don't count
+            t0 = time.perf_counter()
             r = api.x(name, {"book": str(big), **kw})
-            took = time.thread_time() - t0
+            took = time.perf_counter() - t0
             self.assertNotIn("error", r, name)
             self.assertLess(took, 1.0, f"{name} took {took:.2f}s")
         w = api.x("stats.writing", {"book": str(big), "n": 1200})

@@ -9,7 +9,7 @@
  --oa-ease-out:cubic-bezier(.2,.8,.2,1);--oa-ease:cubic-bezier(.35,0,.15,1);--oa-spring:var(--spring);--oa-d-m:8px}
 
 /* main tab lens: the script slides and stretches it with transform; it jumps here (no width transition) and shows or
-   hides at once (no fade; twelfth pass) */
+   hides at once (no fade) */
 .tabs .lens{transition:none}
 
 /* second row: one pill that slides between the views of a group */
@@ -66,7 +66,7 @@
 @keyframes oa-tip{from{clip-path:inset(calc(100% - 3px) 40% 0px 40% round 3px)}to{clip-path:inset(-30px round 42px)}}
 
 /* explore suggestions open in place out of a flat bar at the bar's edge, straight to the box on the one curve and
-   duration (twelfth pass: no staged width-then-height); the last frame lies outside the box so shadows are never cut */
+   duration; the last frame lies outside the box so shadows are never cut */
 .sugs.on{animation:oa-open-up var(--oa-t-warp) var(--oa-ease)}
 @keyframes oa-open-up{from{clip-path:inset(calc(100% - 3px) 30% 0px 30% round 3px)}to{clip-path:inset(-30px round 42px)}}
 
@@ -97,12 +97,12 @@
 #oa-old .oa-oldbare,#oa-shapes .oa-oldbare{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
 #oa-under>div,#oa-shapes>.oa-sq,#oa-shapes>.oa-shell,#oa-flat>.oa-sq,#oa-flat>.oa-shell{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
 #oa-under>div>i,#oa-under>div>canvas,#oa-shapes>div>i,#oa-shapes>div>canvas,#oa-flat>div>i,#oa-flat>div>canvas{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;display:block}
-/* a shape drawn whole (solo shell, eighth pass): the layer paints every corner, then every edge, then every fill, so
+/* a shape drawn whole (solo shell): the layer paints every corner, then every edge, then every fill, so
    touching or overlapping shapes show one rim and one shadow around their union; the shell itself makes no stacking
    context (no z-index, transform or opacity on it), so these levels are the layer's */
 .oa-lv>:nth-child(n+6):nth-child(-n+9){z-index:-1}.oa-lv>:nth-child(n+2):nth-child(-n+5){z-index:0}.oa-lv>:nth-child(1),.oa-lv>:nth-child(10){z-index:1}
 /* a leaving shape (old) has its fill one level down, with its old content right over it, so every new shape's rim and fill
-   is drawn over both (seventeenth pass) */
+   is drawn over both */
 .oa-lv.oa-lvlo>:nth-child(1),.oa-lv.oa-lvlo>:nth-child(10){z-index:0}
 
 /* title row: "as of" and the chapter pill squeeze shut in place on global screens (the script keeps them shown, out of
@@ -121,7 +121,7 @@ html.oa-reduced *,html.oa-reduced *::before,html.oa-reduced *::after{animation:n
    parts come in one by one. The class goes when the shell is removed, in the same frame */
 .oa-shelled.oa-bare{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
 /* the frame a piece takes over (and the next): no transition, so a box-shadow or opacity transition never plays after the
-   hand-over (seventeenth pass) */
+   hand-over */
 .oa-bare:not(#_),.oa-winhide:not(#_),.oa-notr:not(#_){transition:none!important}
 
 /* a panel opening or closing through a clip-path outline: its rim, corners and shadow are drawn on the outline by a
@@ -131,7 +131,7 @@ html.oa-reduced *,html.oa-reduced *::before,html.oa-reduced *::after{animation:n
 .oa-rims.oa-rims-in{position:absolute;left:0;top:0;width:0;height:0;z-index:40} /* inside the page next to its panel: scrolls with it */
 .oa-rims>div{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
 .oa-rims>div>i,.oa-rims>div>canvas{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;display:block}
-/* a panel in a fixed layer opening or closing (clipRun -> winClip, ninth pass): a copy in its own layer (.oa-pwin, a
+/* a panel in a fixed layer opening or closing (clipRun -> winClip): a copy in its own layer (.oa-pwin, a
    ghost layer) seen through four windows that only translate (.oa-pw), one per rounded corner; the copy's ancestors are
    there only for its selectors (display: contents, set inline) and draw nothing of their own */
 .oa-pw,.oa-pwk{transform-origin:0 0;pointer-events:none;contain:layout style}

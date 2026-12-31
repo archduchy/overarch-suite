@@ -252,10 +252,10 @@ function diffHtml(r,only){if(r.error)return`<p class="mute">${esc(r.error)}</p>`
   if(only&&t.length>240){const w=words(t);return esc(t.slice(0,100))+`<span class="rd-skip"> … ${w===1?"1 word":w+" words"} the same … </span>`+esc(t.slice(-100))}return esc(t)}).join("");
  return`<p class="mute rd-dsum">${plural(r.removed,"word")} taken out, ${r.added} put in. Left version ${plural(r.words_a,"word")}, right ${r.words_b}.</p><div class="rd-diff">${out}</div>`}
 async function compareModal(n){const book=OA.cur();const v=await OA.call("reading.versions",{book,n});if(v.error){OA.toast(v.error,"error");return}
- const vs=v.versions;if(vs.length<2){OA.modal(`<div class="empty">Only one version of chapter ${n} exists. Saved versions, drafts in briefs/ and backups show up here when there are some.</div>`,{title:"Versions of chapter "+n});return}
+ const vs=v.versions,note=v.note?`<p class="mute">${esc(v.note)}</p>`:"";if(vs.length<2){OA.modal(`${note}<div class="empty">Only one version of chapter ${n} exists. Saved versions, drafts in briefs/ and backups show up here when there are some.</div>`,{title:"Versions of chapter "+n});return}
  const opt=sel=>vs.map(x=>`<option value="${esc(x.id)}" ${x.id===sel?"selected":""}>${esc(x.label)} (${esc(OA.when(x.at))})</option>`).join("");
  const a0=(vs.find(x=>x.kind!=="current")||vs[1]).id,b0=vs[0].id;
- const m=OA.modal(`<div class="rd-cmp"><select id="rdCA">${opt(a0)}</select><span class="mute">against</span><select id="rdCB">${opt(b0)}</select><label class="rd-only"><input type="checkbox" id="rdCO" checked> Only changes</label></div><div id="rdCOut"><div class="empty">Comparing…</div></div>`,{title:"Compare versions of chapter "+n,wide:true});
+ const m=OA.modal(`${note}<div class="rd-cmp"><select id="rdCA">${opt(a0)}</select><span class="mute">against</span><select id="rdCB">${opt(b0)}</select><label class="rd-only"><input type="checkbox" id="rdCO" checked> Only changes</label></div><div id="rdCOut"><div class="empty">Comparing…</div></div>`,{title:"Compare versions of chapter "+n,wide:true});
  let seq=0;const run=async()=>{const my=++seq,a=m.el.querySelector("#rdCA").value,b=m.el.querySelector("#rdCB").value,out=m.el.querySelector("#rdCOut");
   if(a===b){out.innerHTML='<div class="empty">Pick two different versions.</div>';return}out.innerHTML='<div class="empty">Comparing…</div>';
   const r=await OA.call("reading.compare",{book,n,a,b});if(my===seq&&out.isConnected)out.innerHTML=diffHtml(r,m.el.querySelector("#rdCO").checked)};

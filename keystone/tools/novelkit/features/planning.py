@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from . import ACTIONS, action, bad_note, history, loose_text, store
+from . import ACTIONS, _log, action, bad_note, history, loose_text, store
 from ..book import NO_PAYOFF, BookError, as_list, parse_yaml, read_text, split_frontmatter
 from ..brief import BINDING_QUOTES
 
@@ -32,7 +32,10 @@ IDEAS_DIR: Path | None = None          # None = <project>/ideas (tests point it 
 IDEA_EXTS = {".md", ".txt"}
 EDIT_FIELDS = ("title", "goal", "hook_type", "payoff_type", "dread", "clash", "turn", "notes", "beats", "words")
 FLAT_RUN = 4                           # chapters in a row ...
-FLAT_SPREAD = 1.0
+FLAT_SPREAD = 1.0                      # ... whose tension stays within this many points count as flat. On the scaled
+                                       # 0-10 line one raw point is 0.67, so 1.0 still means "at most one raw point apart"
+# The app's estimate adds points for payoff, hook and plot events (raw sums run to 13 or more) and scales them to 0-10:
+# score = min(10, raw * 10 / TENSION_SCALE). A rating set by hand always wins.
 TENSION_SCALE = 15
 NEW_BOOK_ACTION = "extras.new_book"
 
@@ -383,7 +386,8 @@ def _check_order(book, order) -> tuple[list[int], dict[int, int]]:
 def _bond_count(story, who, lost, before) -> int:
     try:
         return len({m["ch"] for m in story.bond_moments(who, lost, before=before)})
-    except Exception:
+    except Exception as exc:
+        _log(f"_bond_count: {exc}")
         return 0
 
 

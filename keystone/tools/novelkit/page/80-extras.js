@@ -71,7 +71,7 @@ OA.view({name:"New novel",group:"Plan",global:true,order:90,load:loadWiz,render:
 /* the Ideas view (or any module) calls OA.newBook({title, file, text, tags}) to open the wizard prefilled */
 OA.newBook=function(idea){W.idea=idea&&typeof idea==="object"?{title:String(idea.title||""),file:String(idea.file||""),text:String(idea.text||""),tags:Array.isArray(idea.tags)?idea.tags:[]}:null;
  W.fresh=true;W.probs=[];if(W.idea)W.file=false;OA.invalidate("New novel");OA.go("New novel");wipe()};
-try{OA.command({title:"New novel",keys:"",run:()=>OA.newBook(null)})}catch(e){}
+try{OA.command({title:"New novel",keys:"",run:()=>OA.newBook(null)})}catch(e){console.error(e)}
 
 /* ======================================================= 58 Command palette (Ctrl+Shift+K) */
 /* The Ctrl+K explore bar is for story entities and has no hook for commands, so the palette is a separate window. */
@@ -111,7 +111,7 @@ try{OA.command({title:"Command palette",keys:"Ctrl+Shift+K",run:openPalette})}ca
 const T={len:25,left:0,run:false,end:0,sound:true,label:"",tickId:0,total:0,book:""};
 function beep(){try{const A=new(window.AudioContext||window.webkitAudioContext)(),t=A.currentTime;
  [660,880,660].forEach((f,i)=>{const o=A.createOscillator(),g=A.createGain();o.frequency.value=f;o.connect(g);g.connect(A.destination);
-  g.gain.setValueAtTime(.0001,t+i*.25);g.gain.exponentialRampToValueAtTime(.18,t+i*.25+.03);g.gain.exponentialRampToValueAtTime(.0001,t+i*.25+.22);o.start(t+i*.25);o.stop(t+i*.25+.24)});setTimeout(()=>A.close(),1200)}catch(e){}}
+  g.gain.setValueAtTime(.0001,t+i*.25);g.gain.exponentialRampToValueAtTime(.18,t+i*.25+.03);g.gain.exponentialRampToValueAtTime(.0001,t+i*.25+.22);o.start(t+i*.25);o.stop(t+i*.25+.24)});setTimeout(()=>A.close(),1200)}catch(e){console.error(e)}}
 function chip(){let c=document.getElementById("oafchip");
  if(!T.run){if(c)c.remove();return}
  if(!c){c=document.createElement("button");c.id="oafchip";c.className="pbtn oafchip";c.title="Open the focus timer";c.onclick=()=>OA.go("Focus");document.body.appendChild(c)}

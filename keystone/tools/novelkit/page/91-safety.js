@@ -155,7 +155,7 @@ OA.view({name:"Backups",group:"Settings",global:true,order:10,load,render,after}
 /* ---------- unsaved editor text survives a crash ---------- */
 const WAIT={},DEALING=new Set();let chain=Promise.resolve();
 /* one call after the other, so a late "keep" can never land after a "drop" */
-const queue=(name,args)=>chain=chain.then(()=>OA.call(name,args)).catch(()=>{});
+const queue=(name,args)=>chain=chain.then(()=>OA.call(name,args)).catch(e=>console.error("safety",name,e));
 const key=(kind,book,ref)=>book+"|"+kind+"|"+ref;
 function drop(kind,book,ref){const k=key(kind,book,ref);if(WAIT[k]){clearTimeout(WAIT[k].t);delete WAIT[k]}return queue("safety.rescue_drop",{book,kind,ref})}
 /* at most one write every 2 seconds, always of the newest text */
@@ -191,7 +191,7 @@ async function offer(kind,book,ref){const k=key(kind,book,ref);if(WAIT[k]||DEALI
 function flush(){if(OA.editor&&OA.editor.keep)OA.editor.keep();for(const k of Object.keys(WAIT)){clearTimeout(WAIT[k].t);const a=WAIT[k].args;delete WAIT[k];queue("safety.rescue_put",a)}return chain}
 OA.rescue={note,drop,offer,flush};
 async function atStart(){const cut=await OA.call("safety.move_recover");
- if(cut&&cut.message){OA.modal(`<p>${esc(cut.message)}</p>`,{title:cut.ok?"An import was taken back":"An import was only partly taken back"});await reread()}
+ if(cut&&(cut.message||cut.error)){OA.modal(`<p>${esc(cut.message||cut.error)}</p>`,{title:cut.ok?"An import was taken back":"An import was only partly taken back"});await reread()}
  const r=await OA.call("safety.rescue_list");if(r.entries&&r.entries.length)rescueModal(r.entries,"Unsaved text")}
 {const go=()=>setTimeout(atStart,900);if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)go();else window.addEventListener("pywebviewready",go,{once:true})}
 })();

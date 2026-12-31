@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LOGO = ROOT / "logo" / "keystone" / "icons" / "keystone.ico"      # the open book, 2026-12-23
+LOGO = ROOT / "logo" / "keystone" / "icons" / "keystone.ico"      # the open book
 ICON = ROOT / "tools" / "keystone.ico"
 NAME = "Keystone"
 OLD_NAMES = ("Overarch", "Story Bible")                              # earlier names, newest first
@@ -37,7 +37,7 @@ def _q(p) -> str:
 
 
 def opens_this_app(lnk: Path) -> bool:
-    """True when the shortcut starts this app's launcher. "Overarch" is now another app's name, so a shortcut with an
+    """True when the shortcut starts this app's launcher. "Overarch" is another app's name, so a shortcut with an
     old name is only taken over when it is ours."""
     script = f"(New-Object -ComObject WScript.Shell).CreateShortcut('{_q(lnk)}').Arguments"
     out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True)

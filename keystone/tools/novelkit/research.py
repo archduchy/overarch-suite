@@ -19,6 +19,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from . import fsig
+from .book import _FileCache, _log
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRAPER = ROOT / "scraper"
 NOTE_DIRS = ("research_notes", "reports")
@@ -63,7 +66,8 @@ def _load_norm():
             sys.path.insert(0, str(SCRAPER))
             from wn_parse import norm_tag as nt  # type: ignore
             _cache["norm"] = nt
-        except Exception:
+        except Exception as exc:
+            _log(f"_load_norm: {exc}")
             _cache["norm"] = lambda x: re.sub(r"\s+Stories$", "", (x or "").strip(), flags=re.I).upper()
         finally:
             if sys.path and sys.path[0] == str(SCRAPER):
@@ -82,7 +86,8 @@ def _json(path: Path, default):
         return hit[1]
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        _log(f"{path}: {exc}")
         return default
     _cache[("json", str(path))] = (sig, value)
     return value
@@ -159,25 +164,19 @@ def _freq(R, rows: list, prefix: str, key: str) -> Counter:
     return memo[(prefix, key)]
 
 
-def _trend_point(R, path: Path) -> tuple[int, Counter, Counter]:
-    """(rows, genre counts, tag counts) of an older snapshot, cached by mtime and size without keeping its rows."""
-    try:
-        st = path.stat()
-        sig = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        sig = None
-    key = ("trend", str(path))
-    hit = _cache.get(key)
-    if sig is not None and hit and hit[0] == sig:
-        return hit[1]
-    try:
-        rows = _clean_rows(json.loads(path.read_text(encoding="utf-8"))) or []
-    except (OSError, ValueError):
-        rows = []
-    val = (len(rows), R.freq(rows, "novel/season/", "genre"), R.freq(rows, "novel/season/", "tags"))
-    if sig is not None:
-        _cache[key] = (sig, val)
-    return val
+def _trend_point(R, path: Path) -> list:
+    """[rows, genre counts, tag counts] of an older snapshot."""
+    rows = _clean_rows(json.loads(path.read_text(encoding="utf-8"))) or []
+    return [len(rows), R.freq(rows, "novel/season/", "genre"), R.freq(rows, "novel/season/", "tags")]
+
+
+def _trend_cache(R, scraper: Path, root: Path) -> _FileCache:
+    """The trend points in `.cache/trend.json`, so a new session needn't read a month of snapshots again."""
+    key = ("trend", str(scraper), str(root))
+    if key not in _cache:
+        c = _cache[key] = _FileCache(root / ".cache" / "trend.json", scraper)
+        c.VERSION = str(fsig.files(R.__file__, __file__))  # points made by other code don't count
+    return _cache[key]
 
 
 def snapshot_days(data: Path) -> list[dt.date]:
@@ -362,16 +361,34 @@ def research_data(scraper: Path = SCRAPER, books: list | None = None, root: Path
     if len(trend_days) >= 2:
         g_now = [g for g, _ in _freq(R, entries, "novel/season/", "genre").most_common(6)]
         t_now = [t for t, _ in _freq(R, entries, "novel/season/", "tags").most_common(6)]
-        series = []
+        series, points = [], _trend_cache(R, scraper, root)
         for d in trend_days:
             if d == today:
                 rows, g, t = len(entries), _freq(R, entries, "novel/season/", "genre"), \
                     _freq(R, entries, "novel/season/", "tags")
             else:
-                rows, g, t = _trend_point(R, data / d.isoformat() / "entries.json")
+                p = data / d.isoformat() / "entries.json"
+                try:
+                    rows, g, t = points.get(p, lambda p: _trend_point(R, p))
+                except (OSError, ValueError) as exc:
+                    _log(f"{p}: {exc}")
+                    rows, g, t = 0, {}, {}
             series.append({"date": d.isoformat(), "rows": rows, "genre": {k: g.get(k, 0) for k in g_now},
                            "tags": {k: t.get(k, 0) for k in t_now}})
+        points.data = {k: points.data[k] for k in sorted(points.data)[-TREND_DAYS:]}
+        points.save()
         out["trend"] = {"genres": g_now, "tags": t_now, "days": series}
+    return out
+
+
+def _from_rows(rows: list, book_id: str) -> dict:
+    """What a day's board rows say about one book ({} when it is on no board)."""
+    mine = [e for e in rows if str(e.get("book_id")) == book_id]
+    if not mine:
+        return {}
+    out = {k: next((e[k] for e in mine if e.get(k)), None) for k in ("title", "url", "author", "genre", "tags", "blurb")}
+    out["title"] = out["title"] or book_id
+    out["appearances"] = [{"board": e["board"], "rank": e.get("rank")} for e in mine]
     return out
 
 
@@ -384,6 +401,8 @@ def book_detail(book_id: str, scraper: Path = SCRAPER) -> dict:
         d = data / day.isoformat()
         b = _json(d / "books.json", {}).get(book_id)
         m = _json(d / "metrics.json", {}).get(book_id)
+        if not b and not out.get("title"):  # the daily run writes the board rows, not books.json
+            b = _from_rows(_entries(d / "entries.json") or [], book_id)
         if b and not out.get("title"):
             out.update({k: v for k, v in b.items() if k != "details"})
             out["snapshot"] = day.isoformat()
@@ -496,10 +515,12 @@ def _clean_old_consoles(keep: Path, max_age: float = 86400):
                     try:
                         if time.time() - e.stat().st_mtime > max_age:
                             os.remove(e.path)
-                    except OSError:
+                    except FileNotFoundError:
                         pass
-    except OSError:
-        pass
+                    except OSError as exc:
+                        _log(f"old scraper output {e.path}: {exc}")
+    except OSError as exc:
+        _log(f"_clean_old_consoles: {exc}")
 
 
 def _tail(path: Path, n: int, since: float | None = None) -> list[str]:
@@ -507,8 +528,10 @@ def _tail(path: Path, n: int, since: float | None = None) -> list[str]:
         if since is not None and path.stat().st_mtime < since:
             return []
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        return [f"{path.name} could not be read: {exc}"]
     if since is not None:  # only this run's part of the day's run.log
         start = max((i for i, l in enumerate(lines) if "=== run " in l), default=0)
         lines = lines[start:]

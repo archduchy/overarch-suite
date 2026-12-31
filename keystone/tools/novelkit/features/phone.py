@@ -40,6 +40,9 @@ from . import _log, action, dispatch
 
 IDLE = 30 * 60            # seconds without a signed-in request before the server stops itself
 MAX_BODY = 16 * 1024      # bytes per POST
+DRAIN_MAX = 4 * 1024 * 1024  # of a longer text, this many bytes are read and dropped,
+DRAIN_TIME = 5.0          # for this many seconds at most,
+DRAIN_IDLE = 1.0          # and no longer than this after its last piece
 RATE = 240                # requests per address per minute
 PORTS = (8765, 8766, 8767, 8768, 8769)
 COOKIE = "oa_phone"
@@ -224,11 +227,11 @@ class PhoneServer:
         try:
             self.httpd.shutdown()
         except Exception:
-            pass
+            _log()
         try:
             self.httpd.server_close()
         except Exception:
-            pass
+            _log()
 
     def status(self) -> dict:
         now = time.time()
@@ -351,6 +354,7 @@ class _Handler(BaseHTTPRequestHandler):
         except LookupError as exc:
             return self._fail(404, str(exc))
         except Exception:
+            _log()
             return self._fail(500, "Something went wrong on the PC.")
         self._fail(404, "Not found.")
 
@@ -418,7 +422,25 @@ class _Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length") or "-1")
         except ValueError:
             size = -1
-        return size, self.rfile.read(size) if 0 <= size <= MAX_BODY else b""
+        if 0 <= size <= MAX_BODY:
+            return size, self.rfile.read(size)
+        self._drain()
+        return size, b""
+
+    def _drain(self) -> None:
+        """Read and drop a text that will be refused, until it pauses for DRAIN_IDLE, or DRAIN_TIME or DRAIN_MAX is reached."""
+        left, end = DRAIN_MAX, time.monotonic() + DRAIN_TIME
+        self.connection.settimeout(DRAIN_IDLE)
+        try:
+            while left > 0 and time.monotonic() < end:
+                got = self.rfile.read1(min(left, 65536))
+                if not got:
+                    return
+                left -= len(got)
+        except TimeoutError:  # no more is coming: the answer goes out now
+            pass
+        finally:
+            self.connection.settimeout(self.timeout)
 
     def do_POST(self):
         size, body = self._body()
@@ -468,6 +490,7 @@ class _Handler(BaseHTTPRequestHandler):
         except LookupError as exc:
             return self._fail(404, str(exc))
         except Exception:
+            _log()
             return self._fail(500, "Something went wrong on the PC.")
         if r.get("error"):
             return self._json(400, {"error": str(r["error"])})
