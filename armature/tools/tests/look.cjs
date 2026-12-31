@@ -43,7 +43,9 @@ module.exports = async (h) => {
 	});
 	const parts = async (t) => {
 		const dark = t === "dark"; await fresh({ "RightShoulder.rotation.pitch": [K(0, 0, B), K(.5, 30, B), K(1, -20, B)] }); await select("RightShoulder"); await h.nap(200);
-		h.check(t + " K29 the parts are cards, corners 16", (await h.js(`["#viewport","#side","#bottom"].map(s=>getComputedStyle(document.querySelector(s)).borderRadius).join()`)) === "16px,16px,16px");
+		h.check(t + " K29 the parts are cards, corners 16", ...(await (async () => { // a part with a strip of tabs over it: the frame around both is the card, the part itself is round below only
+			const r = await h.js(`["#viewport","#side","#bottom"].map(s=>{const e=document.querySelector(s),b=e.getBoundingClientRect(),f=e.classList.contains("dock-tabbed")||e.parentElement.classList.contains("dock-tabbed")?[...document.querySelectorAll(".dock-frame")].find(x=>{const q=x.getBoundingClientRect();return Math.abs(q.left-b.left)<1&&Math.abs(q.right-b.right)<1&&Math.abs(q.bottom-b.bottom)<1&&q.top<b.top}):null;return [f===undefined?"no frame":f?"tabs":"alone",f?getComputedStyle(f).borderRadius:getComputedStyle(e).borderRadius,f?getComputedStyle(e).borderRadius:""]})`);
+			return [r.every(([how, card, own]) => card === "16px" && (how === "alone" || own === "0px 0px 16px 16px")), r]; })()));
 		const c = await rect(".tl-right canvas"), v = await rect("#viewport"), ink = async (n) => h.js(`Look.css(${JSON.stringify(n)})`);
 		h.check(t + " the timeline takes its colours from the theme", alike(await px(c.x + 200, c.b - 40), await ink("--tl-bg")), [await px(c.x + 200, c.b - 40), await ink("--tl-bg")]); h.check(t + " the 3D view too", alike(await px(v.r - 30, v.y + 60), await ink("--v3-bg"), 40), [await px(v.r - 30, v.y + 60), await ink("--v3-bg")]);
 		h.check(t + " rows and canvas stand on the same lines", (await h.js(`(()=>{const t=document.querySelector(".tl-right canvas").getBoundingClientRect().top+40;return [...document.querySelectorAll(".tl-row")].every((r,i)=>Math.abs(r.getBoundingClientRect().top-t-i*22)<.6)})()`)));

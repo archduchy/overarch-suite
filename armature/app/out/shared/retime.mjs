@@ -132,6 +132,18 @@ export function removeFrames(doc, t, n, o = {}) {
 	return { doc: settle(doc, withTimes(doc, key, { length: moved(length, -n, fps), workArea: [a, b] }, layers, markers, o.shape), { at: t, from: end, by: -n / fps, time: edge }) };
 }
 
+// --- the frame rate changed, with every key on the frame it was on ---
+/**
+ * Another frame rate, and everything keeps its frame number: all plays faster or slower, and every frame looks exactly as before. Only the animations inside a scene keep their own speed: they are files of their own, played by the second. So speeds follow, and a shake makes as many shakes
+ * over the same frames (settle(), `scale`). Without this, a document keeps its times: only `comp.fps` changes (setComp).
+ */
+export function framesKept(doc, fps) {
+	const { fps: old, length, workArea } = doc.comp; if (fps === old) return { doc };
+	const time = (t) => { const f = t * old, on = Math.round(f); return (Math.abs(f - on) < 1e-6 ? on : f) / fps + 0; };
+	const layers = (doc.layers ?? []).map((l) => l.cels ? { ...l, cels: l.cels.map((c) => ({ ...c, t: time(c.t) })) } : l.kind === "precomp" ? { ...l, start: time(l.start) } : l), markers = doc.markers.map((m) => ({ ...m, t: time(m.t), length: time(m.length) }));
+	return { doc: settle(doc, withTimes(doc, time, { fps, length: time(length), workArea: workArea.map(time) }, layers, markers, true), { at: 0, from: 0, time, scale: old / fps }) };
+}
+
 // --- 9. the selected keys backwards ---
 /** The keys at these places, a list for each row in order of time: [[id, [key, …]], …]; the hand's have `hand` in place of a value. */
 function picked(doc, refs) {

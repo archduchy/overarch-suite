@@ -294,13 +294,22 @@ function quietBetween(doc, row, x, y) {
 	const ts = [x, ...doc.tracks[ampOf(row)].map((k) => k.t).filter((t) => t > x && t < y), y];
 	return ts.every((t, i) => quiet(doc, row, t) && (!i || [.25, .5, .75].every((u) => quiet(doc, row, ts[i - 1] + (t - ts[i - 1]) * u))));
 }
+function scaled(doc, time, scale) {
+	const tracks = { ...doc.tracks }, statics = { ...doc.statics }, shakes = {}, faster = (v) => Math.min(LIMITS.frequency[1], Number((v / scale).toPrecision(12))), eased = (e) => ({ ...e, speed: e.speed / scale });
+	for (const [row, s] of Object.entries(doc.shakes)) {
+		const id = freqOf(row); shakes[row] = s.skips ? { ...s, skips: s.skips.map(([t, n]) => [time(t), n]) } : s;
+		if (tracks[id]) tracks[id] = tracks[id].map((k) => ({ ...k, v: faster(k.v), inEase: eased(k.inEase), outEase: eased(k.outEase) })); if (statics[id] !== undefined) statics[id] = faster(statics[id]);
+	}
+	return { ...doc, tracks, statics, shakes };
+}
 /**
  * After a change of times, a shake that lies later moves exactly as it did, only earlier or later: which movement a shake has at a moment depends on how many shakes there
  * were since the start, so what came in or went out before it is left out again, at the first moment where nothing of it is seen. A shake that runs right there just
- * goes on, longer or shorter. o: { at: where in the new doc this begins, from: the same place in the old one, by: how much later all is from there on, time(t, row): the new time of an old skip }.
+ * goes on, longer or shorter. With `scale` all times were made that much longer (another frame rate, frames kept): the shakes go along, so there are as many between two frames as before. o: { at: where in the new doc this begins, from: the same place in the old one, by: how much later all is from there on, time(t, row): the new time of an old skip }.
  */
-export function settle(before, after, { at, from, by = 0, time }) {
+export function settle(before, after, { at, from, by = 0, time, scale }) {
 	if (after.shakes === undefined || before.shakes === undefined) return after;
+	if (scale) return scaled(after, time, scale);
 	const all = (d, row, rec, t) => gone(d.tracks[freqOf(row)], d.statics[freqOf(row)] ?? 0, Infinity, t) - skipped(d, row, rec, Infinity, t);
 	return edit(after, Object.keys(after.shakes), (rec, row) => {
 		const amp = after.tracks[ampOf(row)], old = before.shakes[row]; if (!amp?.length || !old) return rec;

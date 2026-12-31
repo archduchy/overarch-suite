@@ -1,0 +1,219 @@
+// The Sound view (docs/130-contract.md, part D): track heads, ruler, clips and the strip for the panels. It takes the size of its host, wherever that lies, and draws nothing while it can't be seen.
+// Sums and painting: sound-draw.js. The mouse: sound-hand.js. Keys and menus: sound-keys.js.
+import { app } from "./app.js";
+import { COLOURS, FLOOR, FREE, boxOf, clamp, edge, fitPx, follow, layoutOf, maxScroll, paint, paintOver, rowTop, sOf, widths, wordsOf, xOf, zoomed } from "./sound-draw.js";
+import { autoSpeed, createHand } from "./sound-hand.js";
+import { createActions, keyAction } from "./sound-keys.js";
+import { onlySound } from "./sound-clock.js";
+import { button, el, gesture, iconButton, numberBox, press } from "./sound-fx-panel.js";
+import { RATE, heard, hitIn, longOf, soundOf, toSample } from "../../shared/sound.mjs";
+import { takeSounds } from "./dropped.js";
+import { typeTime } from "./numbers.js";
+
+const DRAG = "application/x-armature-sound", OVERLAP = [["layer", "Layer"], ["overwrite", "Overwrite"], ["crossfade", "Crossfade"]];
+
+export function createSoundView(host, hub) {
+	const { edits } = hub, root = el("div", "sound-view"), top = el("div", "sv-top"), corner = el("div", "sv-corner"), bar = el("div", "sv-bar"), body = el("div", "sv-body"), left = el("div", "sv-left"), sub = el("div", "sv-sub"), window_ = el("div", "sv-window"), heads = el("div", "sv-heads"), main = el("div", "sv-main"), canvas = el("canvas", "sv-canvas"), above = el("canvas", "sv-over"), tipEl = el("div", "sv-tip"), empty = el("div", "sv-empty"), strip = el("div", "sv-strip"), gripL = el("div", "sv-grip sv-grip-heads"), gripR = el("div", "sv-grip sv-grip-strip");
+	top.append(corner, bar); window_.append(heads); left.append(sub, window_); main.append(canvas, above, empty, tipEl); body.append(left, gripL, main, gripR, strip); root.append(top, body); host.append(root); tipEl.hidden = empty.hidden = true;
+	const ctx = canvas.getContext("2d"), over = above.getContext("2d"), col = {}; window.Look.colours(col, COLOURS);
+	/** What is seen of the open file; every tab keeps its own part of it (`place`). */
+	const S = { g: { w: 0, h: 0, t0: 0, px: 0, y: 0 }, line: "volume", lanes: new Map(), focus: null, guides: hub.prefs.guides !== false, hover: null, dot: null, box: null, snap: null, cut: null, ghosts: null, guide: null };
+	const places = new WeakMap(); let shown = false, dpr = 0, fitted = true, size = { w: 0, h: 0 }, own = { heads: typeof hub.prefs.heads === "number" ? hub.prefs.heads : null, strip: null }, brushClip = null;
+	const lay = () => layoutOf(hub.sound()), fps = () => hub.doc().comp.fps, timecode = () => hub.timecode?.() === true, long = () => toSample(hub.doc().comp.length), extent = () => Math.max(long(), lay().end) * 1.02;
+	const keep = (name, v) => { if (name in hub.prefs) hub.setPref(name, v); };
+
+	// ---- what is asked again and again, worked out once for each document
+	let keyed = { doc: null, pick: null, all: [], chosen: [], marks: [], stops: [] };
+	const keys = () => {
+		const doc = hub.doc(), pick = app.store.selection; if (keyed.doc !== null && keyed.pick === pick && (keyed.doc === doc || onlySound(keyed.doc, doc))) { keyed.doc = doc; return keyed; }
+		const sorted = (list) => [...new Set(list)].sort((a, b) => a - b), all = sorted(edits.keyTimes(doc, null).map((k) => k.at)), rows = app.chosenRows(doc, pick), marks = sorted((doc.markers ?? []).map((m) => toSample(m.t)));
+		return keyed = { doc, pick, all, chosen: rows.length ? sorted(edits.keyTimes(doc, rows).map((k) => k.at)) : [], marks, stops: sorted([...all, ...marks]) };
+	};
+	let near = { doc: null, at: -1, list: [] };
+	const points = () => { const doc = hub.doc(), at = hub.sample(); if (near.doc !== doc || near.at !== at) near = { doc, at, list: edits.snapPoints(doc, { frames: true, clips: true, hits: true, keys: true, markers: true, area: true, playhead: at }) }; return near.list; };
+	let quietFor = { sound: null, set: new Set() };
+	const silent = () => { const s = hub.sound(); if (quietFor.sound !== s) quietFor = { sound: s, set: new Set(s.tracks.filter((t) => !heard(s, t)).map((t) => t.id)) }; return quietFor.set; };
+
+	// ---- drawing: at most once for each picture of the screen, and only what changed
+	let turn = 0, again = false;
+	const queue = () => { turn ||= requestAnimationFrame(flush); }, draw = () => { again = true; queue(); }, drawOver = queue;
+	const shared = () => ({ g: S.g, col, dpr, font: window.Look.font });
+	function flush() {
+		turn = 0; if (!shown || S.g.w <= 0 || S.g.h <= 0) return; if ((window.devicePixelRatio || 1) !== dpr) sized();
+		if (again) {
+			again = false; S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp;
+			paint(ctx, { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, audioFor: hub.audioFor });
+			drawHeads(); empty.hidden = hub.sound().clips.length > 0 || hub.sound().tracks.length > 0;
+		}
+		paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide });
+	}
+	function sized() {
+		dpr = window.devicePixelRatio || 1; const { width: w, height: h } = main.getBoundingClientRect(); S.g.w = w; S.g.h = h;
+		for (const c of [canvas, above]) { c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr)); } if (fitted && w > 0) { S.g.px = fitPx(w, extent()); S.g.t0 = 0; } again = true;
+	}
+	function relayout() {
+		const { width: w, height: h } = host.getBoundingClientRect(); size = { w, h }; if (w <= 0 || h <= 0) return;
+		const open = Boolean(hub.prefs.panel), at = widths(w, own.heads, open ? own.strip ?? hub.prefs.strip : 0); root.style.setProperty("--sv-heads", `${at.heads}px`); strip.style.width = `${at.strip}px`; strip.hidden = gripR.hidden = !open;
+		sized(); const room = bar.clientWidth; bar.dataset.room = room < 120 ? "tiny" : room < 330 ? "least" : room < 760 ? "less" : "all"; draw(); queue();
+	}
+	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n);
+	window.Look.onTheme(draw, false);
+
+	// ---- where the view is
+	const scroll = (dx, dy) => { const { t0, y } = S.g; S.g.t0 = edge(S.g, t0 + dx / S.g.px, extent()); S.g.y = clamp(y + dy, 0, maxScroll(lay(), S.g.h)); if (S.g.t0 === t0 && S.g.y === y) return false; if (dx) fitted = false; draw(); return true; };
+	const zoomAt = (factor, x) => { S.g = zoomed(S.g, S.g.px * factor, x, extent()); fitted = false; draw(); }, fit = () => { fitted = true; S.g.px = fitPx(S.g.w, extent()); S.g.t0 = 0; draw(); };
+	const zoom = (kind) => { if (kind === "fit") return fit(); const x = xOf(S.g, hub.sample()); zoomAt(kind === "in" ? 1.5 : 1 / 1.5, x >= 0 && x <= S.g.w ? x : S.g.w / 2); };
+	/** Brings a place into the window when it isn't in it. */
+	const reveal = (sample) => { const t0 = follow(S.g, sample, extent()); if (t0 !== S.g.t0) { S.g.t0 = t0; draw(); } };
+	const tip = (text, x = 0, y = 0) => { tipEl.hidden = !text; if (!text) return; tipEl.textContent = text; const w = tipEl.offsetWidth, h = tipEl.offsetHeight; tipEl.style.transform = `translate(${Math.round(clamp(x + 14, 4, Math.max(4, S.g.w - w - 4)))}px,${Math.round(y + 20 + h > S.g.h ? Math.max(0, y - h - 8) : y + 20)}px)`; };
+
+	// ---- what is painted, and put on a key
+	/** The sound chosen in the library: { from: "file" | "foley", id, name }; null when there is none. */
+	const picked = () => hub.panels?.library?.chosen?.() ?? null;
+	const brush = () => {
+		const w = hub.tool === "draw" && hub.drawWith ? hub.sound().patterns.find((x) => x.id === hub.drawWith.pattern) : null; if (w) { const length = Math.max(1, Math.round(longOf(w, fps()))); return { fields: { pattern: w.id, length }, length, hit: 0, name: w.name }; } // "Draw with This" in the pattern panel: one pass of it
+		const p = picked(), f = p?.from === "file" ? hub.sound().files.find((x) => x.id === p.id) : null; if (f) return { fields: { file: f.id }, length: f.frames, hit: hitIn(f, 0, f.frames), name: f.name }; if (p?.from === "foley") return { far: true, name: p.name, length: 60 / S.g.px, hit: 0 }; // how long it is, is known when it is here
+		const s = hub.sound(), c = brushClip; if (!c || !(c.file !== null ? s.files : s.patterns).some((x) => x.id === (c.file ?? c.pattern))) return null;
+		const { id, track, at, group, link, ...fields } = c; return { fields, length: c.length, hit: edits.hitAt({ ...hub.doc(), sound: { ...s, clips: [c] } }, c) - c.at, name: wordsOf(lay(), c, null)[0] };
+	};
+	const usable = (id) => { const t = hub.sound().tracks.find((x) => x.id === id); return t && t.kind === "sound" && !t.lock ? id : null; };
+	const placeAt = async (at, track = S.focus) => {
+		const b = brush(), to = usable(track); if (!b) { hub.notice("Choose a sound in the library first, or a clip to put there once more."); return; }
+		if (b.far) { try { await hub.importFiles(await window.sounds.foley.take(picked().id), { track: to, at, hit: true }); } catch (e) { hub.notice(`${b.name} could not be put in: ${e.message}`); } return; }
+		hub.edit((d) => edits.addClip(d, { ...b.fields, track: to, at, atHit: true, mode: hub.prefs.overlap }), "place sound");
+	};
+
+	const see = {
+		lay, draw, over: drawOver, scroll, zoomAt, tip, keys, fps, timecode, points, brush, placeAt, reveal, fit, chosen: picked, workArea: () => hub.doc().comp.workArea.map(toSample), nameOf: (c) => wordsOf(lay(), c, c.file !== null ? hub.audioFor(lay().files.get(c.file)) : null).join("  ·  "),
+		open: (c) => hub.panel(c.pattern !== null ? "pattern" : "clip"), menu: (at, place, sample) => actions.menu(at, place, sample), nextShape: (at) => actions.nextShape(at), rename: (id) => { rename(id); }, setGuides(on) { S.guides = on; keep("guides", on); tools(); draw(); }
+	};
+	const actions = createActions(hub, S, see), hand = createHand(canvas, hub, S, see), { act } = actions;
+
+	// ---- the bar: tools, switches, panels. What has no room goes into the list at its end
+	const TOOLS = [["select", "Select", "Select and move (V)"], ["razor", "Razor", "Cut where you click, with Shift all tracks (C)"], ["slip", "Slip", "Move the sound inside its clip (Y)"], ["draw", "Draw", "Paint the chosen sound or pattern (P)"]], PANELS = [["library", "Library", "Your sounds"], ["clip", "Clip", "The chosen clip's settings and effects"], ["mixer", "Mixer", "Loudness of the tracks"], ["pattern", "Pattern", "Steps of the chosen pattern"]];
+	const toolSeg = el("div", "seg sv-tools"), toolOf = new Map(), panelSeg = el("div", "seg sv-panels"), panelOf = new Map(); toolSeg.setAttribute("role", "group"); toolSeg.setAttribute("aria-label", "Tool"); panelSeg.setAttribute("role", "group"); panelSeg.setAttribute("aria-label", "Panel");
+	for (const [k, text, title] of TOOLS) { const b = button("", text, title, () => hub.setTool(k)); b.dataset.tool = k; toolOf.set(k, b); toolSeg.append(b); }
+	for (const [k, text, title] of PANELS) { const b = button("", text, `${title}. Click again to close`, () => hub.panel(hub.prefs.panel === k ? "" : k)); b.dataset.panelButton = k; panelOf.set(k, b); panelSeg.append(b); }
+	const flip = (name) => () => hub.setPref(name, !hub.prefs[name]), snapB = button("btn sv-b", "Snap", "Hits, starts and ends snap to frames, keys, markers and other clips (S). Hold Alt while dragging for once without", flip("snap")), scrubB = button("btn sv-b", "Scrub", "Hear the sound while you move the playhead", flip("scrub")), guidesB = button("btn sv-b", "Guides", "Thin lines through all tracks where the animation has keys and markers", () => see.setGuides(!S.guides)), robloxB = button("btn sv-b", "To Roblox Studio…", "Bring the sounds of this animation into Roblox Studio", () => hub.toRoblox());
+	const toolB = button("btn sv-b sv-tool-now", "Select", "Choose the tool", () => window.Suite.menu(toolB, TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), { label: "Tool" }));
+	const moreB = iconButton("more", "More", () => window.Suite.menu(moreB, [...bar.dataset.room === "tiny" ? [...TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), "-"] : [], { text: "Snap", on: hub.prefs.snap, count: "S", run: flip("snap") }, { text: "Scrub Sound", on: hub.prefs.scrub, run: flip("scrub") }, { text: "Guide Lines", on: S.guides, run: () => see.setGuides(!S.guides) }, "-", ...PANELS.map(([k, text]) => ({ text, on: hub.prefs.panel === k, run: () => hub.panel(hub.prefs.panel === k ? "" : k) })), "-", { text: "To Roblox Studio…", run: () => hub.toRoblox() }], { label: "More" }), "sv-more");
+	bar.append(toolSeg, toolB, snapB, scrubB, guidesB, el("span", "sv-gap"), panelSeg, robloxB, moreB);
+	// over the heads: tracks, import, and how clips lie on each other
+	const addB = iconButton("plus", "Add a track", () => act.addTrack(), "sv-add"), importB = button("btn sv-b", "Import…", "Bring sounds in from your files, at the playhead", () => void hub.pick({ at: hub.sample(), track: usable(S.focus) })), overlapB = button("btn sv-b sv-overlap", "Layer", "", () => window.Suite.menu(overlapB, OVERLAP.map(([k, text]) => ({ text, on: hub.prefs.overlap === k, title: { layer: "Both are heard where clips overlap", overwrite: "The clip put down cuts away what lies under it", crossfade: "Where clips overlap one fades into the other" }[k], run: () => hub.setPref("overlap", k) })), { label: "Where clips overlap" }));
+	sub.append(addB, importB, el("span", "sv-gap"), overlapB);
+	// the time and Play stand here too, because the timeline with its own may be out of sight
+	const playB = iconButton("play", "Play (Space)", () => hub.toggle(), "sv-play"), timeEl = el("span", "sv-time"); corner.append(playB, timeEl); timeEl.title = "Current time. Click: frames or timecode. Double-click: type a frame or a time (+12 and -5 count from here)";
+	let playing = null; const clock = () => {
+		if (timeEl.querySelector("input")) return; // a time is being typed
+		const f = Math.round(hub.store().time * fps()), n = Math.max(1, Math.round(fps())), two = (v) => String(v).padStart(2, "0"), text = timecode() ? `${Math.floor(f / n / 3600)}:${two(Math.floor(f / n / 60) % 60)}:${two(Math.floor(f / n) % 60)}:${two(f % n)}` : String(f); if (timeEl.textContent !== text) timeEl.textContent = text;
+		const on = hub.playing(); if (on !== playing) { playing = on; playB.replaceChildren(window.Suite.icon(on ? "pause" : "play")); playB.title = on ? "Stop (Space)" : "Play (Space)"; playB.setAttribute("aria-label", playB.title); }
+	};
+	const typeNow = () => typeTime(timeEl, hub.store(), clock); timeEl.addEventListener("click", () => app.commandCtx.timeline.flipTimecode()); timeEl.addEventListener("dblclick", typeNow);
+	const tools = () => {
+		for (const [k, b] of toolOf) press(b, hub.tool === k); toolB.textContent = TOOLS.find(([k]) => k === hub.tool)?.[1] ?? "Select"; for (const [k, b] of panelOf) press(b, hub.prefs.panel === k); press(snapB, hub.prefs.snap); press(scrubB, hub.prefs.scrub); press(guidesB, S.guides);
+		overlapB.textContent = OVERLAP.find(([k]) => k === hub.prefs.overlap)?.[1] ?? "Layer"; overlapB.title = "What happens where clips overlap";
+	};
+	const importE = button("btn", "Import Sounds…", "Bring sounds in from your files", () => void hub.pick({ at: hub.sample() })), libraryE = button("btn", "Open Library", "Search your own sound library", () => hub.panel("library")), emptyRow = el("div", "sv-empty-row"); emptyRow.append(importE, libraryE); empty.append(el("p", undefined, "No sounds yet. Import some, or drag them here."), emptyRow);
+
+	// ---- the heads: only those that can be seen are there
+	const rows = new Map(); let held = null;
+	/** A drag on a head or an edge: `move(dx, dy, e)`, Escape calls `back`. */
+	const pull = (e, move, back = () => {}, up = () => {}) => {
+		if (e.button !== 0) return; e.preventDefault(); const node = e.currentTarget; let moved = false; node.setPointerCapture(e.pointerId);
+		const mv = (n) => { const dx = n.clientX - e.clientX, dy = n.clientY - e.clientY; if (!moved && Math.hypot(dx, dy) < 3) return; moved = true; move(dx, dy, n); }, esc = (k) => { if (k.key !== "Escape") return; k.preventDefault(); k.stopImmediatePropagation(); back(); moved = null; end(); };
+		const end = () => { node.removeEventListener("pointermove", mv); node.removeEventListener("lostpointercapture", end); window.removeEventListener("blur", end); window.removeEventListener("keydown", esc, true); if (node.hasPointerCapture(e.pointerId)) node.releasePointerCapture(e.pointerId); up(moved); draw(); };
+		node.addEventListener("pointermove", mv); node.addEventListener("lostpointercapture", end); window.addEventListener("blur", end); window.addEventListener("keydown", esc, true);
+	};
+	const trackOf = (id) => hub.sound().tracks.find((t) => t.id === id);
+	function head(id) {
+		const box = el("div", "sv-head"), grab = el("div", "sv-tint"), name = el("span", "sv-name"), line1 = el("div", "sv-line"), line2 = el("div", "sv-line sv-low"), low = el("div", "sv-lower"), meter = el("div", "sv-meter"), bars = [el("i"), el("i")]; box.dataset.track = id; meter.append(...bars); meter.setAttribute("aria-hidden", "true");
+		const set = (fields, label, o) => hub.edit((d) => edits.setTrack(d, id, fields, o), label), small = (cls, text, title, run) => button(`sv-s ${cls}`, text, title, run);
+		const m = small("sv-m", "M", "Mute this track", () => set({ mute: !trackOf(id).mute }, "mute track")), s = small("sv-solo", "S", "Hear only this track. Ctrl+click: this one and no other", (e) => { const on = !trackOf(id).solo; set({ solo: on }, "solo track", e.ctrlKey && on ? { only: true } : undefined); }), l = small("sv-lock", undefined, "Lock: its clips can't be changed", () => set({ lock: !trackOf(id).lock }, "lock track")); l.append(window.Suite.icon("lock")); l.setAttribute("aria-label", l.title);
+		const vol = numberBox(hub, { label: "track volume", tip: "Volume. Drag it, click to type, Ctrl+click for 0 dB", step: .1, decimals: 1, suffix: " dB", min: -60, max: 24, rest: 0, edit: (d, v) => edits.setTrack(d, id, { volume: v }) }), pan = numberBox(hub, { label: "track pan", tip: "Pan: -100 is left, 100 is right. Ctrl+click for the middle", step: 1, decimals: 0, suffix: "", min: -100, max: 100, rest: 0, edit: (d, v) => edits.setTrack(d, id, { pan: v }) });
+		for (const [n, field] of [[vol, "volume"], [pan, "pan"]]) for (const t of ["pointerdown", "mousedown", "click"]) n.el.addEventListener(t, (e) => { if (!e.ctrlKey || e.button !== 0) return; e.preventDefault(); e.stopImmediatePropagation(); if (t === "pointerdown") set({ [field]: 0 }, `track ${field}`); }, true);
+		line1.append(name, m, s, l); line2.append(vol.el, pan.el, meter); box.append(grab, line1, line2, low); low.title = "Drag to change the height"; name.title = "Double click to rename. Drag to change the order";
+		low.addEventListener("pointerdown", (e) => { e.stopPropagation(); const g = gesture(hub, "track height"), h = trackOf(id).height; pull(e, (dx, dy) => g.apply((d) => edits.setTrack(d, id, { height: Math.round(clamp(h + dy, 24, 400)) })), g.cancel); });
+		box.addEventListener("pointerdown", (e) => { // the head itself: chosen, and dragged to another place in the list
+			S.focus = id; draw(); if (e.target.closest("button,.num,input") || e.button !== 0) return; const g = gesture(hub, "order of tracks"), all = lay(), from = all.rows.findIndex((r) => r.track.id === id), r0 = window_.getBoundingClientRect(); let timer = 0, last = null;
+			const go = () => { const y = last.clientY - r0.top + S.g.y, over_ = all.rows.findIndex((r) => y < r.top + r.height / (all.rows.indexOf(r) < from ? 2 : 1)), to = over_ < 0 ? all.rows.length - 1 : over_; g.apply((d) => edits.moveTrack(d, id, to)); };
+			const run = () => { timer = requestAnimationFrame(run); if (last && scroll(0, autoSpeed(last.clientY - r0.bottom + 16) - autoSpeed(r0.top + 16 - last.clientY))) go(); };
+			held = id; pull(e, (dx, dy, n) => { last = n; if (!timer) { box.classList.add("held"); run(); } go(); }, g.cancel, () => { cancelAnimationFrame(timer); box.classList.remove("held"); held = null; });
+		});
+		box.addEventListener("contextmenu", (e) => { if (e.target.closest(".num,input")) return; e.preventDefault(); S.focus = id; draw(); actions.menus.track(trackOf(id), { x: e.clientX, y: e.clientY }); });
+		// the head holds the pointer from the press on, so the browser gives the double click to the head and not to the name
+		box.addEventListener("dblclick", (e) => { const r = name.getBoundingClientRect(); if (!e.target.closest("button,.num,input") && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) rename(id); });
+		let was = null, peak = [0, 0];
+		return {
+			box, name, peak,
+			set(t, y) {
+				box.style.transform = `translateY(${y}px)`; box.classList.toggle("focus", S.focus === id); if (was === t) return; was = t; box.style.height = `${t.height}px`; box.classList.toggle("flat", t.height < 44); box.classList.toggle("bus", t.kind === "bus"); box.dataset.tint = t.tint % 8 + 1; if (!name.querySelector("input")) name.textContent = t.name;
+				press(m, t.mute); press(s, t.solo); press(l, t.lock); vol.set(t.volume); pan.set(t.pan);
+			},
+			meter(next) { let live = false; for (const i of [0, 1]) { peak[i] = Math.max(next?.[i] ?? 0, peak[i] < .001 ? 0 : peak[i] * .86); if (peak[i] > 0) live = true; bars[i].style.transform = `scaleX(${peak[i] <= 0 ? 0 : clamp((20 * Math.log10(peak[i]) + 60) / 66, 0, 1).toFixed(3)})`; bars[i].classList.toggle("hot", peak[i] >= 1); } return live; }
+		};
+	}
+	function drawHeads() {
+		const all = lay(), seen = new Set(); for (const r of all.rows) { const y = r.top - S.g.y; if (y > S.g.h || y + r.height < 0) if (r.track.id !== held) continue; const id = r.track.id; seen.add(id); let h = rows.get(id); if (!h) { h = head(id); rows.set(id, h); heads.append(h.box); } h.set(r.track, y); }
+		for (const [id, h] of rows) if (!seen.has(id)) { if (h.box.contains(document.activeElement)) document.activeElement.blur(); h.box.remove(); rows.delete(id); }
+	}
+	function rename(id) {
+		const row = lay().byTrack.get(id); if (!row) return; const y = row.top - S.g.y; if (y < 0 || y + row.height > S.g.h - FLOOR) { S.g.y = clamp(row.top, 0, maxScroll(lay(), S.g.h)); drawHeads(); draw(); }
+		const { name } = rows.get(id), i = el("input", "txt sv-rename"); i.type = "text"; i.value = row.track.name; i.maxLength = 200; i.spellcheck = false; i.setAttribute("aria-label", "Name of the track"); name.replaceChildren(i); i.focus(); i.select(); let done = false;
+		const end = (good) => { if (done) return; done = true; const v = i.value.trim(); i.remove(); if (good && v && trackOf(id) && v !== trackOf(id).name) hub.edit((d) => edits.setTrack(d, id, { name: v }), "rename track"); name.textContent = trackOf(id)?.name ?? ""; };
+		i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } }); i.addEventListener("blur", () => end(true)); i.addEventListener("pointerdown", (e) => e.stopPropagation());
+	}
+	window_.addEventListener("wheel", (e) => { e.preventDefault(); scroll(0, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY); }, { passive: false });
+	window_.addEventListener("contextmenu", (e) => { if (e.target !== window_ && e.target !== heads) return; e.preventDefault(); actions.menus.lane({ zone: "free" }, { x: e.clientX, y: e.clientY }, hub.sample()); });
+	window_.addEventListener("dblclick", (e) => { if (e.target === window_ || e.target === heads) act.addTrack(); });
+	gripL.title = gripR.title = "Drag to change the width"; gripL.addEventListener("pointerdown", (e) => { const w = left.getBoundingClientRect().width, was = own.heads; pull(e, (dx) => { own.heads = w + dx; relayout(); }, () => { own.heads = was; relayout(); }, (moved) => { if (moved) keep("heads", own.heads); }); }); gripL.addEventListener("dblclick", () => { own.heads = null; relayout(); });
+	gripR.addEventListener("pointerdown", (e) => { const w = strip.getBoundingClientRect().width; pull(e, (dx) => { own.strip = w - dx; relayout(); }, () => { own.strip = null; relayout(); }, (moved) => { if (moved) hub.setPref("strip", Math.round(strip.getBoundingClientRect().width)); own.strip = null; relayout(); }); });
+	let beats = 0, level = null; const beat = () => { beats = 0; let live = false; for (const [id, h] of rows) if (h.meter(level?.tracks?.[id])) live = true; level = null; if (live && shown) beats = requestAnimationFrame(beat); };
+
+	// ---- sounds dragged in: from the library, or files from Explorer. The view shows where the hit will be
+	const mine = (e) => e.dataTransfer.types.includes(DRAG) || e.dataTransfer.types.includes("Files"), target = (e) => { const p = hand.spot(e), at = hand.under(p.x, Math.max(FLOOR, p.y)), row = at.row ?? null, bad = row && !usable(row.track.id); return { p, at, row, bad, sample: hand.snapTo(sOf(S.g, p.x), e.altKey) }; };
+	const enter = (e) => {
+		if (!mine(e)) return; e.preventDefault(); e.stopPropagation(); const t = target(e), d = hub.dragging ?? null, f = d?.from === "file" ? hub.sound().files.find((x) => x.id === d.id) : null, length = f?.frames ?? (d?.seconds > 0 ? toSample(d.seconds) : Math.max(RATE / 4, 60 / S.g.px)); e.dataTransfer.dropEffect = t.bad ? "none" : "copy";
+		S.ghosts = t.bad ? null : [hand.ghost(t.at, t.sample, { length, hit: f ? hitIn(f, 0, f.frames) : 0, name: f?.name ?? d?.name ?? "Drop here" })]; tip(t.bad ? t.row.track.lock ? "This track is locked" : "A bus holds no clips" : null, t.p.x, t.p.y); drawOver();
+	};
+	const drop = async (e) => {
+		if (!mine(e)) return; e.preventDefault(); e.stopPropagation(); const t = target(e), dt = e.dataTransfer, fresh = !t.row; hand.clear(); if (t.bad) return; const o = { track: t.row?.track.id ?? null, at: t.sample, hit: true };
+		/** Under the last track: a new track for them. The sounds come in first, so a file that is refused leaves no empty track. */
+		const bring = async (list) => {
+			if (!fresh || !hub.sound().tracks.length) return hub.importFiles(list, o); const made = await hub.importFiles(list, { place: false }); if (!made.length) return;
+			hub.edit((d) => { const n = edits.addTrack(d, {}); let x = n.doc, at = t.sample; const ids = []; made.forEach((file, i) => { const r = edits.addClip(x, { file, track: n.track, at, atHit: i === 0 }); x = r.doc; ids.push(...r.ids ?? []); const c = soundOf(x).clips.find((k) => k.id === r.ids?.[0]); if (c) at = c.at + c.length; }); return { doc: x, ids }; }, "place sound");
+		};
+		try {
+			if (dt.types.includes(DRAG)) {
+				const what = JSON.parse(dt.getData(DRAG)); if (what.from === "foley") return void await bring(await window.sounds.foley.take(what.id));
+				if (what.from === "file" && hub.sound().files.some((f) => f.id === what.id)) hub.edit((d) => { const n = fresh ? edits.addTrack(d, {}) : { doc: d, track: o.track }; return edits.addClip(n.doc, { file: what.id, track: n.track, at: t.sample, atHit: true, mode: e.ctrlKey ? "insert" : hub.prefs.overlap }); }, "place sound"); return;
+			}
+			await bring(await takeSounds(dt));
+		} catch (x) { hub.notice(`The sound could not be put in: ${x.message}`); }
+	};
+	for (const [t, fn] of [["dragenter", enter], ["dragover", enter], ["drop", drop], ["dragleave", (e) => { if (!main.contains(e.relatedTarget)) hand.clear(); }]]) main.addEventListener(t, fn);
+
+	// ---- what the hub tells
+	const seen = (name, fn) => hub.on(name, (...a) => { if (shown) fn(...a); });
+	seen("doc", () => { if (fitted && !hand.busy()) S.g.px = fitPx(S.g.w, extent()); clock(); draw(); }); seen("audio", draw); let stood = null; // where the playhead was: another file has its own (below), and coming to it is no move, so its view stays where it was
+	seen("time", () => { const s = hub.sample(), moved = s !== stood; stood = s; clock(); if (moved && !hand.busy()) reveal(s); drawOver(); }); hub.on("tool", () => { if (hub.tool !== "draw") hub.drawWith = null; if (shown) { tools(); hand.clear(); draw(); } });
+	hub.on("selection", () => { const id = hub.selection.size === 1 ? [...hub.selection][0] : null, c = id && lay().byClip.get(id); if (c) { brushClip = c; S.focus = c.track; } if (shown) draw(); });
+	hub.on("view", () => { if (typeof hub.prefs.heads === "number") own.heads = hub.prefs.heads; if ("guides" in hub.prefs) S.guides = hub.prefs.guides !== false; tools(); if (shown) relayout(); });
+	hub.on("meters", (m) => { level = m; if (shown) beats ||= requestAnimationFrame(beat); }); app.store.on("selection", () => { if (shown) draw(); }); app.onPlayingChange(() => { if (shown) clock(); });
+	let tabNow = app.tabs.active(); hub.on("tab", () => { // every open file keeps its zoom, its place and which lines are shown
+		hand.end(); places.set(tabNow, { g: { ...S.g }, fitted, lanes: S.lanes, focus: S.focus }); tabNow = app.tabs.active(); const p = places.get(tabNow); S.lanes = p?.lanes ?? new Map(); S.focus = p?.focus ?? null; fitted = p?.fitted ?? true; if (p) S.g = { ...p.g }; else S.g = { ...S.g, t0: 0, y: 0 };
+		S.hover = S.dot = null; brushClip = null; stood = hub.sample(); if (shown) relayout();
+	});
+	const modifier = (e) => { if (shown && ["Alt", "Control", "Shift"].includes(e.key)) hand.again(e); }; window.addEventListener("keydown", modifier); window.addEventListener("keyup", modifier);
+	tools();
+
+	return {
+		el: root, strip, relayout, zoom, state: S,
+		typeTime() { typeNow(); return true; },
+		show(on) { if (on === shown) return; shown = on; if (on) { stood = hub.sample(); tools(); clock(); relayout(); reveal(stood); } else { hand.end(); cancelAnimationFrame(turn); turn = 0; tip(null); } },
+		key(e) { if (hand.busy()) { hand.key(e); return e.code !== "Space"; } const a = keyAction(e); return a !== null && actions.run(a); },
+		command: (id) => !hand.busy() && actions.command(id),
+		// for tests: where things are on the screen
+		place: (id) => { const c = lay().byClip.get(id), row = c && lay().byTrack.get(c.track), r = canvas.getBoundingClientRect(); if (!row) return null; const b = boxOf(S.g, row, c); return { ...b, x: r.left + b.x, right: r.left + b.right, y: r.top + b.y, top: r.top + b.top }; },
+		at: (sample, track) => { const r = canvas.getBoundingClientRect(), row = track && lay().byTrack.get(track); return { x: r.left + xOf(S.g, sample), y: r.top + (row ? rowTop(S.g, row) + row.height / 2 : 16), free: r.top + FLOOR + lay().total - S.g.y + FREE / 2 }; }
+	};
+}

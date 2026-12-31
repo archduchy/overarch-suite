@@ -1015,6 +1015,7 @@ var snapLength = (length, fps) => Math.max(1, Math.round(length * fps)) / fps;
 * seconds; the work area is fitted to the new length.
 */
 function setComp(doc, c) {
+	if (c.fps !== doc.comp.fps) doc = layerKinds.base.rated(doc, c.fps);
 	const length = snapLength(c.length, c.fps);
 	const [a, b] = doc.comp.workArea;
 	const end = b >= doc.comp.length - 1e-6 ? length : Math.min(b, length);
@@ -498160,6 +498161,12 @@ function openCompSettings(store) {
 	loopBox.type = "checkbox";
 	loopBox.defaultChecked = doc.comp.loop;
 	const loop = field("Loop", "loop", loopBox);
+	const more = layoutComp("more", {
+		doc,
+		length,
+		fps,
+		changed: () => read()
+	});
 	const read = () => {
 		const l = Number(length.value.trim());
 		const f = Number(fps.value.trim());
@@ -498198,9 +498205,10 @@ function openCompSettings(store) {
 		const c = read();
 		if (!c) return;
 		const now = store.doc;
+		const kept = more?.kept(now, c.fps) ?? now;
 		const end = snapLength(c.length, c.fps);
 		if (c.name === now.meta.name && end === now.comp.length && c.fps === now.comp.fps && c.loop === now.comp.loop) return close();
-		const past = pastEnd(now, end);
+		const past = pastEnd(kept, end);
 		const nk = past.keys.length;
 		const nm = past.markers.length;
 		if (nk + nm > 0) {
@@ -498213,14 +498221,15 @@ function openCompSettings(store) {
 			}
 		}
 		close();
-		store.apply((d) => setComp(dropPastEnd(d, end), c), "composition settings");
-		store.setTime(store.time);
+		const time = kept === now ? store.time : store.time * now.comp.fps / c.fps;
+		store.apply(() => setComp(dropPastEnd(kept, end), c), "composition settings");
+		store.setTime(time);
 	};
 	ok.addEventListener("click", () => void commit());
 	cancel.addEventListener("click", close);
 	box.addEventListener("keydown", (e) => {
 		e.stopPropagation();
-		if (e.key === "Enter" && e.target !== cancel) commit();
+		if (e.key === "Enter" && (e.target === ok || !e.target.matches("button"))) commit();
 		else if (e.key === "Escape") close();
 	});
 	back.addEventListener("mousedown", (e) => {
@@ -500540,6 +500549,8 @@ var tlMore = timelineMore({
 	rowOf
 });
 function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
+	/** The panels' own part (studio/dock.js). */
+	const askDock = (what, ...a) => layoutDock(what, ...a);
 	/** The rows a doc shows, "All" (studio/timeline-more.js) on top of them. */
 	const rowsOf = (outline, doc) => {
 		const all = tlMore.allRow(outline, doc);
@@ -500580,9 +500591,16 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	const timeEl = h("span", "tl-time");
 	timeEl.dataset["time"] = "";
 	timeEl.title = "Current time. Click: frames or timecode. Double-click: type a frame or a time (+12 and -5 count from here)";
+	const clock = h("div", "tl-clock");
+	const compBtn = h("button", "tl-comp");
+	compBtn.type = "button";
+	compBtn.dataset["action"] = "comp-quick";
+	compBtn.addEventListener("click", () => void layoutComp("open", compBtn, store));
+	clock.append(timeEl, compBtn);
 	const shyBtn = h("button", "btn tl-hide-shy", "Hide Shy");
 	shyBtn.dataset["action"] = "hide-shy";
-	shyBtn.title = "Hide the layers marked shy (the master shy switch)";
+	shyBtn.title = "Hide Shy: hide the layers marked shy (the master shy switch)";
+	shyBtn.setAttribute("aria-label", "Hide Shy");
 	const graphBtn = h("button", "btn", "Graph");
 	graphBtn.dataset["action"] = "graph-editor";
 	graphBtn.title = "Switch between the layer bars and the Graph Editor (Shift+F3)";
@@ -500609,7 +500627,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			setNoticeClick(null);
 		}, keep ?? NOTICE_MS);
 	};
-	head.append(timeEl, shyBtn, graphBtn);
+	head.append(clock, shyBtn, graphBtn);
 	const outlineEl = h("div", "tl-outline");
 	const rowsEl = h("div", "tl-rows");
 	rowsEl.style.paddingBottom = `${SLACK_H}px`;
@@ -500637,7 +500655,18 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		tab
 	});
 	let graphOn = false;
+	/** The graph has a panel of its own (studio/dock.js): it and the bars are both there then, and the switch goes to the one that wasn't used last. */
+	let graphApart = false;
+	const inGraph = () => graphApart ? askDock("active") === "graph" : graphOn;
+	const setGraphApart = (on) => {
+		if (on === graphApart) return;
+		if (on && graphOn) toggleGraph();
+		graphApart = on;
+		graph.show(on);
+		refreshSelection();
+	};
 	const toggleGraph = () => {
+		if (graphApart || askDock("graphGone")) return askDock("turn");
 		const on = !graphOn;
 		graphOn = on;
 		canvas.style.display = on ? "none" : "";
@@ -500646,6 +500675,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		zoomBox.style.display = on ? "none" : "";
 		refreshSelection();
 		if (!on) schedule();
+		askDock("turned");
 	};
 	const width = () => right.clientWidth;
 	const height = () => right.clientHeight;
@@ -500693,7 +500723,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	const zoomCti = (z) => zoomTo(z, store.time, timeX(geo(), store.time));
 	zoomSlider.addEventListener("input", () => zoomCti(Math.pow(400, Number(zoomSlider.value))));
 	const zoomKind = (kind) => {
-		if (graphOn) return graph.zoomTime(kind);
+		if (soundActive()) return besideSound("zoom", kind);
+		if (inGraph()) return graph.zoomTime(kind);
 		if (kind === "fit") {
 			zoom = 1;
 			t0 = 0;
@@ -500702,7 +500733,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			schedule();
 		} else zoomCti(kind === "in" ? zoom * 1.5 : zoom / 1.5);
 	};
-	const maxScroll = () => Math.max(0, rows.length * 22 + SLACK_H - (height() - 40));
+	/** The layer list may stand in a panel of its own, lower than the bars: the last row can be reached in both. */
+	const rowsHigh = () => Math.min(height() || Infinity, left.clientHeight || Infinity);
+	const maxScroll = () => Math.max(0, rows.length * 22 + SLACK_H - ((rowsHigh() === Infinity ? 0 : rowsHigh()) - 40));
 	const setScroll = (y) => {
 		scrollY = Math.min(Math.max(0, y), maxScroll());
 		outlineEl.scrollTop = scrollY;
@@ -500975,6 +501008,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	function refreshOutline() {
 		const { doc, time } = store;
 		if (!timeEl.firstElementChild) timeEl.textContent = formatTime(time, doc.comp.fps, timecode);
+		layoutComp("show", compBtn, doc);
 		shyBtn.classList.toggle("on", outline.hideShy);
 		if (isScene(doc)) {
 			const warnings = sceneAt(doc, scene.anims, time, scene.holds).warnings;
@@ -501007,7 +501041,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const sel = store.selection;
 		const props = new Set(sel.props);
 		const chosen = chosenRows(store.doc, sel);
-		const dyed = graphOn ? graph.partVars() : /* @__PURE__ */ new Map();
+		const dyed = graphOn || graphApart ? graph.partVars() : /* @__PURE__ */ new Map();
 		for (const l of layerRows) {
 			l.row.classList.toggle("sel", chosen.has(l.layer));
 			// while the graph is open, each part's row carries the colour its curves have there
@@ -501205,7 +501239,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		notice,
 		undoKey: () => {
 			const c = currentKeymap().map.undo?.[0];
-			return c ? chordLabel(c) : "Undo";
+			return c ? layoutChord(c) : "Undo";
 		},
 		times: keyTimes,
 		idsOf: (doc) => isScene(doc) ? Object.keys(doc.tracks) : [...Object.keys(doc.tracks), HAND_ID$1],
@@ -501218,11 +501252,13 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		removeKeys,
 		keptCurves
 	});
-	timeEl.addEventListener("click", () => {
+	const flipTimecode = () => {
 		timecode = !timecode;
+		besideSound("format");
 		refreshOutline();
 		schedule();
-	});
+	};
+	timeEl.addEventListener("click", flipTimecode);
 	/** Its two clicks have switched the display there and back. */
 	const typeTime = () => typeTimeIn(timeEl, store, refreshOutline);
 	timeEl.addEventListener("dblclick", typeTime);
@@ -501627,6 +501663,12 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		hideTip();
 		const { x, y } = local(e);
 		const g = geo();
+		if (y < 20 && layoutComp("grab", e, store, {
+			canvas,
+			x: (m) => local(m).x,
+			timeX: (t) => timeX(geo(), t),
+			xTime: (px) => xTime(geo(), px)
+		})) return;
 		if (y < 40) {
 			if (y >= 20 && y < 31) {
 				const i = markerAt(x);
@@ -501692,9 +501734,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const hit = y < 40 ? null : keyAt(x, y);
 		overKey(hit);
 		const cel = y < rowsFloor(rows) || hit ? null : besideCel.under(rows, geo(), x, y);
-		canvas.style.cursor = cel ? cel.edge ? "ew-resize" : "grab" : "";
+		const end = y < 20 && layoutComp("near", x, timeX(geo(), store.doc.comp.length), timeX(geo(), store.time));
+		canvas.style.cursor = end ? "ew-resize" : cel ? cel.edge ? "ew-resize" : "grab" : "";
 		const empty = y >= 40 && !hit && !cel && !barAt(x, y) && Math.abs(x - timeX(geo(), store.time)) > 3;
-		canvas.title = empty && Object.keys(store.doc.tracks).length ? boxTip.text() : "";
+		canvas.title = end ? "Drag the end of the composition" : empty && Object.keys(store.doc.tracks).length ? boxTip.text() : "";
 	});
 	canvas.addEventListener("dblclick", (e) => {
 		const { x, y } = local(e);
@@ -501741,6 +501784,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		setScroll(scrollY);
 		paint();
 	}).observe(right);
+	new ResizeObserver(() => setScroll(scrollY)).observe(left);
 	/** Another tab is shown: keep this tab's outline, put back the new one's, and build its rows. */
 	const followTab = () => {
 		const now = tab();
@@ -501897,7 +501941,11 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		},
 		headEl: head,
 		toggleGraph,
-		graphOn: () => graphOn,
+		graphOn: inGraph,
+		setGraphApart,
+		graphInside: () => graphOn,
+		timecode: () => timecode,
+		flipTimecode,
 		zoom: zoomKind,
 		/** The bars' zoom and scroll, for opening where the owner left off: gives them, or puts them. */
 		view: (v) => {
@@ -501911,10 +501959,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			return { zoom, t0, y: scrollY };
 		},
 		notice,
-		shownIds: () => graphOn ? graph.hooks.shown() : [...new Set(rows.filter((r) => r.keys && r.kind !== "all").flatMap((r) => r.ids))],
+		shownIds: () => inGraph() ? graph.hooks.shown() : [...new Set(rows.filter((r) => r.keys && r.kind !== "all").flatMap((r) => r.ids))],
 		/** What "all before / after" takes from: the rows shown, with the parts of a folded model; the graph's own while it is open. */
 		takeIds: () => {
-			const own = graphOn || editPrefs().splitRows ? api.shownIds() : [];
+			const own = inGraph() || editPrefs().splitRows ? api.shownIds() : [];
 			return own.length ? own : allOnTop(rows) ? rows[0].ids : [];
 		},
 		graph,
@@ -501948,6 +501996,9 @@ var keymap_default = {
 	toggleHold: "Ctrl+Alt+H",
 	keyVelocity: "Ctrl+Shift+K",
 	toggleGraph: "Shift+F3",
+	toggleSound: "Shift+F4",
+	importSounds: [],
+	soundsToRoblox: [],
 	toggleSplitRows: [],
 	zoomIn: "=",
 	zoomOut: "-",
@@ -502085,6 +502136,13 @@ var keymap_default = {
 	keyInterpolation: "Ctrl+Alt+K",
 	autoBezier: [],
 	// 1.2.0 several
+	// 1.3.0 layout
+	workspaces: [],
+	saveWorkspace: [],
+	manageWorkspaces: [],
+	resetLayout: [],
+	maximizePanel: "`",
+	panelTabs: [],
 	selectAllLayers: "Ctrl+Shift+A",
 };
 // src/core/clip.ts
@@ -502425,6 +502483,9 @@ var COMMAND_IDS = [
 	"toggleHold",
 	"keyVelocity",
 	"toggleGraph",
+	"toggleSound",
+	"importSounds",
+	"soundsToRoblox",
 	"toggleSplitRows",
 	"zoomIn",
 	"zoomOut",
@@ -502562,6 +502623,13 @@ var COMMAND_IDS = [
 	"keyInterpolation",
 	"autoBezier",
 	// 1.2.0 several
+	// 1.3.0 layout
+	"workspaces",
+	"saveWorkspace",
+	"manageWorkspaces",
+	"resetLayout",
+	"maximizePanel",
+	"panelTabs",
 	"selectAllLayers",
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
@@ -502691,6 +502759,10 @@ for (let i = 1; i <= 24; i++) NAMED_LABEL[`f${i}`] = `F${i}`;
 function chordLabel(c) {
 	const one = `${c.ctrl ? "Ctrl+" : ""}${c.alt ? "Alt+" : ""}${c.shift ? "Shift+" : ""}${NAMED_LABEL[c.key] ?? c.key.toUpperCase()}`;
 	return c.double ? `${one} ${one}` : one;
+}
+/** The same for reading only, on menus, buttons and in messages: a lone ` is a speck, so it has its name. Never for the key file, which chordLabel writes. */
+function layoutChord(c) {
+	return chordLabel(c).replaceAll("`", "Backtick");
 }
 var sameChord = (a, b) => a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
 var chordName = (c) => `${c.ctrl ? "Ctrl+" : ""}${c.shift ? "Shift+" : ""}${c.alt ? "Alt+" : ""}${c.key}${c.double ? ` ${c.key}` : ""}`;
@@ -503074,7 +503146,7 @@ function createPlayControls(host, _store, run = () => void 0) {
 	showBtn();
 	showSel();
 	box.append(btn, sel);
-	const time = host.querySelector(".tl-time");
+	const time = host.querySelector(".tl-clock");
 	if (time) time.after(box);
 	else host.appendChild(box);
 }
@@ -503109,10 +503181,12 @@ function togglePlay(store) {
 	const began = start;
 	let t0 = performance.now();
 	let moving = false;
+	/** With sounds in the document their clock leads: led.time() is the time that is heard now, null for the moment before the first sound comes. */
+	const led = besideSound("play", store, playSpeed) ?? null;
 	const step = () => {
 		if (!playing) return;
 		const { workArea, fps, loop } = store.doc.comp;
-		const t = playTime(start, (performance.now() - t0) / 1e3 * playSpeed(), workArea, fps, loop);
+		const t = led ? led.time() ?? store.time : playTime(start, (performance.now() - t0) / 1e3 * playSpeed(), workArea, fps, loop);
 		if (Math.abs(t - store.time) > SAME_T$1) {
 			moving = true;
 			store.setTime(t);
@@ -503130,8 +503204,12 @@ function togglePlay(store) {
 			store.on("time", () => {
 				if (!moving) stop();
 			}),
-			store.on("doc", stop),
+			store.on("doc", () => {
+				if (!led?.goesOn()) stop();
+			}),
+			() => led?.stop(),
 			onPlaySpeedChange(() => {
+				led?.again();
 				start = store.time;
 				t0 = performance.now();
 			})
@@ -503449,6 +503527,10 @@ function runFile(c) {
 }
 var hooks = {};
 /** Hand commands the instances main.ts makes. A command whose hook is not registered yet does nothing. */
+/** The Sound view beside the bundle (studio/sound.js): one door for all it is asked. */
+var besideSound = (what, ...a) => hooks.beside?.sound?.[what]?.(...a);
+/** Keys and commands go to the Sound view while it is the panel used last and in sight. */
+var soundActive = () => layoutDock("active") === "sound" && layoutDock("shows", "sound") === true;
 /** A layer's row was made: the sign of a hidden one (studio/hide.js). The first rows are made before anything beside the bundle is there. */
 function rowMade(row, layer) {
 	hooks?.beside?.rowMade?.(row, layer);
@@ -503481,6 +503563,7 @@ function registerCommandHooks(h) {
 	} } : {});
 }
 function togglePresets() {
+	if (layoutDock("toggle", "presets") !== undefined) return;
 	const p = hooks.presets;
 	if (p) p.show(!p.shown());
 }
@@ -503513,7 +503596,10 @@ var COMMANDS = {
 	easyEaseOut: ({ store }) => keyEdit(store, easyEaseOut$1, "easy ease out"),
 	toggleHold: ({ store }) => keyEdit(store, toggleHold$1, "toggle hold"),
 	keyVelocity: ({ store }) => openKeyVelocity(store),
-	toggleGraph: ({ timeline }) => timeline.toggleGraph(),
+	toggleGraph: ({ timeline }) => soundActive() || layoutDock("behind") ? layoutDock("show", "graph") : timeline.toggleGraph(),
+	toggleSound: () => besideSound("turn"),
+	importSounds: () => besideSound("import"),
+	soundsToRoblox: () => besideSound("toRoblox"),
 	zoomIn: ({ timeline }) => timeline.zoom("in"),
 	zoomOut: ({ timeline }) => timeline.zoom("out"),
 	zoomFit: ({ timeline }) => timeline.zoom("fit"),
@@ -503597,7 +503683,7 @@ var COMMANDS = {
 	saveNextTake: () => runFile("saveNextTake"),
 	back10: ({ store }) => store.setTime((Math.round(store.time * store.doc.comp.fps) - 10) / store.doc.comp.fps),
 	forward10: ({ store }) => store.setTime((Math.round(store.time * store.doc.comp.fps) + 10) / store.doc.comp.fps),
-	typeTime: ({ timeline }) => timeline.typeTime(),
+	typeTime: ({ timeline }) => layoutDock("shows", "layers") === false && besideSound("typeTime") === true || timeline.typeTime(),
 	inBetween: () => hooks.beside?.inBetween?.(),
 	turnBack: () => hooks.beside?.backToRest?.("turn"),
 	placeBack: () => hooks.beside?.backToRest?.("place"),
@@ -503651,8 +503737,26 @@ var COMMANDS = {
 	keyInterpolation: () => hooks.beside?.keyInterpolation(),
 	autoBezier: ({ store }) => keyEdit(store, keysAuto, "auto bezier"),
 	// 1.2.0 several
+	// 1.3.0 layout
+	workspaces: () => hooks.menubar?.showSub("Window", "workspaces"),
+	saveWorkspace: () => layoutDock("save"),
+	manageWorkspaces: () => layoutDock("manage"),
+	resetLayout: () => layoutDock("reset"),
+	maximizePanel: () => layoutDock("maximize"),
+	panelTabs: () => layoutDock("tabs"),
 	selectAllLayers: () => hooks.beside?.selectAllLayers(),
 };
+/** Presets have a switch of their own (hidden until asked for): the dock goes through it. */
+function layoutPresets(on) {
+	hooks.presets?.show(on);
+}
+/** The panels and their layout beside the bundle (studio/dock.js): one door for all it is asked. */
+function layoutDock(what, ...a) {
+	return hooks.beside?.dock?.[what]?.(...a);
+}
+function layoutComp(what, ...a) {
+	return hooks.beside?.comp?.[what]?.(...a);
+}
 /** The timeline's time as a field (studio/numbers.js). */
 var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
 /** Run one command, from a key or the menu bar: the notice is cleared first (it lasts until the next action). */
@@ -503660,7 +503764,7 @@ function runCommand(id, ctx) {
 	const fn = COMMANDS[id];
 	if (!fn) return;
 	ctx.timeline.notice(null);
-	fn(ctx);
+	if (!(soundActive() && besideSound("command", id) === true)) fn(ctx);
 	previous = {
 		id,
 		at: performance.now()
@@ -503773,8 +503877,11 @@ function commandEnabled(id, ctx) {
 }
 /** Whether a command's menu item shows a tick: the graph editor or Presets panel is shown, the handles are in World space. */
 function commandChecked(id, ctx) {
-	if (id === "toggleGraph") return ctx.timeline.graphOn();
-	if (id === "togglePresets") return hooks.presets?.shown() ?? false;
+	if (id === "toggleGraph") return ctx.timeline.graphOn() && layoutDock("shows", "graph") !== false;
+	if (id === "toggleSound") return layoutDock("shows", "sound") ?? false;
+	if (id === "maximizePanel") return layoutDock("maximized") ?? false;
+	if (id === "panelTabs") return layoutDock("tabsShown") ?? false;
+	if (id === "togglePresets") return layoutDock("shows", "presets") ?? hooks.presets?.shown() ?? false;
 	if (id === "toggleOnionSkin") return onionSettings$1().on;
 	if (id === "showPath") return hooks.beside?.pathOn() ?? false;
 	if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
@@ -503880,6 +503987,10 @@ function installKeymap(ctx, map, target = window) {
 		if (dialogAtPress) return;
 		if (e.getModifierState("AltGraph") && isTextFocus(e.target instanceof Element ? e.target : null)) return;
 		const handled = e.defaultPrevented || dialogAtPress;
+		if (!handled && soundActive() && !isTextFocus(e.target instanceof Element ? e.target : null) && besideSound("key", e) === true) {
+			e.preventDefault();
+			return;
+		}
 		const ev = {
 			key: e.key,
 			code: e.code,
@@ -504341,6 +504452,7 @@ var MENUS = [
 	"Effect",
 	"Animation",
 	"View",
+	"Window",
 	"Help"
 ];
 var file = (label) => ({
@@ -504367,6 +504479,10 @@ var view = (label) => ({
 	menu: "View",
 	label
 });
+var layoutMenu = (label) => ({
+	menu: "Window",
+	label
+});
 /** head: the heading above this entry in its menu. */
 var effectsMenu = (label, head) => ({
 	menu: "Effect",
@@ -504387,6 +504503,8 @@ var COMMAND_MENU = {
 	importModel: file("Import 3D Model…"),
 	importPicture: file("Import Pictures…"),
 	importSeries: file("Import Picture Series…"),
+	importSounds: file("Import Sounds…"),
+	soundsToRoblox: file("Sounds to Roblox Studio…"),
 	exportResult: file("Export…"),
 	exportAgain: file("Export Again"),
 	closeTab: file("Close Tab"),
@@ -504464,6 +504582,7 @@ var COMMAND_MENU = {
 	goWorkAreaStart: view("Go to Work Area Start"),
 	goWorkAreaEnd: view("Go to Work Area End"),
 	toggleGraph: view("Graph Editor"),
+	toggleSound: view("Sound"),
 	toggleSplitRows: view("Separate Axis Rows"),
 	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
@@ -504536,6 +504655,13 @@ var COMMAND_MENU = {
 	effectsClear: effectsMenu("Remove All Effects"),
 	// 1.2.0 keys
 	// 1.2.0 several
+	// 1.3.0 layout
+	workspaces: layoutMenu("Workspaces"),
+	saveWorkspace: layoutMenu("Save as New Workspace…"),
+	manageWorkspaces: layoutMenu("Rename or Delete Workspaces…"),
+	resetLayout: layoutMenu("Reset to Saved Layout"),
+	maximizePanel: layoutMenu("Maximize Panel under the Mouse"),
+	panelTabs: layoutMenu("Panel Tabs"),
 	selectAllLayers: edit("Select All Layers or Parts"),
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
@@ -504921,6 +505047,11 @@ function createMenubar(host, ctx, keys) {
 	let openName = null;
 	let active = null;
 	let hoverOpened = false;
+	/** The items with a list of their own beside them, and where its rows come from. */
+	const LISTS = {
+		openRecent: () => hooks.beside?.recentRows(),
+		workspaces: () => layoutDock("workspaceRows")
+	};
 	for (const name of MENUS) {
 		const menu = el$1("div", "menu-of");
 		const title = el$1("div", "menu-title", name);
@@ -504952,7 +505083,7 @@ function createMenubar(host, ctx, keys) {
 			it.dataset["command"] = id;
 			it.setAttribute("role", "menuitem");
 			it.append(el$1("span", "menu-check"), el$1("span", "menu-label", entry.label), el$1("span", "menu-key"));
-			if (id === "openRecent") {
+			if (id in LISTS) {
 				it.appendChild(el$1("span", "menu-more"));
 				it.setAttribute("aria-haspopup", "menu");
 				it.setAttribute("aria-expanded", "false");
@@ -504960,7 +505091,7 @@ function createMenubar(host, ctx, keys) {
 			it.addEventListener("pointermove", () => overItem(it));
 			it.addEventListener("click", () => {
 				if (!enabled(it)) return;
-				if (id === "openRecent") openSub(it);
+				if (id in LISTS) openSub(it);
 				else runItem(id);
 			});
 			items.set(id, it);
@@ -505009,11 +505140,11 @@ function createMenubar(host, ctx, keys) {
 		}
 		if (sub) setSub(null);
 		if (to !== active) setActive(to);
-		if (to && to.dataset["command"] === "openRecent" && !sub) subWait = setTimeout(() => openSub(to), 120);
+		if (to && to.dataset["command"] in LISTS && !sub) subWait = setTimeout(() => openSub(to), 120);
 	}
 	function fillSub() {
 		const was = sub?.active?.dataset["recent"];
-		subRows = hooks.beside?.recentRows() ?? [];
+		subRows = LISTS[sub?.it.dataset["command"] ?? "openRecent"]() ?? [];
 		subList.replaceChildren(...subRows.map((r) => {
 			const it = el$1("div", "menu-item");
 			it.dataset["recent"] = r.key;
@@ -505021,6 +505152,10 @@ function createMenubar(host, ctx, keys) {
 			it.classList.toggle("menu-clear", r.key === "clear");
 			if (r.off) it.setAttribute("aria-disabled", "true");
 			if (r.tip) it.title = r.tip;
+			if (r.on !== void 0) {
+				it.setAttribute("aria-checked", String(r.on));
+				it.append(el$1("span", r.on ? "menu-check on" : "menu-check"));
+			}
 			const text = el$1("span", "menu-label");
 			text.append(el$1("span", "menu-name", r.name));
 			if (r.says) text.append(el$1("span", "menu-says", r.says));
@@ -505056,6 +505191,7 @@ function createMenubar(host, ctx, keys) {
 			if (active !== it) setActive(it);
 			sub = { it, active: null, into: false };
 			it.setAttribute("aria-expanded", "true");
+			Look.menus.titles.set(subList, titles.get(openName));
 			fillSub();
 			subList.hidden = false;
 			Look.openBeside(subList, it);
@@ -505094,7 +505230,7 @@ function createMenubar(host, ctx, keys) {
 	function refresh() {
 		const map = keys();
 		for (const [id, it] of items) {
-			it.querySelector(".menu-key").textContent = (map[id] ?? []).map(chordLabel).join(", ");
+			it.querySelector(".menu-key").textContent = (map[id] ?? []).map(layoutChord).join(", ");
 			const words = hooks.beside?.commandName?.(id) ?? COMMAND_MENU[id].label;
 			if (it.querySelector(".menu-label").textContent !== words) it.querySelector(".menu-label").textContent = words;
 			const tip = hooks.beside?.commandTip?.(id);
@@ -505107,6 +505243,23 @@ function createMenubar(host, ctx, keys) {
 			it.querySelector(".menu-check").classList.toggle("on", checked);
 		}
 	}
+	/** Every panel of the window with its tick, made anew each time the menu opens, as panels can come and go. */
+	function panelRows(list) {
+		for (const old of list.querySelectorAll("[data-panel-row]")) old.remove();
+		for (const r of layoutDock("panelRows") ?? []) {
+			const it = el$1("div", r.head ? "menu-head" : "menu-item", r.head);
+			it.dataset["panelRow"] = r.id ?? "";
+			if (!r.head) {
+				it.dataset["command"] = `panel:${r.id}`;
+				it.setAttribute("role", "menuitem");
+				it.setAttribute("aria-checked", String(r.on));
+				it.append(el$1("span", r.on ? "menu-check on" : "menu-check"), el$1("span", "menu-label", r.name));
+				it.addEventListener("pointermove", () => overItem(it));
+				it.addEventListener("click", () => runItem(it.dataset["command"]));
+			}
+			list.append(it);
+		}
+	}
 	function setActive(it) {
 		active?.classList.remove("active");
 		active = it;
@@ -505117,6 +505270,7 @@ function createMenubar(host, ctx, keys) {
 		closeSub(true);
 		refresh();
 		if (name === "File") hooks.beside?.recentFresh(freshSub);
+		if (name === "Window") panelRows(lists.get(name));
 		for (const [n, list] of lists) {
 			list.hidden = n !== name;
 			titles.get(n)?.classList.toggle("open", n === name);
@@ -505139,7 +505293,10 @@ function createMenubar(host, ctx, keys) {
 	function runItem(id) {
 		close();
 		Look.leave();
-		runCommand(id, ctx);
+		if (id.startsWith("panel:")) {
+			ctx.timeline.notice(null);
+			layoutDock("toggle", id.slice(6));
+		} else runCommand(id, ctx);
 	}
 	/** The open menu's items that can run now, in order. */
 	const runnable = () => openName === null ? [] : [...lists.get(openName).querySelectorAll("[data-command]")].filter(enabled);
@@ -505175,7 +505332,7 @@ function createMenubar(host, ctx, keys) {
 				else switchMenu(-1);
 				break;
 			case "ArrowRight":
-				if (!sub?.into && active?.dataset["command"] === "openRecent") openSub(active, true);
+				if (!sub?.into && active?.dataset["command"] in LISTS) openSub(active, true);
 				else switchMenu(1);
 				break;
 			case "ArrowDown":
@@ -505187,7 +505344,7 @@ function createMenubar(host, ctx, keys) {
 			case "Enter":
 				if (sub?.into) {
 					if (sub.active) runSub(sub.active);
-				} else if (active?.dataset["command"] === "openRecent") openSub(active, true);
+				} else if (active?.dataset["command"] in LISTS) openSub(active, true);
 				else if (active) runItem(active.dataset["command"]);
 				break;
 			case "Escape":
@@ -505225,6 +505382,11 @@ function createMenubar(host, ctx, keys) {
 		showRecent: () => {
 			if (openName !== "File") open("File");
 			openSub(items.get("openRecent"), true);
+		},
+		/** The same for any of them. */
+		showSub: (menu, id) => {
+			if (openName !== menu) open(menu);
+			openSub(items.get(id), true);
 		},
 		refresh,
 		isOpen: () => openName !== null
@@ -505318,7 +505480,7 @@ function openHotkeys(ctx) {
 	function draw() {
 		const map = mapOf();
 		for (const [id, r] of rows) {
-			const text = (map[id] ?? []).map(chordLabel).join(", ");
+			const text = (map[id] ?? []).map(layoutChord).join(", ");
 			r.text = text;
 			if (capture?.id !== id) r.keys.textContent = text;
 			r.row.classList.toggle("capturing", capture?.id === id);
@@ -505468,7 +505630,7 @@ function openHotkeys(ctx) {
 		}
 		c.first = chord;
 		c.at = performance.now();
-		rows.get(c.id).keys.textContent = `${chordLabel(chord)}…`;
+		rows.get(c.id).keys.textContent = `${layoutChord(chord)}…`;
 		c.timer = setTimeout(() => {
 			if (capture === c && c.first) finish(c.first);
 		}, 400);
@@ -505568,7 +505730,7 @@ function createViewportToolbar(host, keys, run = () => void 0, store) {
 	/** "Rotate (R)"; just "Rotate" when the command has no key. */
 	const label = (name, command) => {
 		const chord = keys()[command]?.[0];
-		return chord ? `${name} (${chordLabel(chord)})` : name;
+		return chord ? `${name} (${layoutChord(chord)})` : name;
 	};
 	const diamond = document.createElement("span");
 	diamond.className = "ico";
@@ -505612,7 +505774,7 @@ function createAutoKey(host, keys, run, notice) {
 		const on = editPrefs().autoKey;
 		b.setAttribute("aria-checked", String(on));
 		b.setAttribute("aria-label", "Auto Key");
-		box.title = `Auto Key is ${on ? "on" : "off"}${chord ? ` (${chordLabel(chord)})` : ""}
+		box.title = `Auto Key is ${on ? "on" : "off"}${chord ? ` (${layoutChord(chord)})` : ""}
 On: posing a part or changing a value sets a key at the current time by itself. A camera, a null, a whole model or an animation in a scene gets its first key from the stopwatch.
 Off: no new keys. What has no keys changes for the whole animation; on a key, that key changes; between keys nothing changes until you set a key there.`;
 	};
@@ -506035,7 +506197,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		if (saved === null) return false;
 		if (target === null) out = namedDoc(out, saved, true);
 		tabs.setPath(tab.id, saved);
-		const why = isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null;
+		const why = (isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null) ?? (out.sound ? await besideSound("saved", out, saved) : null) ?? null;
 		if (why) {
 			updateTitle();
 			changed();
@@ -507273,7 +507435,7 @@ createViewportToolbar(host, () => currentKeymap().map, (id) => runCommand(id, co
 timeline.copyPose = (ids, what) => copyPoseOf(commandCtx, ids, what);
 timeline.onMenu = (x, y, items) => openKeyMenu(x, y, items, commandCtx, (id) => {
 	const chord = currentKeymap().map[id]?.[0];
-	return chord ? chordLabel(chord) : "";
+	return chord ? layoutChord(chord) : "";
 });
 registerCommandHooks({ menubar: createMenubar(document.getElementById("menubar"), commandCtx, () => currentKeymap().map) });
 var keyNote = keymapNotice(keys.warnings);
@@ -507361,6 +507523,7 @@ window.pictures.onSnapshotRect(async (area) => {
 		const t = setTimeout(done, 300);
 		requestAnimationFrame(() => requestAnimationFrame(() => (clearTimeout(t), done())));
 	});
+	if (area !== "window" && layoutDock("shows", area === "viewport" ? "view" : "timeline") === false) throw new Error(`the ${area === "viewport" ? "view" : "timeline"} panel is not in sight now: the layout tool can show it`);
 	const el = area === "window" ? document.documentElement : document.getElementById(area === "viewport" ? "viewport" : "bottom");
 	if (!el) throw new Error(`the app has no ${area} to capture`);
 	const b = el.getBoundingClientRect();
@@ -507403,4 +507566,4 @@ var severalParts = {
 };
 export { severalParts };
 /** For out/renderer/studio: the registry, the app's own store, tabs and helpers, and its three.js. */
-export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose };
+export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, layoutChord, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose, openKeyMenu, snapLength, pastEnd, dropPastEnd, layoutPresets, playTime, playSpeed };

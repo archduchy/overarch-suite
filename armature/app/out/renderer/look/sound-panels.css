@@ -1,0 +1,139 @@
+/* The panels of the Sound view: library, the chosen clip, mixer, pattern, effects (studio/sound-{library,clip,mixer,pattern,fx-panel}.js). They live in a strip that may be 260px high or narrow. */
+:root{--sp-grid:#2c2c36;--sp-zero:#55555f;--sp-curve:#6a8dff;--sp-point:#ffd23f;--sp-plot:#17171d;--sp-meter:#4cc36a;--sp-meter-high:#e0b83a;--sp-meter-hold:#e6e6ec;--sp-reduce:#e08a3a;--sp-clip:#ff4d4f;--sp-alt:rgba(255,255,255,.05)}
+:root.light{--sp-grid:#e2e2ea;--sp-zero:#a5a5b0;--sp-curve:#2f5bff;--sp-point:#a86a00;--sp-plot:#f5f5f7;--sp-meter:#1f8f3a;--sp-meter-high:#9a7000;--sp-meter-hold:#33333b;--sp-reduce:#b8620a;--sp-clip:#d61f1f;--sp-alt:rgba(40,40,70,.07)}
+
+.sp-root{display:flex;flex-direction:column;gap:6px;height:100%;min-height:0;min-width:0;padding:6px 8px;box-sizing:border-box;overflow:auto;container-type:inline-size;font-size:12px;color:var(--ink)}
+.sp-root [hidden],.sp-root[hidden]{display:none!important}
+.sp-root .btn.sp-small{min-height:var(--dense);padding:0 9px;font-size:12px}
+.sp-root .btn.sp-icon{min-height:var(--dense);width:var(--dense);min-width:var(--dense);padding:0;flex:none}
+.sp-root .btn.on,.sp-root .btn[aria-pressed=true]{background-color:var(--on);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
+.sp-root .btn.sp-some{box-shadow:inset 0 0 0 1px var(--blue)}
+.sp-root .seg{flex:none}
+.sp-root .seg button{height:calc(var(--dense) - 4px);padding:0 9px;font-size:12px;line-height:1}
+.sp-root select{height:var(--dense);min-width:0;max-width:100%;font-size:12px}
+.sp-root .txt{height:var(--dense);min-height:0;min-width:0;font-size:12px}
+.sp-root h3{margin:0;font-size:12px;font-weight:600}
+.sp-head,.sp-acts,.sp-values,.sp-msrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.sp-head>.sp-name{flex:1 1 90px}
+.sp-late{display:flex;align-items:center;gap:6px;color:var(--ink2);white-space:nowrap}
+.sp-hint{margin:0;color:var(--mute);line-height:1.4}
+.sp-label{color:var(--ink2);white-space:nowrap}
+.sp-body{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sp-off{opacity:.5}
+.sp-mixed{color:var(--mute)}
+
+/* the library */
+.sp-library{overflow:hidden}
+.sp-pane{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0}
+.sp-search{width:100%;flex:none}
+.sp-list{position:relative;flex:1;min-height:60px;overflow:auto;overscroll-behavior:contain;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.sp-list:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sp-space{position:relative;width:100%}
+.sp-row{position:absolute;left:0;right:0;height:30px;display:flex;align-items:center;gap:6px;padding:0 6px;box-sizing:border-box;cursor:default;user-select:none}
+.sp-row:hover{background:var(--fill)}
+.sp-row.on{background:var(--on)}
+.sp-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-wave{width:48px;height:16px;flex:none;color:var(--mute)}
+.sp-long,.sp-lic,.sp-uses,.sp-rbx{flex:none;color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp-long{min-width:38px;text-align:right}
+.sp-lic{width:44px;overflow:hidden;text-overflow:ellipsis}
+.sp-rbx.has{color:var(--infofg)}
+.sp-gone .sp-title{color:var(--badfg)}
+.sp-detail{display:flex;flex-direction:column;gap:4px;max-height:45%;overflow:auto;flex:none}
+.sp-source{margin:0;color:var(--mute);font-size:11px;white-space:pre-line;overflow-wrap:anywhere}
+.sp-two{display:flex;flex-wrap:wrap;gap:4px}
+.sp-two>*{flex:1 1 100px}
+.sp-chips{display:flex;flex-wrap:wrap;gap:4px}
+.sp-chip{display:inline-flex;align-items:center;gap:3px;border:0;border-radius:99px;padding:1px 8px;font:inherit;font-size:11px;color:var(--ink2);background:var(--fill);cursor:pointer}
+.sp-chip.on{color:var(--ink);background:var(--on)}
+.sp-chip svg{width:10px;height:10px}
+
+/* the chosen clip */
+.sp-field{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:6px}
+.sp-values .num{min-width:58px}
+.sp-preset-name{flex:1 1 120px}
+
+/* effects */
+.sp-fx,.sp-fx-list{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sp-fx-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));align-items:start}
+.sp-fx-item{border-radius:9px;background:var(--fill);padding:3px 6px;min-width:0}
+.sp-fx-item.sp-over{box-shadow:inset 0 2px 0 var(--blue)}
+.sp-fx-item.sp-off{opacity:.6}
+.sp-fx-top{display:flex;align-items:center;gap:6px;cursor:grab}
+.sp-fold{flex:1;display:flex;align-items:center;gap:4px;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;padding:3px 0;cursor:pointer}
+.sp-fold svg{width:12px;height:12px;transition:transform .2s}
+.sp-fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.sp-fx-body{display:flex;flex-direction:column;gap:3px}
+.sp-fx-body:not(:empty){padding:3px 0 2px}
+.sp-param{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:6px}
+.sp-param>.seg{justify-self:start}
+.sp-slider{display:flex;align-items:center;gap:6px;min-width:0}
+.sp-slider input{flex:1;min-width:40px}
+.sp-slider .num{min-width:62px}
+.sp-eq{display:block;width:100%;height:96px;border-radius:7px;background:var(--sp-plot);touch-action:none;cursor:default}
+.sp-eq.sp-grab{cursor:grab}
+
+/* the mixer: strips side by side; the effects of one beside or under them */
+.sp-mixer{overflow:hidden}
+.sp-strips{display:flex;gap:4px;flex:1;min-height:150px;overflow:auto;align-items:stretch}
+.sp-strip{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:76px;flex:none;padding:4px;border-radius:9px;background:var(--fill);min-height:0}
+.sp-strip.bus{box-shadow:inset 0 2px 0 var(--blue)}
+.sp-strip.master{box-shadow:inset 0 0 0 1px var(--rim)}
+.sp-master-name{text-align:center;font-weight:600;line-height:var(--dense)}
+.sp-strip .sp-name{width:100%;text-align:center}
+.sp-strip .num{min-width:0;width:100%;text-align:center}
+.sp-strip .sp-msrow{justify-content:center;flex-wrap:nowrap}
+.sp-root .btn.sp-ms{padding:0;width:28px}
+.sp-out{width:100%}
+.sp-level{display:flex;justify-content:center;gap:8px;flex:1;min-height:44px}
+.sp-meter{width:16px;height:100%;border-radius:3px;background:var(--sp-plot)}
+/* stands upright: the kit's and the app's own rules for a lying slider would win over one class */
+.sp-level>input[type=range].sp-fader{writing-mode:vertical-lr;direction:rtl;box-sizing:content-box;width:4px;height:100%;margin:0;padding:0 9px;background-image:linear-gradient(0deg,var(--blue) var(--p,100%),var(--fill) var(--p,100%));background-clip:content-box}
+.sp-clip{height:6px;flex:none;border:0;border-radius:3px;background:var(--sp-plot);padding:0;cursor:pointer}
+.sp-clip.on{background:var(--sp-clip)}
+.sp-mixfx{flex:0 1 auto;max-height:55%;overflow:auto}
+
+/* the pattern: names stay, steps scroll under them */
+.sp-pattern .sp-body{flex:1;min-height:0}
+.sp-word{display:flex;align-items:center;gap:4px}
+.sp-grid{flex:1;min-height:70px;overflow:auto;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.sp-line{display:flex;width:max-content;min-width:100%;align-items:center}
+.sp-line.on>.sp-rowhead{background:var(--on)}
+.sp-rowhead{position:sticky;left:0;z-index:1;display:flex;align-items:center;gap:3px;width:190px;flex:none;padding:2px 4px;box-sizing:border-box;background:var(--card);align-self:stretch}
+.sp-rowhead .sp-name{flex:1}
+.sp-rowhead .sp-nums{display:none}
+.sp-nums{display:flex;align-items:center;gap:3px}
+.sp-nums .num{min-width:38px;padding:0 4px}
+.sp-rowbar{display:flex;justify-content:flex-end;flex:none}
+.sp-cells{display:flex;padding:2px 0;touch-action:none}
+.sp-step{width:22px;height:24px;flex:none;border:0;padding:0;background:none;position:relative;cursor:pointer}
+.sp-step::after{content:"";position:absolute;inset:2px;border-radius:4px;background:var(--ctl);box-shadow:inset 0 0 0 1px var(--rim)}
+.sp-step.alt::after{background:var(--sp-alt)}
+.sp-step.is::after{background:var(--blue)}
+.sp-step.now::after{box-shadow:inset 0 0 0 2px var(--sp-point)}
+.sp-step:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sp-graph-line{align-items:stretch}
+.sp-graph-line .sp-rowhead{flex-direction:column;align-items:flex-start;justify-content:center}
+.sp-graph-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.sp-graph{display:block;height:64px;cursor:crosshair;touch-action:none}
+
+/* wide: a row's numbers stand beside it. Narrow: they stand under the grid */
+@container (min-width:900px){
+	.sp-rowhead{width:420px}
+	.sp-rowhead .sp-nums{display:flex}
+	.sp-pattern .sp-rowbar{display:none}
+}
+@container (max-width:420px){
+	.sp-field{grid-template-columns:minmax(0,1fr)}
+	.sp-rowhead{width:150px}
+	.sp-lic,.sp-wave{display:none}
+}
+@container (max-width:340px){
+	.sp-rowhead{width:130px;flex-wrap:wrap;align-content:center}
+	.sp-rowhead .sp-name{flex:1 1 90px}
+	.sp-step{width:22px;height:30px}
+}
+/* room beside the mixer's strips for effects */
+@container (min-width:700px){
+	.sp-mixfx .sp-fx-list{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+}

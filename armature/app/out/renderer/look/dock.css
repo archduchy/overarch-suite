@@ -1,0 +1,101 @@
+/* The panels when they are laid out freely (studio/dock.js). The start look is look/app.css alone, "#app": only the places to grab lie over it. */
+:root{--dock-drop:color-mix(in srgb,var(--blue) 24%,transparent)}
+:root.light{--dock-drop:color-mix(in srgb,var(--blue) 16%,transparent)}
+#app.laid{display:block}
+.laid>:is(#stage,#side,#bottom,.dock-host,.dock-panel){position:absolute}
+:is(.dock-host,.dock-panel){box-sizing:border-box;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;font-size:12px}
+.side-host{overflow:hidden auto}
+.side-host::-webkit-scrollbar-track{margin:12px 0}
+.dock-off{display:none!important}
+.panel.dock-top{border-top:0}
+
+/* a group with tabs: a card with the tabs on it, the panel in front fills the rest */
+.dock-frame{position:absolute;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden}
+.dock-tabbed,.dock-tabbed>#viewport{border-radius:0 0 var(--r) var(--r)!important;box-shadow:none!important}
+.dock-strip{display:flex;height:24px;box-sizing:border-box;overflow:auto hidden;scrollbar-width:none;padding:0 8px;background:var(--tl-ruler);border-bottom:1px solid var(--line);user-select:none}
+.dock-strip::-webkit-scrollbar{width:0;height:0}
+.dock-strip.more-left{-webkit-mask:linear-gradient(90deg,transparent,#000 28px);mask:linear-gradient(90deg,transparent,#000 28px)}
+.dock-strip.more-right{-webkit-mask:linear-gradient(270deg,transparent,#000 28px);mask:linear-gradient(270deg,transparent,#000 28px)}
+.dock-strip.more-left.more-right{-webkit-mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+.dock-tab{position:relative;flex:none;display:flex;align-items:center;padding:0 12px;font-size:12px;line-height:23px;color:var(--mute);white-space:nowrap;cursor:pointer;outline-offset:-3px}
+.dock-tab:hover{color:var(--ink)}
+.dock-tab[aria-selected=true]{color:var(--ink);font-weight:600;background:var(--card)}
+.dock-tab.at::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:1px;background:var(--blue)}
+.dock-tab.dock-part[data-tab=layers]{margin-left:auto}
+.dock-name{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.dock-x{--i:var(--i-x);position:absolute;right:0;top:4px;display:none;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--card);color:var(--mute);cursor:pointer}
+.dock-x::before{width:9px;height:9px}
+.dock-tab:hover .dock-x{display:grid}
+.dock-x:hover{background:var(--ctlh);color:var(--ink)}
+/* a section by itself: its tab is its heading, and it is never folded */
+.dock-tabbed.side-host>.panel h2.fold{display:none}
+.side-host .fold::before{display:none}
+.side-host .fold-bar{cursor:grab}
+.dock-empty{display:none;padding:14px 12px;color:var(--mute)}
+.side-host.empty .dock-empty{display:block}
+.bottom-host>.tl-left{width:100%;height:100%;border-right:0}
+
+/* the lines between panels, and the grip above a panel without tabs: seen when the mouse is on them */
+.dock-line{position:absolute;z-index:4;cursor:ns-resize;touch-action:none}
+.dock-line.across{cursor:ew-resize}
+.dock-line::after{content:"";position:absolute;inset:2px 10px;border-radius:1px;background:var(--blue);opacity:0;transition:opacity .15s var(--ease)}
+.dock-line.across::after{inset:10px 2px}
+.dock-line:hover::after{opacity:.6;transition-delay:.12s}
+.dock-line.on::after{opacity:1}
+.dock-grip{position:absolute;z-index:5;display:grid;place-items:center;cursor:grab;touch-action:none}
+.dock-grip i{width:36px;height:5px;border-radius:3px;background:var(--mute);opacity:0;transition:opacity .15s var(--ease)}
+.dock-grip:hover i{opacity:.9;transition-delay:.12s}
+
+/* while something is dragged */
+.dock-drop{position:absolute;z-index:30;box-sizing:border-box;border-radius:var(--r);border:2px solid var(--blue);background:var(--dock-drop);pointer-events:none;transition:left .12s var(--ease),top .12s var(--ease),width .12s var(--ease),height .12s var(--ease)}
+.dock-drop[hidden]{display:none}
+.dock-drop.line{border:0;border-radius:1px;background:var(--blue)}
+.dock-sign{position:fixed;z-index:160;left:0;top:0;max-width:260px;padding:4px 11px;border-radius:99px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;background:var(--pop);color:var(--ink);box-shadow:var(--shadow);pointer-events:none}
+.dock-sign.no{color:var(--mute)}
+.dock-dragging,.dock-dragging *{cursor:inherit!important;user-select:none!important}
+html.dock-grab{cursor:grabbing!important}
+html.dock-ew{cursor:ew-resize!important}
+html.dock-ns{cursor:ns-resize!important}
+.laid>.between{inset:var(--foot);width:var(--foot-w)}
+.laid>.fx-list{inset:var(--list);width:var(--list-w);height:var(--list-h)}
+
+/* a column of less than its 380 pixels, however wide the window is: X, Y and Z go below their name (look/app.css, max-width 1399) */
+.slim .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+.slim .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.lbl{width:100%;line-height:16px}
+.slim .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%}
+/* a narrow column: what a small window does (look/app.css and look/120-effects.css, max-width 640) */
+.narrow .row:has(>.fields>.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+.narrow .row:has(>.fields>.num[data-axis]~.num[data-axis])>.lbl{width:100%}
+.narrow .row:has(>.fields>.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%;flex-direction:column;gap:2px}
+.narrow .row .fields .num[data-axis]{flex:none;padding:0 4px 0 13px}
+.narrow .row:has(>.btn~.btn){flex-wrap:wrap}
+.narrow [data-panel=effects] .fields:has(>.num[data-axis]~.num[data-axis]){align-items:stretch}
+.narrow .fx-kind{display:none}
+.narrow .fx-head{padding-right:2px}
+.narrow .fields .num{padding:0 4px}
+.narrow .panel{padding:6px 10px 7px}
+.narrow .lbl{width:76px;white-space:normal}
+.narrow .takes:has(>.takes-hint){margin-left:82px}
+.narrow .preset-custom,.narrow .preset-custom-side{display:flex;flex-direction:column}
+.narrow .preset-custom-side{gap:5px}
+.narrow [data-panel=effects] .lbl{width:60px}
+.narrow [data-panel=effects] .fields .num{padding:0 3px}
+.narrow [data-panel=effects] .row>.btn{padding:0 7px}
+@media (prefers-reduced-motion:reduce){.dock-drop,.dock-line::after,.dock-grip i{transition:none}}
+
+/* the length and the frame rate by the clock (studio/comp-quick.js) */
+.tl-clock{flex:none;display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:80px}
+.tl-comp{display:block;width:84px;margin:0 -4px 0 -3px;padding:1px 3px;border:0;border-radius:5px;background:none;color:var(--mute);font:inherit;font-size:10px;line-height:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;font-variant-numeric:tabular-nums}
+.tl-comp:hover{color:var(--ink);background:var(--ctlh)}
+.comp-end{position:absolute;z-index:6;top:0;bottom:0;width:2px;background:var(--blue);pointer-events:none}
+.comp-end span{position:absolute;top:2px;left:7px;padding:2px 9px;border-radius:99px;background:var(--pop);color:var(--ink);box-shadow:var(--shadow);font-size:11.5px;white-space:nowrap}
+.comp-end.flip span{left:auto;right:7px}
+:is(.modal,.modal-ghost).quick{padding:0}
+:is(.modal,.modal-ghost).quick::before{background:none;backdrop-filter:none}
+:is(.modal,.modal-ghost).quick .dialog{position:fixed;width:min(440px,calc(100% - 16px));margin:0}
+/* room for 23.976 and 120; the rates go below it where the window is narrow */
+.comp-rate{flex-wrap:wrap}
+.comp-rate .txt{flex:1 0 68px;min-width:68px}
+.comp-rate .seg{flex:none}
+.comp-rate>.hint{min-width:0}
+@media (max-width:640px){.tl-clock{min-width:64px}.tl-comp{width:68px;font-size:9px}}

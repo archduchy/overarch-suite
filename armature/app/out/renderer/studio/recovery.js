@@ -82,13 +82,13 @@ async function copy(tab, m) {
 		if (lost === null) { m.since ||= was.since; return; }
 		m.doc = doc; m.size = size; if (tab.store.doc !== doc && !m.since) m.since = m.last = performance.now(); // undone meanwhile, back to what the copy before held
 		times.push({ size, worst, work }); if (times.length > 50) times.shift(); told &&= lost.length > 0;
-		if (lost.length && !told) { told = true; app.timeline.notice("A model or picture in this file is not in the safety copy: it is too large, or another program is using it. Save the file to keep it.", 12000); }
+		if (lost.length && !told) { told = true; app.timeline.notice("A model, picture or sound in this file is not in the safety copy: it is too large, or another program is using it. Save the file to keep it.", 12000); }
 	} catch (e) {
 		m.since = performance.now(); m.last = m.since + 8000; // again later
 		if (!told) { told = true; app.timeline.notice(`Armature can't keep a safety copy of your unsaved work: ${/ENOSPC/.test(e.message) ? "the disk is full" : e.message}. Save often.`, 15000); }
 	}
 }
-const assets = (doc) => ({ models: (doc.layers ?? []).filter((l) => l.kind === "model").map((l) => l.asset), pictures: app.isFlat(doc) ? [...new Set(doc.layers.flatMap(assetsIn))] : [] });
+const assets = (doc) => ({ models: (doc.layers ?? []).filter((l) => l.kind === "model").map((l) => l.asset), pictures: app.isFlat(doc) ? [...new Set(doc.layers.flatMap(assetsIn))] : [], sounds: [...new Set((doc.sound?.files ?? []).filter((f) => f.path === null).map((f) => f.sha))] }); // a linked sound stays where it is
 /** Windows signs out, or the window is asked to close: everything that has no copy yet gets one now, without slices. */
 async function hurried() {
 	if (!started) return; hurry++; try { wake?.(); while (busy) await new Promise((r) => freed.push(r)); busy = true; clearTimeout(timer); timer = 0; for (const [id, m] of [...tabs]) if (m.since && isOpen(id)) await copy(isOpen(id), m); } finally { hurry--; free(); plan(); }
@@ -164,4 +164,4 @@ const begun = (async () => {
 	let old; try { old = await kept.start(); started = true; } catch (e) { app.timeline.notice(`Armature can't keep safety copies: ${e.message}`, 15000); return; }
 	watch(); if (old.left.length) await offer(old);
 })();
-export const recovery = { pieces, text, times, begun, restored, WHEN, started: () => started, now: () => [...tabs].map(([id, m]) => ({ id, copied: m.doc !== null && m.doc === isOpen(id)?.store.doc, size: m.size })) };
+export const recovery = { pieces, text, times, begun, restored, WHEN, started: () => started, now: () => [...tabs].map(([id, m]) => ({ id, copied: !busy && m.doc !== null && m.doc === isOpen(id)?.store.doc, size: m.size })) };

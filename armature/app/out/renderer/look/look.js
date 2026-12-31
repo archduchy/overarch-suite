@@ -190,7 +190,7 @@
 	const shade = (n, ms, direction) => { if (!S.still()) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "cubic-bezier(.35,0,.15,1)", direction, fill: direction === "reverse" ? "both" : "none", pseudoElement: "::before" }); };
 	function undress(back) {
 		if (S.still() || !$(".dialog", back)) return;
-		const [c, scroll] = copy(back); c.className = "modal-ghost leaving"; body.append(c); scroll();
+		const [c, scroll] = copy(back); c.className = `modal-ghost leaving${back.classList.contains("quick") ? " quick" : ""}`; body.append(c); scroll();
 		const box = $(".dialog", c); shade(c, 220, "reverse");
 		S.outline(box, homes.get(back)?.() ?? line(box.getBoundingClientRect()), true).then(() => c.remove());
 	}
@@ -251,7 +251,7 @@
 		box.style.marginTop = "0";
 		if (over(put(under, 16)) && over(put(Math.max(d.bottom + 12, innerHeight - w.height - 16), 16))) put(4, Math.max(16, (innerWidth - w.width) / 2));
 	}
-	addEventListener("resize", place);
+	addEventListener("resize", place); addEventListener("laid", place); // the panels stand elsewhere (studio/dock.js)
 	Look.holdNotice = (el) => {
 		el.classList.add("toast"); box.prepend(el);
 		const flat = (r) => ({ left: r.right - 6, right: r.right, top: r.top + r.height * .3, bottom: r.bottom - r.height * .3 });

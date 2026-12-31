@@ -1,14 +1,14 @@
 // Safety copies of unsaved work (docs/plan-next.md), the part that writes and reads them. The page sends the text of a doc in pieces; here it goes into a new file beside
 // the copies before it, never over one, and never near the owner's own files. What a program that crashed or was ended left behind is offered to the page when it starts.
 //   <settings>/recovery/run-…/<tab>-<number>.copy   the doc's text, then one line about it with a fingerprint of the text
-//   <settings>/recovery/assets/<fingerprint>.bin    models and pictures that are not beside a file in the animations folder
+//   <settings>/recovery/assets/<fingerprint>.bin    models, pictures and sounds that are not beside a file in the animations folder
 //   <settings>/recovery/offered.json                for how many days each left-over has been offered
 // Nothing is thrown away because it can't be read at the moment, because a later Armature wrote it, or because of what the PC's clock says. A version that changes what a
 // copy looks like must raise `armature` in its last line: that is how older ones know to keep their hands off.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), util = require("node:util");
 const { isId, stat } = require("./shelf.cjs"), base = require("../shared/base.mjs");
 
-const LIMIT = { all: 1073741824, days: 30, step: 7, wait: 1500, text: 52428800, asset: 268435456, tabs: 10000, keep: 2 };
+const LIMIT = { all: 1073741824, days: 30, step: 7, wait: 1500, text: 52428800, asset: 268435456, sound: 524288000, tabs: 10000, keep: 2 };
 const RUN = /^run-\d{8}-\d{6}-[0-9a-f]{8}$/, COPY = /^(\d{1,5})-(\d{1,9})\.copy$/, ASSET = /^([0-9a-f]{64})\.bin$/, HALF = /\.half$/;
 const KINDS = { animation: ".r6anim", scene: ".r6scene", draw: ".r6draw" };
 const hash = (b) => crypto.createHash("sha256").update(b).digest("hex"), rm = (p) => { try { fs.rmSync(p, { force: true, maxRetries: 3, retryDelay: 20 }); } catch (e) { console.warn("recovery:", e.message); } };
@@ -38,15 +38,15 @@ async function look(file, until = 0) {
 		b = await patient(() => fs.promises.readFile(file), until);
 	} catch (e) { return { why: e.code === "ENOENT" ? "gone" : "now" }; }
 	try {
-		const at = b.lastIndexOf(10), body = b.subarray(0, at), j = JSON.parse(b.subarray(at + 1).toString("utf8")); if (at >= 0 && Number.isInteger(j?.armature) && j.armature > (base.top(false) === base.SCHEMA ? 2 : 1)) return { why: "later" };
-		if (at < 0 || !j || j.armature !== 1 && j.armature !== 2 || !Object.hasOwn(KINDS, j.kind) || j.sha256 !== hash(body) || !Number.isFinite(j.time)) return { why: "damaged" };
-		return { copy: { body, about: { name: short(j.name, 200) || "Untitled", kind: j.kind, path: typeof j.path === "string" ? j.path : null, time: j.time, models: ids(j.models), pictures: ids(j.pictures) } } };
+		const at = b.lastIndexOf(10), body = b.subarray(0, at), j = JSON.parse(b.subarray(at + 1).toString("utf8")); if (at >= 0 && Number.isInteger(j?.armature) && j.armature > base.era()) return { why: "later" };
+		if (at < 0 || !j || j.armature !== 1 && j.armature !== 2 && j.armature !== 3 || !Object.hasOwn(KINDS, j.kind) || j.sha256 !== hash(body) || !Number.isFinite(j.time)) return { why: "damaged" };
+		return { copy: { body, about: { name: short(j.name, 200) || "Untitled", kind: j.kind, path: typeof j.path === "string" ? j.path : null, time: j.time, models: ids(j.models), pictures: ids(j.pictures), sounds: ids(j.sounds ?? []) } } }; // sounds: since 1.3.0
 	} catch { return { why: "damaged" }; }
 }
 const readCopy = async (file) => (await look(file)).copy ?? null;
 
 /**
- * home(): the recovery folder. models, pictures: the shelves of studio.cjs. knows(file): whether the app may write that file again; grant(file): it may.
+ * home(): the recovery folder. shelves: { models, pictures } of studio.cjs and { sounds } of sounds.cjs. knows(file): whether the app may write that file again; grant(file): it may.
  * now(): the time, for tests.
  */
 function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now }) {
@@ -71,7 +71,7 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 	async function sweepAssets() {
 		const have = list(assetsDir()); if (!have.length) return; if (shut.size) { for (const f of have) if (HALF.test(f)) rm(path.join(assetsDir(), f)); return; }
 		const used = new Set(); for (const t of run?.tabs.values() ?? []) for (const u of t.uses) for (const id of u) used.add(id);
-		for (const l of left.values()) for (const id of [...l.about?.models ?? [], ...l.about?.pictures ?? []]) used.add(id);
+		for (const l of left.values()) for (const id of [...l.about?.models ?? [], ...l.about?.pictures ?? [], ...l.about?.sounds ?? []]) used.add(id);
 		for (const f of have) if (HALF.test(f) || ASSET.test(f) && !used.has(ASSET.exec(f)[1])) rm(path.join(assetsDir(), f));
 	}
 	/** The same work as in the file it came from, apart from when it was saved and by whom: the program ended right after saving. */
@@ -127,14 +127,14 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 		const j = run?.job; if (!j || j.n !== n) return false; if (typeof text !== "string") throw new Error("not text");
 		const b = Buffer.from(text); if ((j.size += b.length) > LIMIT.text) { run.job = null; throw new Error("this project is too large to keep a copy of"); } j.parts.push(b); return true;
 	});
-	/** Gives the names of models or pictures that could not be kept (an empty list as a rule), or null when the copy was called off meanwhile. */
+	/** Gives the fingerprints of models, pictures or sounds that could not be kept (an empty list as a rule), or null when the copy was called off meanwhile. */
 	handle("recovery:end", async (n, about) => {
 		const j = run?.job, mine = run; if (!j || j.n !== n) return null; run.job = null; if (!about || !Object.hasOwn(KINDS, about.kind)) throw new Error("not a kind of file");
-		const models = ids(about.models), pictures = ids(about.pictures), t = mine.tabs.get(j.tab) ?? { off: 0, uses: [] }; mine.tabs.set(j.tab, t); const off = t.off;
+		const models = ids(about.models), pictures = ids(about.pictures), sounds = ids(about.sounds ?? []), t = mine.tabs.get(j.tab) ?? { off: 0, uses: [] }; mine.tabs.set(j.tab, t); const off = t.off;
 		return next(async () => {
 			if (t.off !== off || mine !== run) return null;
 			await fs.promises.mkdir(mine.dir, { recursive: true }); const lost = [];
-			for (const [shelf, some] of [[shelves.models, models], [shelves.pictures, pictures]]) for (const id of some) {
+			for (const [shelf, some] of [[shelves.models, models], [shelves.pictures, pictures], [shelves.sounds, sounds]]) for (const id of some) {
 				// one that lies beside a file outside the animations folder goes along too: after a new start the app may not know that place any more
 				let bytes = shelf.picked(id); const away = bytes ? null : shelf.away(id), to = path.join(assetsDir(), `${id}.bin`), has = stat(to); if (!bytes && !away || has && (!bytes || has.size === bytes.length)) continue;
 				if (size() + (bytes?.length ?? stat(away)?.size ?? 0) > LIMIT.all) { lost.push(id); continue; }
@@ -142,10 +142,10 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 				await fs.promises.mkdir(assetsDir(), { recursive: true }); await put(to, [bytes]);
 			}
 			const h = crypto.createHash("sha256"); for (const p of j.parts) h.update(p);
-			// 2: 1.1.0 can't open what is in it (docs/120-contract.md, 2.1), so it must leave the copy alone
-			const number = Number(/^\{"schema":(\d+)/.exec(j.parts[0]?.subarray(0, 40).toString("latin1"))?.[1]), line = { armature: number === (about.kind === "draw" ? base.FLAT_SCHEMA : base.SCHEMA) ? 2 : 1, name: short(about.name, 200), kind: about.kind, path: typeof about.path === "string" ? about.path : null, time: now(), models, pictures, sha256: h.digest("hex") };
+			// 2: 1.1.0 can't open what is in it, 3: 1.2.0 neither (docs/120-contract.md, 2.1), so it must leave the copy alone
+			const number = Number(/^\{"schema":(\d+)/.exec(j.parts[0]?.subarray(0, 40).toString("latin1"))?.[1]), line = { armature: base.era(number, about.kind === "draw"), name: short(about.name, 200), kind: about.kind, path: typeof about.path === "string" ? about.path : null, time: now(), models, pictures, ...sounds.length ? { sounds } : {}, sha256: h.digest("hex") };
 			await put(path.join(mine.dir, `${j.tab}-${j.n}.copy`), [...j.parts, "\n" + JSON.stringify(line)], () => t.off === off && !mine.over);
-			t.uses = [new Set([...models, ...pictures]), ...t.uses].slice(0, LIMIT.keep);
+			t.uses = [new Set([...models, ...pictures, ...sounds]), ...t.uses].slice(0, LIMIT.keep);
 			for (const [, f] of (copiesIn(mine.dir).get(String(j.tab)) ?? []).slice(LIMIT.keep)) rm(f);
 			if (t.off !== off || mine.over) { clear(mine, j.tab); return null; }
 			await sweepAssets(); return lost;
@@ -168,10 +168,10 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 		}
 		if (!copy) throw new Error("That copy can't be read any more."); let lost = 0;
 		const { about, body } = copy, state = aside === true ? "aside" : stateOf(copy), beside = about.path && knows(about.path, about.kind) ? path.join(path.dirname(about.path), "assets") : null;
-		for (const [shelf, some] of [[shelves.models, about.models], [shelves.pictures, about.pictures]]) for (const id of some) {
+		for (const [shelf, some] of [[shelves.models, about.models], [shelves.pictures, about.pictures], [shelves.sounds, about.sounds]]) for (const id of some) {
 			const from = [path.join(assetsDir(), `${id}.bin`), ...beside && state !== "back" ? shelf.names(id).map((f) => path.join(beside, f)) : []];
 			let found = false; for (const f of from) {
-				const s = stat(f); if (!s?.isFile() || s.size > LIMIT.asset) continue; let b; try { b = await patient(() => fs.promises.readFile(f), until); } catch (e) { if (e.code === "ENOENT") continue; throw new Error(`A model or picture in it ${busy}`); }
+				const s = stat(f); if (!s?.isFile() || s.size > (shelf === shelves.sounds ? LIMIT.sound : LIMIT.asset)) continue; let b; try { b = await patient(() => fs.promises.readFile(f), until); } catch (e) { if (e.code === "ENOENT") continue; throw new Error(`A model, picture or sound in it ${busy}`); }
 				if (hash(b) === id) { shelf.take(b); found = true; break; }
 			}
 			if (!found && !(state === "back" && shelf.names(id).some((f) => stat(path.join(beside, f))))) try { if (!shelf.find(id, null)) lost++; } catch { /* it is there, but held: the page says so if it stays that way */ }

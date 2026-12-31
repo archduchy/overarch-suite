@@ -106,6 +106,45 @@ electron.contextBridge.exposeInMainWorld("drawings", {
 	read: (project, id) => call("pictures:read", project, id),
 	keep: (project, ids) => call("pictures:keep", project, ids)
 });
+/** The sounds straight into a place that is open in Roblox Studio (main/studio-link.cjs): the open places, sending to one of them by its key, ending either. */
+electron.contextBridge.exposeInMainWorld("studioLink", {
+	list: () => call("studio:list"),
+	send: (key, sounds, o) => call("studio:send", key, sounds, o),
+	stop: () => call("studio:stop")
+});
+/** Sound files and the owner's own library Foley (main/sounds.cjs, main/foley.cjs): what comes back has the fingerprint that was asked for. */
+var soundHandler = null;
+electron.ipcRenderer.on("mcp:sound", (_e, q) => {
+	const id = q?.id, say = (o) => electron.ipcRenderer.send("mcp:soundAnswer", { id, ...o });
+	(async () => {
+		if (!soundHandler) throw new Error("the app is not ready yet");
+		return soundHandler(q);
+	})().then((value) => say({ ok: true, value }), (e) => say({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+});
+electron.contextBridge.exposeInMainWorld("sounds", {
+	pick: () => call("sounds:pick"),
+	read: (doc, file) => call("sounds:read", doc, file),
+	keep: (doc, list) => call("sounds:keep", doc, list),
+	drop: (id) => call("sounds:drop", id),
+	find: (doc, file) => call("sounds:find", doc, file),
+	settings: () => call("sounds:settings"),
+	saveSettings: (o) => call("sounds:saveSettings", o),
+	robloxLibrary: () => call("sounds:robloxLibrary"),
+	presets: () => call("sounds:presets"),
+	savePresets: (list) => call("sounds:savePresets", list),
+	/** Claude's sound tools (main/sound-tools.cjs): what the page answers, the sounds of the document it works on, how far it is. */
+	onClaude: (fn) => {
+		soundHandler = fn;
+	},
+	ofJob: (id, sha) => call("sounds:ofJob", id, sha),
+	progress: (id, part) => call("sounds:progress", id, part),
+	foley: {
+		state: () => call("foley:state"),
+		search: (o) => call("foley:search", o),
+		take: (id) => call("foley:take", id),
+		choose: () => call("foley:choose")
+	}
+});
 /** Files dropped on the window: where one lies is asked of Windows here and goes straight to main; the page gets numbers and names. A file a page made up has no place. */
 var placeOf = (f) => {
 	try {
@@ -119,6 +158,7 @@ electron.contextBridge.exposeInMainWorld("dropped", {
 	doc: (n, i) => call("drop:doc", n, i),
 	model: (n, i) => call("drop:model", n, i),
 	pictures: (n) => call("drop:pictures", n),
+	sounds: (n) => call("drop:sounds", n),
 	series: (n) => call("drop:series", n),
 	preset: (n, i) => call("drop:preset", n, i)
 });
@@ -175,6 +215,7 @@ electron.contextBridge.exposeInMainWorld("results", {
 	write: (id, bytes, at) => call("export:write", id, bytes, at),
 	picture: (id, bytes) => call("export:picture", id, bytes),
 	file: (id, which, bytes) => call("export:file", id, which, bytes),
+	sound: (id, name, bytes, at) => call("export:sound", id, name, bytes, at),
 	again: (id) => call("export:again", id),
 	end: (id) => call("export:end", id),
 	stop: (id) => call("export:stop", id),
@@ -233,6 +274,22 @@ electron.ipcRenderer.on("mcp:snapshot-rect", (_e, r) => {
 		if (area !== "viewport" && area !== "timeline" && area !== "window") throw new Error("unknown area");
 		return rectHandler(area);
 	});
+});
+var layoutHandler = null;
+electron.ipcRenderer.on("mcp:layout", (_e, r) => {
+	const id = idOf(r);
+	if (id === null) return;
+	answer(id, async () => {
+		if (!layoutHandler) throw new Error("the app is not ready to show yet");
+		return layoutHandler(r.ask);
+	});
+});
+electron.contextBridge.exposeInMainWorld("layouts", {
+	start: electron.ipcRenderer.sendSync("layout:get"),
+	keep: (all) => call("layout:keep", all),
+	onAsk: (fn) => {
+		layoutHandler = fn;
+	}
 });
 var doneHandler = null;
 electron.ipcRenderer.on("mcp:snapshot-done", () => doneHandler?.());

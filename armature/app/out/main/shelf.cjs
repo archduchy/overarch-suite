@@ -4,10 +4,11 @@ const isId = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
 const print = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const stat = (p) => { try { return fs.statSync(p); } catch { return null; } };
 
-/** ends: the endings its files can have; endOf(bytes): the one these bytes get; most: bytes of one file; root(): the animations folder; allowed(file): whether the page may have to do with that scene. */
-function shelf({ ends, endOf, most, root, allowed }) {
+/** ends: the endings its files can have; endOf(bytes): the one these bytes get; most: bytes of one file; root(): the animations folder; allowed(file): whether the page may have to do with that scene.
+ * room: how many picked bytes wait in memory; beyond that the oldest whose file is still as it was are remembered only by their place. */
+function shelf({ ends, endOf, most, root, allowed, room = Infinity }) {
 	/** Files picked since the app started that are in no assets folder yet, and where the others were last seen. */
-	const waiting = new Map(), seen = new Map(), like = new Map();
+	const waiting = new Map(), seen = new Map(), like = new Map(), from = new Map();
 	const face = (file) => { const s = stat(file); return s?.isFile() ? `${s.size} ${s.mtimeMs}` : null; }, saw = (id, file) => { seen.set(id, file); like.set(id, face(file)); };
 	const folderOf = (scene) => path.join(path.dirname(scene), "assets");
 	const good = (file, id) => {
@@ -53,7 +54,9 @@ function shelf({ ends, endOf, most, root, allowed }) {
 	/** Where a file was last seen, when that is not beside a scene in the animations folder, the only place `find` looks through after a new start; else null. */
 	const away = (id) => { const f = seen.get(id); if (!f) return null; const p = path.relative(root(), f), parts = p.split(path.sep); return !path.isAbsolute(p) && parts.length === 3 && parts[0] !== ".." && parts[1] === "assets" ? null : f; };
 	/** Takes in picked bytes: { id, fresh } (fresh: no scene can be using it yet). */
-	const take = (bytes) => { const id = print(bytes), fresh = !waiting.has(id); waiting.set(id, bytes); return { id, fresh }; };
-	return { find, read, keep, take, away, picked: (id) => waiting.get(id) ?? null, names: (id) => ends.map((e) => id + e), drop: (id) => { if (isId(id)) waiting.delete(id); } };
+	const take = (bytes, file = null) => { const id = print(bytes), fresh = !waiting.has(id); waiting.set(id, bytes); if (file) from.set(id, [file, face(file)]); if (room < Infinity) lighten(id); return { id, fresh }; };
+	/** Memory for the newest ones; `file` has to be named for that. A place inside an assets folder that `keep` knows stays the better one. */
+	const lighten = (newest) => { let all = 0; for (const b of waiting.values()) all += b.length; for (const [id, b] of [...waiting]) { if (all <= room) return; const f = from.get(id); if (id === newest && b.length <= room || !f || f[1] === null || face(f[0]) !== f[1]) continue; saw(id, f[0]); waiting.delete(id); all -= b.length; } };
+	return { find, read, keep, take, away, picked: (id) => waiting.get(id) ?? null, names: (id) => ends.map((e) => id + e), drop: (id) => { if (isId(id)) { waiting.delete(id); from.delete(id); } } };
 }
 module.exports = { shelf, isId, stat };

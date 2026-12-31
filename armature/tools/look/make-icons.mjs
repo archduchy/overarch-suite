@@ -5,7 +5,7 @@ import fs from 'node:fs';
 const L = JSON.parse(fs.readFileSync('D:/claude/design app/open-pencil/node_modules/@iconify-json/lucide/icons.json', 'utf8'));
 const MAP = { solo: 'circle-dot', shy: 'eye-closed', closed: 'chevron-right', open: 'chevron-down', stopwatch: 'timer', key: 'diamond', prev: 'chevron-left', next: 'chevron-right',
   warn: 'triangle-alert', play: 'play', stop: 'square', check: 'check', edit: 'pencil', x: 'x', dot: 'circle', eye: 'eye', unseen: 'eye-off', lock: 'lock', unlock: 'lock-open',
-  pick: 'mouse-pointer-2', brush: 'brush', eraser: 'eraser', fill: 'paint-bucket', plus: 'plus' };
+  pick: 'mouse-pointer-2', brush: 'brush', eraser: 'eraser', fill: 'paint-bucket', plus: 'plus', sound: 'volume-2' };
 const SOLID = new Set(['play', 'stop', 'dot']); // drawn filled
 const body = (n) => (L.icons[n] ?? L.icons[L.aliases[n].parent]).body;
 const uri = (n, fill, colour = '#000') => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='${colour}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><g fill='${fill ? colour : 'none'}'>${body(n).replace(/ (fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)="[^"]*"/g, '').replaceAll('"', "'")}</g></svg>`).replace(/%20/g, ' ').replace(/%3D/g, '=').replace(/%2F/g, '/').replace(/%3A/g, ':')}")`;
