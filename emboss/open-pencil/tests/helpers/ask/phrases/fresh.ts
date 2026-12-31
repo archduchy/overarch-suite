@@ -1,6 +1,6 @@
 /**
- * What an independent checker typed, written before they saw any list, with every answer they
- * accepted; an empty list means the app has nothing for it. Used to tune the matching since.
+ * Phrases with every answer that counts as right; an empty list means the app has nothing for it.
+ * Used to tune the matching.
  */
 export const FRESH: readonly (readonly [said: string, answers: readonly string[]])[] = [
   ['make text bigger', ['show.text-size', 'text.increase-size']],

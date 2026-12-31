@@ -18,9 +18,9 @@ import { engine, folderOf, forgetPages, noteOpened, prepareProfile, profileFree,
 
 /** A browser whose window just closed holds the profile for some seconds more. */
 const PROFILE_DEADLINE_MS = 60_000
-/** Firefox takes some seconds to end the clean way, more on a busy PC; our own has its page say goodbye. */
+/** Firefox takes some seconds to end the clean way; our own has its page say goodbye. */
 const CLOSE_MS = { chromium: 4_000, firefox: 20_000, own: 20_000 }
-/** One that closes on a PC with time to spare is gone by then. */
+/** After this long one that closes is helped to end. */
 const HURRY_MS = { chromium: 400, firefox: 6_000, own: 1_500 }
 const kindOf = (browser) => (isOwn(browser) ? 'own' : browser.engine)
 const ANSWER_MS = 15_000
@@ -72,8 +72,8 @@ function launch(browser, args, stdio) {
 }
 
 /**
- * Resolves once it is out of the way. Our own lets go of the profile when all is written down; on a
- * busy PC Windows then takes up to half a minute more to end the program.
+ * Resolves once it is out of the way. Our own lets go of the profile when all is written down;
+ * Windows can take up to half a minute more to end the program.
  */
 async function outOfTheWay(browser, ended) {
   if (!isOwn(browser)) return ended
@@ -130,11 +130,13 @@ async function goTo({ send, name, profile }, url) {
   if (!fontsRefused(profile)) {
     const fonts = { origin: ORIGIN, permission: { name: 'local-fonts' }, setting: 'granted' }
     // A browser that does not know it draws with the fonts Emboss brings and those from the web.
-    await send('Browser.setPermission', fonts).catch(() => {})
+    await send('Browser.setPermission', fonts).catch((error) =>
+      console.error(`${name} did not take the leave for fonts: ${error.message}`)
+    )
   }
   const isPage = ({ type }) => type === 'page'
   let pages = (await send('Target.getTargets')).targetInfos.filter(isPage)
-  // It answers before its first page is there, on a busy PC.
+  // It can answer before its first page is there.
   for (const deadline = Date.now() + ANSWER_MS; pages.length === 0 && Date.now() < deadline; ) {
     await sleep(100)
     pages = (await send('Target.getTargets')).targetInfos.filter(isPage)
@@ -143,7 +145,10 @@ async function goTo({ send, name, profile }, url) {
   const page = pages.find(({ url }) => url === 'about:blank') ?? pages[0]
   if (!page) throw new Error(`${name} opened no page`)
   for (const { targetId } of pages) {
-    if (targetId !== page.targetId) await send('Target.closeTarget', { targetId }).catch(() => {})
+    if (targetId === page.targetId) continue
+    await send('Target.closeTarget', { targetId }).catch((error) =>
+      console.error(`${name} kept a page it had opened again: ${error.message}`)
+    )
   }
   const { sessionId } = await send('Target.attachToTarget', { targetId: page.targetId, flatten: true })
   const { errorText } = await send('Page.navigate', { url }, sessionId)

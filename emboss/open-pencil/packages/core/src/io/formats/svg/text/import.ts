@@ -6,15 +6,16 @@ import type {
   SceneNode,
   StyleRun
 } from '@open-pencil/scene-graph'
+import { BLACK } from '@open-pencil/scene-graph/constants'
 import { localTransformFromWorld } from '@open-pencil/scene-graph/coordinate'
 import { faceLoadKey } from '@open-pencil/scene-graph/font-style'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { pixelLength } from '@open-pencil/scene-graph/text'
 
-import type { SVGElementLayer } from '#core/icons/types'
 import { measureTextForLayout, measuringTextOf } from '#core/layout/text/measurement'
 import type {
   SVGVectorizeResult,
+  VectorizedElement,
   VectorizedText,
   VectorizedTextPiece
 } from '#core/vector/vectorize/svg/to-vectors'
@@ -135,26 +136,40 @@ function createTextPiece(
   return node
 }
 
+/** The layer blur of an element with one (`VectorizedElement`). */
+export function blurEffects({ blurRadius }: VectorizedElement): Partial<SceneNode> {
+  if (!blurRadius) return {}
+  const offset = { x: 0, y: 0 }
+  return {
+    effects: [
+      { type: 'LAYER_BLUR', color: BLACK, offset, radius: blurRadius, spread: 0, visible: true }
+    ]
+  }
+}
+
 /** Text layers for a `<text>`; one with several pieces is a group of them, as in Figma. */
 export function createSVGText(
   graph: SceneGraph,
   parentId: string,
   text: VectorizedText,
-  element: SVGElementLayer,
+  element: VectorizedElement,
   createGroup: (parentId: string, props: Partial<SceneNode>) => string
 ): void {
+  const effects = blurEffects(element)
   if (text.pieces.length === 1) {
     createTextPiece(graph, parentId, text.pieces[0], text.matrix, {
       ...(element.name ? { name: element.name } : {}),
       opacity: element.opacity,
-      visible: element.visible
+      visible: element.visible,
+      ...effects
     })
     return
   }
   const groupId = createGroup(parentId, {
     name: element.name ?? 'Group',
     opacity: element.opacity,
-    visible: element.visible
+    visible: element.visible,
+    ...effects
   })
   for (const piece of text.pieces) createTextPiece(graph, groupId, piece, text.matrix, {})
 }

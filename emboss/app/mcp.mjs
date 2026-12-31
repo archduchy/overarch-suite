@@ -1,17 +1,19 @@
 // What Claude Code starts to reach Emboss:  node mcp.mjs
 // It speaks MCP over stdin/stdout and passes each message to the app's own MCP server, starting
-// that server when it is not running. Tools work in the app's window when it is open, and without
-// one otherwise: only the tool `show_window` opens it.
+// that server when it is not running and a call needs it: what Claude asks at first, before it uses
+// Emboss, is answered from a file (`lib/first-answers.mjs`). Tools work in the app's window when it
+// is open, and without one otherwise: only the tool `show_window` opens it.
 //   node mcp.mjs --check   say whether it answers, and with how many tools
 //   node mcp.mjs --quit    end every running one and the server, before an update replaces this folder
 import { spawn } from 'node:child_process'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { config, ensureDataDir, paths } from './lib/config.mjs'
 import { NeedsWindow } from './lib/errors.mjs'
+import { keepAnswers, keptAnswers } from './lib/first-answers.mjs'
 import { askMCP, ensureEditor, ensureServer, openWindow, serverStatus, stopServer, whoAnswers, windowOpen } from './lib/open.mjs'
 import { findOtherCopy, quitCommand, quitOtherCopy } from './lib/other-copy.mjs'
 import { launcherPath } from './lib/launcher.mjs'
@@ -54,6 +56,17 @@ let previous = null
 /** The client's own `initialize`, sent again when the server restarted since. */
 let opening = null
 let protocolVersion = null
+/** The server's answer to the last hello, to be kept with its list of tools. */
+let hello = null
+/**
+ * What this client was told from the kept answers instead of by the server, `{ list }`, until the
+ * first call that needs the server; `list` is null until it asked for that.
+ */
+let told = null
+/** Whether a call has asked for the server, which then answers everything. */
+let waking = false
+/** `--check` asks the server itself. */
+let useKept = true
 let ownId = 0
 
 /** One start at a time, however many calls ask for it. */
@@ -171,6 +184,12 @@ const GONE =
 /** An error in words that Claude and the person can use. */
 const plainly = (error) => (isGone(error) ? GONE : String(error?.message ?? error))
 
+/**
+ * The project of the Claude session that started this, where its tools may read and write files.
+ * Said once, as the session opens; the server checks it (`packages/mcp/src/folders.ts`).
+ */
+const project = isAbsolute(process.env.CLAUDE_PROJECT_DIR ?? '') ? process.env.CLAUDE_PROJECT_DIR : process.cwd()
+
 async function post(message) {
   const passive = message.method !== 'tools/call'
   const response = await askMCP('/mcp', {
@@ -180,7 +199,7 @@ async function post(message) {
       accept: 'application/json, text/event-stream',
       ...(passive ? { 'x-emboss-passive': '1' } : {}),
       ...(session ? { 'mcp-session-id': session } : {}),
-      ...(session ? {} : { 'x-openpencil-resumes': previous ?? 'none' }),
+      ...(session ? {} : { 'x-openpencil-resumes': previous ?? 'none', 'x-emboss-project': encodeURIComponent(project) }),
       ...(session && protocolVersion ? { 'mcp-protocol-version': protocolVersion } : {})
     },
     body: JSON.stringify(message)
@@ -203,16 +222,65 @@ async function initialize(message) {
   session = response.headers.get('mcp-session-id')
   previous = session ?? previous
   protocolVersion = answer.result?.protocolVersion ?? null
+  hello = structuredClone(answer.result)
   return answer
 }
 
 const reopen = shared(async () => {
   if (!opening) throw new Error('The client has not said hello yet')
   await initialize({ ...opening, id: `emboss-${++ownId}` })
-  await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
-  // A server that started again may be a newer build, or have other tools switched off.
-  send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+  let same = false
+  try {
+    await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    // A server that started again may be a newer build, or have other tools switched off.
+    same = told !== null && (!told.list || (await stillLists(told.list)))
+  } finally {
+    // Announced too when it could not be compared, since this is done once for a session.
+    told = null
+    if (!same) send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+  }
 })
+
+/** Whether the server has the very tools that this client was told of before it ran. */
+async function stillLists(list) {
+  const message = { jsonrpc: '2.0', id: `emboss-${++ownId}`, method: 'tools/list', params: {} }
+  const response = await post(message)
+  const now = response.status === 200 ? readAnswer(response, message.id)?.result : undefined
+  if (JSON.stringify(now) === JSON.stringify(list)) return true
+  if (now) keepList(message, now)
+  return false
+}
+
+const isWholeList = ({ method, params }) => method === 'tools/list' && params?.cursor === undefined
+
+/** Keeps what the server just answered for the sessions after this one. */
+function keepList(message, list) {
+  if (!hello || !isWholeList(message) || !list?.tools?.length || list.nextCursor !== undefined) return
+  keepAnswers(opening.params?.protocolVersion, { hello, list })
+}
+
+/**
+ * Answers without the server what needs none, as long as this client has used no tool: its hello, its
+ * list of tools, a ping, and news about calls, of which there are none. Undefined for anything else.
+ */
+function answerKept(message) {
+  if (!useKept || previous || waking) return undefined
+  const { id, method } = message
+  if (method === 'initialize' || (told && isWholeList(message))) {
+    const kept = keptAnswers(opening.params?.protocolVersion)
+    // It asks the server for a list that is no longer the kept one.
+    if (!kept) return undefined
+    if (method === 'initialize') {
+      told = { list: null }
+      return withShowWindow(message, { jsonrpc: '2.0', id, result: kept.hello })
+    }
+    told = { list: structuredClone(kept.list) }
+    return withShowWindow(message, { jsonrpc: '2.0', id, result: kept.list })
+  }
+  if (!told) return undefined
+  if (method === 'ping') return { jsonrpc: '2.0', id, result: {} }
+  return id === undefined ? null : undefined
+}
 
 /** What the client hears about Emboss: the app's own answer, and the tool that shows its window. */
 function withShowWindow({ method }, answer) {
@@ -225,6 +293,9 @@ function withShowWindow({ method }, answer) {
 
 async function forward(message, isAgain = false) {
   if (message.method === 'initialize') opening = message
+  const kept = answerKept(message)
+  if (kept !== undefined) return kept
+  waking = true
   await serverUp()
   if (message.method === 'initialize') return withShowWindow(message, await initialize(message))
   if (message.method === 'tools/call') {
@@ -242,7 +313,10 @@ async function forward(message, isAgain = false) {
   // It was just closing after its idle time, and did not run this either.
   if (response.status === 503 && !isAgain) return forward(message, true)
   if (response.status >= 400) throw new Error(`MCP server answered ${response.status}: ${response.text.slice(0, 300)}`)
-  return message.id === undefined ? null : withShowWindow(message, readAnswer(response, message.id))
+  if (message.id === undefined) return null
+  const answer = readAnswer(response, message.id)
+  keepList(message, answer?.result)
+  return withShowWindow(message, answer)
 }
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
@@ -304,6 +378,7 @@ function serve() {
 }
 
 async function check() {
+  useKept = false
   const about = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'emboss-check', version: '1' } }
   const hello = await forward({ jsonrpc: '2.0', id: 1, method: 'initialize', params: about })
   await forward({ jsonrpc: '2.0', method: 'notifications/initialized' })

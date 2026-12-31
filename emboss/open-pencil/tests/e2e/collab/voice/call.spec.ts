@@ -50,7 +50,6 @@ function peerInCall(peer: Peer) {
 }
 
 test('people in a room start, join, mute, and leave its voice call', async ({ browser }) => {
-  test.setTimeout(60_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {
@@ -87,7 +86,8 @@ test('people in a room start, join, mute, and leave its voice call', async ({ br
 test('making room on the board ends the call for everyone, and a new one can start', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
+  // It takes about 28 seconds.
+  test.setTimeout(80_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {

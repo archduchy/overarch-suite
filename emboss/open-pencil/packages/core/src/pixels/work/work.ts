@@ -72,15 +72,20 @@ export function createPictureWork(root: JournalRoot): PictureWork {
     compact: async (id, names, notes) => (await journal(id)).compact(names, notes),
     closeJournal,
     async removeJournal(id) {
-      await closeJournal(id).catch(() => undefined)
+      await closeJournal(id).catch((error: unknown) => {
+        console.warn('[Painting] A journal could not be closed before it was removed:', error)
+      })
       await root.remove(id)
     },
     journals: () => root.ids(),
     async removeOthers(keep) {
       for (const id of await root.ids()) {
         if (open.has(id) || keep.includes(id)) continue
-        // One open in another window cannot be removed, and need not be.
-        await root.remove(id).catch(() => undefined)
+        // One open in another window stays.
+        await root.remove(id).catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === 'NoModificationAllowedError') return
+          console.warn('[Painting] An old journal could not be removed:', error)
+        })
       }
     }
   }

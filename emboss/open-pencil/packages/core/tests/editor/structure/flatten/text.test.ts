@@ -9,8 +9,12 @@ import {
 } from '#core-tests/helpers/flatten'
 
 import { createEditor } from '@open-pencil/core'
+import { expectDefined } from '@open-pencil/test-support/assert'
+import { repoPath } from '@open-pencil/test-support/paths'
 
-import { textNodeToOutlineLayout } from '#core/text/outlines'
+import { flattenSceneNodes } from '#core/figma-api/flatten'
+import { fontManager } from '#core/text/font/manager'
+import { getTextOutlineSupport, textNodeToOutlineLayout } from '#core/text/outlines'
 
 afterEach(disposeFlattenEditors)
 
@@ -265,5 +269,50 @@ describe('flattenSelected on text', () => {
     expect(result).toBeNull()
     expect(editor.graph.getNode(pageId)?.childIds).toEqual([text.id, rect.id])
     expect(editor.state.selectedIds).toEqual(new Set([text.id, rect.id]))
+  })
+})
+
+describe('flatten on text partly in another font', () => {
+  async function flattened(text: string, fontFamily: string) {
+    await loadInterRegular()
+    const { editor, renderer } = await createEditorWithRenderer()
+    await renderer.loadFonts()
+    const { id } = editor.graph.createNode('TEXT', editor.state.currentPageId, {
+      name: 'Mixed',
+      text,
+      fontFamily,
+      fontWeight: 400,
+      fontSize: 40,
+      width: 160,
+      height: 50
+    })
+    const node = expectDefined(editor.graph.getNode(id), 'text')
+    const support = getTextOutlineSupport(node)
+    const vector = flattenSceneNodes(editor.graph, renderer, [node], editor.state.currentPageId)
+    return { support, regions: vector.vectorNetwork?.regions.length ?? 0 }
+  }
+
+  test('takes a letter its own font lacks from the default font, as the canvas draws it', async () => {
+    const small = repoPath('tests/fixtures/fonts/SmallCapsTest.ttf')
+    await fontManager.markLoaded('Small Caps Test', 'Regular', await Bun.file(small).arrayBuffer())
+    const { support, regions } = await flattened('ЂЋ', 'Small Caps Test')
+    expect(support).toEqual({ supported: false, reason: 'missing-glyph' })
+    expect(regions).toBe(2)
+  })
+
+  test('takes Arabic as the canvas joins it', async () => {
+    const arabic = repoPath('tests/fixtures/fonts/NotoNaskhArabic-Regular.ttf')
+    await fontManager.markLoaded(
+      'Noto Naskh Arabic',
+      'Regular',
+      await Bun.file(arabic).arrayBuffer()
+    )
+    const { support, regions } = await flattened('\u0633\u0644', 'Noto Naskh Arabic')
+    expect(support).toEqual({ supported: false, reason: 'complex-script' })
+    expect(regions).toBeGreaterThan(0)
+  })
+
+  test('names a letter no loaded font has', async () => {
+    await expect(flattened('A\ue9b2\uf8ff', 'Inter')).rejects.toThrow('no loaded font has "')
   })
 })

@@ -8,6 +8,7 @@ import * as saveTargets from '@/app/document/io/save/targets'
 import { closeTab, createTab, getTabById } from '@/app/tabs'
 
 import { request, useAutomationHandlerGlobals } from '#tests/helpers/automation/handlers'
+import { createSaveFiles } from '#tests/helpers/tauri/save-files'
 
 useAutomationHandlerGlobals()
 
@@ -74,10 +75,13 @@ describe('close_document and save_document never prompt', () => {
 
   function recordNativeFs(): string[] {
     const commands: string[] = []
+    const files = createSaveFiles()
     Object.assign(window, {
       __TAURI_INTERNALS__: {
-        invoke: async (cmd: string, args?: { path?: string }) => {
+        invoke: async (cmd: string, args?: { path?: string }, options?: unknown) => {
           commands.push(cmd)
+          files.seen(cmd, args, options)
+          if (cmd === 'plugin:fs|lstat') return files.lstat(args?.path ?? '')
           // The desktop app names a save's copy beside the file it was given.
           if (cmd === 'allow_save_partial') return `${args?.path ?? ''}.00000000.saving`
           if (cmd !== 'plugin:path|dirname') return null
@@ -122,12 +126,13 @@ describe('close_document and save_document never prompt', () => {
       const path = '/tmp/nested/saved.fig'
       return (await request('save_document', { document_id: tab.id, path })).result
     }
-    expect(await save()).toEqual({ saved: true })
+    expect(await save()).toEqual({ saved: true, path: '/tmp/nested/saved.fig' })
 
     const [layer] = tab.store.graph.getChildren(tab.store.graph.getPages()[0].id)
     tab.store.graph.updateNode(layer.id, { name: 'Damaged', fills: 'red' as never })
     expect(await save()).toEqual({
       saved: true,
+      path: '/tmp/nested/saved.fig',
       left_out: {
         count: 1,
         message: 'Saved, but 1 value was damaged and could not be kept. In: Damaged.',

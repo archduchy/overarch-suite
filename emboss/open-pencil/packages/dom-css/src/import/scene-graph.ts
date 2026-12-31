@@ -47,6 +47,7 @@ import {
   recordRasterMask,
   type BackgroundPicture
 } from './image-fills'
+import { createElementFrame } from './layer-name'
 import { isSVGArtwork, maskSVG } from './pictures'
 import {
   applyCapturedLines,
@@ -325,10 +326,7 @@ function createElementNode(
   const text = textLayer(graph, parentId, element, { style, display, parentFlow, recorded })
   if (text) return text
 
-  const node = graph.createNode('FRAME', parentId, {
-    name: element.attrs.id || element.attrs.class || element.tagName,
-    clipsContent: false
-  })
+  const node = createElementFrame(graph, parentId, element)
   const carried = recorded.carriedShadows.get(element)
   applyElementStyle(graph, node, element, style, recorded.backgroundPictures, carried)
   applyCollapsedBorders(node, element, style, display)
@@ -386,10 +384,7 @@ function createSVGFrame(
   recorded: Recorded
 ): SceneNode {
   const style = mergedStyle(element)
-  const node = graph.createNode('FRAME', parentId, {
-    name: element.attrs.id || element.attrs.class || element.tagName,
-    clipsContent: false
-  })
+  const node = createElementFrame(graph, parentId, element)
   applyElementStyle(graph, node, element, style, recorded.backgroundPictures)
   // A mask's background shows through its shapes only, which the artwork paints.
   if (maskSVG(element)) node.fills = []
@@ -592,6 +587,7 @@ export { bindThemeVariables, type LayerSources } from './variables/bindings'
 export type { HTMLTheme, ThemeMode } from './variables/theme'
 export { applyCSSTransforms, type CSSTransform, type CSSTransforms } from './transform'
 export { applyStacking, type Stacking, type Stackings } from './stacking'
+export { droppedStyles, type DroppedStyle } from './dropped'
 export { pictureRect, placeBackgroundPictures } from './background-placement'
 export type { BackgroundArtwork, SVGPictureSize } from './background-placement'
 export type { BackgroundPicture } from './image-fills'

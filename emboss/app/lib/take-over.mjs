@@ -16,7 +16,7 @@ const LEFT_BEHIND = new Set([
   'DawnGraphiteCache', 'DawnWebGPUCache', 'Crashpad', 'BrowserMetrics', 'component_crx_cache', 'lockfile'
 ])
 const COPYING = 'taking-over-'
-/** Another start may be copying, on a PC that is busy. */
+/** How long to wait for another start that is copying. */
 const WAIT_MS = 120_000
 /** A virus scanner reads new files at once, and Windows moves no folder with a file being read. */
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY'])

@@ -77,7 +77,7 @@ describe('brand generation', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
-  }, 30_000)
+  })
 
   test('keeps dark-mode favicon styling and one-colour artwork flat', async () => {
     expect(file('brand/favicon.svg').toString()).toContain('prefers-color-scheme: dark')

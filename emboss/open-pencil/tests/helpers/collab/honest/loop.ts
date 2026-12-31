@@ -9,15 +9,6 @@ const paint = (node: SceneNode) =>
     )
   )
 
-/** Whether the two layers of the file match, all the way down. */
-function same(file: SceneGraph, a: SceneNode, b: SceneNode): boolean {
-  if (a.name !== b.name || a.type !== b.type || paint(a) !== paint(b)) return false
-  if (a.type === 'TEXT' && a.text !== b.text) return false
-  const theirs = file.getChildren(b.id)
-  const mine = file.getChildren(a.id)
-  return mine.length === theirs.length && mine.every((child, i) => same(file, child, theirs[i]))
-}
-
 /** How one live layer and its pair in the file differ, leaving their children aside. */
 function differences(
   live: SceneGraph,
@@ -46,8 +37,7 @@ function differences(
  * Every live layer is in the file with its name, text and fills, and each instance stays one of its
  * component. A save breaks the loop on purpose, so only an instance inside `looped` may open as a
  * frame, and only inside such a frame may the file hold more layers: a frame holds what its
- * instance showed. An instance outside the loop may also hold a layer its component holds in the
- * file, just as the component holds it: it has only caught up. Empty when all of that holds.
+ * instance showed. Empty when all of that holds.
  */
 export function lostFromLoop(live: SceneGraph, file: SceneGraph, looped: string[]) {
   const found: string[] = []
@@ -64,11 +54,7 @@ export function lostFromLoop(live: SceneGraph, file: SceneGraph, looped: string[
         walk(child, theirs.splice(at, 1)[0], `${path}/${child.name}`, inside, extras)
       }
     }
-    const caughtUp = !inLoop && !looped.includes(a.id) && b.type === 'INSTANCE'
-    const source = caughtUp ? file.getChildren(b.componentId ?? '') : []
-    for (const node of extras ? [] : theirs)
-      if (!source.some((held) => same(file, node, held)))
-        found.push(`${path}/${node.name}: only in the file`)
+    for (const node of extras ? [] : theirs) found.push(`${path}/${node.name}: only in the file`)
   }
   walk(
     expectDefined(live.getNode(live.rootId), 'document'),

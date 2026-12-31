@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { fixtureBytes, layerNamed, pageNamed } from '#core-tests/helpers/fig/patch'
@@ -9,8 +9,6 @@ import { exportFigFile, populateAllFigPages } from '@open-pencil/core/io/formats
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
-
-setDefaultTimeout(60_000)
 
 /** Values no layer has, as an edit of someone else's may leave them. */
 const wrong = (value: unknown) => value as never

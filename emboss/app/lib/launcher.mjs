@@ -17,8 +17,9 @@ export function launcherFor(option) {
   const path = launcherPath()
   try {
     return path && readFileSync(path).includes(option, 0, 'utf16le') ? path : undefined
-  } catch {
+  } catch (error) {
     // An update is just replacing it.
+    if (!['ENOENT', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
     return undefined
   }
 }
@@ -29,7 +30,6 @@ export function hurry(exe, pid) {
   if (!launcher) return
   const args = ['--hurry', basename(exe).replace(/\.exe$/i, ''), ...(pid ? [String(pid)] : [])]
   const child = spawn(launcher, args, { cwd: DATA_DIR, detached: true, stdio: 'ignore' })
-  // Without it the browser only takes longer.
-  child.once('error', () => undefined)
+  child.once('error', (error) => console.error(`Emboss.exe --hurry did not start: ${error.message}`))
   child.unref()
 }

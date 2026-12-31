@@ -44,7 +44,7 @@ describe('zipStream', () => {
       images
     }
     expect(() => writeFigArchive(archive)).toThrow('at most 65535')
-  }, 60_000)
+  })
 
   test('refuses an archive over the 4 GB its offsets reach', () => {
     // The same bytes over and over, so that they take up no memory here.

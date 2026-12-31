@@ -4,6 +4,7 @@ import pixelmatch from 'pixelmatch'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -16,6 +17,7 @@ import {
   type RobloxObject,
   type RobloxScreen
 } from '#core/io/formats/roblox'
+import { hasNativeShape } from '#core/io/formats/roblox/convert/looks'
 import { robloxFont, robloxTextWidth } from '#core/io/formats/roblox/fonts'
 
 import { drawModel } from './draw'
@@ -45,6 +47,10 @@ const upright = (graph: SceneGraph, node: SceneNode) => {
   const [a, b, , c, d] = getWorldMatrix(node, graph)
   return Math.abs(b) < EXACT && Math.abs(c) < EXACT && Math.abs(a) === 1 && Math.abs(d) === 1
 }
+
+/** Whether a layer's box is its object's; a line's is flat, and its object as thick as its stroke. */
+const isBoxLayer = (node: SceneNode) =>
+  isLayerContainer(node) || (hasNativeShape(node) && node.type !== 'LINE')
 
 function expectNear(actual: Rect, wanted: Rect, name: string) {
   const off = (['x', 'y', 'width', 'height'] as const).filter(
@@ -82,9 +88,9 @@ export function expectPlaces(graph: SceneGraph, nodeId: string, screen: RobloxSc
       }
       const { x, y } = screen.root.box
       expectNear(inDesign, { ...object.box, x: object.box.x - x, y: object.box.y - y }, object.name)
-      // The design's own box, for all that is one layer's upright box.
+      // The design's own box, for all that is one layer's upright box; a cut shape's is its own.
       const layer = graph.getNode(object.nodeId)
-      if (object.role === 'box' && layer && layer.type !== 'LINE' && upright(graph, layer)) {
+      if (object.role === 'box' && layer && isBoxLayer(layer) && upright(graph, layer)) {
         const bounds = getAxisAlignedWorldBounds(layer, graph)
         expectNear(
           inDesign,

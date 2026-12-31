@@ -164,7 +164,7 @@ class SceneryWalk {
 
 /** What of the screen can be one picture behind the rest, or null when there is nothing to part. */
 export function findScenery(graph: SceneGraph, screen: SceneNode): Scenery | null {
-  if (!opens(graph, screen)) return null
+  if (!opens(graph, screen) || screen.scrollDirection !== 'NONE') return null
   const walk = new SceneryWalk(graph, screen)
   walk.container(screen)
   if (walk.whole.size === 0) return null

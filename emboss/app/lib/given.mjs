@@ -1,7 +1,9 @@
 // Files the person starts Emboss with: a double-clicked design, or one dropped on Emboss.exe. They
 // may lie anywhere on this PC, so the MCP server reads and saves each of them for the page besides
 // the folders of `config.json` (`givenFiles`); Claude's own file tools still reach only those.
-// Remembered, so that Home's recent files and a tab left open find them after a restart.
+// A document Claude opened or saved in its project or another allowed folder is kept here too, since
+// the page reaches it by itself no more than it does a file from the person. Remembered, so that
+// Home's recent files and a tab left open find them after a restart.
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
@@ -24,8 +26,8 @@ function readKept(file) {
   try {
     const kept = JSON.parse(readFileSync(file, 'utf8'))
     return Array.isArray(kept) ? kept.filter((path) => typeof path === 'string') : []
-  } catch {
-    // None given yet.
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`The files given before could not be read: ${error.message}`)
     return []
   }
 }
@@ -39,9 +41,15 @@ export function createGivenFiles(file, now = Date.now) {
     if (now() >= until) paths = []
     return paths.length > 0
   }
+  const keep = (found) => {
+    kept = new Set([...found, ...kept].slice(0, MAX_KEPT))
+    writeFileSync(file, JSON.stringify([...kept]), { mode: 0o600 })
+  }
   return {
     waiting,
     has: (path) => kept.has(path),
+    /** Lets the page read and save one more, which may not be there yet; no window opens it. */
+    keep: (path) => kept.has(path) || keep([path]),
     /** Whether all of them are files; otherwise nothing changes. */
     offer(given) {
       if (!Array.isArray(given) || given.length === 0 || given.length > MAX_OFFER) return false
@@ -50,8 +58,7 @@ export function createGivenFiles(file, now = Date.now) {
       waiting()
       paths = [...new Set([...paths, ...found])]
       until = now() + WAIT_MS
-      kept = new Set([...found, ...kept].slice(0, MAX_KEPT))
-      writeFileSync(file, JSON.stringify([...kept]), { mode: 0o600 })
+      keep(found)
       return true
     },
     take() {

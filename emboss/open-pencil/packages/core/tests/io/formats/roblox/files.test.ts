@@ -16,6 +16,7 @@ import { item, text } from '#core/io/formats/roblox/file/values'
 import { modelXML, numberText } from '#core/io/formats/roblox/file/xml'
 import { bleedEdges } from '#core/io/formats/roblox/pictures/bleed'
 import { encodePNG } from '#core/io/formats/roblox/pictures/png'
+import type { ExportRequest } from '#core/io/types'
 
 import { solid } from './awkward'
 
@@ -31,6 +32,69 @@ function oneFrame() {
   })
   return { graph, frame }
 }
+
+describe('the screen exported', () => {
+  test('is the only frame of a page when none is named', async () => {
+    const { graph, frame } = oneFrame()
+    const page = graph.getPages()[0]
+    // A hidden frame and a loose layer beside it are no screens.
+    graph.createNode('FRAME', page.id, { name: 'Old', visible: false, width: 10, height: 10 })
+    graph.createNode('RECTANGLE', page.id, { name: 'Note', width: 10, height: 10 })
+    const canvasKit = await getCanvasKit()
+    const data = async (target: ExportRequest['target']) => {
+      const result = await robloxFormat.exportContent?.({ graph, target }, undefined, { canvasKit })
+      return Object.keys(unzipSync(expectDefined(result, 'the export').data as Uint8Array))
+    }
+    const whole = await data({ scope: 'page', pageId: page.id })
+    expect(whole).toEqual(await data({ scope: 'node', nodeId: frame.id }))
+    expect(whole.length).toBeGreaterThan(0)
+  })
+
+  test('has to be named among several, which the refusal lists', () => {
+    const { graph, frame } = oneFrame()
+    const page = graph.getPages()[0]
+    const shop = graph.createNode('FRAME', page.id, { name: 'Shop', width: 10, height: 10 })
+    const exported = robloxFormat.exportContent?.({
+      graph,
+      target: { scope: 'page', pageId: page.id }
+    })
+    expect(exported).rejects.toThrow(
+      `choose one frame of "Menu" (${frame.id}), "Shop" (${shop.id})`
+    )
+  })
+})
+
+describe('the uploads of an export', () => {
+  const { graph, frame } = oneFrame()
+  const star = graph.createNode('STAR', frame.id, {
+    name: 'Star',
+    width: 40,
+    height: 40,
+    fills: [solid({ r: 1, g: 0.8, b: 0, a: 1 })]
+  })
+  const exported = async (pictureIds?: ReadonlyMap<string, string>) =>
+    robloxFormat.exportContent?.(
+      { graph, target: { scope: 'node', nodeId: frame.id } },
+      { pictureIds },
+      { canvasKit: await getCanvasKit() }
+    )
+
+  test('name each picture, its layers, and why it is one', async () => {
+    expect((await exported())?.uploads).toEqual([
+      {
+        name: 'Menu Star',
+        width: 80,
+        height: 80,
+        why: 'Roblox has no object of its shape',
+        layers: [star.id]
+      }
+    ])
+  })
+
+  test('leave out what is in the account already', async () => {
+    expect((await exported(new Map([['Menu Star', '123']])))?.uploads).toBeUndefined()
+  })
+})
 
 describe('the model file', () => {
   test('holds any text and leaves out what XML cannot', () => {
@@ -114,6 +178,7 @@ describe('exporting as a format', () => {
     const files = unzipSync(result.data as Uint8Array)
     expect(Object.keys(files)).toEqual(['Menu.rbxmx', 'screen.json', 'Read me.txt'])
     const page = { scope: 'page', pageId: graph.getPages()[0].id } as const
+    graph.createNode('FRAME', page.pageId, { name: 'Shop', width: 10, height: 10 })
     await expect(write({ graph, target: page })).rejects.toThrow('one screen')
   })
 

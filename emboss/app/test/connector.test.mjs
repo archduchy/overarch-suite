@@ -6,7 +6,7 @@ import {
 } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
@@ -14,6 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import { FAKE_CONNECTOR } from './fake-mcp.mjs'
+import { removeFolder } from './remove-folder.mjs'
 import { standInBrowser } from './stand-in.mjs'
 
 const APP = resolve(fileURLToPath(import.meta.url), '..', '..')
@@ -32,8 +33,9 @@ const run = (script, args, settings = env) =>
 const open = (option) => run(join('lib', 'open.mjs'), [option])
 
 /** A connector as Claude Code runs it. */
-function connect() {
-  const child = spawn(process.execPath, [join(APP, 'mcp.mjs')], { env, windowsHide: true })
+function connect(settings = {}) {
+  const { cwd, ...more } = settings
+  const child = spawn(process.execPath, [join(APP, 'mcp.mjs')], { cwd, env: { ...env, ...more }, windowsHide: true })
   const lines = []
   createInterface({ input: child.stdout }).on('line', (line) => lines.push(JSON.parse(line)))
   let ids = 0
@@ -65,7 +67,7 @@ before(async () => {
 })
 after(() => {
   open('--stop')
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  removeFolder(root)
 })
 
 test('it starts the server, lists every tool, and tells of a changed list after a restart', async () => {
@@ -82,11 +84,54 @@ test('it starts the server, lists every tool, and tells of a changed list after 
   assert.equal(await client.ended, 0)
 })
 
+test('it says which project it was started in, and the server hears which other folders the owner chose', async () => {
+  const settings = JSON.parse(readFileSync(env.EMBOSS_CONFIG, 'utf8'))
+  const project = join(root, 'héro → game')
+  mkdirSync(project)
+  const file = join(project, 'plan.fig')
+  const about = async (client) => {
+    const { result } = await client.ask('tools/call', { name: 'get_authoring_reference', arguments: { file } })
+    return result
+  }
+  const first = connect({ cwd: project, CLAUDE_PROJECT_DIR: '' })
+  const clients = [first]
+  try {
+    await first.ask('initialize', { protocolVersion: '2025-06-18' })
+    const told = await about(first)
+    assert.equal(decodeURIComponent(told.project), project)
+    assert.deepEqual([told.asked, told.more, told.kept], [true, [], true])
+    assert.deepEqual(told.closed, [APP, data])
+    assert.ok(told.howToAdd.includes(env.EMBOSS_CONFIG))
+    // Without a restart.
+    writeFileSync(env.EMBOSS_CONFIG, JSON.stringify({ ...settings, folders: ['art', '~/Pictures/game'] }))
+    assert.deepEqual((await about(first)).more, [join(root, 'art'), join(homedir(), 'Pictures', 'game')])
+    writeFileSync(env.EMBOSS_CONFIG, '{ half')
+    assert.equal((await about(first)).more, 'SyntaxError')
+    writeFileSync(env.EMBOSS_CONFIG, JSON.stringify(settings))
+    // Started now, as a connector reads its settings when it starts.
+    const second = connect({ CLAUDE_PROJECT_DIR: root })
+    clients.push(second)
+    await second.ask('initialize', { protocolVersion: '2025-06-18' })
+    assert.equal(decodeURIComponent((await about(second)).project), root)
+    assert.deepEqual(JSON.parse(readFileSync(join(data, 'run', 'given-files.json'), 'utf8')), [file])
+  } finally {
+    writeFileSync(env.EMBOSS_CONFIG, JSON.stringify(settings))
+    for (const { child, ended } of clients) {
+      child.stdin.end()
+      await ended
+    }
+    assert.equal(open('--stop').status, 0)
+  }
+})
+
 test('a program that took the MCP port gets no token, though it answers as Emboss would', async () => {
   assert.equal(open('--stop').status, 0)
   // From a start before; the token in it opens the next server too.
   mkdirSync(join(data, 'run'), { recursive: true })
   writeFileSync(join(data, 'run', 'mcp.json'), JSON.stringify({ clientToken: 'secret' }))
+  // The answers kept by the sessions before, which need no server.
+  const kept = join(data, 'run', 'first-answers')
+  assert.equal(readdirSync(kept).length, 1)
   const seen = []
   const other = createHttpServer((request, response) => {
     seen.push(request.headers.authorization)
@@ -94,6 +139,14 @@ test('a program that took the MCP port gets no token, though it answers as Embos
   })
   const { mcpPort } = JSON.parse(readFileSync(env.EMBOSS_CONFIG, 'utf8'))
   await new Promise((done) => other.listen(mcpPort, '127.0.0.1', done))
+  const early = connect()
+  await early.ask('initialize', { protocolVersion: '2025-06-18' })
+  const called = await early.ask('tools/call', { name: 'get_codegen_prompt' })
+  assert.match(JSON.stringify(called), /MCP server did not start/)
+  assert.deepEqual(seen.filter(Boolean), [])
+  early.child.stdin.end()
+  await early.ended
+  rmSync(kept, { recursive: true })
   const client = connect()
   try {
     for (let i = 0; i < 2; i++) {

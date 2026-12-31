@@ -79,7 +79,15 @@ async function untiled(screen: RobloxScreen) {
         ((top + y) * width + left) * 4
       )
   }
-  const picture = { name: 'Whole', file: 'Whole.png', width, height, bytes: encodePNG(whole) }
+  const picture = {
+    name: 'Whole',
+    file: 'Whole.png',
+    width,
+    height,
+    bytes: encodePNG(whole),
+    why: '',
+    layers: []
+  }
   const kept = screen.root.children.filter((child) => !isTile(child))
   const back = { ...last, name: 'Whole', box: screen.root.box, picture }
   return {

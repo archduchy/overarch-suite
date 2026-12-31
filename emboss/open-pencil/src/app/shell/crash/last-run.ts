@@ -19,7 +19,10 @@ import { copyDetailsAction } from './details'
  */
 const crashedAtLaunch = recoverySessionStates()
   .then((states) => states.crashed)
-  .catch(() => new Set<string>())
+  .catch((error: unknown) => {
+    console.warn('[Errors] Could not read which sessions crashed:', error)
+    return new Set<string>()
+  })
 
 /**
  * Crashed sessions already shown, so each crash is told about once. Only those still in the
@@ -67,7 +70,10 @@ export function loggedErrorText(error: RuntimeError): string {
 
 async function lastPanic() {
   if (!IS_TAURI) return null
-  const answer: unknown = await invoke('take_last_panic').catch(() => null)
+  const answer: unknown = await invoke('take_last_panic').catch((error: unknown) => {
+    console.warn('[Errors] Could not read the last crash:', error)
+    return null
+  })
   const parsed = v.safeParse(v.nullable(panicSchema), answer)
   return parsed.success ? parsed.output : null
 }

@@ -131,8 +131,8 @@ describe('discoverPublishPackages', () => {
 })
 
 describe('preparePublishDirectories', () => {
-  // These tests start npm, which can take 30 seconds on a busy Windows PC. They wait longer than
-  // the minute `npmPackFileList` gives it, so that a slow npm fails by its own message.
+  // These tests start npm. They wait longer than the minute `npmPackFileList` gives it, so that a
+  // slow npm fails by its own message.
   test('copies declared artifacts and writes transformed package metadata', async () => {
     const root = await fixtureRoot()
     const outRoot = join(root, '.publish')

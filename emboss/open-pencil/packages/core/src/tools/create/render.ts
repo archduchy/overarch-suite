@@ -4,6 +4,7 @@ import { finishRenderPlacement, resolveRenderPlacement } from '#core/design-jsx/
 import { graphOf } from '#core/figma-api/graph'
 import { prepareSlotInsertion } from '#core/figma-api/slots'
 import { layoutPosition, toolNumber, defineTool } from '#core/tools/schema'
+import { undrawnTextStrokes } from '#core/tools/text-strokes'
 
 export const render = defineTool({
   name: 'render',
@@ -49,6 +50,7 @@ export const render = defineTool({
       type: string
       children: string[]
       warnings?: typeof result.warnings
+      notes?: string[]
       siblings?: Array<{ id: string; name: string; type: string }>
     } = {
       id: result.id,
@@ -57,6 +59,12 @@ export const render = defineTool({
       children: result.childIds
     }
     if (result.warnings) response.warnings = result.warnings
+    const notes = undrawnTextStrokes(
+      graphOf(figma),
+      figma.renderer,
+      results.map(({ id }) => id)
+    )
+    if (notes.length > 0) response.notes = notes
     if (results.length > 1) {
       response.siblings = results
         .slice(1)

@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 
 import * as v from 'valibot'
 
@@ -7,9 +7,6 @@ import { openAppPreferences } from '@/app/settings/preferences/store'
 
 import { testPath } from '#tests/helpers/paths'
 import { MemoryStorage } from '#tests/helpers/storage'
-
-// A start of the app in a process of its own takes seconds on a busy computer.
-setDefaultTimeout(60_000)
 
 const KEY = 'open-pencil:preferences:v1'
 

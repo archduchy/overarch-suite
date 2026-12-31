@@ -97,6 +97,18 @@ describe('mesh paints', () => {
     expect(meshOfPaint(copy, copy.fills[0])?.mesh).toEqual(stored)
   })
 
+  test('mesh() corners on a slanted shape cover it to its edges', async () => {
+    const graph = new SceneGraph()
+    const [source] = await renderJSX(
+      graph,
+      `<Frame w={80} h={40} bg={mesh({ columns: 2, rows: 2, colors: ['#fff', '#19b2ff', '#fff', '#19b2ff'], points: [[0.333, 0], [1, 0.2], [0, 1], [0.778, 1]] })} />`
+    )
+    const node = getNodeOrThrow(graph, source.id)
+    const { mesh } = expectDefined(meshOfPaint(node, node.fills[0]), 'mesh')
+    expect(mesh.points[0].right?.x).toBeCloseTo(0.667 / 3)
+    expect(mesh.points[0].right?.y).toBeCloseTo(0.2 / 3)
+  })
+
   test('a uniform mesh exports without its points', async () => {
     const graph = new SceneGraph()
     const [source] = await renderJSX(

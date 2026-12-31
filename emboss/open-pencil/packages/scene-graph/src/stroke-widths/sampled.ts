@@ -2,7 +2,7 @@ import { cubicPoint } from '../cubic'
 import type { Vector } from '../primitives'
 import type { VariableWidthPoint, VectorNetwork } from '../types'
 import { timeAtDistance } from './cubic'
-import { runWidths, type RunWidths, type WidthKnot } from './interpolate'
+import { fewerKnots, runWidths, type RunWidths, type WidthKnot } from './interpolate'
 import { runKnots } from './outline'
 import { drawnWidthPoints, MAX_WIDTH_POINTS, PLAIN_SIDES, type StrokeSides } from './points'
 import { widthPointAt } from './profiles'
@@ -117,33 +117,6 @@ function runSamples(
       return [{ at: piece.start + part * piece.length - (last ? step : 0), ...sides }]
     })
   )
-}
-
-/** The knots that draw all of them within `tolerance`, straight from one to the next. */
-function fewerKnots(knots: readonly WidthKnot[], tolerance: number): WidthKnot[] {
-  const kept = new Set([0, knots.length - 1])
-  const open: [number, number][] = [[0, knots.length - 1]]
-  for (let stretch = open.pop(); stretch; stretch = open.pop()) {
-    const [from, to] = stretch
-    const [a, b] = [knots[from], knots[to]]
-    let furthest = -1
-    let most = tolerance
-    for (let index = from + 1; index < to; index++) {
-      const { at, ascent, descent } = knots[index]
-      const part = b.at > a.at ? (at - a.at) / (b.at - a.at) : 0
-      const off = Math.max(
-        Math.abs(a.ascent + (b.ascent - a.ascent) * part - ascent),
-        Math.abs(a.descent + (b.descent - a.descent) * part - descent)
-      )
-      if (off <= most) continue
-      most = off
-      furthest = index
-    }
-    if (furthest === -1) continue
-    kept.add(furthest)
-    open.push([from, furthest], [furthest, to])
-  }
-  return knots.filter((_, index) => kept.has(index))
 }
 
 const alike = (a: StrokeSides, b: StrokeSides) =>

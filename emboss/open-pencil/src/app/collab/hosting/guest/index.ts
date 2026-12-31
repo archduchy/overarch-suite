@@ -1,4 +1,4 @@
-import { computed, shallowReactive, shallowRef, type ShallowRef } from 'vue'
+import { computed, shallowRef, type ShallowRef } from 'vue'
 
 import {
   createGuestEditLimits,
@@ -26,6 +26,7 @@ import { openCapturedDocument } from '@/app/document/versions/actions'
 import { closeVersionHistory } from '@/app/document/versions/history'
 import { captureDocument } from '@/app/document/versions/session'
 import type { EditorStore } from '@/app/editor/active-store'
+import { createStoreMap } from '@/app/editor/store-map'
 import { toast } from '@/app/shell/ui'
 import { closeTab, createTab, getTabForStore } from '@/app/tabs'
 
@@ -43,10 +44,10 @@ export interface JoinedBoard {
   readonly connection: Readonly<ShallowRef<BoardConnection>>
 }
 
-const boards = shallowReactive(new Map<EditorStore, JoinedBoard>())
+const boards = createStoreMap<JoinedBoard>()
 
 /** Tabs that keep a copy of a board they are no longer on, and why, until that note is closed. */
-const copies = shallowReactive(new Map<EditorStore, GuestEnd>())
+const copies = createStoreMap<GuestEnd>()
 
 holdShaderAddresses(cameFromOthers)
 
@@ -55,7 +56,7 @@ export function joinedBoard(store: EditorStore): JoinedBoard | undefined {
 }
 
 export function joinedBoards(): JoinedBoard[] {
-  return [...boards.values()]
+  return boards.values()
 }
 
 export function boardCopyNote(store: EditorStore): GuestEnd | undefined {
@@ -202,8 +203,16 @@ function end(board: JoinedBoard, reason: GuestEnd, onEnded: EndedWithoutCopy): v
     if (board.connection.value === 'live') rememberCopy(store, board.invite)
     return
   }
+  const { hostName } = me.value
+  // Said once the tab is gone: leaving a tab closes the dialogs that are open.
   void closeTab(tab.id, 'discard')
-  if (reason !== 'left') onEnded(reason, me.value.hostName)
+    .catch((error: unknown) => {
+      console.warn('The tab of a board that is over could not be closed:', error)
+      toast.error(messageStores.diagnostics.get().somethingWentWrong)
+    })
+    .finally(() => {
+      if (reason !== 'left') onEnded(reason, hostName)
+    })
 }
 
 /** Opens the board a guest was just let onto, in a tab of its own, and keeps it in step. */

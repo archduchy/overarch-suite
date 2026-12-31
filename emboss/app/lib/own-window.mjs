@@ -18,7 +18,7 @@ export const ownProgram = () => join(process.env.EMBOSS_WINDOW ?? join(APP_DIR, 
 
 /** A second start of Chromium on a profile in use ends by itself with this, and shows nothing. */
 export const PROFILE_IN_USE = 21
-/** How long it may take until its page is there, on a busy PC too. */
+/** How long it may take until its page is there. */
 const READY_MS = Number(process.env.EMBOSS_READY_MS) || 45_000
 /** After it could not start, a browser is used for a day, and for good after some of those days. */
 const AGAIN_MS = 24 * 60 * 60_000
@@ -31,7 +31,8 @@ function editionOf(exe) {
   try {
     const { size, mtimeMs } = statSync(exe)
     return `${size}-${Math.round(mtimeMs)}`
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
     return null
   }
 }
@@ -40,7 +41,8 @@ function editionOf(exe) {
 export function lastFailure() {
   try {
     return JSON.parse(readFileSync(paths.windowFailed, 'utf8'))
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`The note about the window could not be read: ${error.message}`)
     return null
   }
 }
@@ -71,7 +73,8 @@ export function ownWindow(exe, { evenIfFailed = false } = {}) {
 export function lastWindowPid() {
   try {
     return Number(readFileSync(paths.windowPid, 'utf8')) || null
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
     return null
   }
 }

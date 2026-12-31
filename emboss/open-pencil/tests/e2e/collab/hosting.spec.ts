@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { expect, test } from '#tests/e2e/fixtures'
 import {
@@ -33,19 +33,17 @@ async function withBoard(
   }
 }
 
-async function readClipboard(context: BrowserContext, page: Page) {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+function readClipboard(page: Page) {
   return page.evaluate(() => navigator.clipboard.readText())
 }
 
 /** Hosts through the Share panel, which stays open, and gives the link its button copies. */
 async function shareBoard(host: Peer): Promise<string> {
-  await host.context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await host.page.getByTestId('collab-share-button').click()
   await host.page.getByTestId('collab-host-board').click()
   await expect(host.page.getByTestId('collab-room-status')).toHaveAttribute('data-status', 'alone')
   await host.page.getByTestId('collab-copy-link').click()
-  return readClipboard(host.context, host.page)
+  return readClipboard(host.page)
 }
 
 async function openSharePanel(peer: Peer) {
@@ -77,7 +75,6 @@ function letIn(host: Peer, name: string) {
 test('a guest knocks, is let in, and edits both ways; the link shows nowhere', async ({
   browser
 }) => {
-  test.setTimeout(90_000)
   await withBoard(async (broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -138,7 +135,6 @@ test('a guest knocks, is let in, and edits both ways; the link shows nowhere', a
 })
 
 test('someone turned away at the door learns it, and may try again', async ({ browser }) => {
-  test.setTimeout(90_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -156,7 +152,8 @@ test('someone turned away at the door learns it, and may try again', async ({ br
 })
 
 test('view-only guests change nothing, until the host lets them edit', async ({ browser }) => {
-  test.setTimeout(90_000)
+  // It takes about 18 seconds.
+  test.setTimeout(60_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -204,7 +201,8 @@ test('view-only guests change nothing, until the host lets them edit', async ({ 
 test('someone removed is out, keeps a copy, and cannot come back with any link they had', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
+  // It takes about 20 seconds.
+  test.setTimeout(60_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -235,7 +233,7 @@ test('someone removed is out, keeps a copy, and cannot come back with any link t
     // The link the host has now lets other people in.
     await openSharePanel(host)
     await host.page.getByTestId('collab-copy-link').click()
-    const next = await readClipboard(host.context, host.page)
+    const next = await readClipboard(host.page)
     expect(next).not.toBe(link)
     await join(other, next)
     await arrive(other)
@@ -244,7 +242,8 @@ test('someone removed is out, keeps a copy, and cannot come back with any link t
 })
 
 test('a new link turns the old one off while people on the board stay', async ({ browser }) => {
-  test.setTimeout(120_000)
+  // It takes about 13 seconds.
+  test.setTimeout(40_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -271,7 +270,6 @@ test('a new link turns the old one off while people on the board stay', async ({
 test('stopping asks while guests are here, and they keep a copy only if allowed', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')
@@ -300,7 +298,6 @@ test('stopping asks while guests are here, and they keep a copy only if allowed'
 })
 
 test('comments reach everyone on the board', async ({ browser }) => {
-  test.setTimeout(90_000)
   await withBoard(async (_broker, open) => {
     const host = await open('Dana')
     const guest = await open('Ana')

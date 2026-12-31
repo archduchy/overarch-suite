@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 
 import { layerNamed } from '#core-tests/helpers/fig/patch'
 
@@ -6,8 +6,6 @@ import { createEditor, type Editor } from '@open-pencil/core'
 import { exportFigFile, readFigFile } from '@open-pencil/core/io/formats/fig'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { readFixtureArrayBuffer } from '@open-pencil/test-support/paths'
-
-setDefaultTimeout(60_000)
 
 /** A document as the app opens it: no page is read before it is shown. */
 async function openInApp(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>, shown: number[] = []) {

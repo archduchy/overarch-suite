@@ -9,6 +9,7 @@ import {
   MESH_SIDES,
   meshOfPaint,
   uniformMesh,
+  withOuterHandlesKept,
   type MeshGradient
 } from '@open-pencil/scene-graph/mesh'
 import { isFigmaShaderPaint } from '@open-pencil/scene-graph/paints'
@@ -29,7 +30,8 @@ const GRADIENT_HELPERS: Partial<Record<Fill['type'], string>> = {
 }
 
 /** A mesh as {@link mesh} takes it: points as tuples, a uniform grid's left out. */
-function meshInput(gradient: MeshGradient): MeshInput {
+function meshInput(stored: MeshGradient): MeshInput {
+  const gradient = withOuterHandlesKept(stored)
   const uniform = uniformMesh(gradient.columns, gradient.rows, () => gradient.colors[0])
   const tuple = (vector: Vector): MeshVector => [vector.x, vector.y]
   const isUniform = gradient.points.every(

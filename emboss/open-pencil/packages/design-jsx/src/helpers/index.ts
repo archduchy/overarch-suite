@@ -21,6 +21,7 @@ import {
   type ShaderEffectOptions,
   type TextureEffectOptions
 } from './effects'
+import { facet, type FacetOptions } from './facet'
 import {
   angularGradient,
   diamondGradient,
@@ -96,8 +97,11 @@ const SOLID_OPTIONS = {
 
 const GRADIENT_OPTIONS = {
   ...SOLID_OPTIONS,
-  transform: true
+  transform: true,
+  steps: true
 } satisfies OptionKeys<GradientPaintOptions>
+
+const FACET_OPTIONS = { faces: true } satisfies OptionKeys<FacetOptions>
 
 /** Option names people reach for that the helpers spell as Figma's effects do. */
 const FIGMA_OPTION_NAMES: Record<string, string> = { blur: 'radius' }
@@ -149,6 +153,7 @@ export function designJSXHelpers(warnings: string[]) {
     diamondGradient: checked(warnings, 'diamondGradient', diamondGradient, GRADIENT_OPTIONS, 1),
     shader: checked(warnings, 'shader', shader, SOLID_OPTIONS, 1),
     mesh: checked(warnings, 'mesh', mesh, SOLID_OPTIONS, 1),
+    facet: checked(warnings, 'facet', facet, FACET_OPTIONS, 2),
     dropShadow: checked(warnings, 'dropShadow', dropShadow, SHADOW_OPTIONS, 0),
     innerShadow: checked(warnings, 'innerShadow', innerShadow, SHADOW_OPTIONS, 0),
     layerBlur: checked(warnings, 'layerBlur', layerBlur, BLUR_OPTIONS, 0),

@@ -1,5 +1,6 @@
 import type { MCPAccessOptions } from '#mcp/auth'
 import type { PathConsent } from '#mcp/consent'
+import type { ChosenFolders } from '#mcp/folders'
 import type { MCPToolScope } from '#mcp/tool/scope'
 
 /** How a server starts; `appToken` and `tokenlessClients` are `MCPAccessOptions`. */
@@ -22,6 +23,17 @@ export interface ServerOptions extends MCPAccessOptions {
    * manager. `/files` then reads and saves that one file outside the roots; tools do not.
    */
   givenFiles?: (path: string) => boolean
+  /**
+   * Folders the file tools use beside the roots: the one a session's connector was started in, and
+   * those the owner chose. `/files` does not read or write them: the page gets only the documents
+   * a call opened or saved there, one by one.
+   */
+  chosenFolders?: ChosenFolders
+  /**
+   * Told each document outside the roots that a tool call may open or save. Whoever keeps them can
+   * let `givenFiles` know them after a restart, as a page that still has one open needs.
+   */
+  rememberFile?: (path: string) => void
   /** Asked before a tool reads or writes a file its caller named; see `stdioPathConsent`. */
   pathConsent?: PathConsent
   /** The server's token, for the app and every endpoint. Auto-generated (32-hex) when omitted. Pass null explicitly to disable auth. `/mcp` also takes `mcpClientToken(authToken)`, which opens nothing else. */

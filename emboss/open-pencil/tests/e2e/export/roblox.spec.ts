@@ -17,7 +17,8 @@ import { startBroker } from '#tests/helpers/collab/broker'
 import { openAppMenu } from '#tests/helpers/menu'
 import { selectPicture } from '#tests/helpers/picture/canvas'
 
-test.describe.configure({ timeout: 60_000 })
+// The slowest of these takes about 13 seconds.
+test.describe.configure({ timeout: 40_000 })
 
 /** Browsers' own save windows cannot be answered by a test, so files come as downloads. */
 async function openStart(page: Page, id: string) {
@@ -119,7 +120,7 @@ test('the background is combined or in parts, as chosen', async ({ page }) => {
   await expect(lines).toHaveText(
     [
       'Combined background: 6 pictures to upload, but nothing behind your buttons can move in Studio.',
-      'Separate parts: 44 pictures to upload, and every part can move by itself.'
+      'Separate parts: 38 pictures to upload, and every part can move by itself.'
     ],
     { timeout: 30_000 }
   )
@@ -139,7 +140,7 @@ test('the background is combined or in parts, as chosen', async ({ page }) => {
   expect(await pictures()).toBe(6)
   await dialog.getByRole('button', { name: 'Back' }).click()
   await dialog.getByRole('button', { name: 'Separate parts' }).click()
-  expect(await pictures()).toBe(44)
+  expect(await pictures()).toBe(38)
 })
 
 test('a background that would save few pictures is no choice, and goes in parts', async ({
@@ -164,7 +165,7 @@ test('a long list of names scrolls with the dialog, below the note about the scr
   const fill = page.getByRole('dialog', { name: 'Fill in the pictures' })
   await expect(fill.getByTestId('roblox-script-note')).toBeInViewport({ ratio: 1 })
   const list = fill.getByTestId('roblox-pasted')
-  expect((await list.inputValue()).split('\n')).toHaveLength(44)
+  expect((await list.inputValue()).split('\n')).toHaveLength(38)
   expect(await list.evaluate((area) => area.scrollHeight - area.clientHeight)).toBeLessThanOrEqual(
     0
   )
@@ -282,7 +283,6 @@ test('a picture cut out, cropped, and adjusted goes along as it looks', async ({
 })
 
 test('a guest exports from a shared board, which stays as it is', async ({ browser }) => {
-  test.setTimeout(120_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {

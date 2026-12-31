@@ -17,6 +17,7 @@ import { backdropAround } from './behind'
 import { bleedEdges } from './bleed'
 import { PictureNames } from './names'
 import { encodePNG } from './png'
+import { pictureReason, SCENERY_REASON } from './reason'
 import { cropped, fittedScale, hidesOverlap, tilesOf, tilingFor, type Tiling } from './tiles'
 
 /** What of a layer a picture shows. */
@@ -137,7 +138,7 @@ export class PictureBook {
       const box = rectOf(bounds)
       const scale = this.#scaleFor((wanted) => fittedScale(Math.max(box.width, box.height), wanted))
       const pixels = this.#pixels(node.id, scale)
-      return pixels && this.#placed(node, { pixels, box }, scale)
+      return pixels && this.#placed(node, { pixels, box }, scale, pictureReason(node, part))
     })
   }
 
@@ -167,7 +168,7 @@ export class PictureBook {
     return tiles.flatMap((tile) => {
       const drawing = tiles.length > 1 ? cut(whole, box, tile) : { pixels: whole, box }
       const name = `${SCENERY_NAME} ${tile.side}`.trimEnd()
-      return this.#placed(this.screen, drawing, scale, name) ?? []
+      return this.#placed(this.screen, drawing, scale, SCENERY_REASON, name) ?? []
     })
   }
 
@@ -212,33 +213,53 @@ export class PictureBook {
       if (area.width <= 0 || area.height <= 0) return null
       const lit = cut(withLayer, stage, area)
       const pixels = backdropFreePixels(lit.pixels, cropped(without, area))
-      return this.#placed(node, { pixels, box: lit.box }, scale)
+      return this.#placed(node, { pixels, box: lit.box }, scale, pictureReason(node, part))
     })
+  }
+
+  /** Runs `job` with nothing cut off by `frames`, as for what is scrolled into them later. */
+  async withoutClips<T>(frames: readonly SceneNode[], job: () => Promise<T>): Promise<T> {
+    const clipping = frames.filter(({ clipsContent }) => clipsContent)
+    const clip = (on: boolean) => {
+      for (const frame of clipping) frame.clipsContent = on
+      this.#forget(clipping.length > 0)
+    }
+    clip(false)
+    try {
+      return await job()
+    } finally {
+      clip(true)
+    }
   }
 
   #placed(
     node: SceneNode,
     { pixels, box }: Drawing,
     scale: number,
+    why: string,
     name = node.name
   ): PlacedPicture | null {
     // Nothing but see-through pixels: Roblox would show nothing either.
     if (!pixels.data.some((value, index) => index % 4 === 3 && value > 0)) return null
-    return { picture: this.#kept(node, pixels, name), box, shrunk: scale < 1 }
+    return { picture: this.#kept(node, pixels, why, name), box, shrunk: scale < 1 }
   }
 
-  #kept(node: SceneNode, pixels: RGBAImage, called: string): RobloxPicture {
+  #kept(node: SceneNode, pixels: RGBAImage, why: string, called: string): RobloxPicture {
     bleedEdges(pixels)
     const { width, height } = pixels
     const key = `${width}x${height}:${bytesToHex(sha256(pixels.data))}`
     const existing = this.#byContent.get(key)
-    if (existing) return existing
+    if (existing) {
+      if (!existing.layers.includes(node.id)) existing.layers.push(node.id)
+      return existing
+    }
     const holder = node.parentId ? this.graph.getNode(node.parentId) : undefined
     const name = this.#names.next(
       called,
       holder && holder.type !== 'CANVAS' ? holder.name : 'Screen'
     )
-    const picture = { name, file: `${name}.png`, width, height, bytes: encodePNG(pixels) }
+    const bytes = encodePNG(pixels)
+    const picture = { name, file: `${name}.png`, width, height, bytes, why, layers: [node.id] }
     this.#byContent.set(key, picture)
     return picture
   }

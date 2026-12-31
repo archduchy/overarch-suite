@@ -3,8 +3,8 @@ import lockupDark from '@/assets/brand/lockup-dark.svg'
 import lockupLight from '@/assets/brand/lockup-light.svg'
 
 /**
- * The mark and the drawn name side by side, for the top bar. The drawings come from the
- * logo set and are never redrawn here; only the ink differs between the themes.
+ * The mark and the drawn name side by side, for the top bar. Only the ink differs between the
+ * themes.
  */
 const { appearance = 'dark' } = defineProps<{ appearance?: 'light' | 'dark' }>()
 </script>

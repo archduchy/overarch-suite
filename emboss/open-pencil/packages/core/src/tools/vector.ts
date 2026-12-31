@@ -4,4 +4,4 @@ export { pathGet, pathSet, pathTransform } from './vector/path'
 
 export { viewportGet, viewportSet, viewportZoomToFit } from './vector/viewport'
 
-export { exportImage, exportPDF, exportSVG } from './vector/export'
+export { exportImage, exportPDF, exportSVG, MAX_EXPORT_EDGE } from './vector/export'

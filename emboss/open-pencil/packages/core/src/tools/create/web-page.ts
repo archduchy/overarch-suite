@@ -1,3 +1,4 @@
+import { uniq } from 'es-toolkit'
 import * as v from 'valibot'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
@@ -30,6 +31,8 @@ export interface WebPageImportRequest {
   target: SceneGraph
   /** Aborts when the call is cancelled, which should stop the page loading. */
   signal?: AbortSignal
+  /** Told what the page shows that its layers do not, one sentence each. */
+  onDropped?: (messages: string[]) => void
 }
 
 /**
@@ -59,6 +62,17 @@ function windowLength(description: string, max: number) {
       v.description(`${description}, ${MIN_WINDOW_LENGTH} to ${max}`)
     )
   )
+}
+
+/** How many left-out things an import names; a large page repeats the same few. */
+const MAX_DROPPED = 40
+
+/** What an import left out, once each, and how many more there were. */
+function droppedAnswer(messages: readonly string[]): { dropped?: string[] } {
+  const all = uniq(messages)
+  if (all.length === 0) return {}
+  const more = all.length - MAX_DROPPED
+  return { dropped: more > 0 ? [...all.slice(0, MAX_DROPPED), `and ${more} more`] : all }
 }
 
 /** The layers on `source`'s first page, which are imported, and the pages they may draw on. */
@@ -160,13 +174,22 @@ export const importWebPage = defineTool({
     }
 
     const signal = scriptSignal(figma)
+    const dropped: string[] = []
     let source: SceneGraph
     try {
       // The page loads outside the edit, so edits made meanwhile stay out of its undo step, and a
       // cancelled call stops waiting for it and tells the importer to stop.
       const pageImporter = importer
       source = await waitOutsideScript(figma, () =>
-        pageImporter.import({ url: url.href, viewport, target: graph, signal })
+        pageImporter.import({
+          url: url.href,
+          viewport,
+          target: graph,
+          signal,
+          onDropped: (messages) => {
+            for (const message of messages) dropped.push(message)
+          }
+        })
       )
     } catch (error) {
       // A cancelled call rejects, as every wait of a cancelled script does.
@@ -191,7 +214,8 @@ export const importWebPage = defineTool({
       name: frame.name,
       url: readWebPage(frame)?.url ?? url.href,
       width: frame.width,
-      height: frame.height
+      height: frame.height,
+      ...droppedAnswer(dropped)
     }
   }
 })

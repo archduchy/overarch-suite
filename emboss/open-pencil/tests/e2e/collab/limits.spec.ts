@@ -90,7 +90,8 @@ function pictureSizes(peer: Peer) {
 test('a guest pastes thousands of layers at once, and the board takes them all', async ({
   browser
 }) => {
-  test.setTimeout(180_000)
+  // It takes about 35 seconds.
+  test.setTimeout(100_000)
   await withGuest(browser, async (host, guest, cardId) => {
     const before = await layerCount(host)
     await guest.page.evaluate((count) => {
@@ -119,14 +120,13 @@ test('a guest pastes thousands of layers at once, and the board takes them all',
     await renameLayer(guest, cardId, 'After the paste')
     await expect.poll(() => layerName(host, cardId), { timeout: 15_000 }).toBe('After the paste')
     expect(await layerCount(guest)).toBe(pasted)
-    // The paste can keep the guest's page busy for so long that the host seems gone for a moment.
+    // The guest is still in the room, or back in it.
     await expect.poll(() => roomStatus(guest), { timeout: 30_000 }).toBe('live')
     for (const peer of [host, guest]) expect(boardErrors(peer)).toEqual([])
   })
 })
 
 test('a picture of several megabytes reaches the host whole', async ({ browser }) => {
-  test.setTimeout(180_000)
   await withGuest(browser, async (host, guest, cardId) => {
     await guest.page.evaluate(async () => {
       const canvas = new OffscreenCanvas(1600, 1200)
@@ -160,7 +160,8 @@ test('a picture of several megabytes reaches the host whole', async ({ browser }
 })
 
 test('a guest adds no links to new addresses, by hand or through an agent', async ({ browser }) => {
-  test.setTimeout(90_000)
+  // It takes about 17 seconds.
+  test.setTimeout(50_000)
   await withGuest(browser, async (host, guest, cardId) => {
     const answer = await guest.page.evaluate(
       (id) =>
@@ -204,7 +205,6 @@ test('a guest adds no links to new addresses, by hand or through an agent', asyn
 })
 
 test('closing the host window ends the board, and the guest keeps a copy', async ({ browser }) => {
-  test.setTimeout(90_000)
   await withGuest(browser, async (host, guest, cardId) => {
     await host.page.close({ runBeforeUnload: false })
     // Told by the window as it goes, well before a lost connection would show.
@@ -216,6 +216,7 @@ test('closing the host window ends the board, and the guest keeps a copy', async
 })
 
 test("when the host's app crashes the guest may leave with a copy", async ({ browser }) => {
+  // It takes about 50 seconds.
   test.setTimeout(150_000)
   await withGuest(browser, async (host, guest, cardId) => {
     const devtools = await host.context.newCDPSession(host.page)
@@ -232,7 +233,8 @@ test("when the host's app crashes the guest may leave with a copy", async ({ bro
 test('a full board says so on both sides, and making room lets the guest go on', async ({
   browser
 }) => {
-  test.setTimeout(180_000)
+  // It takes about 28 seconds.
+  test.setTimeout(80_000)
   await withGuest(
     browser,
     async (host, guest, cardId) => {

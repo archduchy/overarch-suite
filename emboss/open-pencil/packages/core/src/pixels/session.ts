@@ -485,7 +485,10 @@ export class Session implements PictureSession {
   private async fetchPixels({ name }: PictureState): Promise<void> {
     const release = this.work.hold()
     this.fetching = release
-    const grid = await this.host.store.pixels(name).catch(() => null)
+    const grid = await this.host.store.pixels(name).catch((error: unknown) => {
+      console.warn('[Painting] Pixels could not be read back:', error)
+      return null
+    })
     if (this.fetching !== release) return
     this.fetching = null
     this.takeOver(grid)

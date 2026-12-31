@@ -5,7 +5,8 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
 import type { FigmaAPI } from '#core/figma-api'
 import { graphOf } from '#core/figma-api/graph'
-import { toolNumber, defineTool } from '#core/tools/schema'
+import { lintIgnoresOf, pluginDataIgnoring } from '#core/lint/ignores'
+import { defineTool, nodeNotFound, toolNumber } from '#core/tools/schema'
 
 import {
   buildParentOverflowResult,
@@ -16,6 +17,7 @@ import {
   findPageIdByName,
   matchesParentOverflowScope,
   matchesScope,
+  overlapLine,
   pairRelationship,
   passesThresholds,
   scoredSeverity,
@@ -71,6 +73,8 @@ export interface OverlapItem {
   nodeA: OverlapNodeSummary
   nodeB: OverlapNodeSummary
   intersection: OverlapIntersection
+  /** Of a parent overflow: pixels past each side of the parent. */
+  past?: Partial<Record<'left' | 'right' | 'top' | 'bottom', number>>
 }
 
 export interface AnalyzeOverlapsArgs {
@@ -94,6 +98,8 @@ export interface AnalyzeOverlapsSummary {
   totalNodes: number
   analyzedNodes: number
   overlapCount: number
+  /** Layers sticking out that are marked as meant to (`allow_overhang`), left out of the rest. */
+  allowedOverhang?: number
   byCategory: Record<OverlapCategory, number>
   bySeverity: Record<OverlapSeverity, number>
 }
@@ -135,8 +141,9 @@ function collectParentOverflows(
   minRatio: number,
   categoryFilter: OverlapCategory[] | undefined,
   severityFilter: OverlapSeverity | undefined
-): OverlapItem[] {
+): { overlaps: OverlapItem[]; allowed: number } {
   const overlaps: OverlapItem[] = []
+  let allowed = 0
 
   for (const child of candidates) {
     if (!child.parentId) continue
@@ -157,12 +164,20 @@ function collectParentOverflows(
       matchesParentOverflowScope(scope) &&
       passesThresholds(item, minArea, minRatio, categoryFilter, severityFilter)
     ) {
-      overlaps.push(item)
+      if (mayStickOut(child)) allowed++
+      else overlaps.push(item)
     }
   }
 
-  return overlaps
+  return { overlaps, allowed }
 }
+
+/** Whether the layer is marked as meant to stick out of its parent, like a finding `lint` ignores. */
+function mayStickOut(node: SceneNode): boolean {
+  return lintIgnoresOf(node).includes(OVERHANG)
+}
+
+const OVERHANG: OverlapCategory = 'parent-overflow'
 
 function collectSiblingOverlaps(
   entries: BoundsEntry[],
@@ -280,17 +295,18 @@ export function computeOverlaps(
   const { candidates, totalNodes, analyzedNodes } = filterNodes(graph, resolvedArgs)
   const { boundsCache, entries } = buildBoundsCache(candidates, graph)
 
+  const overflows = collectParentOverflows(
+    candidates,
+    graph,
+    boundsCache,
+    scope,
+    minArea,
+    minRatio,
+    categoryFilter,
+    severityFilter
+  )
   const overlaps = [
-    ...collectParentOverflows(
-      candidates,
-      graph,
-      boundsCache,
-      scope,
-      minArea,
-      minRatio,
-      categoryFilter,
-      severityFilter
-    ),
+    ...overflows.overlaps,
     ...collectSiblingOverlaps(
       entries,
       graph,
@@ -327,6 +343,7 @@ export function computeOverlaps(
       totalNodes,
       analyzedNodes,
       overlapCount: sorted.length,
+      ...(overflows.allowed > 0 ? { allowedOverhang: overflows.allowed } : {}),
       byCategory,
       bySeverity
     }
@@ -340,7 +357,7 @@ const CATEGORY_LIST = new RegExp(`^\\s*${CATEGORY}(?:\\s*,\\s*${CATEGORY})*\\s*$
 export const analyzeOverlaps = defineTool({
   name: 'analyze_overlaps',
   description:
-    'Detect visual overlaps and layout overflows on the current page, such as content covering a footer, text bleeding out of its frame, or siblings overlapping by accident.',
+    'Detect visual overlaps and layout overflows on the current page, such as content covering a footer, text bleeding out of its frame, or siblings overlapping by accident. Answers one line per finding, worst first; detail "full" gives sizes and suggestions. A layer meant to stick out, such as a ribbon end, is left out once marked with allow_overhang.',
   execution: { kind: 'async', mutation: 'none' },
   exposure: { webmcp: false },
   input: v.strictObject({
@@ -416,6 +433,13 @@ export const analyzeOverlaps = defineTool({
         )
       ),
       100
+    ),
+    detail: v.optional(
+      v.pipe(
+        v.picklist(['short', 'full']),
+        v.description('short: one line per finding; full: an object with both layers’ boxes')
+      ),
+      'short'
     )
   }),
   execute: async (figma: FigmaAPI, args) => {
@@ -427,10 +451,40 @@ export const analyzeOverlaps = defineTool({
       ? figma.getNodeById(page_id)
       : figma.root.children.find((candidate) => candidate.name === pageName)
     if (page && graphOf(figma).getNode(page.id)?.type === 'CANVAS') await page.loadAsync()
-    return computeOverlaps(graphOf(figma), {
-      ...(args as AnalyzeOverlapsArgs),
+    const { detail, ...rest } = args
+    const result = computeOverlaps(graphOf(figma), {
+      ...(rest as AnalyzeOverlapsArgs),
       page: pageName,
       page_id
     })
+    if (detail === 'full') return result
+    const { totalNodes: _, byCategory: __, ...summary } = result.summary
+    return { overlaps: result.overlaps.map(overlapLine), summary }
+  }
+})
+
+export const allowOverhang = defineTool({
+  name: 'allow_overhang',
+  description:
+    'Mark layers as meant to stick out of their parent, such as ribbon ends or a badge over a corner, so analyze_overlaps stops reporting that; allowed: false takes the mark away. It changes nothing in how they look.',
+  execution: { kind: 'sync', mutation: 'properties' },
+  input: v.strictObject({
+    ids: v.pipe(v.array(v.string()), v.minLength(1), v.description('Layers that stick out')),
+    allowed: v.optional(
+      v.pipe(v.boolean(), v.description('false removes the mark (default: true)')),
+      true
+    )
+  }),
+  execute: (figma, { ids, allowed }) => {
+    const graph = graphOf(figma)
+    const missing = ids.find((id) => !graph.getNode(id))
+    if (missing !== undefined) return nodeNotFound(missing)
+    const changed = ids.filter((id) => {
+      const node = graph.getNode(id)
+      const pluginData = node && pluginDataIgnoring(node, [OVERHANG], allowed)
+      if (pluginData) graph.updateNode(id, { pluginData })
+      return Boolean(pluginData)
+    })
+    return { allowed, ids, changed: changed.length }
   }
 })

@@ -1,0 +1,8 @@
+- Claude can draw ink lines whose width follows the light, with pointed ends and an unsteady hand, and shade shapes with hard shadows, bounce light, and a rim. All of it stays editable vectors.
+- Ready patterns with a size in pixels: halftone, hatching, speed lines, silk, brushed metal, paper, and torn edges.
+- Claude can draw inside a shape, put one outline round a group, let one half of a drawing follow the other, set up blocks in perspective, and bend layers and text together.
+- Pictures become vectors of few colors, traced on this computer. Colors can be mapped by brightness or cut into flat tones.
+- `paint` has brushes with hairs that run dry, tips made from any layer, and smudging.
+- One card per row of a table: a template with `{column}` in its texts and layer names is filled from a CSV or a list.
+- Color variables can hold a rule such as `darken({piece}, 40)` and follow the color they come from.
+- Gradients take hard steps, and `facet` draws gems and low-poly shapes without gaps.

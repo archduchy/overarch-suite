@@ -28,7 +28,7 @@ test('Appearance groups theme and animation controls and uses the persisted app 
   await dark.click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
-  // Settings no longer offers to follow the system, but whoever chose that keeps it.
+  // Settings does not offer to follow the system; who has that setting keeps it.
   const themeModule = await pageModule<typeof ThemeModule>(page, '/src/app/shell/theme.ts')
   await themeModule.evaluate((themeModule) => {
     themeModule.setAppTheme('auto')

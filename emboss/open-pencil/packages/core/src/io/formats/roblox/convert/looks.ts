@@ -10,6 +10,7 @@ import {
   subtreeRenderBounds
 } from '#core/geometry/render-bounds'
 import { LONGEST_PICTURE_SIDE } from '#core/io/formats/roblox/pictures/tiles'
+import { robloxSettings } from '#core/io/formats/roblox/settings'
 
 import {
   blends,
@@ -20,6 +21,7 @@ import {
   shownPaints
 } from './paint'
 import { clipOf, cutByEdge, overlaps } from './place'
+import { slantedBox } from './slant'
 
 /** Effects that change everything a layer draws, which Roblox has none like. */
 const WHOLE_LAYER_EFFECTS: ReadonlySet<Effect['type']> = new Set<Effect['type']>([
@@ -126,6 +128,10 @@ export function hasNativeShape(node: SceneNode): boolean {
   return node.type === 'RECTANGLE' || node.type === 'ROUNDED_RECTANGLE' || node.type === 'LINE'
 }
 
+/** Whether a layer has to be an object of its own: one that scrolls, or one with its own choices. */
+export const standsAlone = (node: SceneNode) =>
+  node.scrollDirection !== 'NONE' || Object.keys(robloxSettings(node)).length > 0
+
 function descendants(graph: SceneGraph, node: SceneNode): SceneNode[] {
   return shownChildren(graph, node).flatMap((child) => [child, ...descendants(graph, child)])
 }
@@ -145,6 +151,7 @@ export function isDrawing(graph: SceneGraph, node: SceneNode): boolean {
   )
   if (node.layoutMode !== 'NONE' && flow.length > 1) return false
   const inside = descendants(graph, node)
+  if (inside.some(standsAlone)) return false
   const shapes = inside.filter((layer) => !isLayerContainer(layer))
   const plain =
     inside.every(
@@ -153,7 +160,10 @@ export function isDrawing(graph: SceneGraph, node: SceneNode): boolean {
         !(isLayerContainer(layer) && isPainted(layer)) &&
         !paintNeedsBackdrop(layer) &&
         !blends(layer)
-    ) && shapes.some((shape) => !hasNativeShape(shape) || !hasNativeLook(shape))
+    ) &&
+    shapes.some(
+      (shape) => !(hasNativeShape(shape) && hasNativeLook(shape)) && !slantedBox(graph, shape)
+    )
   const bounds = plain ? drawnBounds(graph, node) : null
   return (
     bounds !== null &&

@@ -17,8 +17,8 @@ export function clearOldWindow(target) {
   for (const name of existsSync(old) ? readdirSync(old) : []) {
     try {
       rmSync(join(old, name), { recursive: true, force: true })
-    } catch {
-      // The next build tries again.
+    } catch (error) {
+      console.error(`An old copy of the window (${name}) could not be removed: ${error.message}`)
     }
   }
   if (existsSync(old) && readdirSync(old).length === 0) rmSync(old, { recursive: true, force: true })

@@ -213,12 +213,12 @@ describe('a gradient stroke exports as the gradient the canvas strokes with', ()
     expect(stroke).toBeLessThan(svg.indexOf('<text'))
   })
 
-  test('on text without saved stroke geometry, leaves no unused gradient behind', () => {
+  test('on text without saved stroke geometry, paints the letters’ stroke', () => {
     const svg = svgOf((graph, pageId) => [
       graph.createNode('TEXT', pageId, { text: 'A', width: 20, height: 20, strokes: [RED_TO_BLUE] })
         .id
     ])
-    expect(svg).not.toContain('<defs>')
+    expect(svg).toContain('<g stroke="url(#grad0)"')
     expect(paths(svg)).toEqual([])
   })
 

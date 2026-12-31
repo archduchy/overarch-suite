@@ -44,6 +44,7 @@ export type {
   ExportAsset,
   ExportResult,
   ExportFeatureWarning,
+  ExportUpload,
   ExportWarning,
   HTMLExportOptions,
   IOContext,

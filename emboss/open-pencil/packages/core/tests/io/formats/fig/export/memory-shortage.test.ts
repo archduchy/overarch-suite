@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { fixtureBytes, layerNamed, shapeOf } from '#core-tests/helpers/fig/patch'
@@ -11,8 +11,6 @@ import { isMemoryShortage } from '@open-pencil/std/errors'
 import { asDouble } from '@open-pencil/test-support/doubles'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
-
-setDefaultTimeout(60_000)
 
 const NO_ROOM = 'Array buffer allocation failed'
 

@@ -1,14 +1,31 @@
-/** Stands in for the build's MCP server: health, a session, two tools, and an editor when told so. */
+/**
+ * Stands in for the build's MCP server: health, a session, two tools less those switched off, and an
+ * editor when told so. It says in the discovery file which settings it runs with, as the real one does.
+ */
 export const FAKE_CONNECTOR = `
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 const sessions = new Set()
 let resumed = null
+let project = null
+let folders = null
 let made = 0
-export async function startServer({ httpPort, authToken, listEveryKind, appStartsAgain }) {
+export async function startServer({ httpPort, authToken, listEveryKind, appStartsAgain, disabledTools = [], scope, chosenFolders, rememberFile, givenFiles }) {
+  folders = chosenFolders
   const answer = (id, method, params) => {
     if (method === 'initialize') return { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'emboss', version: '1' } }
-    if (method === 'tools/list') return { tools: [{ name: 'one' }, { name: 'two' }], every: listEveryKind, startsAgain: appStartsAgain }
+    if (method === 'tools/list') return { tools: [{ name: 'one' }, { name: 'two' }].filter(({ name }) => !disabledTools.includes(name)), every: listEveryKind, startsAgain: appStartsAgain }
+    if (params?.name === 'get_authoring_reference') {
+      rememberFile(params.arguments?.file)
+      const { closed, howToAdd } = folders
+      let more
+      try {
+        more = folders.more()
+      } catch (error) {
+        more = error.name
+      }
+      return { project, asked: folders.project, more, closed, howToAdd, kept: givenFiles(params.arguments?.file) }
+    }
     return { content: [{ type: 'text', text: params?.name ?? '' }], resumed }
   }
   const server = createServer((request, response) => {
@@ -22,6 +39,7 @@ export async function startServer({ httpPort, authToken, listEveryKind, appStart
       const headers = { 'content-type': 'application/json' }
       if (method === 'initialize') {
         resumed = request.headers['x-openpencil-resumes'] ?? null
+        project = request.headers['x-emboss-project'] ?? null
         headers['mcp-session-id'] = 's' + ++made + '-' + process.pid
         sessions.add(headers['mcp-session-id'])
       } else if (!sessions.has(session)) return response.writeHead(404).end()
@@ -30,7 +48,7 @@ export async function startServer({ httpPort, authToken, listEveryKind, appStart
     })
   })
   await new Promise((done, fail) => server.once('error', fail).listen(httpPort, '127.0.0.1', done))
-  writeFileSync(process.env.OPENPENCIL_MCP_DISCOVERY_PATH, JSON.stringify({ clientToken: 'x' }))
+  writeFileSync(process.env.OPENPENCIL_MCP_DISCOVERY_PATH, JSON.stringify({ clientToken: 'x', disabledTools, scope }))
   return { server, close: () => new Promise((done) => { server.close(done); server.closeAllConnections() }) }
 }
 `

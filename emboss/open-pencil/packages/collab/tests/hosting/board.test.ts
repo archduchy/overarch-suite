@@ -205,7 +205,7 @@ describe('the door', () => {
     expect(refused.map((guest) => guest.state())).toEqual([
       { phase: 'over', reason: 'full', me: null }
     ])
-  }, 30_000)
+  })
 })
 
 describe('who may do what', () => {
@@ -402,7 +402,7 @@ describe('getting to a board', () => {
     guests[0].guest.leave()
     await until(() => ann.host.state().people.length < guests.length, 'one gone')
     await join(ann, 'Next')
-  }, 30_000)
+  })
 })
 
 describe('a lost connection', () => {
@@ -464,7 +464,7 @@ describe('a lost connection', () => {
     }
     await until(() => names.every((name) => ann.has(name) && sam.has(name)), 'every layer', 10_000)
     expect(sam.reloads).toEqual([])
-  }, 20_000)
+  })
 
   test('is given up after a while, and coming back later works all the same', async () => {
     const { host: start, join, network } = open({ awayMs: 80 })

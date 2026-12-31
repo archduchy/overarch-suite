@@ -5,6 +5,7 @@ import type { Editor, EditorState } from '@open-pencil/core'
 import {
   findPageId,
   type ExportRequest,
+  type ExportUpload,
   type ExportWarning,
   type IOFormatAdapter,
   type IORegistry
@@ -37,6 +38,8 @@ export interface ExportedFile extends ZipEntryFile {
   mime: string
   /** What the format left out of the file, such as an effect it cannot write. */
   warnings?: readonly ExportWarning[]
+  /** Pictures the person has to upload before the file shows them to others. */
+  uploads?: readonly ExportUpload[]
 }
 
 export function getExportBaseName(graph: SceneGraph, target: ExportRequest['target']): string {

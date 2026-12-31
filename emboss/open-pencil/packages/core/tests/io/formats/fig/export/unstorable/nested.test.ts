@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { layerNamed, pageNamed } from '#core-tests/helpers/fig/patch'
 import { saveTwice, WAYS } from '#core-tests/helpers/fig/resave'
@@ -6,8 +6,6 @@ import { saveTwice, WAYS } from '#core-tests/helpers/fig/resave'
 import { populateAllFigPages } from '@open-pencil/core/io/formats/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
-
-setDefaultTimeout(60_000)
 
 const BLUE = {
   type: 'SOLID' as const,

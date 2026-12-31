@@ -53,7 +53,8 @@ function layerCount(peer: Peer) {
 test('a guest whose network is gone draws without an error, and gets the code editor later', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
+  // It takes about 12 seconds.
+  test.setTimeout(40_000)
   await withBoard(browser, async (host, guest) => {
     const { page, canvas } = guest
     const errors = page.locator('[data-slot="toast"]').filter({ hasText: 'Something went wrong' })
@@ -80,7 +81,8 @@ test('a guest whose network is gone draws without an error, and gets the code ed
 })
 
 test('connections cut at awkward moments lose no edit and raise nothing', async ({ browser }) => {
-  test.setTimeout(180_000)
+  // It takes about 47 seconds.
+  test.setTimeout(140_000)
   await withBoard(browser, async (host, guest, card) => {
     const thrown: string[] = []
     for (const { page } of [host, guest])

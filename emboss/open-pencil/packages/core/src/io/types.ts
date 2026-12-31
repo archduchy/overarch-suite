@@ -99,7 +99,7 @@ export interface SVGExportOptions {
   /** Leave out whatever else lies where the layers are (default true). */
   contentsOnly?: boolean
   /** Receives each effect the export leaves out because SVG cannot draw it. */
-  onWarning?: (warning: ExportEffectWarning) => void
+  onWarning?: (warning: ExportWarning) => void
 }
 
 export interface PDFFormatOptions {
@@ -126,6 +126,17 @@ export interface ExportFeatureWarning {
 /** What an export could not carry over, layer by layer. */
 export type ExportWarning = ExportEffectWarning | ExportFeatureWarning
 
+/** A picture a file needs uploaded, by the name the file calls it. */
+export interface ExportUpload {
+  name: string
+  width: number
+  height: number
+  /** Why it is a picture, as a sentence without its full stop. */
+  why: string
+  /** The layers it shows. */
+  layers: string[]
+}
+
 export interface ExportResult {
   format: string
   mimeType: string
@@ -134,6 +145,8 @@ export interface ExportResult {
   encoding?: IOTextEncoding
   /** What the format cannot draw, which the export left out or drew only near it. */
   warnings?: ExportWarning[]
+  /** Pictures the person has to upload somewhere before the file shows them to others. */
+  uploads?: ExportUpload[]
   /** Extra files the main file refers to, such as external images and fonts. */
   assets?: ExportAsset[]
 }

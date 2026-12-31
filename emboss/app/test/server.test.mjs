@@ -110,7 +110,7 @@ before(async () => {
   writeFileSync(join(build, 'web', 'assets', 'a.wasm'), 'wasm')
   writeFileSync(join(build, 'web', '.vite', 'manifest.json'), '{}')
   writeFileSync(join(build, 'mcp', 'server.mjs'), FAKE_MCP)
-  writeFileSync(join(build, 'build.json'), 'SECRET')
+  writeFileSync(join(build, 'build.json'), '{"version":"0.19.0","note":"SECRET"}')
   writeFileSync(join(data, 'builds', 'current.json'), '{"id":"one"}')
   writeFileSync(join(root, 'config.json'), JSON.stringify({ repo: '.', appPort: port, mcpPort, designs: 'designs', lingerMs: 800, startGraceMs: 60_000, claudeIdleMs: 1500 }))
   server = await start()
@@ -574,7 +574,7 @@ test('the opener sends nothing secret to another program on the port', async () 
 })
 
 test('the opener starts all the same when it is unclear who answers on the port', async () => {
-  // Breaks off the first question, then the port is free: like an answer lost on a busy PC.
+  // Breaks off the first question, then the port is free.
   let asked = 0
   const vanishing = createServer((request) => {
     asked++

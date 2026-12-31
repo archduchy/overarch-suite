@@ -50,7 +50,11 @@ export function createIdbVersionStore(): VersionStore {
     ])
     // `isSameEntry` is asynchronous, so it runs outside the transaction it would end.
     for (const [index, saved] of handles.entries()) {
-      if (await saved.isSameEntry(handle).catch(() => false)) return ids[index]
+      const isSame = await saved.isSameEntry(handle).catch((error: unknown) => {
+        console.warn('[Versions] A saved file could not be compared:', error)
+        return false
+      })
+      if (isSame) return ids[index]
     }
     const id = `browser-file:${createCanvasId()}`
     await db.put('files', handle, id)

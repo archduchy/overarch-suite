@@ -89,7 +89,7 @@ describe('a layer deleted while its picture is being worked on', () => {
     expect(session.closed).toBe(true)
     expect(await outcome(editor.pictures.open(other.id))).toBe('done')
     expect(editor.pictures.session?.nodeId).toBe(other.id)
-  }, 20_000)
+  })
 
   test('refuses a copy of its pixels, and new pictures still work', async () => {
     await import('#core/pixels/actions')
@@ -101,7 +101,7 @@ describe('a layer deleted while its picture is being worked on', () => {
     const empty = { width: 10, height: 10, center: { x: 0, y: 0 } }
     expect(await outcome(editor.pictures.addEmpty(empty))).toBe('done')
     expect(await outcome(editor.pictures.open(other.id))).toBe('done')
-  }, 20_000)
+  })
 
   test('ends a slow edit without a step, and the picture opens again after undo', async () => {
     const { editor, node } = pictureDocument()

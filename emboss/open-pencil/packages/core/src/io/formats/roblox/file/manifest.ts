@@ -9,15 +9,13 @@ const rounded = (value: number) => Number(value.toFixed(4)) + 0
 const point = ({ x, y }: Vector) => ({ x: rounded(x), y: rounded(y) })
 const lengths = ({ x, y }: Vector) => ({ width: rounded(x), height: rounded(y) })
 
-function transparencyOf({ properties, picture, className }: RobloxObject): number {
-  const names = {
-    Frame: 'BackgroundTransparency',
-    ImageLabel: picture ? 'ImageTransparency' : 'BackgroundTransparency',
-    TextLabel: 'TextTransparency',
-    CanvasGroup: 'GroupTransparency'
-  } as const
-  const value: RobloxValue | undefined = Object.hasOwn(properties, names[className])
-    ? properties[names[className]]
+function transparencyOf({ properties, picture, text, className }: RobloxObject): number {
+  let name = 'BackgroundTransparency'
+  if (picture) name = 'ImageTransparency'
+  else if (text) name = 'TextTransparency'
+  else if (className === 'CanvasGroup') name = 'GroupTransparency'
+  const value: RobloxValue | undefined = Object.hasOwn(properties, name)
+    ? properties[name]
     : undefined
   return value?.type === 'float' ? rounded(value.value) : 0
 }

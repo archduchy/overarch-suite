@@ -148,6 +148,7 @@ const ARGS: Record<string, (t: Targets, f: Fixture) => Record<string, unknown>> 
     align: 'CENTER',
     counter_align: 'MAX'
   }),
+  allow_overhang: (t) => ({ ids: [t.placed] }),
   set_constraints: (t) => ({ id: t.placed, horizontal: 'STRETCH', vertical: 'CENTER' }),
   set_layout_child: (t) => ({
     id: t.rect,

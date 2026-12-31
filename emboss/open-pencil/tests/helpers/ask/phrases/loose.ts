@@ -1,4 +1,4 @@
-/** More of what a beginner types, written apart from the phrases the app knows, and used to tune it. */
+/** More of what a beginner types. Used to tune the search. */
 export const LOOSELY_SAID: readonly (readonly [said: string, answer: string])[] = [
   ['how can i make one of those press here things for my website', 'ask.button'],
   ['i need a clicky sign up buton', 'ask.button'],

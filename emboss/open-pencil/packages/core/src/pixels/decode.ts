@@ -1,5 +1,5 @@
 import type { CanvasKit } from '@open-pencil/canvaskit'
-import { TileGrid, decodePNG } from '@open-pencil/pixels'
+import { PNGError, TileGrid, decodePNG } from '@open-pencil/pixels'
 
 import { getCanvasKit } from '#core/canvaskit'
 
@@ -53,7 +53,10 @@ export async function decodePicture(
 ): Promise<TileGrid | null> {
   if (isPlainPNG(file)) {
     // Null for one that does not read exactly, such as an interlaced one: as the canvas shows it.
-    const exact = await decodePNG(file).catch(() => null)
+    const exact = await decodePNG(file).catch((error: unknown) => {
+      if (error instanceof PNGError) return null
+      throw error
+    })
     if (exact) return exact
   }
   return decodeAsDrawn(ck ?? (await getCanvasKit()), file)

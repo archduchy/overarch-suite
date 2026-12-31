@@ -1,12 +1,10 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { layerNamed } from '#core-tests/helpers/fig/patch'
 import { saveTwice, WAYS } from '#core-tests/helpers/fig/resave'
 
 import { populateAllFigPages } from '@open-pencil/core/io/formats/fig'
 import type { SceneGraph, SourceMetadata } from '@open-pencil/scene-graph'
-
-setDefaultTimeout(60_000)
 
 /** Values of the wrong shape, as an edit of someone else's may leave them. */
 const wrong = (value: unknown) => value as never

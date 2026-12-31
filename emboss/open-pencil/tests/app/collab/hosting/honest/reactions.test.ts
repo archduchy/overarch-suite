@@ -102,7 +102,7 @@ describe('what follows from an edit is the same for both when', () => {
     guest.redoAction()
     await sound()
     expect(at(host, made.bound[9]).width).toBe(100)
-  }, 60_000)
+  })
 
   test('either moves what a connector is tied to', async () => {
     const { host, guest, made, sound } = await shared(kit)
@@ -121,7 +121,7 @@ describe('what follows from an edit is the same for both when', () => {
     await sound()
     expect(route(host)).not.toBe(second)
     expect(route(guest)).toBe(route(host))
-  }, 60_000)
+  })
 
   test('the guest edits a component, and copies a copy of it', async () => {
     const { host, guest, made, sound } = await shared(kit)
@@ -140,7 +140,7 @@ describe('what follows from an edit is the same for both when', () => {
     guest.undoAction()
     await sound()
     expect(host.graph.getInstances(made.main)).toHaveLength(5)
-  }, 60_000)
+  })
 })
 
 test('what the host does by hand while a guest’s changes pour in is seen at once', async () => {
@@ -171,7 +171,7 @@ test('what the host does by hand while a guest’s changes pour in is seen at on
   // Three edits each; none waited for what is drawn together only after a second.
   expect(waits.some((wait) => wait < 1000)).toBe(true)
   expect(at(host, made.bound[3]).y).toBe(80)
-}, 60_000)
+})
 
 test('what a guest types into a DESIGN.md is imported once, as that guest’s edit', async () => {
   const { host, guest, made, sound } = await shared(kit)
@@ -188,7 +188,7 @@ test('what a guest types into a DESIGN.md is imported once, as that guest’s ed
   expect(host.undo.canUndo ? host.undo.undoLabel : null).toBe(undone)
   await sound()
   expect(guest.graph.getChildren(made.spec).at(-1)?.text).toContain('9')
-}, 60_000)
+})
 
 /** Whole numbers below a limit that come out the same for the same seed. */
 function seeded(seed: number) {
@@ -287,7 +287,8 @@ describe('two people edit at random and hold the same in the end', () => {
       // Someone who comes now works out for themselves what was left out of the room.
       expect(held((await newcomer()).graph)).toEqual(held(host.graph))
     },
-    60_000
+    // It takes 6 seconds.
+    18_000
   )
 
   test.each([52, 83, 92, 215, 340, 608])(
@@ -297,6 +298,7 @@ describe('two people edit at random and hold the same in the end', () => {
       const { host, guest } = await editAtRandom(seed, { ...edits, ...MOVES_BY_HAND, undo, redo })
       expect(held(guest.graph)).toEqual(held(host.graph))
     },
-    60_000
+    // It takes 6 seconds.
+    18_000
   )
 })

@@ -128,7 +128,7 @@ describe('collab room connection', () => {
     await rooms.settle()
     expect(guest.getMap('nodes').size).toBe(25_000)
     expect(guest.getMap('images').has('picture')).toBe(true)
-  }, 30_000)
+  })
 
   test('drops a few bytes that spell millions of changes, and takes the next edit', async () => {
     const rooms = createMemoryRooms()

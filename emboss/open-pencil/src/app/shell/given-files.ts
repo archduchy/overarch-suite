@@ -19,8 +19,8 @@ async function takeGivenFiles(fetcher: typeof fetch): Promise<string[]> {
       body: '{}'
     })
     return response.ok ? v.parse(givenSchema, await response.json()).files : []
-  } catch {
-    // No launcher, or an older one: nothing is waiting.
+  } catch (error) {
+    console.warn('[Given files] The launcher could not be asked for files:', error)
     return []
   }
 }

@@ -57,8 +57,8 @@ const opened = () => JSON.parse(readFileSync(join(data, 'run', 'open-documents.j
 const log = () => readFileSync(join(data, 'logs', 'server.log'), 'utf8')
 
 /**
- * How many windows are open. The server ends itself soon after the last one went, on a busy PC
- * before anyone can ask; that is no window too, but only when it left for that reason.
+ * How many windows are open. The server ends itself soon after the last one went, sometimes before
+ * anyone can ask; that is no window too, but only when it left for that reason.
  */
 function windowsOpen() {
   const { stdout } = run('lib/open.mjs', '--status')
@@ -194,7 +194,6 @@ test('an editor that broke off is started again by the next call', { skip }, asy
   await client.ask('tools/call', { name: 'one' })
   const [, pid] = /started \((\d+)\)(?![\s\S]*started \()/.exec(log())
   process.kill(Number(pid))
-  // A busy PC takes its time to end a program.
   for (let i = 0; i < 300 && status().hidden; i++) await sleep(100)
   assert.match(log(), /ended by itself/)
   assert.ok((await client.ask('tools/call', { name: 'two' })).result)

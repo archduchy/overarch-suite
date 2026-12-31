@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { layerNamed, pageNamed } from '#core-tests/helpers/fig/patch'
@@ -7,8 +7,6 @@ import { saveTwice, WAYS } from '#core-tests/helpers/fig/resave'
 import { exportFigFile, parseFigFile, populateAllFigPages } from '@open-pencil/core/io/formats/fig'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { readFixtureArrayBuffer } from '@open-pencil/test-support/paths'
-
-setDefaultTimeout(60_000)
 
 /** Values no layer has, as an edit of someone else's may leave them. */
 const wrong = (value: unknown) => value as never
@@ -90,7 +88,7 @@ test('many instances that each hold one of a component that is gone save in time
   expect(uses).toHaveLength(900)
   const nested = uses.map(({ id }) => saved.getChildren(id)[0])
   expect(nested.every(({ id }) => saved.getChildren(id).length === 3)).toBe(true)
-}, 20_000)
+})
 
 test('a repaired save leaves the defaults the reader gave component properties', async () => {
   const graph = await parseFigFile(readFixtureArrayBuffer('slots.fig'))

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -110,7 +110,7 @@ describe('MCP path scoping', () => {
     const share = `\\\\?\\${resolve(tmpdir())}`
     // Looked at, and then outside, since its real path is on the drive itself.
     await expect(resolveSafePath(`${share}\\design.fig`, [share])).rejects.toThrow(
-      /^Path is outside the allowed roots$/
+      /^Path is outside the allowed roots: /
     )
     await expect(resolveSafePath('\\\\.\\pipe\\x', [share])).rejects.toThrow('network and device')
   })
@@ -414,6 +414,39 @@ describe('readInsideRoot size cap', () => {
 })
 
 describe('writeInsideRoot', () => {
+  test('keeps a file that is there unless told to replace it, and leaves nothing beside it', async () => {
+    const root = await realpath(await mkdtempRoot())
+    try {
+      const path = join(root, 'icon.svg')
+      await writeFile(path, 'old')
+      await expect(writeInsideRoot(path, root, 'new')).rejects.toThrow('overwrite: true')
+      expect(await readFile(path, 'utf8')).toBe('old')
+      expect(await writeInsideRoot(path, root, 'new', { overwrite: true })).toEqual({
+        written: path,
+        byteLength: 3
+      })
+      expect(await readFile(path, 'utf8')).toBe('new')
+      expect(await readdir(root)).toEqual(['icon.svg'])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test('a write that fails half way leaves the old file whole', async () => {
+    const root = await realpath(await mkdtempRoot())
+    try {
+      const path = join(root, 'icon.png')
+      await writeFile(path, 'old')
+      // Only its type is that of bytes, so it breaks after the write has begun.
+      const broken: Uint8Array = Object.create(Uint8Array.prototype)
+      await expect(writeInsideRoot(path, root, broken, { overwrite: true })).rejects.toThrow()
+      expect(await readFile(path, 'utf8')).toBe('old')
+      expect(await readdir(root)).toEqual(['icon.png'])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test.skipIf(!isUnix)('refuses a link put in place of the file it was given', async () => {
     const root = await realpath(await mkdtempRoot())
     try {
@@ -446,7 +479,7 @@ describe('writeInsideRoot', () => {
       )
       expect(await readFile(join(root, 'b', 'out.svg'), 'utf8')).toBe('kept')
       // Without a question, a link inside the root is followed as before.
-      await writeInsideRoot(approved, root, '<svg/>')
+      await writeInsideRoot(approved, root, '<svg/>', { overwrite: true })
       expect(await readFile(join(root, 'b', 'out.svg'), 'utf8')).toBe('<svg/>')
     } finally {
       await rm(root, { recursive: true, force: true })

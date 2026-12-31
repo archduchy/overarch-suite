@@ -126,6 +126,28 @@ describe('a document at a path the MCP server reaches', () => {
     }
   })
 
+  test('a tool call replaces another file only when it says so, and names what it saved', async () => {
+    const theirs = 'D:/designs/theirs.fig'
+    files.disk.set(theirs, { bytes: slots, modified: 5 })
+    const store = storeOf(await request('create_document', { name: 'Mine' }))
+    const document_id = getTabsSnapshot().find((tab) => tab.store === store)?.id
+    const open = getTabsSnapshot().length
+
+    for (const command of ['save_document', 'create_document', 'close_document']) {
+      const args = { path: theirs, overwrite: false, document_id, unsaved: 'save' }
+      if (command === 'close_document') store.createShape('RECTANGLE', 0, 0, 10, 10)
+      await expect(request(command, args)).rejects.toThrow('is already there')
+    }
+    expect(files.saves).toEqual([])
+    expect(getTabsSnapshot()).toHaveLength(open)
+
+    const made = await request('save_document', { path: theirs, overwrite: true, document_id })
+    expect(made.result).toMatchObject({ saved: true, path: theirs })
+    // Its own file needs no leave.
+    await request('save_document', { path: theirs, overwrite: false, document_id })
+    expect(files.saves).toHaveLength(2)
+  })
+
   test('Save as refuses a file another document has', async () => {
     const getFile = async () => asDouble<File>({ lastModified: 1, size: 1 })
     const entry = { kind: 'file', name: 'held.fig', getFile }
@@ -318,7 +340,7 @@ describe('a document at a path the MCP server reaches', () => {
     } finally {
       disconnect()
     }
-  }, 20_000)
+  })
 
   test('a document closed while it waits for the server asks for nothing', async () => {
     files.disconnect()

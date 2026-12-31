@@ -28,15 +28,8 @@ const BROWSER_ARGS = [
     : [])
 ]
 
-/** Playwright's own Chromium, or the installed Edge where that was never downloaded. */
-async function launchBrowser() {
-  const options = { headless: true, args: BROWSER_ARGS }
-  try {
-    return await chromium.launch(options)
-  } catch {
-    return await chromium.launch({ ...options, channel: 'msedge' })
-  }
-}
+/** Playwright's own Chromium. */
+const launchBrowser = () => chromium.launch({ headless: true, args: BROWSER_ARGS })
 
 interface Job {
   node: SceneNode
@@ -95,7 +88,7 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T>
 /**
  * Draw the first frame of every shader paint in `graph` whose frame is missing or stale, as
  * the editor would on opening the document, and store it as the paint's image. Needs the
- * Playwright Chromium or Edge; without either the frames are left for the editor to draw, which it does in
+ * Playwright Chromium; without it the frames are left for the editor to draw, which it does in
  * browsers with WebGPU.
  */
 export async function drawShaderStills(graph: SceneGraph): Promise<number> {

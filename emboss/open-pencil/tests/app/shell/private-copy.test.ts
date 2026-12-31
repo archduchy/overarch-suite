@@ -73,7 +73,7 @@ describe('private copy', () => {
     expect(files).toContain('desktop/tauri.conf.json')
     const found = await Promise.all(files.map(waysBack))
     expect(found.flat()).toEqual([])
-  }, 60_000)
+  })
 
   test('the account, sharing, and data collection modules stay deleted', () => {
     const deleted = [

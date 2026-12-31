@@ -269,7 +269,7 @@ describe('a message that unpacks to far more than it is', () => {
     await until(() => mallory.last('reload')?.seat === seat, 'the refusal')
     expect(reports).toEqual(['Error: It holds more than one edit may'])
     expect(nameOn(ann)).toBe('Launch')
-  }, 20_000)
+  })
 
   test('is not even read from someone who may only look', async () => {
     const { host: start } = open()

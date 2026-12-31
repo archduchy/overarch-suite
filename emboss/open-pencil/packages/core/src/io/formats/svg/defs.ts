@@ -24,8 +24,9 @@ import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { strokeVaries, widestStroke } from '@open-pencil/scene-graph/stroke-widths'
 
+import type { ExportWarning } from '#core/io/types'
+
 import type { SVGBooleanOutlines } from './boolean/outline'
-import type { ExportEffectWarning } from './effects'
 import { svg, type SVGNode } from './node'
 import { round } from './paths'
 import type { SVGTextLayout } from './text/lines'
@@ -36,8 +37,8 @@ export interface SVGExportContext {
   graph: SceneGraph
   /** The profile the document's colors are in, and the one the SVG writes them in. */
   colors: SVGColorProfiles
-  /** Receives each effect the export leaves out because SVG cannot draw it. */
-  onWarning?: (warning: ExportEffectWarning) => void
+  /** Receives each effect or paint the export leaves out or changes because SVG cannot draw it. */
+  onWarning?: (warning: ExportWarning) => void
   /** Starts every def id, so SVGs inlined on one page cannot reference each other's defs. */
   idPrefix?: string
   /** Paints drawn in `currentColor`, such as an icon's tinted paths, so CSS `color` sets them. */

@@ -126,6 +126,23 @@ export interface VectorizedClip {
   shapes: Array<{ network: VectorNetwork; visible: boolean }>
 }
 
+/** An element whose blur is in the target space, as a layer blur's radius. */
+export type VectorizedElement = Omit<SVGElementLayer, 'blur'> & { blurRadius?: number }
+
+/** A layer blur spreads by half its radius. */
+const RADIUS_PER_DEVIATION = 2
+
+function vectorizeElements(
+  elements: SVGElementLayer[],
+  viewport: SVGViewportMapping
+): VectorizedElement[] {
+  return elements.map(({ blur, ...element }) => {
+    if (!blur) return element
+    const radius = blur.deviation * RADIUS_PER_DEVIATION * svgStrokeScale(blur.transform, viewport)
+    return { ...element, blurRadius: Math.round(radius * 100) / 100 }
+  })
+}
+
 export interface VectorizedPath {
   vectorNetwork: VectorNetwork
   fills: Fill[]
@@ -134,7 +151,7 @@ export interface VectorizedPath {
   tint: IconPaint[]
   /** The clip regions around the path, ordered like `IconPathInfo.clipPaths`. */
   clips?: VectorizedClip[]
-  elements: SVGElementLayer[]
+  elements: VectorizedElement[]
 }
 
 /** SVG text, placed by the matrix from its element's coordinates into the target bounds. */
@@ -146,7 +163,7 @@ export interface VectorizedText {
   pieces: VectorizedTextPiece[]
   matrix: Mat3
   clips?: VectorizedClip[]
-  elements: SVGElementLayer[]
+  elements: VectorizedElement[]
   /** How many paths come before the text in drawing order. */
   pathIndex: number
 }
@@ -194,7 +211,12 @@ export function vectorizeSVGContent(
         : null
     )
     const clips = path.clipPaths && vectorizeClips(path.clipPaths, viewport, pathBounds, clipCache)
-    vectorized.push({ vectorNetwork: network, ...paints, clips, elements: path.elements })
+    vectorized.push({
+      vectorNetwork: network,
+      ...paints,
+      clips,
+      elements: vectorizeElements(path.elements, viewport)
+    })
   }
 
   return {
@@ -206,7 +228,7 @@ export function vectorizeSVGContent(
       })),
       matrix: transformMatrix(text.transform, viewport),
       clips: text.clipPaths && vectorizeClips(text.clipPaths, viewport, null, clipCache),
-      elements: text.elements,
+      elements: vectorizeElements(text.elements, viewport),
       pathIndex: text.pathIndex
     })),
     contentBounds: unionPathBounds(vectorized.filter(isSVGPathShown))

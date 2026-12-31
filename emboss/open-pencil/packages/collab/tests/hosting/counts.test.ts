@@ -113,7 +113,7 @@ describe('text a file spells out', () => {
     const text = '\u0001'.repeat(90 * KB * KB)
     expect(sam.send((doc) => setField(doc, 'box', 'name', text))).toBe('board')
     expect(sam.send((doc) => setField(doc, 'box', 'name', 'x'.repeat(KB)))).toBeNull()
-  }, 60_000)
+  })
 
   test('has an end for all comments together, which a file holds as one', () => {
     const { ydoc, tally, recount, guest } = boardOf(documentOf({ box: ['RECTANGLE', 'page'] }), {

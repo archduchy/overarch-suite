@@ -4,6 +4,8 @@ import path, { isAbsolute, parse, resolve } from 'node:path'
 
 import { compact } from 'es-toolkit/array'
 
+import type { FileFolders } from '#mcp/folders'
+
 export function resolveMCPRoot(value: string | undefined, runtimePlatform = platform()): string {
   return value?.trim() || (runtimePlatform === 'win32' ? homedir() : process.cwd())
 }
@@ -40,8 +42,11 @@ export async function canonicalRoots(roots: readonly string[]): Promise<string[]
   )
 }
 
-/** A legacy directory, or the canonical directories captured at server startup. */
-export type MCPRoots = string | readonly string[]
+/**
+ * A legacy directory, the canonical directories captured at server startup, or a session's folders
+ * with what stays shut in them.
+ */
+export type MCPRoots = string | readonly string[] | FileFolders
 
 export function normalizedRoots(roots: MCPRoots | null | undefined): MCPRoots | null {
   return typeof roots === 'string' ? (roots ? resolve(roots) : null) : (roots ?? null)

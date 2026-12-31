@@ -1,8 +1,8 @@
 /**
- * What the app no longer puts in a layer by itself, because it is no font's name, no part of a
+ * What the app does not put in a layer by itself, because it is no font's name, no part of a
  * color, or too much for a spec to draw: the file saved then loses none of it.
  */
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { WAYS } from '#core-tests/helpers/fig/resave'
@@ -24,8 +24,6 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 import { reconcileVariableLayouts } from '#core/layout/variables'
-
-setDefaultTimeout(60_000)
 
 const named = (graph: SceneGraph, name: string): SceneNode =>
   expectDefined(

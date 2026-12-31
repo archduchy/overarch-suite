@@ -1,10 +1,11 @@
-import { shallowReactive, watch } from 'vue'
+import { watch } from 'vue'
 
 import { exportFigFile, openedFigArchive } from '@open-pencil/core/io/formats/fig'
 
 import { mayKeepCopies } from '@/app/collab/hosting/boards'
 import { recoveryEnabled } from '@/app/document/recovery/preferences'
 import type { EditorStore } from '@/app/editor/session'
+import { createStoreMap } from '@/app/editor/store-map'
 import { documentStores } from '@/app/tabs'
 
 import { forgetVersionDocument, versionDocumentId } from './identity'
@@ -17,7 +18,7 @@ import type { DocumentVersion, VersionReason } from './types'
 export type AutomaticVersionProblem = 'full' | 'failed'
 
 /** The documents whose last automatic version could not be kept, for their open history. */
-const problems = shallowReactive(new Map<EditorStore, AutomaticVersionProblem>())
+const problems = createStoreMap<AutomaticVersionProblem>()
 
 export function automaticVersionProblem(store: EditorStore): AutomaticVersionProblem | null {
   return problems.get(store) ?? null

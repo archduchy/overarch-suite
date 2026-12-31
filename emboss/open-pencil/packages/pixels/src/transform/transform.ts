@@ -1,8 +1,8 @@
 import type { RGBColor } from '../blend/paint'
 import type { TileEdit } from '../edit'
+import { editTiles } from '../edited-tiles'
 import { gridFromMask, maskFromAlpha } from '../mask/alpha'
 import type { Mask } from '../mask/mask'
-import { editTiles } from '../edited-tiles'
 import {
   TILE,
   TileGrid,

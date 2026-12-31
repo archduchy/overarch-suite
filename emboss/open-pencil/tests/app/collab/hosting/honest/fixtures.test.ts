@@ -12,8 +12,6 @@ import type { EditorStore } from '@/app/editor/session'
 
 import {
   leaveAll,
-  lost,
-  missing,
   race,
   reopened,
   board,
@@ -42,8 +40,8 @@ async function parsed(name: string) {
   return graph
 }
 
-// Parsing a file takes a good part of a race's time under load, so each is parsed ahead, once per
-// race: a race changes its graph, and a copy would lose what saving an opened file relies on.
+// Each file is parsed ahead, once per race: a race changes its graph, and a copy would lose what
+// saving an opened file relies on.
 const ready = new Map<string, Awaited<ReturnType<typeof parsed>>[]>()
 beforeAll(async () => {
   for (const name of FILES)
@@ -103,36 +101,8 @@ const involvedOf = (o: Opened) => [o.component, o.layer, o.instance, o.another]
 
 describe.each(FILES)('races on %s.fig', (file) => {
   const fill = (store: EditorStore) => opened(file, store)
-  // `layer delete / instance` on slots.fig meets a fault of the live editor: it is below.
-  const sound = Object.fromEntries(
-    Object.entries(onFile).filter(
-      ([name]) => file !== 'slots' || name !== 'layer delete / instance'
-    )
-  )
-  races(sound, fill, involvedOf, { short: true })
+  races(onFile, fill, involvedOf, { short: true })
   races(contested, fill, involvedOf, { short: true, hostWins: true })
-})
-
-/** The host deletes a layer of a component while the guest makes an instance of it. */
-async function deletedUnderInstance(check: typeof lost) {
-  const b = await board((store) => opened('slots', store))
-  await race(b, onFile['layer delete / instance'](b.made), involvedOf(b.made), {
-    short: true,
-    check
-  })
-}
-
-describe('a layer deleted while an instance is made, on slots.fig', () => {
-  test('nobody is refused, everyone holds the same, and no layer is lost', () =>
-    deletedUnderInstance(missing))
-
-  // Fault of the live editor, not of saving: the guest's new instance is not synced after the
-  // host's deletion reaches it (`graph-sync.ts` syncs only new instances, when they arrive), so
-  // it shows a stale copy with no override. Steps: open slots.fig, host a board; before either
-  // hears the other, the host deletes the text layer of a component and the guest makes an
-  // instance of that component.
-  test.todo('the file holds each layer exactly as the live document shows it', () =>
-    deletedUnderInstance(lost))
 })
 
 /** The kit with a text, a boolean, a swap and a slot property on the card, made by commands. */
@@ -216,8 +186,8 @@ describe('component properties and slots', () => {
   races(onProperties, properties, (p) => [p.card.id, p.card.body, p.inst, p.second, p.icon.id])
 })
 
-/** The host removes a slot while the guest fills it on an instance. */
-async function removedWhileFilled(check: typeof lost) {
+// A fill made while the slot is removed goes with the slot, as it does for one person.
+test('a slot removed while a guest fills it leaves an empty instance', async () => {
   const b = await board(properties)
   const p = b.made
   const scripts = [
@@ -225,29 +195,17 @@ async function removedWhileFilled(check: typeof lost) {
     [fill(p.slotIn(p.inst), p.icon.id)]
   ]
   const keeps = async () => {
-    await b.sound({ check })
+    await b.sound()
     const file = await reopened(b.host.graph)
     const saved = [...file.getAllNodes()].find((node) => node.name === 'Inst')
     const well = file.getChildren(saved?.id ?? '').find((node) => node.name === 'Well')
     expect(well).toBeDefined()
-    expect(file.getChildren(well?.id ?? '').map((node) => node.name)).toContain('Icon')
+    expect(saved?.type).toBe('INSTANCE')
+    expect(file.getChildren(well?.id ?? '')).toEqual([])
   }
   await race(b, scripts, [p.card.id, p.card.body, p.inst, p.second, p.icon.id], {
-    back: keeps,
-    check
+    back: keeps
   })
-}
-
-describe('a slot removed while it is filled', () => {
-  test('nobody is refused, everyone holds the same, and Well and Icon are saved', () =>
-    removedWhileFilled(missing))
-
-  // Fault of the live editor, not of saving: `removeSlot` (core `slots/authoring.ts`) should put
-  // instances back to the component's content, as its comment says, and does not, so the live
-  // instance keeps a layer its component no longer allows and is saved as a frame. Steps: the
-  // host removes Card's slot `Well` while the guest adds Icon to that slot on an instance.
-  test.todo('the instance is saved as an instance, each layer as the live document shows it', () =>
-    removedWhileFilled(lost))
 })
 
 /** Card and Other as variants of one set, made by the command, with an instance of the first. */

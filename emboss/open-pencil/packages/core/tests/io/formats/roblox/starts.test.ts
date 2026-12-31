@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 
 import { uniq } from 'es-toolkit'
@@ -20,9 +20,6 @@ import { LONGEST_PICTURE_SIDE } from '#core/io/formats/roblox/pictures/tiles'
 import { edgeDifference, expectPlaces, expectTextFits, lookDifference } from './compare'
 import { drawnChildren, readModel, type StudioObject } from './studio'
 
-// Whole screens are drawn and compared dot by dot, which takes seconds on a busy computer.
-setDefaultTimeout(30_000)
-
 const STARTS = `${import.meta.dir}/../../../../../../public/starts`
 /** Thin edges fall a little apart where a picture of twice the size is drawn small. */
 const SAME_LOOK = 0.002
@@ -31,12 +28,12 @@ const SAME_EDGE = 1
 
 /** How many pictures a design makes in parts, and with one picture, or its tiles, behind the rest. */
 const PICTURES: Readonly<Record<string, [parts: number, one: number]>> = {
-  'game-menu.fig': [44, 6],
+  'game-menu.fig': [38, 6],
   'inventory.fig': [19, 17],
   'phone.fig': [7, 8],
-  'poster.fig': [14, 5],
+  'poster.fig': [13, 5],
   'shop.fig': [13, 15],
-  'thumbnail.fig': [19, 6]
+  'thumbnail.fig': [16, 6]
 }
 
 const textLayers = ({ root }: RobloxScreen) => {
@@ -82,14 +79,24 @@ describe.each(names)('%s for Roblox', (name) => {
     expect(JSON.stringify([...graph.nodes.values()])).toBe(before)
   })
 
-  test('looks as the canvas draws it, out to its very edges', async () => {
+  test('looks as the canvas draws it', async () => {
     const { graph, screen } = await openStart(name)
     expect(await lookDifference(graph, screen.id)).toBeLessThan(SAME_LOOK)
-    expect(await edgeDifference(graph, screen.id, 'parts')).toBeLessThan(SAME_EDGE)
-    expect(await edgeDifference(graph, screen.id, 'one')).toBeLessThan(SAME_EDGE)
   })
 
-  test('keeps its place, its look, and its texts with one picture behind it', async () => {
+  test.each(['parts', 'one'] as const)('looks so out to its very edges (%s)', async (kind) => {
+    const { graph, screen } = await openStart(name)
+    expect(await edgeDifference(graph, screen.id, kind)).toBeLessThan(SAME_EDGE)
+  })
+
+  test('looks as the canvas draws it with one picture behind it', async () => {
+    const { graph, screen } = await openStart(name)
+    const before = JSON.stringify([...graph.nodes.values()])
+    expect(await lookDifference(graph, screen.id, 'one')).toBeLessThan(SAME_LOOK)
+    expect(JSON.stringify([...graph.nodes.values()])).toBe(before)
+  })
+
+  test('keeps its place and its texts with one picture behind it', async () => {
     const { graph, screen } = await openStart(name)
     const before = JSON.stringify([...graph.nodes.values()])
     const parts = await convertScreen(graph, screen.id)
@@ -99,7 +106,6 @@ describe.each(names)('%s for Roblox', (name) => {
     expect([parts.pictures.length, one.pictures.length]).toEqual(PICTURES[name])
     // Every text and every layer with a word on it is still an object of its own.
     expect(textLayers(one)).toEqual(textLayers(parts))
-    expect(await lookDifference(graph, screen.id, 'one')).toBeLessThan(SAME_LOOK)
     expect(JSON.stringify([...graph.nodes.values()])).toBe(before)
   })
 

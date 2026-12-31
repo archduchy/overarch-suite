@@ -87,6 +87,8 @@ export interface SVGElementLayer {
   visible: boolean
   /** The clip region this element adds to `clipPaths`, by index. */
   clip: number | null
+  /** The standard deviation a filter that only blurs it blurs it by, and the units it is in. */
+  blur?: { deviation: number; transform: string | null }
 }
 
 /** A stretch of SVG text in one style, such as a `<tspan>` on the same line. */

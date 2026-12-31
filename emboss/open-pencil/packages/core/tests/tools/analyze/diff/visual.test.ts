@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
+import { fromUint8Array } from 'js-base64'
+
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import {
@@ -19,6 +21,8 @@ type VisualDiff = {
   changedPixels?: number
   changedRatio?: number
   changedBounds?: Rect | null
+  notCompared?: number
+  layers?: { id: string; name: string; changedRatio: number }[]
 }
 
 let codec: ReturnType<typeof createCanvasKitRasterCodec>
@@ -87,5 +91,61 @@ describe('diff_pixels', () => {
 
     const result = await visualDiff(figma, { from: card.id, to: copy.id, scale: 4, maxEdge: 64 })
     expect(result.width).toBe(64)
+  })
+
+  describe('with a picture', () => {
+    /** The card's own drawing as a screenshot would hold it, `scale` times as large, at (`x`, `y`). */
+    async function shot(figma: FigmaAPI, id: string, scale: number, x = 0, y = 0) {
+      const bytes = expectDefined(await figma.exportImage?.([id], { scale, format: 'PNG' }))
+      const drawn = expectDefined(codec.decode(bytes))
+      const width = drawn.width + 2 * x
+      const height = drawn.height + 2 * y
+      const data = new Uint8Array(width * height * 4).fill(255)
+      for (let row = 0; row < drawn.height; row++)
+        data.set(
+          drawn.data.subarray(row * drawn.width * 4, (row + 1) * drawn.width * 4),
+          ((row + y) * width + x) * 4
+        )
+      return fromUint8Array(expectDefined(codec.encodePNG({ width, height, data })))
+    }
+
+    test('scales it to the node and finds nothing where they are the same', async () => {
+      const { figma, card } = setup()
+      const picture = await shot(figma, card.id, 3)
+      const result = await visualDiff(figma, { from: card.id, picture })
+      expect(result).toMatchObject({ width: 100, height: 60, changedPixels: 0, layers: [] })
+    })
+
+    test('compares the part of a larger picture the node is in, and names what differs', async () => {
+      const { figma, card } = setup()
+      const picture = await shot(figma, card.id, 2, 30, 50)
+      const [swatch] = card.children
+      const area = { x: 30, y: 50, width: 200, height: 120 }
+      const same = await visualDiff(figma, { from: card.id, picture, picture_area: area })
+      expect(same.changedPixels).toBe(0)
+      swatch.y = 0
+      const moved = await visualDiff(figma, { from: card.id, picture, picture_area: area })
+      expect(moved.changedBounds).toEqual({ x: 60, y: 0, width: 20, height: 40 })
+      expect(moved.layers).toEqual([{ id: swatch.id, name: swatch.name, changedRatio: 1 }])
+    })
+
+    test('leaves out what shows through the node', async () => {
+      const { figma, card } = setup()
+      const picture = await shot(figma, card.id, 1)
+      card.fills = []
+      const result = await visualDiff(figma, { from: card.id, picture })
+      expect(result).toMatchObject({ changedPixels: 0, notCompared: 0.9333 })
+    })
+
+    test('refuses other proportions, no picture, and two things to compare with', async () => {
+      const { figma, card } = setup()
+      const picture = await shot(figma, card.id, 1, 40)
+      const refused = (args: Record<string, unknown>) =>
+        expect(visualDiff(figma, { from: card.id, ...args })).rejects
+      await refused({ picture }).toThrow('picture_area')
+      await refused({ picture: 'AAAA' }).toThrow('PNG')
+      await refused({}).toThrow('to or picture')
+      await refused({ to: card.id, picture }).toThrow('to or picture')
+    })
   })
 })

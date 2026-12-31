@@ -57,7 +57,12 @@ const DOCUMENT_TOOLS = new Set([
 
 /** Whether a call to the tool may stop to ask the person about a file it reads or writes. */
 export function asksAboutFiles(toolName: string): boolean {
-  return DOCUMENT_TOOLS.has(toolName) || readsFileInput(toolName) || writesFileOutput(toolName)
+  return (
+    DOCUMENT_TOOLS.has(toolName) ||
+    toolName === 'export_set' ||
+    readsFileInput(toolName) ||
+    writesFileOutput(toolName)
+  )
 }
 
 const answerSchema = v.pipe(

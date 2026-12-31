@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { unzipSync } from 'fflate'
 
@@ -14,7 +14,6 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { collectAllNodes } from '@open-pencil/test-support/fig/traversal'
 import { ANIMATED_GIF, videoClip } from '@open-pencil/test-support/media'
 
-setDefaultTimeout(60_000)
 beforeAll(initCodec)
 
 const PAINT: Fill = {

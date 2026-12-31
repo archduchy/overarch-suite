@@ -77,7 +77,7 @@ describe('brand name', () => {
     expect(files).toContain('packages/mcp/src/instructions.ts')
     const found = await Promise.all([...files].toSorted().map(oldNames))
     expect(found.flat()).toEqual([])
-  }, 60_000)
+  })
 
   test('the tools an AI reads have the new name', () => {
     expect(ALL_TOOLS.length).toBeGreaterThan(0)

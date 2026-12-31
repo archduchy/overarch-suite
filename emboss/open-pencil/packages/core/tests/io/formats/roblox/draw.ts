@@ -1,4 +1,6 @@
-import type { Canvas, CanvasKit, Color as SkColor, Paint } from '@open-pencil/canvaskit'
+import { uniq } from 'es-toolkit/array'
+
+import type { Canvas, CanvasKit, Color as SkColor, Image, Paint } from '@open-pencil/canvaskit'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -53,17 +55,31 @@ function colorOf(ck: CanvasKit, color: number[] | undefined, transparency: numbe
   return ck.Color4f(r, g, b, 1 - (transparency?.[0] ?? 0))
 }
 
-/** A gradient's stops, colour and transparency met at the same times. */
-function gradientStops(ck: CanvasKit, gradient: StudioObject): { colors: SkColor[]; at: number[] } {
-  const { Color: colors, Transparency: transparencies } = gradient.numbers
-  const at: number[] = []
-  const stops: SkColor[] = []
-  for (let index = 0; index * 5 < colors.length; index++) {
-    const [time, r, g, b] = colors.slice(index * 5)
-    at.push(time)
-    stops.push(ck.Color4f(r, g, b, 1 - transparencies[index * 3 + 1]))
+/** A sequence's stops of `parts` numbers each, the time first; Roblox adds an unused last one. */
+const stopsOf = (numbers: number[], parts: number) =>
+  Array.from({ length: numbers.length / parts }, (_, index) =>
+    numbers.slice(index * parts, (index + 1) * parts - 1)
+  )
+
+function valueAt(stops: number[][], time: number, part: number): number {
+  const next = stops.findIndex(([at]) => at >= time)
+  const [after, before] = [stops[next], stops[Math.max(0, next - 1)]]
+  const share = after[0] > before[0] ? (time - before[0]) / (after[0] - before[0]) : 0
+  return before[part] + (after[part] - before[part]) * share
+}
+
+/** A gradient's colours over `base` at every time its colour or its transparency has a stop. */
+function gradientStops(ck: CanvasKit, gradient: StudioObject, base: number[]) {
+  const colors = stopsOf(gradient.numbers.Color, 5)
+  const clears = stopsOf(gradient.numbers.Transparency, 3)
+  const at = uniq([...colors, ...clears].map(([time]) => time)).toSorted((a, b) => a - b)
+  return {
+    at,
+    colors: at.map((time): SkColor => {
+      const [r, g, b] = [1, 2, 3].map((part) => valueAt(colors, time, part) * base[part - 1])
+      return ck.Color4f(r, g, b, 1 - valueAt(clears, time, 1))
+    })
   }
-  return { colors: stops, at }
 }
 
 function drawShadow({ ck, canvas }: Studio, shadow: StudioObject, box: Rect, radii: number[]) {
@@ -93,53 +109,106 @@ function drawShadow({ ck, canvas }: Studio, shadow: StudioObject, box: Rect, rad
   })
 }
 
-function drawBackground({ ck, canvas }: Studio, object: StudioObject, box: Rect, radii: number[]) {
+/**
+ * Puts the object's gradient on `paint`. A turned one ends where its line through the box's
+ * middle meets the box's sides, times its scale.
+ */
+function paintGradient(
+  { ck }: Studio,
+  paint: Paint,
+  object: StudioObject,
+  box: Rect,
+  base: number[]
+) {
+  const gradient = modifier(object, 'UIGradient')
+  if (!gradient) return
+  const { colors, at } = gradientStops(ck, gradient, base)
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  const turn = ((gradient.numbers.Rotation?.[0] ?? 0) * Math.PI) / 180
+  const [scale] = gradient.numbers.Scale ?? [1]
+  const half =
+    scale *
+    Math.min(box.width / 2 / Math.abs(Math.cos(turn)), box.height / 2 / Math.abs(Math.sin(turn)))
+  const [across, down] = [Math.cos(turn) * half, Math.sin(turn) * half]
+  const shader =
+    gradient.numbers.Type[0] === 3
+      ? ck.Shader.MakeRadialGradient([0, 0], 1, colors, at, ck.TileMode.Clamp, [
+          (box.width / 2) * scale,
+          0,
+          x,
+          0,
+          (box.height / 2) * scale,
+          y,
+          0,
+          0,
+          1
+        ])
+      : ck.Shader.MakeLinearGradient(
+          [x - across, y - down],
+          [x + across, y + down],
+          colors,
+          at,
+          ck.TileMode.Clamp
+        )
+  paint.setShader(shader)
+}
+
+function drawBackground(studio: Studio, object: StudioObject, box: Rect, radii: number[]) {
+  const { ck, canvas } = studio
   const [transparency] = object.numbers.BackgroundTransparency ?? [0]
   if (transparency >= 1) return
   withPaint(ck, (paint) => {
     paint.setColor(colorOf(ck, object.numbers.BackgroundColor3, [transparency]))
-    const gradient = modifier(object, 'UIGradient')
-    if (gradient) {
-      const { colors, at } = gradientStops(ck, gradient)
-      const middle = [box.x + box.width / 2, box.y + box.height / 2]
-      const turn = ((gradient.numbers.Rotation?.[0] ?? 0) * Math.PI) / 180
-      const reach = [(Math.cos(turn) * box.width) / 2, (Math.sin(turn) * box.height) / 2]
-      const elliptical = gradient.numbers.Type[0] === 3
-      const shader = elliptical
-        ? ck.Shader.MakeRadialGradient([0, 0], 1, colors, at, ck.TileMode.Clamp, [
-            box.width / 2,
-            0,
-            middle[0],
-            0,
-            box.height / 2,
-            middle[1],
-            0,
-            0,
-            1
-          ])
-        : ck.Shader.MakeLinearGradient(
-            [middle[0] - reach[0], middle[1] - reach[1]],
-            [middle[0] + reach[0], middle[1] + reach[1]],
-            colors,
-            at,
-            ck.TileMode.Clamp
-          )
-      paint.setShader(shader)
-    }
+    paintGradient(studio, paint, object, box, object.numbers.BackgroundColor3 ?? [1, 1, 1])
     canvas.drawRRect(rounded(box, radii), paint)
   })
 }
 
-function drawStroke({ ck, canvas }: Studio, stroke: StudioObject, box: Rect, radii: number[]) {
-  const width = stroke.numbers.Thickness[0] * Math.min(box.width, box.height)
+function drawStroke(studio: Studio, stroke: StudioObject, box: Rect, radii: number[]) {
+  const { ck, canvas } = studio
+  const [thickness] = stroke.numbers.Thickness
+  const scaled = stroke.numbers.StrokeSizingMode[0] === 1
+  const width = scaled ? thickness * Math.min(box.width, box.height) : thickness
   // Outside, over the edge, or inside, by where the middle of the stroke runs.
   const grow = [width / 2, 0, -width / 2][stroke.numbers.BorderStrokePosition[0]]
   withPaint(ck, (paint) => {
     paint.setStyle(ck.PaintStyle.Stroke)
     paint.setStrokeWidth(width)
     paint.setColor(colorOf(ck, stroke.numbers.Color, stroke.numbers.Transparency))
+    paintGradient(studio, paint, stroke, box, stroke.numbers.Color)
     canvas.drawRRect(rounded(box, radii, grow), paint)
   })
+}
+
+/** The nine parts of a sliced picture: its corners in their own size, the rest stretched. */
+function drawSlices(
+  { ck, canvas }: Pick<Studio, 'ck' | 'canvas'>,
+  image: Image,
+  object: StudioObject,
+  box: Rect,
+  paint: Paint
+) {
+  const [x1, y1, x2, y2] = object.numbers.SliceCenter
+  const [scale] = object.numbers.SliceScale
+  const [width, height] = [image.width(), image.height()]
+  const from = { x: [0, x1, x2, width], y: [0, y1, y2, height] }
+  const to = {
+    x: [0, x1 * scale, box.width - (width - x2) * scale, box.width].map((x) => box.x + x),
+    y: [0, y1 * scale, box.height - (height - y2) * scale, box.height].map((y) => box.y + y)
+  }
+  for (const column of [0, 1, 2])
+    for (const row of [0, 1, 2]) {
+      const part = ({ x, y }: { x: number[]; y: number[] }) =>
+        ck.LTRBRect(x[column], y[row], x[column + 1], y[row + 1])
+      canvas.drawImageRectOptions(
+        image,
+        part(from),
+        part(to),
+        ck.FilterMode.Linear,
+        ck.MipmapMode.Linear,
+        paint
+      )
+    }
 }
 
 function drawPicture({ ck, canvas, pictures }: Studio, object: StudioObject, box: Rect) {
@@ -147,6 +216,10 @@ function drawPicture({ ck, canvas, pictures }: Studio, object: StudioObject, box
   const image = expectDefined(ck.MakeImageFromEncoded(bytes), 'the decoded picture')
   withPaint(ck, (paint) => {
     paint.setColor(colorOf(ck, undefined, object.numbers.ImageTransparency))
+    if (object.numbers.ScaleType[0] === 1) {
+      drawSlices({ ck, canvas }, image, object, box, paint)
+      return
+    }
     canvas.drawImageRectCubic(
       image,
       ck.XYWHRect(0, 0, image.width(), image.height()),
@@ -181,7 +254,8 @@ function drawObject(studio: Studio, object: StudioObject) {
   for (const shadow of shadows) if (!inset(shadow)) drawShadow(studio, shadow, box, radii)
   if (object.className !== 'ScreenGui') drawBackground(studio, object, box, radii)
   for (const shadow of shadows) if (inset(shadow)) drawShadow(studio, shadow, box, radii)
-  if (object.className === 'ImageLabel') drawPicture(studio, object, box)
+  if (object.className === 'ImageLabel' || object.className === 'ImageButton')
+    drawPicture(studio, object, box)
   const stroke = modifier(object, 'UIStroke')
   if (stroke) drawStroke(studio, stroke, box, radii)
   if (group || object.texts.ClipsDescendants === 'true')

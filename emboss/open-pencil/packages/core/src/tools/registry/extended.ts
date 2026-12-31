@@ -1,6 +1,7 @@
 import {
   analyzeClusters,
   analyzeColors,
+  allowOverhang,
   analyzeOverlaps,
   analyzeSpacing,
   analyzeTypography,
@@ -25,6 +26,7 @@ import {
   createSlice,
   createVector,
   exposeInstanceSwap,
+  fillTemplate,
   combineAsVariants,
   createSlot,
   fetchIconsTool,
@@ -37,6 +39,18 @@ import {
   setBehaviour,
   setListingRole
 } from '#core/tools/create'
+import {
+  drawInk,
+  drawInside,
+  mapColors,
+  mirrorLayersTool,
+  outlineGroup,
+  patternFill,
+  perspectiveBlocks,
+  shadeShapeTool,
+  tracePictureTool,
+  warpLayers
+} from '#core/tools/ink'
 import {
   setBlend,
   setConstraints,
@@ -64,6 +78,13 @@ import {
   selectNodes,
   switchPage
 } from '#core/tools/read'
+import {
+  exportRobloxChanges,
+  exportRobloxScript,
+  importRobloxScreen,
+  previewRobloxScreen,
+  setRobloxOptions
+} from '#core/tools/roblox'
 import type { ToolDef } from '#core/tools/schema'
 import { createSlides, getDeck, moveSlides, setAnimations, setSlides } from '#core/tools/slides'
 import { createSpec, editSpec, getSpec, setSpec } from '#core/tools/specs'
@@ -163,6 +184,7 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   combineAsVariants,
   createInstance,
   exposeInstanceSwap,
+  fillTemplate,
   createSlot,
   getBehaviour,
   setBehaviour,
@@ -228,10 +250,28 @@ export const EXTENDED_TOOLS: ToolDef[] = [
   lintFix,
   analyzeSpacing,
   analyzeClusters,
+  allowOverhang,
   analyzeOverlaps,
   diffShow,
   diffApply,
   diffJSX,
+  // Roblox
+  importRobloxScreen,
+  exportRobloxChanges,
+  setRobloxOptions,
+  previewRobloxScreen,
+  exportRobloxScript,
+  // Drawing
+  drawInk,
+  drawInside,
+  outlineGroup,
+  mapColors,
+  patternFill,
+  mirrorLayersTool,
+  perspectiveBlocks,
+  shadeShapeTool,
+  warpLayers,
+  tracePictureTool,
   // Codegen
   designToTokens,
   importDesignTokens,

@@ -285,6 +285,26 @@ Settings tools never expose credentials, AI models, MCP connections, storage, or
 | `get_behaviour`         | Read a component's behaviour, what it still misses, and a menu's or select's listing entries with their roles; without an ID, list every kind |
 | `set_listing_role`      | Make a layer of a menu's or select's listing an item, group, label, or separator                |
 | `convert_to_components` | Turn a layer into a component; its ID changes, and the answer gives `old_id` and `new_id`       |
+| `fill_template`         | Make one card per row of a table from a layer or component, filling `{column}` in its texts and layer names |
+
+`fill_template` takes the table as `rows`, as `csv`, or over MCP as `csv_path`, a file whose first line names the columns; commas, semicolons, and tabs separate cells. A layer named `{column}` takes a text, a color, the picture of another layer by its name or ID, or the component an instance swaps to, and an empty value hides it. A layer named `{column?}` shows for yes and hides for no. `replace_id` names the frame of an earlier call whose cards the new ones replace.
+
+### Drawing
+
+Ink, shading, and patterns as editable layers. A call with the same `seed` draws the same again.
+
+| Tool | Description |
+| --- | --- |
+| `draw_ink` | Draw smooth lines through points, or ink layers already there, with widths that follow the light, pointed ends, and an unsteady hand |
+| `shade_shape` | Shade a shape for a light: hard shadow, a darker tone, bounce light, and a rim |
+| `pattern_fill` | Halftone, hatching, speed lines, silk, brushed metal, paper, or a torn edge |
+| `draw_inside` | Keep drawings inside a shape, over its fill and under its line |
+| `outline_group` | Draw one outline round everything a group shows |
+| `mirror_layers` | Draw one half and let the other follow |
+| `perspective_blocks` | Draw simple 3D blocks in one perspective, with their corners and vanishing points |
+| `warp_layers` | Bend, pinch, or wave layers together, or draw them into an envelope |
+| `map_colors` | Recolor layers and pictures by brightness, or turn soft shading into flat tones |
+| `trace_picture` | Trace a flat picture into vector shapes of few colors |
 
 ### Pictures
 
@@ -293,7 +313,7 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 | Tool            | Description                                                                                        |
 | --------------- | -------------------------------------------------------------------------------------------------- |
 | `edit_picture`  | Read a picture's size and state, add an empty picture, or draw layers into one new picture         |
-| `paint`         | Brush, pencil, and eraser strokes, bucket fill, and gradients                                      |
+| `paint`         | Brush, pencil, and eraser strokes, brushes with hairs or a tip of your own, smudging, bucket fill, and gradients |
 | `select_pixels` | Rectangle, ellipse, polygon, wand, and color-range selections; grow, shrink, feather, and invert   |
 | `edit_pixels`   | Delete, fill, move, scale, rotate, or flip pixels, or copy them into a new layer                   |
 | `read_pixels`   | Read an area as hex colors with its average color and see-through share; changes nothing           |
@@ -348,6 +368,9 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 | `export_image` | Export nodes as PNG, JPG, or WEBP. Returns base64-encoded image data |
 | `export_svg`   | Export nodes as SVG markup                                           |
 | `export_code`  | Generate layers as Vue or React components or HTML, styled with CSS or Tailwind, as the Code panel does |
+| `export_set`   | Export many layers or frames, each to its own file in one folder: by `ids`, `children_of` a frame, or the page's top-level layers, in several `sizes`, with a `name` pattern. Offered when the server has folders to write to |
+
+`export_image` takes `size`, the exact length of the longest edge in pixels. No tool replaces a file that is already there unless it is called with `overwrite: true`; the new file is written beside the old one and swapped in when it is whole.
 
 `export_svg` returns `warnings` for effects SVG cannot draw, such as glass; the SVG leaves them out.
 
@@ -382,6 +405,8 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 | `analyze_typography` | Analyze font/size/weight distribution                                      |
 | `analyze_spacing`    | Analyze gap and padding values                                             |
 | `analyze_clusters`   | Detect repeated patterns (potential components)                            |
+| `analyze_overlaps`   | Find layers that cover each other or stick out; `detail: "full"` adds the measurements |
+| `allow_overhang`     | Mark layers that may stick out of their parent, so `analyze_overlaps` stops naming them |
 | `lint`               | Check accessibility and consistency issues, with fixes and suggestions     |
 | `lint_fix`           | Apply safe lint fixes, and optionally the first suggestion of each finding |
 
@@ -392,7 +417,21 @@ Painting on the pixels of a picture layer. Coordinates are pixels of the picture
 | `diff_nodes`    | Patch that turns one node tree into another, as JSX attribute changes |
 | `preview_patch` | Preview the patch that setting JSX attributes on a node would produce |
 | `apply_patch`   | Apply a patch after checking the nodes still match its old values     |
-| `diff_pixels`   | Pixel diff between two rendered nodes, returned as an image           |
+| `diff_pixels`   | Pixel diff between two rendered nodes, or a node and a picture file   |
+
+`diff_pixels` takes `to` for a second node, or `picture_path` for a picture from disk, such as a screen shot from Roblox Studio. `picture_area` names the part of the picture that shows the node, in the picture’s pixels; its proportions have to match the node’s within 2 %. The answer lists the layers that differ most. `path` writes the image to a file.
+
+### Roblox {#roblox}
+
+| Tool | Description |
+| --- | --- |
+| `import_roblox_screen` | Open a ScreenGui from a model or place file, or from a list of rectangles as JSON, as a design |
+| `export_roblox_changes` | Write only the changed look back onto the same objects, as a Luau script or a model |
+| `set_roblox_options` | Choose per layer how it is written: pixels or shares, anchor, UIScale, nine-slice, text that shrinks to fit |
+| `preview_roblox_screen` | Show a screen on phones, a tablet, and a computer, with what lies under the notch, Roblox’s bar, and the thumbs, and text that is too small |
+| `export_roblox_script` | Luau for Studio: a test screen, its pictures without an upload, button looks and movements, or reading an open screen |
+
+`export_file` with `format: "roblox"` writes a whole new screen with its pictures. The scripts run in the Studio a person or agent chooses; Emboss runs, saves, publishes, and uploads nothing. Pictures shown by a script use `EditableImage`: at most 1024 pixels a side, gone when the place closes.
 
 ### Comments
 

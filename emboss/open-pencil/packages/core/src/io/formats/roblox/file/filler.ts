@@ -1,21 +1,10 @@
+import { quoted } from '#core/io/formats/roblox/luau/values'
 import type { RobloxPicture } from '#core/io/formats/roblox/types'
 
 import { PICTURE_ATTRIBUTE, plainName } from './model'
 
 /** The name of the text file with the script that fills in a screen's pictures inside Studio. */
 export const FILLER_FILE = 'Fill in the pictures.txt'
-
-/**
- * Signs that would end a string, break its line, or, as the marks for writing direction do, make
- * the script look different from what it does.
- */
-const UNSAFE = /["\\\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu
-
-/** `text` between quotes in Luau, whatever it holds. */
-const quoted = (text: string) =>
-  `"${text.replace(UNSAFE, (sign) =>
-    sign === '"' || sign === '\\' ? `\\${sign}` : `\\u{${sign.codePointAt(0)?.toString(16)}}`
-  )}"`
 
 /**
  * A short script with a list to fill in, for whoever would rather paste every number once in

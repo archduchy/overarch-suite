@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,10 +6,16 @@ import { join } from 'node:path'
 import { figThumbnailSize } from '#cli-tests/helpers/fig'
 import { runCLI } from '#cli-tests/helpers/run'
 
-import { measureDocumentText } from '@open-pencil/core/io/formats/raster'
+import {
+  measureDocumentText,
+  stopMeasuringTextHeadlessly
+} from '@open-pencil/core/io/formats/raster'
 import { getTextMeasurer } from '@open-pencil/core/layout'
 
 import { loadDocument } from '#cli/headless'
+
+// Tests of other packages in this process estimate their text.
+afterAll(stopMeasuringTextHeadlessly)
 
 setDefaultTimeout(60_000)
 describe('convert CLI', () => {

@@ -6,6 +6,7 @@ import { behaviourSchema } from '../behaviours/schema'
 import type { OkHCLPayload } from '../color/okhcl'
 import { exportColorProfileSchema } from '../color/schema'
 import { commentThreadsSchema } from '../comments/schema'
+import { drawnPartSchema, lineProfilesSchema } from '../drawing/schema'
 import { isExportFormatId, type ExportFormatId } from '../export-format'
 import { clampExportScale } from '../export-scale'
 import { FIG_COMPRESSIONS } from '../fig-compression'
@@ -17,6 +18,7 @@ import { meshPaintSchema } from '../mesh/schema'
 import { shapeTrackDataSchema } from '../motion/schema'
 import { pictureOriginalSchema } from '../pictures/schema'
 import type { Rect } from '../primitives'
+import { robloxObjectSchema, robloxSettingsSchema } from '../roblox/schema'
 import { shaderPaintSchema } from '../shaders/schema'
 import { specBlockSchema } from '../specs/schema'
 import { nodeStatusSchema, statusWorkflowSchema } from '../statuses/schema'
@@ -256,6 +258,10 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
     'bookkeeping',
     v.object({ revision: v.unknown(), images: v.array(v.tuple([v.string(), v.string()])) })
   ),
+  /** The line profiles saved in the document, on the DOCUMENT node. */
+  lineProfiles: jsonPluginDataField('lineProfiles', 'content', lineProfilesSchema),
+  /** Which part of a drawing a layer is: the outline round a group, or what is drawn inside. */
+  drawnPart: jsonPluginDataField('drawnPart', 'content', drawnPartSchema),
   /** The library this document publishes as, on the DOCUMENT node. */
   sourceLibraryPublication: jsonPluginDataField(
     'sourceLibraryPublication',
@@ -319,6 +325,10 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   shapeTrack: jsonPluginDataField('shapeTrack', 'format', shapeTrackDataSchema),
   /** The web page a frame shows, its address and window, on the frame its layers are in. */
   webPage: jsonPluginDataField('webPage', 'content', webPageSchema),
+  /** The Roblox object a layer was read from, on that layer. */
+  robloxObject: jsonPluginDataField('robloxObject', 'content', robloxObjectSchema),
+  /** How an export for Roblox writes a layer. */
+  robloxSettings: jsonPluginDataField('robloxSettings', 'content', robloxSettingsSchema),
   /** One entry per paint that draws a shader, matched to its image paint by the frame's hash. */
   shader: jsonPluginDataField('shader', 'content', shaderPaintSchema),
   /** One entry per paint that draws a mesh gradient, matched to its image paint by the frame's hash. */

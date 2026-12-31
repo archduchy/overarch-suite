@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { layerNamed, pageNamed, recordsOf } from '#core-tests/helpers/fig/patch'
@@ -12,8 +12,6 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 import { isReaderPagePending } from '#core/kiwi/fig/session/document-state'
-
-setDefaultTimeout(60_000)
 
 const solid = (r: number, g: number, b: number): Fill => ({
   type: 'SOLID',

@@ -1,10 +1,10 @@
 import { isEmptyObject, isEqual, omit, pickBy } from 'es-toolkit'
 import * as Y from 'yjs'
 
-import { OWN_EDIT, type SceneGraph } from '@open-pencil/scene-graph'
+import { OWN_EDIT, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 
-import { NO_CHANGES, type AppliedChanges, type ApplyOptions } from './applied'
+import { NO_CHANGES, withParents, type AppliedChanges, type ApplyOptions } from './applied'
 import { transactFor } from './cause'
 import type { CollabEditor } from './editor'
 import {
@@ -306,12 +306,10 @@ export function createYjsGraphSync({
         // In here, where what it takes out of the room stays in the document.
         const ahead = finishDraft?.()
         for (const { id } of graph.getAllNodes()) if (!ahead?.has(id)) writeNode(graph, ynodes, id)
+        const pages = graph.getPages(true).filter(({ id }) => !isPagePending(id))
         markRoomPages(
           ydoc,
-          graph
-            .getPages(true)
-            .map((page) => page.id)
-            .filter((id) => !isPagePending(id))
+          pages.map(({ id }) => id)
         )
         for (const node of graph.getAllNodes()) writeFirstPlaces(graph, ynodes, node)
         claimRoot(ydoc.getMap('meta'), graph.rootId)
@@ -337,10 +335,9 @@ export function createYjsGraphSync({
     const { changed, whole, fields, gone } = readRoomChanges(ynodes, events)
 
     const roomRoot = readRoot(ydoc.getMap('meta'))
-    for (const nodeId of changed) {
-      // It is gone here, which the room is about to be told.
+    // Those are gone here, which the room is about to be told.
+    for (const nodeId of changed)
       if (isDeleted?.(nodeId) && !editor.graph.getNode(nodeId)) changed.delete(nodeId)
-    }
     for (const nodeId of changed) {
       const ynode = ynodes.get(nodeId)
       if (!ynode) continue
@@ -353,6 +350,7 @@ export function createYjsGraphSync({
       }
     }
     for (const nodeId of gone) waiting.release(nodeId)
+    const touched = withParents(editor.graph, [...changed, ...gone])
     // Moves go first, so a layer moved out of a deleted parent survives the deletion.
     applySharedTree(sharedTreeOf(ydoc), editor.graph, ynodes, ydoc.getMap('meta'), changed, gone)
     for (const nodeId of gone) editor.graph.deleteNode(nodeId)
@@ -363,6 +361,7 @@ export function createYjsGraphSync({
       isLegacy: hasLegacyInstanceLayers(editor.graph, changed),
       derived: [...derived],
       told: fieldsByLayer(editor.graph, ynodes, { changed, whole, fields }),
+      touched,
       rebound
     }
   }

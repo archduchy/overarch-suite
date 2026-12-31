@@ -68,11 +68,14 @@ export async function lintWithConfig(
 ): Promise<Diagnostic[]> {
   const configPath = join(directory, 'oxlint.json')
   await writeFile(configPath, JSON.stringify({ ...config, jsPlugins: PLUGINS }))
-  const child = Bun.spawn([OXLINT, '-c', configPath, '--format', 'json', ...files], {
-    cwd: directory,
-    stdout: 'pipe',
-    stderr: 'pipe'
-  })
+  const child = Bun.spawn(
+    [process.execPath, OXLINT, '-c', configPath, '--format', 'json', ...files],
+    {
+      cwd: directory,
+      stdout: 'pipe',
+      stderr: 'pipe'
+    }
+  )
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

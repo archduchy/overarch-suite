@@ -1,13 +1,10 @@
 /** Parts of the subject that are shaded as softly as a shadow, in nearly the background's colour. */
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { removePlainBackground } from '#core/images'
 
 import { drawn, throughJPEG } from './draw'
 import { lightPart, lostShare, type LightPart } from './light-parts'
-
-// Drawing the pictures takes seconds, and more while other tests run beside this one.
-setDefaultTimeout(30_000)
 
 const SIZE = { width: 480, height: 400 }
 const TINTS = [
@@ -27,16 +24,19 @@ function outcome(part: LightPart, strength = 0.5) {
   return { asked: result.doubt !== null, lost: lostShare(result.image, inside) }
 }
 
+const SHAPES = ['ball', 'egg', 'cap'] as const
+
 describe('a light, rounded part of the subject', () => {
-  test.each(['ball', 'egg', 'cap'] as const)('never goes without asking: a %s', (shape) => {
+  const parts = SHAPES.flatMap((shape) =>
+    [0.06, 0.12].flatMap((size) => [1, 3].map((edge) => [shape, size, edge] as const))
+  )
+  test.each(parts)('never goes without asking: a %s of %d, edge %d', (shape, size, edge) => {
     const silent: string[] = []
-    for (const size of [0.06, 0.12])
-      for (const edge of [1, 3])
-        for (const light of TINTS)
-          for (const look of [{}, { grain: 1, jpeg: 85 }]) {
-            const { asked, lost } = outcome({ shape, ...SIZE, size, edge, light, ...look })
-            if (!asked && lost > RIM) silent.push(`${size} ${edge} ${light} ${Object.keys(look)}`)
-          }
+    for (const light of TINTS)
+      for (const look of [{}, { grain: 1, jpeg: 85 }]) {
+        const { asked, lost } = outcome({ shape, ...SIZE, size, edge, light, ...look })
+        if (!asked && lost > RIM) silent.push(`${light.join('-')} ${Object.keys(look).join(' ')}`)
+      }
     expect(silent).toEqual([])
   })
 

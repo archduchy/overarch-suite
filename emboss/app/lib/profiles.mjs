@@ -40,8 +40,8 @@ function readRecord(path) {
   try {
     const saved = JSON.parse(patiently(() => readFileSync(path, 'utf8')))
     if (Object.hasOwn(ENGINES, saved.engine) && PROFILE_NAME.test(saved.profile) && saved.exe) return saved
-  } catch {
-    // None yet, or a damaged one.
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`${path} could not be read: ${error.message}`)
   }
   return null
 }
@@ -55,8 +55,9 @@ function lastWritten(profile) {
       try {
         latest = Math.max(latest, statSync(path).mtimeMs)
         if (isTop && entry.isDirectory()) look(path, false)
-      } catch {
-        // Gone again, or not to be read.
+      } catch (error) {
+        // Gone again, or in use.
+        if (error.code !== 'ENOENT' && !BUSY.has(error.code)) throw error
       }
     }
   }
@@ -72,7 +73,8 @@ function newestProfile() {
   let found
   try {
     found = readdirSync(DATA_DIR, { withFileTypes: true })
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
     return null
   }
   const [profile] = found
@@ -127,8 +129,7 @@ export function freeProfile(id) {
 
 /**
  * Whether a browser, one just ending included, holds the profile: it keeps a file to itself. One built
- * on Chromium lets go of that a moment before its databases on a busy PC, and another that started
- * then could find them shut.
+ * on Chromium lets go of that a moment before its databases, so those are looked at as well.
  */
 export function profileTaken(browser) {
   try {
@@ -172,8 +173,8 @@ export function forgetPages(browser) {
   for (const name of engine(browser).pages) {
     try {
       rmSync(join(folderOf(browser), name), { recursive: true, force: true })
-    } catch {
-      // The server lets no second page be the editor either.
+    } catch (error) {
+      console.error(`The pages of the last window could not be forgotten: ${error.message}`)
     }
   }
 }

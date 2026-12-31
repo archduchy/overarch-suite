@@ -12,6 +12,7 @@ import { exportBounds } from '#core/io/formats/raster'
 import { withTextShaper } from '#core/io/shaping'
 import { graphInSRGB } from '#core/io/srgb'
 import { extractExportGraph } from '#core/io/subgraph'
+import type { ExportUpload } from '#core/io/types'
 import { installTextInkMeasurer, type TextInkMeasurer } from '#core/text/ink'
 import { prepareGraphFonts } from '#core/text/prepare'
 
@@ -27,6 +28,7 @@ import { readMeText } from './file/readme'
 import { modelXML } from './file/xml'
 import { nothingShown } from './nothing'
 import { PictureBook } from './pictures/render'
+import { robloxSettings } from './settings'
 import type {
   RobloxDoubling,
   RobloxExportOptions,
@@ -115,12 +117,22 @@ function screenObject(graph: SceneGraph, node: SceneNode, made: RobloxObject[]):
     made.every(({ children, picture, text }) => children.length === 0 && !picture && !text)
   if (!usable || bareGroup) throw nothingShown(graph, node)
   const own = made.findIndex(
-    ({ role, nodeId, rotation, box: other }) =>
-      role === 'box' && nodeId === node.id && rotation === 0 && sameRect(other, usable)
+    ({ className, role, nodeId, rotation, box: other }) =>
+      role === 'box' &&
+      // What stays while a frame scrolls has to lie beside it.
+      className !== 'ScrollingFrame' &&
+      nodeId === node.id &&
+      rotation === 0 &&
+      sameRect(other, usable)
   )
   // A lone shape is put inside the screen, so the screen itself stays a plain frame.
   if (own === -1 || !isLayerContainer(node))
-    return { ...holderFor(node, usable), role: 'screen', children: made }
+    return {
+      ...holderFor(node, usable),
+      role: 'screen',
+      children: made,
+      settings: { sizes: robloxSettings(node).sizes, anchor: robloxSettings(node).anchor }
+    }
   const screen: RobloxObject = { ...made[own], role: 'screen' }
   screen.children = [...made.slice(0, own), ...screen.children, ...made.slice(own + 1)]
   // Roblox would put a picture laid behind the screen into its list.
@@ -172,6 +184,16 @@ export async function convertScreen(
   })
   if (!screen) throw new Error('Pictures cannot be drawn here')
   return screen
+}
+
+/** The pictures a published game needs uploaded, without those whose ids are known. */
+export function uploadsOf(
+  { pictures }: Pick<RobloxScreen, 'pictures'>,
+  pictureIds?: ReadonlyMap<string, string>
+): ExportUpload[] {
+  return pictures
+    .filter(({ name }) => !pictureIds?.has(name))
+    .map(({ name, width, height, why, layers }) => ({ name, width, height, why, layers }))
 }
 
 /** The screen's `.rbxmx`, with the pictures' ids where they are known. */

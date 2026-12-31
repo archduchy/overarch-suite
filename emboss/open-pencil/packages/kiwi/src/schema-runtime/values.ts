@@ -69,8 +69,7 @@ export function checkNativeValue(
       if (isMessageLike(value)) return
       break
     case TYPE.MESSAGE:
-      // The defaults read of text properties are plain text, which has always been written as an
-      // empty message.
+      // The defaults read of text properties are plain text, which is written as an empty message.
       if (isMessageLike(value) || kind === 'string') return
       break
     default:

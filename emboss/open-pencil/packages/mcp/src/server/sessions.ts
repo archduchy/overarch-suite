@@ -21,9 +21,9 @@ import { MINUTE_MS } from '@open-pencil/std/timing'
 import { MCP_SERVER_INSTRUCTIONS } from '#mcp/instructions'
 import type { MCPRoots } from '#mcp/root'
 import { createPendingRequests } from '#mcp/server/pending-requests'
+import { MCP_AGENT_KINDS, type MCPAgentSession, type MCPToolSettled } from '#mcp/tool/agent-session'
 import { resolveSafePath } from '#mcp/tool/output'
 import { parseDisabledTools } from '#mcp/tool/policy'
-import { MCP_AGENT_KINDS, type MCPAgentSession, type MCPToolSettled } from '#mcp/tool/registration'
 
 export type MCPTransport = {
   handleRequest: (request: Request) => Promise<Response>
@@ -42,6 +42,8 @@ type MCPSession = {
 
 /** Who opens a session, as its first request's headers say. */
 export type MCPSessionOpener = Omit<MCPAgentSession, 'id'> & {
+  /** The folder its connector was started in; see `ChosenFolders.project`. */
+  project?: string
   restrictions?: {
     selection: boolean
     disableEval: boolean
@@ -56,7 +58,7 @@ type MCPSessionManagerOptions = {
     server: McpServer,
     session: MCPAgentSession,
     onToolSettled: MCPToolSettled,
-    restrictions?: MCPSessionOpener['restrictions']
+    opened: Pick<MCPSessionOpener, 'project' | 'restrictions'>
   ) => void | Promise<void>
   /** Told when a client's initialize succeeds, so an app chat knows its agent reached the tools. */
   onSessionOpened?: (session: MCPAgentSession) => void
@@ -77,6 +79,8 @@ type MCPSessionManagerOptions = {
  * itself. Only when every session is at work is a new one refused.
  */
 const MAX_MCP_SESSIONS = 10
+/** The folder a session's connector was started in, URI-encoded. */
+export const MCP_PROJECT_HEADER = 'x-emboss-project'
 /** App chat ids are random hex; anything else is ignored rather than forwarded. */
 const CHAT_ID = /^[0-9a-f]{16,64}$/
 /** A session id, as `randomUUID` writes it. */
@@ -94,6 +98,9 @@ export function sessionOpener(header: (name: string) => string | undefined): MCP
   const resumes = header(MCP_RESUMES_HEADER)
   if (resumes && SESSION_ID.test(resumes)) opener.resumes = resumes
   if (resumes === 'none') opener.first = true
+  // The connector a session starts says this once, as it opens the session. No tool call can.
+  const project = header(MCP_PROJECT_HEADER)
+  if (project) opener.project = decodeURIComponent(project)
   if (header('x-openpencil-stdio') === '1') {
     const root = header('x-openpencil-root')
     opener.restrictions = {
@@ -221,7 +228,7 @@ export function createMCPSessionManager({
         { name: 'emboss', title: 'Emboss', version: serverVersion },
         { instructions: MCP_SERVER_INSTRUCTIONS }
       )
-      const { restrictions, ...agentDetails } = opener
+      const { restrictions, project, ...agentDetails } = opener
       const agent: MCPAgentSession = { id, ...agentDetails }
 
       const transport = new WebStandardStreamableHTTPServerTransport({
@@ -233,7 +240,7 @@ export function createMCPSessionManager({
       // InitializeRequest is processed later by handleRequest; connect() alone
       // does not establish a valid MCP session.
       try {
-        await registerTools(server, agent, requests.releaseCancelled, restrictions)
+        await registerTools(server, agent, requests.releaseCancelled, { restrictions, project })
         await server.connect(transport)
       } catch (e) {
         await closeSession({ transport, server })

@@ -41,7 +41,8 @@ export const canStart = (browser) =>
 const list = (folder) => {
   try {
     return readdirSync(folder)
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`${folder} could not be read: ${error.message}`)
     return []
   }
 }

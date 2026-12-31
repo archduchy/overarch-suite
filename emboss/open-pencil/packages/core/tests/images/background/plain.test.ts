@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -10,9 +10,6 @@ import { measure, passes } from './measure'
 import { NEAR_COLOUR_PICTURES } from './near-colour'
 import { makePicture, PICTURES } from './pictures'
 import { SCENE_PICTURES } from './scenes'
-
-// Drawing the large pictures takes seconds, and more while other tests run beside this one.
-setDefaultTimeout(30_000)
 
 /**
  * A few of the test pictures, which take a second or two. `score.ts` measures them all and prints

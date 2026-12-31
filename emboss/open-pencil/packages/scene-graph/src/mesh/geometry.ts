@@ -211,6 +211,61 @@ export function uniformMesh(
   return { columns, rows, points, colors }
 }
 
+/** The edges between neighbouring points on the outside of the grid, each towards its second point. */
+function outerEdges(mesh: Pick<MeshGradient, 'columns' | 'rows'>) {
+  const edges: { from: number; to: number; side: 'right' | 'bottom' }[] = []
+  for (let column = 0; column < mesh.columns - 1; column++) {
+    for (const row of [0, mesh.rows - 1]) {
+      const from = meshIndex(mesh, column, row)
+      edges.push({ from, to: from + 1, side: 'right' })
+    }
+  }
+  for (let row = 0; row < mesh.rows - 1; row++) {
+    for (const column of [0, mesh.columns - 1]) {
+      const from = meshIndex(mesh, column, row)
+      edges.push({ from, to: from + mesh.columns, side: 'bottom' })
+    }
+  }
+  return edges
+}
+
+/**
+ * `mesh` with straight outer edges where a point was moved off the layer's edge, for a mesh made
+ * to fill a slanted shape. An automatic handle runs level or upright wherever its point is, as
+ * pen.dev's do, so a slanted outer edge would bend and leave part of the shape bare. Handles that
+ * are set stay, as do level and upright edges, whose automatic handles are straight already.
+ */
+export function withStraightOuterEdges(mesh: MeshGradient): MeshGradient {
+  return withSlantedOuterHandles(mesh, (_side, third) => third)
+}
+
+/**
+ * `mesh` with the automatic handles of its slanted outer edges written out, so reading it back
+ * through `withStraightOuterEdges` keeps the bend a `.pen` file or an older document drew.
+ */
+export function withOuterHandlesKept(mesh: MeshGradient): MeshGradient {
+  return withSlantedOuterHandles(mesh, (side) => meshAutoHandle(mesh, side))
+}
+
+function withSlantedOuterHandles(
+  mesh: MeshGradient,
+  handle: (side: MeshSide, third: Vector) => Vector
+): MeshGradient {
+  const points = mesh.points.map((point) => ({ ...point }))
+  for (const { from, to, side } of outerEdges(mesh)) {
+    const a = points[from]
+    const b = points[to]
+    const third = {
+      x: (b.position.x - a.position.x) / 3,
+      y: (b.position.y - a.position.y) / 3
+    }
+    if (Math.abs(side === 'right' ? third.y : third.x) < 1e-9) continue
+    a[side] ??= handle(side, third)
+    b[OPPOSITE[side]] ??= handle(OPPOSITE[side], { x: -third.x, y: -third.y })
+  }
+  return { ...mesh, points }
+}
+
 /** Whether every point sits where a uniform grid puts it, with automatic handles. */
 function isUniform(mesh: MeshGradient): boolean {
   return mesh.points.every((point, index) => {

@@ -12,7 +12,9 @@ b() {
 (b std) || exit 1
 if [ -d "$root/packages/pixels" ]; then (b pixels) || exit 1; fi
 (b scene-graph) || exit 1
-(b collab) & (b fig) & (b dom-css) & (b kiwi) & wait
+# Builds these side by side; fails when one of them does.
+together() { pids=(); for p in "$@"; do (b "$p") & pids+=($!); done; ok=0; for p in "${pids[@]}"; do wait "$p" || ok=1; done; return $ok; }
+together collab fig dom-css kiwi || exit 1
 (b core) || exit 1
-(b vue) & (b mcp) & wait
+together vue mcp || exit 1
 (b cli)

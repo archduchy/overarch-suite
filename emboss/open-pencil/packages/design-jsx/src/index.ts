@@ -100,15 +100,18 @@ export {
   type TextureEffectOptions
 } from './helpers/effects'
 
+export { facet, type FacetOptions, type FacetPath } from './helpers/facet'
 export {
   angularGradient,
   diamondGradient,
   gradient,
   linearGradient,
+  mesh,
   radialGradient,
   shader,
   solid,
   type GradientPaintOptions,
+  type MeshInput,
   type PaintColor,
   type PaintStop,
   type ShaderFill,

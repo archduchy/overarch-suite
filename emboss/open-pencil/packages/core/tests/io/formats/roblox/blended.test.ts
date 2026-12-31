@@ -53,8 +53,7 @@ describe('a layer that blends with what is behind it', () => {
         ['Glass', 200, 200]
       ])
       expect(notes.map(({ kind }) => kind)).toEqual(['blend-as-picture'])
-    },
-    60_000
+    }
   )
 
   test('looks as the canvas draws it, with all its blur takes in from around it', async () => {

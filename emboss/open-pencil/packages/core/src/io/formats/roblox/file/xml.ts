@@ -37,7 +37,7 @@ export function numberText(value: number): string {
 
 const tag = (name: string, value: number) => `<${name}>${numberText(value)}</${name}>`
 const udim = (axis: string, { scale, offset }: UDim) =>
-  tag(`${axis}S`, scale) + tag(`${axis}O`, offset)
+  tag(`${axis}S`, scale) + tag(`${axis}O`, Math.round(offset))
 
 /** A sequence's stops, each its time, its numbers, and the envelope Studio leaves at 0. */
 function sequence<T>(stops: SequenceStop<T>[], numbers: (value: T) => number[]): string {
@@ -47,6 +47,12 @@ function sequence<T>(stops: SequenceStop<T>[], numbers: (value: T) => number[]):
 }
 
 const rgb = ({ r, g, b }: RobloxColor) => [r, g, b]
+
+/** A property as its element, the way Studio saves it. */
+export function propertyXML(name: string, value: RobloxValue): string {
+  const element = value.type === 'Rect' ? 'Rect2D' : value.type
+  return `<${element} name="${name}">${valueXML(value)}</${element}>`
+}
 
 function valueXML(value: RobloxValue): string {
   switch (value.type) {
@@ -65,6 +71,11 @@ function valueXML(value: RobloxValue): string {
       return udim('', value.value)
     case 'UDim2':
       return udim('X', value.value.x) + udim('Y', value.value.y)
+    case 'Rect': {
+      const { x, y, width, height } = value.value
+      const corner = (across: number, down: number) => tag('X', across) + tag('Y', down)
+      return `<min>${corner(x, y)}</min><max>${corner(x + width, y + height)}</max>`
+    }
     case 'Color3':
       return tag('R', value.value.r) + tag('G', value.value.g) + tag('B', value.value.b)
     case 'ColorSequence':
@@ -110,14 +121,13 @@ function attributesBytes(attributes: Readonly<Record<string, string>>): Uint8Arr
   return Uint8Array.from(bytes)
 }
 
-function itemXML(item: RobloxItem, indent: string, nextReferent: () => string): string {
+/** An instance and all it holds, each line after `indent`. */
+export function itemXML(item: RobloxItem, indent: string, nextReferent: () => string): string {
   const inner = `${indent}\t\t`
   const lines = [
     `${indent}<Item class="${item.className}" referent="${nextReferent()}">`,
     `${indent}\t<Properties>`,
-    ...Object.entries(item.properties).map(
-      ([name, value]) => `${inner}<${value.type} name="${name}">${valueXML(value)}</${value.type}>`
-    )
+    ...Object.entries(item.properties).map(([name, value]) => `${inner}${propertyXML(name, value)}`)
   ]
   if (item.attributes) {
     const saved = fromUint8Array(attributesBytes(item.attributes))

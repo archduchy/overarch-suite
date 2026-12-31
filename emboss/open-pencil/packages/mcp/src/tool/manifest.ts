@@ -54,7 +54,7 @@ export function createToolDescriptors(filesystemEnabled: boolean): ToolDescripto
     {
       name: 'save_document',
       description:
-        'Save the current document to a .fig file, a .jam file for a board, or a .deck file for slides. An optional path must stay inside the configured MCP root.',
+        'Save the current document to a .fig file, a .jam file for a board, or a .deck file for slides, where it is open from or at a path in the allowed folders.',
       effect: 'write',
       availability: 'default',
       capabilities: ['document:read', 'filesystem:write'],
@@ -63,9 +63,20 @@ export function createToolDescriptors(filesystemEnabled: boolean): ToolDescripto
     ...(filesystemEnabled
       ? [
           {
+            name: 'export_set',
+            description:
+              'Export many layers or frames in one call, each to its own file in one folder, such as a whole icon set, in one or several sizes. ' +
+              'Answers one line per layer with its files; a layer that fails is named in failed with the reason, and the others are still written. ' +
+              'A long set may stop early: call again with the ids in not_done. Never replaces a file without overwrite: true.',
+            effect: 'write',
+            availability: 'filesystem',
+            capabilities: ['document:read', 'filesystem:write'],
+            enabled: true
+          } satisfies ToolDescriptor,
+          {
             name: 'open_document',
             description:
-              'Open a .fig, .jam, .deck, or .pen file from inside the configured MCP root.',
+              'Open a .fig, .jam, .deck, or .pen file from the allowed folders, such as the designs folder or this session’s project.',
             effect: 'read',
             availability: 'filesystem',
             capabilities: ['filesystem:read', 'document:read'],
@@ -74,7 +85,7 @@ export function createToolDescriptors(filesystemEnabled: boolean): ToolDescripto
           {
             name: 'list_recent_documents',
             description:
-              'List recently opened design files inside the configured MCP root, newest first, with their paths, names, and when they were last opened. Reopen one with open_document.',
+              'List recently opened design files in the allowed folders, newest first, with their paths, names, and when they were last opened. Reopen one with open_document.',
             effect: 'read',
             availability: 'filesystem',
             capabilities: ['filesystem:read'],
@@ -83,7 +94,7 @@ export function createToolDescriptors(filesystemEnabled: boolean): ToolDescripto
           {
             name: 'create_document',
             description:
-              'Create a new empty design, board, or slide deck, and save it to path when given, inside the configured MCP root, or else give it a name. A .jam path makes a board and a .deck path a slide deck.',
+              'Create a new empty design, board, or slide deck, and save it to path when given, in the allowed folders, or else give it a name. A file already at path is only replaced with overwrite: true. A .jam path makes a board and a .deck path a slide deck.',
             effect: 'write',
             availability: 'filesystem',
             capabilities: ['document:write', 'filesystem:write'],

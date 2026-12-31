@@ -61,7 +61,8 @@ describe('import_web_page tool', () => {
         url: 'https://example.com/pricing',
         viewport: { width: 390, height: 844 },
         target: graph,
-        signal: undefined
+        signal: undefined,
+        onDropped: expect.any(Function)
       }
     ])
     expect(result).toEqual({

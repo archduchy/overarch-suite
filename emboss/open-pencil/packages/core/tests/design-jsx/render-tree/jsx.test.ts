@@ -112,7 +112,7 @@ describe('renderJSX (string → scene graph)', () => {
 
     expect(result.warnings).toEqual([
       'Unsupported option "opactiy" in solid() is ignored. Supported options: opacity, visible, blendMode.',
-      'Unsupported option "angle" in linearGradient() is ignored. Supported options: opacity, visible, blendMode, transform.'
+      'Unsupported option "angle" in linearGradient() is ignored. Supported options: opacity, visible, blendMode, transform, steps.'
     ])
   })
 

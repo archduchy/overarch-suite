@@ -81,14 +81,10 @@ describe('the time to judge', () => {
         }
       }
     ]
-  ])(
-    '%s grows with their number and not its square',
-    (_, change) => {
-      timeOf(500, change)
-      const [few, many] = [timeOf(1000, change), timeOf(8000, change)]
-      // Eight times as many: their square would take 64 times as long.
-      expect(many).toBeLessThan(Math.max(few, 20) * 30)
-    },
-    20_000
-  )
+  ])('%s grows with their number and not its square', (_, change) => {
+    timeOf(500, change)
+    const [few, many] = [timeOf(1000, change), timeOf(8000, change)]
+    // Eight times as many: their square would take 64 times as long.
+    expect(many).toBeLessThan(Math.max(few, 20) * 30)
+  })
 })

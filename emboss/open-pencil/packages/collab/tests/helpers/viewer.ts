@@ -14,6 +14,7 @@ export function createRoomViewer(
     requestRender: () => undefined,
     refreshVariables: () => undefined,
     layOutPeerChanges: () => undefined,
+    syncPeerComponents: () => undefined,
     refreshDocumentSettings: () => undefined,
     adoptChanges: (apply: () => void) => apply(),
     get currentPageId() {

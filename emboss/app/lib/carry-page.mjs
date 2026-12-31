@@ -47,7 +47,7 @@ export async function readAll(give) {
       const { iv, ciphertext } = await wait(store('credentials').get(key))
       const additionalData = new TextEncoder().encode(key)
       const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, master, ciphertext).catch(() => null)
-      // One that this browser cannot read either is lost already.
+      // The move says how many could not be read (`carry-over.mjs`).
       if (text) await give({ kind: 'credential', key }, [new Blob([text])])
       else locked++
     }

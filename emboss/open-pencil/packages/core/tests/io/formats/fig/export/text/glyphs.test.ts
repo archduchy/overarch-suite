@@ -1,4 +1,4 @@
-import { beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 
 import { loadInterRegular } from '#core-tests/helpers/flatten'
 
@@ -10,8 +10,6 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { exportFigFile } from '#core/io/formats/fig'
 import { limitedShaping } from '#core/io/formats/fig/export/runtime'
-
-setDefaultTimeout(120_000)
 
 beforeAll(async () => {
   await initCodec()

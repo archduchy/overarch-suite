@@ -119,7 +119,7 @@ describe('what cutting a stroke of changing width costs', () => {
     united.result?.delete()
     // The square, and nothing of a stroke that would reach far past the layer.
     expect([...bounds]).toEqual([300, 300, 600, 600])
-    // Cutting it takes about a minute, so even a busy computer is far from both.
+    // Cutting it takes about a minute.
     expect(outlined.ms + united.ms).toBeLessThan(10_000)
   })
 })

@@ -18,6 +18,7 @@ function sharedTheme(refreshVariables: CollabEditor['refreshVariables'] = () => 
     requestRender: () => undefined,
     refreshVariables,
     layOutPeerChanges: () => undefined,
+    syncPeerComponents: () => undefined,
     refreshDocumentSettings: () => undefined
   }
   const ydoc = new Y.Doc()

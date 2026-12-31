@@ -6,6 +6,7 @@ import { createTextFormattingActions } from '@open-pencil/vue/canvas/text-edit'
 
 import { toggleChatPanel } from '@/app/ai/chat/panel'
 import { useEditorStore } from '@/app/editor/active-store'
+import { TEXT_ALIGN_MENU_IDS, TEXT_ALIGNMENTS } from '@/app/editor/align-text'
 import {
   copySelectionProperties,
   pasteClipboardProperties
@@ -14,7 +15,6 @@ import { openFindFromMenu } from '@/app/editor/find/open'
 import { playPrototype, togglePrototypeTab } from '@/app/editor/prototype/open'
 import { toggleEditorMode } from '@/app/editor/simple'
 import { setSpellCheck, spellingPreferences } from '@/app/editor/spelling/preferences'
-import { TEXT_ALIGN_MENU_IDS, TEXT_ALIGNMENTS } from '@/app/editor/align-text'
 import { requestTextLink } from '@/app/editor/text-link'
 import { createSelectedTextSteps, TEXT_STEP_MENU_IDS } from '@/app/editor/text-steps'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'

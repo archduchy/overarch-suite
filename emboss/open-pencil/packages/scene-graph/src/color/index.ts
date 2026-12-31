@@ -1,5 +1,6 @@
 export * from './contrast'
 export * from './management'
+export { darkened, faded, lightened, mixColors, saturated } from './shades'
 export { normalizeColor } from './normalize'
 export { colorProfileSchema, EXPORT_COLOR_PROFILE_NAMES, exportColorProfileSchema } from './schema'
 export * from './okhcl'

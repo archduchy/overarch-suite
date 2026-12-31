@@ -9,6 +9,7 @@ import type {
 } from '@open-pencil/scene-graph'
 import { colorToFill, parseColor } from '@open-pencil/scene-graph/color'
 import { TRANSPARENT } from '@open-pencil/scene-graph/constants'
+import { steppedStops } from '@open-pencil/scene-graph/drawing'
 import {
   IDENTITY_GRADIENT_TRANSFORM,
   type GradientTransformRows
@@ -19,6 +20,7 @@ import {
   MESH_GRID_LIMIT,
   MESH_GRID_MIN,
   uniformMesh,
+  withStraightOuterEdges,
   type MeshPoint
 } from '@open-pencil/scene-graph/mesh'
 import { paintTransformSchema } from '@open-pencil/scene-graph/paints'
@@ -32,6 +34,7 @@ import {
 
 import { type MeshFill, type ShaderFill } from '../overrides/fills'
 import { parseScriptInput } from '../schema'
+import { colorSchema } from './schema'
 
 export type PaintColor = string | Color
 export type PaintStop = readonly [PaintColor, number] | { color: PaintColor; position: number }
@@ -45,18 +48,19 @@ export interface SolidPaintOptions {
 export interface GradientPaintOptions extends SolidPaintOptions {
   /** Figma's `gradientTransform`, as its plugin API's rows or as the matrix fields. */
   transform?: GradientTransformRows | GradientTransform
+  /** Flat steps with hard edges: how many, or `true` for one per stop. */
+  steps?: number | boolean
 }
 
-const colorSchema = v.union([
-  v.string(),
-  v.object({ r: v.number(), g: v.number(), b: v.number(), a: v.number() })
-])
 const stopsSchema = v.array(
   v.union(
     [v.tuple([colorSchema, v.number()]), v.object({ color: colorSchema, position: v.number() })],
     (issue) => `Expected [color, position] or { color, position } but received ${issue.received}`
   )
 )
+
+/** The most flat steps a gradient is divided into. */
+const MOST_STEPS = 64
 
 const GRADIENT_HELPERS = {
   GRADIENT_LINEAR: 'linearGradient',
@@ -79,6 +83,21 @@ function parseStops(type: GradientType, stops: unknown): PaintStop[] {
   )
 }
 
+const stepsSchema = v.union([
+  v.boolean(),
+  v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MOST_STEPS))
+])
+
+function withSteps(type: GradientType, stops: GradientStop[], steps: unknown): GradientStop[] {
+  if (steps === undefined) return stops
+  const parsed = parseScriptInput(
+    `${GRADIENT_HELPERS[type]}() expects steps as a number from 1 to ${MOST_STEPS}, or true for one per stop`,
+    stepsSchema,
+    steps
+  )
+  return parsed === false ? stops : steppedStops(stops, parsed)
+}
+
 function parseTransform(type: GradientType, transform: unknown): GradientTransform {
   return parseScriptInput(
     `${GRADIENT_HELPERS[type]}() expects a transform as Figma's [[a, b, c], [d, e, f]], such as [[0, 1, 0], [-1, 0, 1]], or { m00, m01, m02, m10, m11, m12 }`,
@@ -87,7 +106,7 @@ function parseTransform(type: GradientType, transform: unknown): GradientTransfo
   )
 }
 
-function toColor(color: PaintColor): Color {
+export function toColor(color: PaintColor): Color {
   return typeof color === 'string' ? parseColor(color) : color
 }
 
@@ -119,7 +138,7 @@ export function gradient(
     opacity: options.opacity ?? 1,
     visible: options.visible ?? true,
     blendMode: options.blendMode,
-    gradientStops: parseStops(type, stops).map(toStop),
+    gradientStops: withSteps(type, parseStops(type, stops).map(toStop), options.steps),
     gradientTransform:
       options.transform === undefined
         ? { ...IDENTITY_GRADIENT_TRANSFORM }
@@ -181,7 +200,8 @@ export interface MeshInput {
   colors: PaintColor[]
   /**
    * Where each point sits, row by row; a uniform grid when left out. A point is its position, or
-   * its position with handles towards its neighbours; a missing handle is automatic.
+   * its position with handles towards its neighbours. A missing handle is automatic; along the
+   * outside of a grid whose points were moved, it keeps the edge straight.
    */
   points?: (
     | MeshVector
@@ -193,6 +213,8 @@ export interface MeshInput {
         bottom?: MeshVector
       }
   )[]
+  /** Runs straight from point to point, where automatic handles would curve. */
+  straight?: boolean
 }
 
 const meshVectorSchema = v.pipe(
@@ -221,6 +243,26 @@ const meshSizeSchema = v.pipe(
   v.maxValue(MESH_GRID_LIMIT)
 )
 
+/** `points` with each handle that was left out a third of the way to the neighbour it is for. */
+function withStraightSides(points: readonly MeshPoint[], columns: number): MeshPoint[] {
+  return points.map((point, index) => {
+    const { position } = point
+    const towards = (neighbour: number, there: boolean) => {
+      const other = there ? points.at(neighbour) : undefined
+      if (!other) return undefined
+      return { x: (other.position.x - position.x) / 3, y: (other.position.y - position.y) / 3 }
+    }
+    const column = index % columns
+    return {
+      position,
+      left: point.left ?? towards(index - 1, column > 0),
+      right: point.right ?? towards(index + 1, column < columns - 1),
+      top: point.top ?? towards(index - columns, index >= columns),
+      bottom: point.bottom ?? towards(index + columns, index + columns < points.length)
+    }
+  })
+}
+
 // The grid's size and counts are checked before an even grid is built for missing points, so a
 // huge or mismatched grid is refused rather than allocated.
 const meshInputSchema = v.pipe(
@@ -228,16 +270,19 @@ const meshInputSchema = v.pipe(
     columns: meshSizeSchema,
     rows: meshSizeSchema,
     colors: v.array(colorSchema),
-    points: v.optional(v.array(meshPointInputSchema))
+    points: v.optional(v.array(meshPointInputSchema)),
+    straight: v.optional(v.boolean())
   }),
   v.check(
     ({ columns, rows, colors, points }) =>
       colors.length === columns * rows && (points === undefined || points.length === colors.length),
     'Expected a colour, and a point if points are given, for each of columns × rows'
   ),
-  v.transform(({ columns, rows, colors, points }) => {
+  v.transform(({ columns, rows, colors, points, straight }) => {
     const parsed = colors.map(toColor)
-    if (points) return { columns, rows, colors: parsed, points }
+    if (points && straight)
+      return { columns, rows, colors: parsed, points: withStraightSides(points, columns) }
+    if (points) return withStraightOuterEdges({ columns, rows, colors: parsed, points })
     return uniformMesh(columns, rows, (column, row) => parsed[row * columns + column])
   }),
   meshGradientSchema

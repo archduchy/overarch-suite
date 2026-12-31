@@ -33,6 +33,12 @@ export class SaveRefusedError extends Error {
   }
 }
 
+/** For a `catch`: null for a file that is not there; any other failure goes on. */
+function absent(error: unknown): null {
+  if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+  throw error
+}
+
 /**
  * Where the file at `path` inside `root` is, and when it last changed: null when there is no
  * such file.
@@ -42,7 +48,7 @@ export async function findInsideRoot(
   root: MCPRoots
 ): Promise<{ realPath: string; modified: number | null }> {
   const { realPath } = await resolveSafePath(path, root)
-  const stats = await stat(realPath).catch(() => null)
+  const stats = await stat(realPath).catch(absent)
   return { realPath, modified: stats?.isFile() ? stats.mtimeMs : null }
 }
 
@@ -86,7 +92,7 @@ export async function saveInsideRoot(
 ): Promise<{ written: string; byteLength: number; modified: number }> {
   const { realPath } = await resolveSafePath(path, root)
   const folder = dirname(realPath)
-  const statsOf = () => lstat(realPath).catch(() => null)
+  const statsOf = () => lstat(realPath).catch(absent)
   await assertSavable(realPath, await statsOf(), expected)
   await mkdir(folder, { recursive: true })
   // The folder just made could have been a link put there meanwhile.

@@ -1,12 +1,10 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { layerNamed } from '#core-tests/helpers/fig/patch'
 import { saveTwice, WAYS } from '#core-tests/helpers/fig/resave'
 
 import type { SceneGraph, VariableValue } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
-
-setDefaultTimeout(60_000)
 
 const kept = (value: unknown) => ({
   expression: 'UNSUPPORTED',

@@ -398,13 +398,14 @@ function collectPaths(
     )
     return
   }
-  // A group or a nested `<svg>` is a layer; another container only becomes one to keep its clip
-  // or opacity.
+  // A group or a nested `<svg>` is a layer; another container only becomes one to keep its clip,
+  // blur, or opacity.
   const layer = elementLayer(traversal, element, 'group', scope, clip)
   const isLayer =
     tagName === 'g' ||
     nested ||
     clip !== null ||
+    layer.blur !== undefined ||
     (layer.opacity !== 1 && element !== traversal.root)
   const viewportLayer = innerClip && {
     key: traversal.nextKey++,

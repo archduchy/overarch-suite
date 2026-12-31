@@ -1,6 +1,6 @@
 import { Painter } from '../blend/paint'
-import type { MaskTile } from '../mask/mask'
 import { changedTile } from '../edited-tiles'
+import type { MaskTile } from '../mask/mask'
 import { TILE, clipRect, keysIn, txOf, tyOf, type PixelRect, type Tile } from '../tiles'
 import { DAB_FIELDS, type Brush } from './brush'
 import { DabMask } from './dab-mask'

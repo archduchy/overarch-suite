@@ -121,6 +121,10 @@ export function robloxTextWidth(font: Pick<RobloxFont, 'family' | 'weight'>, tex
   return width
 }
 
+/** Whether `name` is a built-in family by the name Roblox gives it. */
+export const isRobloxFamily = (name: string): name is RobloxFontFamily =>
+  Object.hasOwn(ROBLOX_FONTS, name)
+
 /** The asset Studio loads a built-in family from. */
 export function fontAsset(family: RobloxFontFamily): string {
   return `rbxasset://fonts/families/${family}.json`

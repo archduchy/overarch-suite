@@ -8,18 +8,21 @@ import {
   joinedBoard,
   leaveBoard
 } from '@/app/collab/hosting/guest'
-import { activeRoom } from '@/app/collab/rooms'
-import { activeTab } from '@/app/tabs'
+import { roomForStore } from '@/app/collab/rooms'
+import type { EditorStore } from '@/app/editor/active-store'
 
 import type { BoardNoticeState } from './notice'
 
-/** What the active tab shows over its canvas, or instead of it, when it is someone else's board. */
-export function useBoardTab() {
-  const store = computed(() => activeTab.value?.store ?? null)
-  const joined = computed(() => (store.value ? joinedBoard(store.value) : undefined))
+/**
+ * What a tab shows over its canvas, or instead of it, when its document is someone else's board.
+ * It follows that document rather than the tab in front: an editor kept in the back would swap its
+ * panels for the screen of the board in front, and panels made in the back count as shown.
+ */
+export function useBoardTab(store: EditorStore) {
+  const joined = computed(() => joinedBoard(store))
   /** Whether the board has yet to arrive, so its screen shows instead of the editor. */
   const pending = computed(() => {
-    const status = joined.value && activeRoom.value?.status.value
+    const status = joined.value && roomForStore(store)?.status.value
     return Boolean(status && !showsRoomDocument(status))
   })
   const hostName = computed(() => joined.value?.me.value.hostName ?? '')
@@ -31,16 +34,16 @@ export function useBoardTab() {
       if (connection.value === 'live') return null
       return { kind: 'connection', connection: connection.value, hostName: host, mayKeepCopy }
     }
-    const reason = store.value ? boardCopyNote(store.value) : undefined
+    const reason = boardCopyNote(store)
     return reason ? { kind: 'copy', reason } : null
   })
 
   function leave() {
-    if (store.value) leaveBoard(store.value)
+    leaveBoard(store)
   }
 
   function dismiss() {
-    if (store.value) dismissBoardCopyNote(store.value)
+    dismissBoardCopyNote(store)
   }
 
   return { pending, hostName, connection, notice, leave, dismiss }

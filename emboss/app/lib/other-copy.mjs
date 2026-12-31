@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { APP_DIR, config } from './config.mjs'
+import { StartError } from './errors.mjs'
 
 const QUIT_MS = 180_000
 
@@ -23,15 +24,26 @@ function listener(port) {
     'ConvertTo-Json -Compress'
   const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const command = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`
-  const { stdout } = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
+  const { stdout, error } = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
     encoding: 'utf8',
     windowsHide: true,
     timeout: 30_000
   })
+  if (error) console.error(`The program on the port could not be looked up: ${error.message}`)
+  return programIn(stdout, port)
+}
+
+/** The program Windows named, or null when it named none, as after that one ended. */
+export function programIn(answer, port) {
+  if (!answer?.trim()) return null
   try {
-    return JSON.parse(stdout)
-  } catch {
-    return null
+    return JSON.parse(answer)
+  } catch (cause) {
+    throw new StartError(
+      `Another program uses port ${port}, which Emboss needs, and Windows did not say which one. ` +
+        'If another copy of Emboss runs, close its window, end Claude, and wait 10 minutes. Then try again.',
+      { cause }
+    )
   }
 }
 

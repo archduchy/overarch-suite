@@ -1,0 +1,6 @@
+- Claude can open a screen of a Roblox game as a design (`.rbxmx`, `.rbxm`, `.rbxlx`, `.rbxl`, or a list of rectangles), and write only the changed look back onto the same objects. Scripts, names, and logic stay as they are.
+- Roblox export: outlines with a gradient, plain slanted shapes, grids, scrolling frames, and text that shrinks to fit become real Roblox objects instead of pictures. Claude can choose pixels or shares, an anchor, UIScale, and nine-slice per layer.
+- Claude can preview a Roblox screen on phones, a tablet, and a computer, with the notch, Roblox's bar, and the thumb areas, and name what lies under them and which text is too small.
+- Button looks (hover, pressed, locked) and small movements come out as a Roblox script.
+- Scripts for Roblox Studio make a test screen of a design and show its pictures there without uploading them.
+- `diff_pixels` compares a layer with a picture from disk, such as a screen shot from Roblox Studio, and lists the layers that differ most.

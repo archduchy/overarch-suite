@@ -7,6 +7,7 @@ import {
   toolDeadline
 } from '@open-pencil/core/tools'
 
+import { asksAboutFiles } from '#mcp/consent'
 import {
   APP_RPC_DEADLINE_MS,
   APP_TURN_DEADLINE_MS,
@@ -54,7 +55,9 @@ describe('RPC deadlines', () => {
   })
 
   test('gives an edit time to get ready and wait for its turn at every layer, and nothing else', () => {
-    const editingTool = ALL_TOOLS.find((def) => def.mutates && toolDeadline(def) === undefined)
+    const editingTool = ALL_TOOLS.find(
+      (def) => def.mutates && toolDeadline(def) === undefined && !asksAboutFiles(def.name)
+    )
     if (!editingTool) throw new Error('No editing tool')
     for (const body of [
       toolCall(editingTool.name),

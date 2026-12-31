@@ -190,12 +190,28 @@ export function createComponentSyncScheduler(
     part.isWorkedOut &&= isWorkingOut
   }
 
+  /** Syncs the components that hold these layers, or that these instances show, for everyone. */
+  function syncPeerComponents(layerIds: Iterable<string>) {
+    const graph = getGraph()
+    const ids = new Set<string>()
+    for (const id of layerIds) {
+      ids.add(id)
+      const node = graph.getNode(id)
+      if (node?.type === 'INSTANCE' && node.componentId) ids.add(node.componentId)
+    }
+    graph.drawForAllDuring(() => syncHolding(ids))
+  }
+
   return {
     scheduleComponentSync,
-    /** Brings instances in line with the component edits scheduled so far, now. */
-    flushComponentSync,
-    /** Instances are being brought in line with their components: results, not edits. */
-    isSyncingComponents: () => isFlushingComponentSync,
+    /** What the editor offers of it. */
+    instanceSync: {
+      syncPeerComponents,
+      /** Brings instances in line with the component edits scheduled so far, now. */
+      flushComponentSync,
+      /** Instances are being brought in line with their components: results, not edits. */
+      isSyncingComponents: () => isFlushingComponentSync
+    },
     /**
      * Runs `fn` without scheduling component syncs for its writes, for an edit that already
      * gives every instance layer what syncing would, such as converting each stored color.

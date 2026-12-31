@@ -83,7 +83,7 @@ test('a guest copies, pastes, deletes and brings back such a layer', async () =>
   await settle()
   expect(linked(guest)).toEqual([])
   expect(refused).toEqual([])
-}, 30_000)
+})
 
 test('one detached while someone else swaps it is the same for everyone after later edits', async () => {
   const { host, guest, made, settle } = await shared((store) => {
@@ -113,7 +113,7 @@ test('one detached while someone else swaps it is the same for everyone after la
     await settle()
     expect(all(guest)).toEqual(all(host))
   }
-}, 30_000)
+})
 
 test('hosting changes neither the document nor the file saved of it', async () => {
   const { store } = createTab()
@@ -126,4 +126,4 @@ test('hosting changes neither the document nor the file saved of it', async () =
   // Nor does the link say anything there: without it, the file is the same.
   for (const id of [made.frame, made.text]) store.graph.updateNode(id, { componentId: null })
   expect(Buffer.from(await exportFigFile(store.graph)).equals(Buffer.from(before))).toBe(true)
-}, 30_000)
+})

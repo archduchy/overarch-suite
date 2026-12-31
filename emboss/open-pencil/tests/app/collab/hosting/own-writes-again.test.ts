@@ -21,6 +21,7 @@ describe('two hundred times, the host’s app writes nothing the guest is not ch
       expect(done.wrote).toBeLessThan(done.charged + SLACK)
       expect(process.memoryUsage().rss - before).toBeLessThan(700 * MB)
     },
-    60_000
+    // It takes 16 seconds.
+    48_000
   )
 })

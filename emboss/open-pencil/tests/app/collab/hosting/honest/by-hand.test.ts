@@ -51,8 +51,7 @@ test.each(['guest', 'host'] as const)(
       expect(at(store, layer).fills[0].color).toMatchObject(BLUE)
       expect(at(store, other).fills[0].color.g).toBeCloseTo(0.6)
     }
-  },
-  60_000
+  }
 )
 
 test('a mode a guest adds reaches the host, and stays when the host adds one', async () => {

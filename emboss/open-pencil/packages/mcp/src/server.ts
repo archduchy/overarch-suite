@@ -17,6 +17,7 @@ import {
   type MCPAccess
 } from '#mcp/auth'
 import { createBrowserRPCBridge } from '#mcp/browser-rpc'
+import { isWithin, sessionFolders } from '#mcp/folders'
 import { MCP_CORS_HEADERS, MCP_CORS_METHODS, MCP_EXPOSED_HEADERS } from '#mcp/http-options'
 import type { RPCJSONObject } from '#mcp/json'
 import { canonicalRoots, normalizedRoots, type MCPRoots } from '#mcp/root'
@@ -24,11 +25,12 @@ import { HEALTH_CAPABILITIES } from '#mcp/server/capabilities'
 import { registerFileRoutes, type FileAccess } from '#mcp/server/files'
 import type { ServerOptions } from '#mcp/server/options'
 import { createMCPSessionManager, checkedOpener, startsSession } from '#mcp/server/sessions'
+import type { MCPAgentSession } from '#mcp/tool/agent-session'
 import { mcpClientToken } from '#mcp/tool/client-token'
 import { createToolDescriptors } from '#mcp/tool/manifest'
 import type { ToolDescriptor, ToolPolicy } from '#mcp/tool/metadata'
 import { applyToolPolicy } from '#mcp/tool/policy'
-import { registerTools, type MCPAgentSession } from '#mcp/tool/registration'
+import { registerTools } from '#mcp/tool/registration'
 
 import packageJSON from '../package.json' with { type: 'json' }
 import {
@@ -54,13 +56,8 @@ const MCP_METHODS: readonly string[] = ['GET', 'POST', 'DELETE']
 export { fail, ok, type MCPContent, type MCPResult } from '#mcp/result'
 export type { ServerOptions } from '#mcp/server/options'
 
-export {
-  MCP_AGENT_KINDS,
-  registerTools,
-  type MCPAgentKind,
-  type MCPAgentSession,
-  type RegisterToolsOptions
-} from '#mcp/tool/registration'
+export { MCP_AGENT_KINDS, type MCPAgentKind, type MCPAgentSession } from '#mcp/tool/agent-session'
+export { registerTools, type RegisterToolsOptions } from '#mcp/tool/registration'
 export type { RPCSender } from '#mcp/tool/rpc'
 import { MAX_TIMER_MS } from '@open-pencil/std/timing'
 
@@ -293,6 +290,18 @@ async function buildServerContext(options: ServerOptions) {
     )
   }
 
+  // The page reads and writes documents itself, so it gets each one a call named outside the roots.
+  const granted = new Set<string>()
+  const { givenFiles, chosenFolders } = options
+  const rootList = Array.isArray(mcpRoot) ? mcpRoot : null
+  const grantFile = (path: string) => {
+    if (rootList?.some((root) => isWithin(path, root))) return
+    granted.add(path)
+    options.rememberFile?.(path)
+  }
+  const sessionRoot = (project?: string) =>
+    chosenFolders && rootList ? sessionFolders(rootList, chosenFolders, project) : mcpRoot
+
   const mcpSessions = createMCPSessionManager({
     serverVersion: MCP_VERSION,
     sessionIdleTimeoutMs: options.sessionIdleTimeoutMs,
@@ -300,7 +309,7 @@ async function buildServerContext(options: ServerOptions) {
       mcpServer: McpServer,
       agentSession: MCPAgentSession,
       onToolSettled,
-      restrictions
+      { restrictions, project }
     ) =>
       registerTools(mcpServer, {
         policy: restrictions
@@ -310,7 +319,8 @@ async function buildServerContext(options: ServerOptions) {
               disabledTools: [...toolPolicy.disabledTools, ...restrictions.disabledTools]
             }
           : toolPolicy,
-        mcpRoot: restrictions?.root && mcpRoot ? [restrictions.root] : mcpRoot,
+        mcpRoot: restrictions?.root && mcpRoot ? [restrictions.root] : sessionRoot(project),
+        onDocumentPath: grantFile,
         sendRPC: sendToBrowser,
         agentSession,
         onToolSettled,
@@ -344,7 +354,10 @@ async function buildServerContext(options: ServerOptions) {
 
   // A client limited to the selection reaches no files, as the file tools are left out then.
   const fileRoot = toolPolicy.scope === 'selection' ? null : mcpRoot
-  const given = options.givenFiles
+  const given =
+    givenFiles || (chosenFolders && fileRoot !== null)
+      ? (path: string) => granted.has(path) || givenFiles?.(path) === true
+      : undefined
 
   const app = createHonoApp({
     access,

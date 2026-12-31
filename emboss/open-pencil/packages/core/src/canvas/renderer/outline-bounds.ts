@@ -23,6 +23,9 @@ import { mapLayerBounds, type SubtreeMeasure } from './visual-bounds'
 /** Stands for a layer whose outline cannot be placed without building it: it is always drawn. */
 const ANYWHERE: VisualBounds = { minX: -1e9, minY: -1e9, maxX: 1e9, maxY: 1e9 }
 
+/** Texts the outline layout has no outlines for, but the canvas's own may (`textNodeToOutlinePath`). */
+const MAY_BE_SHAPED = new Set(['missing-glyph', 'complex-script'])
+
 function boxOf(node: SceneNode): VisualBounds {
   return { minX: 0, minY: 0, maxX: node.width, maxY: node.height }
 }
@@ -36,7 +39,8 @@ function textBounds(r: SkiaRenderer, node: SceneNode): VisualBounds {
   if (node.textPathData) return ANYWHERE
   const box = boxOf(node)
   // Without outlines the box is drawn in their place.
-  if (!getTextOutlineSupport(node).supported) return box
+  const support = getTextOutlineSupport(node)
+  if (!support.supported && !MAY_BE_SHAPED.has(support.reason)) return box
   if (shownText(node).length !== node.text.length) return ANYWHERE
   const ink = measureTextInkAsDrawn(r, node)
   if (ink === undefined) return ANYWHERE

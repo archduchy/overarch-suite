@@ -5,6 +5,7 @@ import type { PaintBlend } from '@open-pencil/pixels'
 import { nodeIdInputSchema, positionInputs, toolNumber } from '#core/tools/schema'
 
 import {
+  MAX_BRISTLES,
   MAX_BRUSH_SIZE,
   MAX_COORDINATE,
   MAX_POLYGON_POINTS,
@@ -85,10 +86,12 @@ export const editPictureInputSchema = v.strictObject({
 
 const strokeSchema = v.strictObject({
   points: v.pipe(
-    v.array(v.pipe(v.array(toolNumber()), v.minLength(2), v.maxLength(3))),
+    v.array(v.pipe(v.array(toolNumber()), v.minLength(2), v.maxLength(5))),
     v.minLength(1),
     v.maxLength(MAX_STROKE_POINTS),
-    v.description('Points as [x, y] or [x, y, pressure 0 to 1], in picture pixels')
+    v.description(
+      'Points as [x, y] or [x, y, pressure 0 to 1], in picture pixels; with bristles also [x, y, pressure, speed 0 to 1, angle the brush is held at]'
+    )
   )
 })
 
@@ -98,9 +101,37 @@ const stopSchema = v.strictObject({
   opacity: v.optional(between(0, 1, 'Opacity'), 1)
 })
 
+const bristlesSchema = v.strictObject({
+  count: v.optional(
+    v.pipe(between(1, MAX_BRISTLES, 'Hairs side by side; by default as many as fit'), v.integer())
+  ),
+  colors: v.optional(
+    v.pipe(
+      v.array(colorSchema),
+      v.minLength(1),
+      v.maxLength(8),
+      v.description('Paint across the brush, left to right along the stroke; by default `color`')
+    )
+  ),
+  dry: v.optional(between(0, 1, 'How soon the paint runs out and the hairs break up'), 0.4)
+})
+
+const tipSchema = v.strictObject({
+  layer_id: v.pipe(
+    nodeIdInputSchema,
+    v.description(
+      'Any layer: its shape is the tip; of a photo without see-through parts, what is dark'
+    )
+  ),
+  scatter: v.optional(between(0, 10, 'How far marks land off the stroke, in brush sizes'), 0),
+  turn: v.optional(between(0, 180, 'Turned by chance, up to these degrees'), 0),
+  shrink: v.optional(between(0, 1, 'How much smaller some marks are'), 0),
+  follow: v.optional(v.pipe(v.boolean(), v.description('Turn along the stroke')), false)
+})
+
 export const paintInputSchema = v.strictObject({
   id: v.pipe(nodeIdInputSchema, v.description('Picture layer')),
-  action: v.picklist(['stroke', 'bucket', 'gradient']),
+  action: v.picklist(['stroke', 'smudge', 'bucket', 'gradient']),
   color: v.optional(v.pipe(colorSchema, v.description('stroke and bucket: needed unless erasing'))),
   opacity: v.optional(between(0, 1, 'Most the call covers'), 1),
   blend: v.optional(blendSchema, 'NORMAL'),
@@ -110,7 +141,7 @@ export const paintInputSchema = v.strictObject({
     false
   ),
   strokes: v.optional(v.pipe(v.array(strokeSchema), v.minLength(1), v.maxLength(MAX_STROKES))),
-  size: v.optional(between(1, MAX_BRUSH_SIZE, 'stroke: brush diameter in pixels'), 10),
+  size: v.optional(between(1, MAX_BRUSH_SIZE, 'stroke, smudge: brush diameter in pixels'), 10),
   hardness: v.optional(between(0, 1, 'stroke: 1 is a sharp edge'), 1),
   flow: v.optional(between(0.01, 1, 'stroke: how much each dab adds'), 1),
   spacing: v.optional(between(0.01, 10, 'stroke: dab distance as a share of the size'), 0.1),
@@ -118,6 +149,29 @@ export const paintInputSchema = v.strictObject({
   pressure_size: v.optional(
     v.pipe(v.boolean(), v.description('stroke: pressure changes the size')),
     false
+  ),
+  pressure_opacity: v.optional(
+    v.pipe(v.boolean(), v.description('stroke: pressure changes how much it covers')),
+    false
+  ),
+  smooth: v.optional(
+    v.pipe(v.boolean(), v.description('stroke: a smooth curve through the points')),
+    false
+  ),
+  angle: v.optional(
+    between(-360, 360, 'stroke: how the tip is held, clockwise; bristles turn along without it')
+  ),
+  roundness: v.optional(between(0.05, 1, 'stroke: height of the tip to its width'), 1),
+  bristles: v.optional(
+    v.pipe(bristlesSchema, v.description('stroke: a brush with hairs, broken where it runs dry'))
+  ),
+  tip: v.optional(
+    v.pipe(tipSchema, v.description('stroke: your own tip; `spacing` 1 sets marks side by side'))
+  ),
+  strength: v.optional(between(0, 1, 'smudge: how far colour is dragged'), 0.7),
+  seed: v.optional(
+    v.pipe(between(0, 0x7fffffff, 'Another number, another chance'), v.integer()),
+    1
   ),
   at: v.optional(v.pipe(pointSchema, v.description('bucket: the pixel to start from'))),
   tolerance: v.optional(between(0, 255, 'bucket: how different a colour may be'), 32),

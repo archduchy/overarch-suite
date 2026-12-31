@@ -1,3 +1,5 @@
+import { darkened, faded, lightened, mixColors, saturated } from '#scene-graph/color/shades'
+import type { Color } from '#scene-graph/primitives'
 import type {
   VariableFormulaOperator,
   VariableFormulaType,
@@ -124,6 +126,36 @@ const SIGNATURES: Record<VariableFormulaOperator, OperatorSignature> = {
     })),
     needs: 'needs true or false, then two values of the same type',
     apply: ([condition, then, otherwise]) => (condition === true ? then : otherwise)
+  },
+  mix: {
+    spellings: ['mix'],
+    call: true,
+    arity: 3,
+    overloads: [{ operands: ['COLOR', 'COLOR', 'FLOAT'], result: 'COLOR' }],
+    needs: 'needs two colors, then how many percent of the second',
+    apply: ([color, other, percent]) => mixColors(asColor(color), asColor(other), Number(percent))
+  },
+  darken: shade('darken', darkened),
+  lighten: shade('lighten', lightened),
+  saturate: shade('saturate', saturated),
+  fade: shade('fade', faded)
+}
+
+function asColor(value: VariableLiteral): Color {
+  if (typeof value !== 'object' || !('r' in value))
+    throw new VariableFormulaError('This part of the formula needs a color')
+  return value
+}
+
+/** A color and by how many percent to change it. */
+function shade(name: string, apply: (color: Color, percent: number) => Color): OperatorSignature {
+  return {
+    spellings: [name],
+    call: true,
+    arity: 2,
+    overloads: [{ operands: ['COLOR', 'FLOAT'], result: 'COLOR' }],
+    needs: 'needs a color, then a number of percent',
+    apply: ([color, percent]) => apply(asColor(color), Number(percent))
   }
 }
 

@@ -15,11 +15,7 @@ export interface RecoveryCopyTiming {
   costSpacing: number
 }
 
-/**
- * After a person's edit. Closing the window ends the page before a copy begun then is written, so
- * what was drawn since the last pause is lost with it: the pause is short, and the cost of a large
- * document's copies is left to `costSpacing`.
- */
+/** After a person's edit. The cost of a large document's copies is left to `costSpacing`. */
 export const RECOVERY_COPY_TIMING: RecoveryCopyTiming = {
   quietMs: 1000,
   maxWaitMs: 5000,

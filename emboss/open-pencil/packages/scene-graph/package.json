@@ -123,6 +123,12 @@
       "import": "./dist/css/index.js",
       "default": "./dist/css/index.js"
     },
+    "./drawing": {
+      "types": "./dist/drawing/index.d.ts",
+      "bun": "./src/drawing/index.ts",
+      "import": "./dist/drawing/index.js",
+      "default": "./dist/drawing/index.js"
+    },
     "./export-format": {
       "types": "./dist/export-format.d.ts",
       "bun": "./src/export-format.ts",

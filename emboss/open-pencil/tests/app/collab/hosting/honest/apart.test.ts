@@ -8,8 +8,6 @@ import type { EditorStore } from '@/app/editor/session'
 
 import {
   leaveAll,
-  lost,
-  missing,
   board,
   RED,
   kit,
@@ -86,8 +84,7 @@ describe('a guest whose connection drops', () => {
     await race(b, script, involved, { back: () => b.guests[0].put() })
   })
 
-  /** Both edit while the guest's connection keeps dropping; `check` judges the saved file. */
-  async function onAndOff(check: typeof lost) {
+  test('drops and comes back again and again while both edit', async () => {
     const b = await board(kit)
     const { card, loose, text, frame } = b.made
     const host = [
@@ -110,17 +107,8 @@ describe('a guest whose connection drops', () => {
       await Bun.sleep(i)
     }
     await b.guests[0].put()
-    await b.sound({ check })
-  }
-
-  test('drops and comes back again and again while both edit', () => onAndOff(missing))
-
-  // Fault of the live editor, not of saving: instances are not synced after a remote change to
-  // their component's layers (`graph-sync.ts` syncs only new instances), so the host's live
-  // instances show red fills their component no longer has, with no override. Steps are those of
-  // the test above: the guest renames and deletes layers of Card while offline, and undoes.
-  test.todo('after drops, the file holds each layer exactly as the live document shows it', () =>
-    onAndOff(lost))
+    await b.sound()
+  })
 })
 
 const threeWay: Table<Kit> = {

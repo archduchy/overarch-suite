@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
+import { StartError } from '../lib/errors.mjs'
+
 const root = mkdtempSync(join(tmpdir(), 'emboss-test-'))
 writeFileSync(join(root, 'config.json'), '{"appPort":4001,"mcpPort":4002}')
 process.env.EMBOSS_CONFIG = join(root, 'config.json')
-const { otherCopyOf, quitOtherCopy } = await import('../lib/other-copy.mjs')
+const { otherCopyOf, programIn, quitOtherCopy } = await import('../lib/other-copy.mjs')
 const folder = join(root, 'older')
 const ran = join(folder, 'ran')
 mkdirSync(folder)
@@ -21,6 +23,17 @@ test('a copy that this account runs is found', () => {
   assert.deepEqual(otherCopyOf(program), { folder, node: process.execPath, elevated: false })
   assert.equal(otherCopyOf({ ...program, line: 'node "C:\\x\\server.mjs"' }), null)
   assert.equal(otherCopyOf(null), null)
+})
+
+test('an answer of Windows that cannot be read is told in words', () => {
+  assert.deepEqual(programIn(JSON.stringify(program), 4001), program)
+  assert.equal(programIn('\r\n', 4001), null)
+  assert.equal(programIn(null, 4001), null)
+  assert.throws(() => programIn('WARNING: {"node":', 4001), (error) => {
+    assert.ok(error instanceof StartError)
+    assert.match(error.message, /uses port 4001/)
+    return true
+  })
 })
 
 test('one of another account is not', () => {

@@ -73,7 +73,10 @@ async function overlapFindings(graph: SceneGraph): Promise<string[]> {
   if (!tool) throw new Error('There is no overlap tool')
   const found: string[] = []
   for (const page of graph.getPages()) {
-    const result = (await tool.execute(new FigmaAPI(graph), { page_id: page.id })) as OverlapReport
+    const result = (await tool.execute(new FigmaAPI(graph), {
+      page_id: page.id,
+      detail: 'full'
+    })) as OverlapReport
     for (const overlap of result.overlaps) found.push(JSON.stringify(overlap))
   }
   return found

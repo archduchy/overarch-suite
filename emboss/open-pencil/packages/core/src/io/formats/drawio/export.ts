@@ -30,8 +30,9 @@ import { showsVaryingStroke } from '@open-pencil/scene-graph/stroke-widths'
 import { styleRunPieces } from '@open-pencil/scene-graph/text'
 
 import { computeContentBounds } from '#core/io/formats/raster'
-import { renderNodesToSVG, type ExportEffectWarning } from '#core/io/formats/svg'
+import { renderNodesToSVG } from '#core/io/formats/svg'
 import type { SVGBooleanOutlines } from '#core/io/formats/svg/boolean/outline'
+import type { ExportWarning } from '#core/io/types'
 
 import { droppedEffectWarnings } from './effects'
 import { DEFAULT_FONT_FAMILY } from './paint'
@@ -554,7 +555,7 @@ export interface DrawIOExportOptions {
    * Receives each effect left out: every effect of a layer drawn as a draw.io cell, and what SVG
    * cannot draw of one drawn as an SVG image.
    */
-  onWarning?: (warning: ExportEffectWarning) => void
+  onWarning?: (warning: ExportWarning) => void
   /** Boolean operations drawn as SVG images as the canvas combines them, else from saved geometry. */
   booleanOutlines?: SVGBooleanOutlines
 }

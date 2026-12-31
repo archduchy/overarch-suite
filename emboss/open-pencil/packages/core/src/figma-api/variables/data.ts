@@ -36,8 +36,9 @@ import {
 } from './values'
 
 /**
- * The plugin API's name for each formula operator. Its typings leave out the last three, which are
- * named as Figma's files name them so an expression that has one reads back whole.
+ * The plugin API's name for each formula operator. Its typings leave out the ones from
+ * STRINGIFY on: Figma's files name the first three, and the shades, which Figma lacks, are named
+ * alike so an expression that has one reads back whole.
  */
 const FUNCTIONS = {
   add: 'ADDITION',
@@ -56,7 +57,12 @@ const FUNCTIONS = {
   not: 'NOT',
   text: 'STRINGIFY',
   truthy: 'IS_TRUTHY',
-  if: 'TERNARY'
+  if: 'TERNARY',
+  mix: 'MIX',
+  darken: 'DARKEN',
+  lighten: 'LIGHTEN',
+  saturate: 'SATURATE',
+  fade: 'FADE'
 } as const satisfies Record<VariableFormulaOperator, string>
 
 const OPERATORS: Partial<Record<string, VariableFormulaOperator>> = invert(FUNCTIONS)

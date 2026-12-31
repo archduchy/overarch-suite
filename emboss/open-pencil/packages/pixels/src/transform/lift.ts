@@ -1,6 +1,6 @@
 import type { TileEdit } from '../edit'
-import { FULL_MASK_TILE, type Mask, type MaskTile } from '../mask/mask'
 import { editTiles } from '../edited-tiles'
+import { FULL_MASK_TILE, type Mask, type MaskTile } from '../mask/mask'
 import {
   TILE,
   TILE_PIXELS,

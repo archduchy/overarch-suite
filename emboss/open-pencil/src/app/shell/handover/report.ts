@@ -37,6 +37,7 @@ export function reportOpenDocuments(tell: typeof tellLocalApp = tellLocalApp): (
   let latest = ''
   let sent = ''
   let sending = false
+  let isOut = false
 
   /** One at a time, so that an older word never lands last. */
   async function send(): Promise<void> {
@@ -46,7 +47,11 @@ export function reportOpenDocuments(tell: typeof tellLocalApp = tellLocalApp): (
     try {
       await tell('open', { session: recoverySessionId, open: JSON.parse(next) })
       sent = next
-    } catch {
+      isOut = false
+    } catch (error) {
+      if (!isOut)
+        console.warn('[Handover] The server does not hear what is open; trying again:', error)
+      isOut = true
       await sleep(RETRY_MS)
     } finally {
       sending = false

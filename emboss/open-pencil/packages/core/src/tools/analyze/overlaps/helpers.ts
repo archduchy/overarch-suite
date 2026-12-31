@@ -384,7 +384,7 @@ export function buildParentOverflowResult(
       ? 'Set the parent to clip content or constrain text sizing (textAutoResize, maxLines).'
       : `Reposition inside "${parent.name}" or enable clip content on the parent.`
 
-  return makeOverlapItem(
+  const item = makeOverlapItem(
     'parent-overflow',
     severity,
     child,
@@ -396,6 +396,34 @@ export function buildParentOverflowResult(
     suggestion,
     'overflow'
   )
+  return { ...item, past: pastSides(childBounds, parentBounds) }
+}
+
+/** How far `child` reaches past each side of `parent`, in whole pixels; sides it stays within left out. */
+function pastSides(child: VisualBounds, parent: VisualBounds): OverlapItem['past'] {
+  const reach = {
+    left: parent.minX - child.minX,
+    right: child.maxX - parent.maxX,
+    top: parent.minY - child.minY,
+    bottom: child.maxY - parent.maxY
+  }
+  return Object.fromEntries(
+    Object.entries(reach).flatMap(([side, by]) => (by > 0 ? [[side, Math.ceil(by)]] : []))
+  )
+}
+
+/** One finding as one line: how bad, what kind, the two layers, and how much. */
+export function overlapLine(item: OverlapItem): string {
+  const { nodeA, nodeB, past } = item
+  const a = `"${nodeA.name}" (${nodeA.id})`
+  const b = `"${nodeB.name}" (${nodeB.id})`
+  const share = `${Math.round(item.ratio * 100)}%`
+  const start = `${item.severity} ${item.category}:`
+  if (item.category === 'parent-overflow') {
+    const sides = Object.entries(past ?? {}).map(([side, by]) => `${side} ${by}`)
+    return `${start} ${a} sticks out of ${b}, ${share} of it (px: ${sides.join(', ')})`
+  }
+  return `${start} ${a} and ${b}, ${share} of the smaller (${item.area} px²)`
 }
 
 function isNodeAbove(ancestorGraph: SceneGraph, above: SceneNode, below: SceneNode): boolean {

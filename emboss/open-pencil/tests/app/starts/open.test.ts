@@ -69,5 +69,5 @@ describe('the ready starts', () => {
     expect(loading).toBe(2)
     await settle(Promise.all([first, second]))
     restore()
-  }, 30_000)
+  })
 })

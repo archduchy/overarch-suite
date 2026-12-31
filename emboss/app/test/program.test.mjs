@@ -1,7 +1,7 @@
 // Emboss.exe itself, without a window: how it reads its command line, and that a link leaves it.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -42,10 +42,11 @@ before(() => {
 })
 after(async () => {
   // Windows lets go of a program's file a moment after it ended.
-  for (let tries = 0; tries < 20; tries++) {
+  for (let tries = 1; ; tries++) {
     try {
       return rmSync(resolve(root, '..'), { recursive: true, force: true })
-    } catch {
+    } catch (error) {
+      if (tries === 20) throw error
       await sleep(300)
     }
   }
@@ -89,6 +90,25 @@ test('what a connector starts is never taken for the person, also with one from 
     const said = readFileSync(join(root, 'said.txt'), 'utf8').split('\n')
     assert.equal(said[3], 'claude', option)
   }
+  rmSync(join(root, 'said.txt'))
+})
+
+test('what it could not read is in the log, which a running server writes as well', () => {
+  const data = join(root, 'damaged data')
+  const log = join(data, 'logs', 'server.log')
+  mkdirSync(join(data, 'logs'), { recursive: true })
+  // Nobody can read a folder as a file.
+  mkdirSync(join(data, 'browser.json'))
+  const held = openSync(log, 'a')
+  try {
+    writeFileSync(held, 'before\n')
+    const env = { ...process.env, EMBOSS_DATA: data, STAND_IN_FAILS: '1' }
+    assert.equal(spawnSync(program, ['--show'], { env, timeout: 30_000 }).status, 1)
+    writeFileSync(held, 'after\n')
+  } finally {
+    closeSync(held)
+  }
+  assert.match(readFileSync(log, 'utf8'), /^before\n\S+ Emboss\.exe: browser\.json could not be read: .+\nafter\n$/)
   rmSync(join(root, 'said.txt'))
 })
 

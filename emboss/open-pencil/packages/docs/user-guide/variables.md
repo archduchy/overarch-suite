@@ -102,10 +102,11 @@ A number's value can be a formula over other variables, such as `space/base * 4`
 - Text goes in double quotes, and `+` joins it: `"Hello, " + name`. `text(count)` writes a number as Figma does.
 - `if(condition, then, otherwise)` picks between two values: `if(dark, gray/900, #FFFFFF)`.
 - `truthy(value)` is false for `0`, empty text, `false`, `no`, and `off`.
+- Colors change by percent: `darken(piece, 40)`, `lighten(piece, 20)`, `saturate(piece, -30)` for a duller one, `fade(piece, 50)`, and `mix(piece, #FFFFFF, 30)` for 30 percent of the second color. Everything bound to the result follows when `piece` changes. Figma has no such formulas: it shows the color as it was when the file was saved.
 
 Mistakes, such as an unknown name or a loop, show when you leave the field, and the old value stays. Renaming a variable keeps the formulas that use it working.
 
-In the stylesheet, a number formula becomes `calc()`. Formulas with `if()`, text, or true/false values can't be written as CSS and are left out.
+In the stylesheet, a number formula becomes `calc()` and a shade a relative color, such as `oklab(from var(--piece) …)`, or `color-mix()`. Formulas with `if()`, text, or true/false values can't be written as CSS and are left out.
 
 A number can also have a **CSS expression** that replaces it in code only, such as `clamp(1rem, 4vw, var(--spacing-md))`. Add it from the value's **⋯** menu.
 

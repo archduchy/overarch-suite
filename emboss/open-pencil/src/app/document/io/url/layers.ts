@@ -22,7 +22,7 @@ const NOT_A_PAGE = {
  * renderer of the document the page goes into.
  */
 export const appWebPageImporter: WebPageImporter = {
-  async import({ url, viewport, target, signal }) {
+  async import({ url, viewport, target, signal, onDropped }) {
     // The document the page goes into, found by its graph rather than as the active tab, which
     // may have changed: its renderer names the page's icons.
     const store = documentStores().find((candidate) => candidate.graph === target)
@@ -44,7 +44,8 @@ export const appWebPageImporter: WebPageImporter = {
       baseURL: page.url,
       viewport,
       matchIcon: store ? importIconMatcher(store, signal) : undefined,
-      signal
+      signal,
+      onDropped
     })
   }
 }

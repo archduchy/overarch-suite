@@ -6,14 +6,14 @@ export function endWaits(): void {
   finishedTests++
 }
 
-/**
- * Waits until `condition` holds, checking every 2 ms; the test's own timeout ends the wait, so a
- * busy machine slows the test down instead of failing it.
- */
-export async function until(condition: () => boolean): Promise<void> {
+/** Waits until `condition` holds, checking every 2 ms. Fails after `ms`, naming the condition. */
+export async function until(condition: () => boolean, ms = 4000): Promise<void> {
   const test = finishedTests
+  const end = performance.now() + ms
   while (!condition()) {
     if (finishedTests !== test) throw new Error('The test ended before the condition held')
+    if (performance.now() > end)
+      throw new Error(`Did not hold within ${ms} ms: ${String(condition)}`)
     await new Promise((resolve) => {
       setTimeout(resolve, 2)
     })

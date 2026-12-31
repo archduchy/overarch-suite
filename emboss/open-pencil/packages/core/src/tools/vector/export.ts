@@ -1,11 +1,15 @@
 import { fromUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
+import type { SceneGraph } from '@open-pencil/scene-graph'
+
 import { graphOf } from '#core/figma-api/graph'
 import { PDF_MODES, PDFPlanError, planPDFPages } from '#core/io/formats/pdf/plan'
 import type { RasterExportFormat } from '#core/io/formats/raster'
-import type { ExportEffectWarning } from '#core/io/formats/svg'
+import { exportArea } from '#core/io/formats/raster/area'
+import type { ExportWarning } from '#core/io/types'
 import { toolNumber, defineTool, nodeNotFound } from '#core/tools/schema'
+import { undrawnTextStrokes } from '#core/tools/text-strokes'
 
 const exportInputs = {
   ids: v.optional(
@@ -66,10 +70,25 @@ export function boundedRasterScale(
   return longestEdge > 0 ? Math.min(scale, maxEdge / longestEdge) : 0
 }
 
+/** The longest edges, in pixels, a picture can be asked for. */
+export const MAX_EXPORT_EDGE = 4096
+
+/** Kept off the edge asked for, so that a scale a hair too large does not round up to one more pixel. */
+const EDGE_SLACK = 1e-3
+
+/** The scale that makes the longest edge of all `ids` draw `size` pixels; null when they draw nothing. */
+function scaleToSize(graph: SceneGraph, ids: string[], size: number): number | null {
+  const area = exportArea(graph, ids)
+  if (!area) return null
+  const { minX, minY, maxX, maxY } = area.bounds
+  const longest = Math.max(maxX - minX, maxY - minY)
+  return longest > 0 ? (size - EDGE_SLACK) / longest : null
+}
+
 export const exportSVG = defineTool({
   name: 'export_svg',
   description:
-    'Export nodes as SVG markup. Returns the SVG string, and `warnings` naming each effect SVG cannot draw, such as glass, which the SVG leaves out.',
+    'Export nodes as SVG markup. Returns the SVG string, and `warnings` naming each effect or paint SVG cannot draw, such as glass or a mesh gradient, and what became of it.',
   execution: { kind: 'async', mutation: 'none' },
   exposure: { webmcp: false },
   input: v.strictObject({ ...exportInputs }),
@@ -78,11 +97,14 @@ export const exportSVG = defineTool({
     const pageId = figma.currentPageId
     const ids =
       args.ids && args.ids.length > 0 ? args.ids : figma.currentPage.children.map((node) => node.id)
-    const warnings: ExportEffectWarning[] = []
+    const warnings: ExportWarning[] = []
     const svg = await renderNodesToLaidOutSVG(graphOf(figma), pageId, ids, {
       onWarning: (warning) => warnings.push(warning)
     })
-    if (!svg) return { error: 'No visible nodes to export' }
+    if (!svg) {
+      const why = warnings.map(({ message }) => ` ${message}`).join('')
+      return { error: `No visible nodes to export.${why}` }
+    }
     return { svg, ...(warnings.length > 0 ? { warnings } : {}) }
   }
 })
@@ -146,7 +168,7 @@ export const exportPDF = defineTool({
 export const exportImage = defineTool({
   name: 'export_image',
   description:
-    'Export nodes as a raster image (PNG, JPG, or WEBP). Returns base64-encoded image data. Use to visually verify designs.',
+    'Export nodes as a raster image (PNG, JPG, or WEBP). Returns base64-encoded image data. Use to visually verify designs. `notes` names anything the picture leaves out, such as a text outline that cannot be drawn.',
   execution: { kind: 'async', mutation: 'none' },
   exposure: { webmcp: false },
   input: v.strictObject({
@@ -155,7 +177,20 @@ export const exportImage = defineTool({
       v.pipe(v.picklist(['PNG', 'JPG', 'WEBP']), v.description('Image format')),
       'PNG'
     ),
-    ...rasterScaleInputs
+    ...rasterScaleInputs,
+    size: v.optional(
+      toolNumber(
+        v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(1),
+          v.maxValue(MAX_EXPORT_EDGE),
+          v.description(
+            'Exact length of the longest edge in pixels, such as 128 for an icon, scaling up or down to it, shadows and outer strokes included; scale and maxEdge then do nothing'
+          )
+        )
+      )
+    )
   }),
   execute: async (figma, args) => {
     if (!figma.exportImage) {
@@ -188,7 +223,10 @@ export const exportImage = defineTool({
     )
     const width = bounds.maxX - bounds.minX
     const height = bounds.maxY - bounds.minY
-    const boundedScale = boundedRasterScale(width, height, requestedScale, maxEdge)
+    const boundedScale =
+      args.size === undefined
+        ? boundedRasterScale(width, height, requestedScale, maxEdge)
+        : (scaleToSize(graphOf(figma), ids, args.size) ?? 0)
     if (boundedScale <= 0) return { error: 'No visible nodes to export' }
     const data = await figma.exportImage(ids, {
       scale: boundedScale,
@@ -197,6 +235,7 @@ export const exportImage = defineTool({
     if (!data || data.length === 0) {
       return { error: 'The renderer returned no image for these nodes' }
     }
+    const notes = undrawnTextStrokes(graphOf(figma), figma.renderer, ids)
     const base64 = fromUint8Array(data)
     const mimeMap = { PNG: 'image/png', JPG: 'image/jpeg', WEBP: 'image/webp' } as const
     return {
@@ -205,7 +244,8 @@ export const exportImage = defineTool({
       byteLength: data.length,
       width: Math.ceil(width * boundedScale),
       height: Math.ceil(height * boundedScale),
-      scale: boundedScale
+      scale: boundedScale,
+      ...(notes.length > 0 ? { notes } : {})
     }
   }
 })

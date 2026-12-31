@@ -1,8 +1,7 @@
 /**
  * Pictures of a whole place, as real landscapes are: a sky over hills, a sea, a street out of
  * focus. There is no plain background in them, so the answer must be a refusal, and asking is only
- * just right. The others have one, in light that is easily taken for a scene. They were drawn before
- * the check for scenes was written, but for the patterned shirt, and none was used to set it.
+ * just right. The others have one, in light that is easily taken for a scene.
  */
 import { randomFrom, type RGB } from './draw'
 import { across, down, flat, lamp, mix, type TestPicture } from './pictures'

@@ -29,23 +29,20 @@ test.each(SAID)('"%s" finds %s', (words, answer) => {
 })
 
 describe('looser wording', () => {
-  test('is mostly understood, and hardly ever answered wrongly as if sure', () => {
-    const { right, confident } = score(LOOSELY_SAID)
-    expect(right).toBeGreaterThanOrEqual(115)
-    expect(confident.length).toBeLessThanOrEqual(1)
+  test('is understood', () => {
+    expect(score(LOOSELY_SAID).wrong).toEqual([])
   })
 
-  // The words of these were never used to teach the search: 20 of 28 were right the first time.
+  // Never used to teach the search: do not tune it against these.
   test('of phrases kept aside is understood no less than the first time', () => {
-    expect(score(KEPT_ASIDE).right).toBeGreaterThanOrEqual(20)
+    expect(score(KEPT_ASIDE).right).toBeGreaterThanOrEqual(27)
   })
 
-  // An independent check, before the search learned from it: 51 of 58 were right.
-  test('of an independent check is understood better than then', () => {
-    expect(score(FRESH).right).toBeGreaterThanOrEqual(55)
+  test('of the first check is understood', () => {
+    expect(score(FRESH).wrong).toEqual([])
   })
 
-  // Never used to teach the search: 48 of the 55 the app has something for, the first time.
+  // Never used to teach the search: do not tune it against these.
   test('of a second independent check is understood no less than the first time', () => {
     expect(score(SECOND).right).toBeGreaterThanOrEqual(48)
   })
@@ -98,29 +95,41 @@ test('nothing typed leaves the app', () => {
   expect(asked).toBe(0)
 })
 
-test('answers each key press in under 10 ms with 300 entries', () => {
+describe('answers each key press in under 10 ms with 300 entries', () => {
+  const PARTS = 4
   const more = range(300 - palette.items.value.size).map((n) => ({
     id: `more-${n}`,
     label: `Command number ${n} of some length`,
     keywords: [`word${n}`, 'another word']
   }))
   const large = openPalette(palette.store, [{ id: 'more', label: 'More', items: more }])
-  expect(large.items.value.size).toBe(300)
-  const opened = performance.now()
-  large.answers('m')
-  const first = performance.now() - opened
-  const times = SAID.flatMap(([words]) =>
-    range(1, words.length + 1).map((length) => {
-      const start = performance.now()
-      large.answers(words.slice(0, length))
-      return performance.now() - start
-    })
-  ).toSorted((a, b) => a - b)
-  const at = (share: number) => times[Math.floor(times.length * share)]
-  if (process.env.ASK_TIMES) {
-    const [median, most, worst] = [at(0.5), at(0.99), times.at(-1) ?? 0].map((ms) => ms.toFixed(2))
-    console.debug({ keys: times.length, first: first.toFixed(2), median, most, worst })
-  }
-  expect(at(0.95)).toBeLessThan(10)
-  // Some 1900 key presses, which together take longer than a test may on a busy PC.
-}, 60_000)
+
+  const opened: number[] = []
+  const times: number[] = []
+
+  // Some 1900 key presses, typed in parts and judged together.
+  test.each(range(PARTS))('typing part %i of the phrases', (part) => {
+    expect(large.items.value.size).toBe(300)
+    const start = performance.now()
+    large.answers('m')
+    opened.push(performance.now() - start)
+    for (const [words] of SAID.filter((_, index) => index % PARTS === part))
+      for (const length of range(1, words.length + 1)) {
+        const pressed = performance.now()
+        large.answers(words.slice(0, length))
+        times.push(performance.now() - pressed)
+      }
+  })
+
+  test('of all of them', () => {
+    expect(times).toHaveLength(SAID.reduce((sum, [words]) => sum + words.length, 0))
+    const sorted = times.toSorted((a, b) => a - b)
+    const at = (share: number) => sorted[Math.floor(sorted.length * share)]
+    if (process.env.ASK_TIMES) {
+      const shown = [opened[0], at(0.5), at(0.95), at(0.99), sorted.at(-1) ?? 0]
+      const [first, median, judged, most, worst] = shown.map((ms) => ms.toFixed(2))
+      console.debug({ keys: times.length, first, median, judged, most, worst })
+    }
+    expect(at(0.95)).toBeLessThan(10)
+  })
+})

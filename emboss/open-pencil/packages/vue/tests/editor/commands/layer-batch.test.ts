@@ -201,7 +201,12 @@ describe('hide the others', () => {
     toggleHideOthers(editor)
     expect(hit(50)).toBeUndefined()
     expect(hit(10)).toBe(kept)
-    handleMarqueeMove(editor, { type: 'marquee', startX: -10, startY: -10, selectsSection: false }, 200, 50)
+    handleMarqueeMove(
+      editor,
+      { type: 'marquee', startX: -10, startY: -10, selectsSection: false },
+      200,
+      50
+    )
     expect([...editor.state.selectedIds]).toEqual([kept])
     editor.selectAll()
     expect([...editor.state.selectedIds]).toEqual([kept])

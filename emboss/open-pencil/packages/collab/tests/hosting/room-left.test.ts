@@ -285,11 +285,7 @@ describe('what the host is told', () => {
     const ann = await hostOf({ guest: 5000 * KB })
     const mallory = await insider(ann)
     for (let count = 0; count < 27; count++) push(mallory, large(ann, `n${count}`, 50 * KB))
-    await until(
-      () => kinds(ann, 'near-full').some((event) => event.person === null),
-      'the news',
-      5000
-    )
+    await until(() => kinds(ann, 'near-full').some((event) => event.person === null), 'the news')
     expect(ann.host.state().size.level).toBe('near')
   })
 
@@ -438,7 +434,7 @@ describe('guests who keep the host busy', () => {
     const back = await another(ann, tickets[51])
     back.hello('G51')
     await until(() => back.last('welcome') !== undefined, 'the welcome')
-  }, 30_000)
+  })
 })
 
 describe('honest work', () => {
@@ -459,7 +455,7 @@ describe('honest work', () => {
     await until(() => all().length === 301 || sam.reloads.length > 0, 'all copies', 10_000)
     expect(sam.reloads).toEqual([])
     expect(share(ann, 'Sam')).toBeLessThan(0.02)
-  }, 20_000)
+  })
 
   test('counts again when the host opens the same document once more', async () => {
     const ann = await hostOf()

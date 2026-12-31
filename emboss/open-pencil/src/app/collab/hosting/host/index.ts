@@ -1,12 +1,4 @@
-import {
-  computed,
-  effectScope,
-  ref,
-  shallowReactive,
-  shallowRef,
-  watch,
-  type ShallowRef
-} from 'vue'
+import { computed, effectScope, ref, shallowRef, watch, type ShallowRef } from 'vue'
 
 import type { RoomDraft } from '@open-pencil/collab'
 import { createBoardHost, type BoardHost, type BoardHostState } from '@open-pencil/collab/hosting'
@@ -24,6 +16,7 @@ import { useCollabIdentity } from '@/app/collab/identity'
 import { closeRoom, openRoom, roomForStore } from '@/app/collab/rooms'
 import { followDocumentComments } from '@/app/comments/document'
 import { useActiveEditorStoreRef, type EditorStore } from '@/app/editor/active-store'
+import { createStoreMap } from '@/app/editor/store-map'
 import { getTabForStore } from '@/app/tabs'
 
 /** What hosting and joining reach other people with; tests put their own in its place. */
@@ -59,16 +52,16 @@ function keepPins(store: EditorStore): () => void {
   }
 }
 
-const boards = shallowReactive(new Map<EditorStore, HostedBoard>())
+const boards = createStoreMap<HostedBoard>()
 /** The documents whose keys and link are being made. */
-const starting = shallowReactive(new Set<EditorStore>())
+const starting = createStoreMap<true>()
 
 export function hostedBoard(store: EditorStore): HostedBoard | undefined {
   return boards.get(store)
 }
 
 export function hostedBoards(): HostedBoard[] {
-  return [...boards.values()]
+  return boards.values()
 }
 
 export function isStartingToHost(store: EditorStore): boolean {
@@ -104,7 +97,7 @@ export async function hostBoard(
 ): Promise<HostedBoard | null> {
   const existing = boards.get(store)
   if (existing || starting.has(store)) return existing ?? null
-  starting.add(store)
+  starting.set(store, true)
   try {
     const { name } = useCollabIdentity()
     const host = await create({
@@ -258,5 +251,5 @@ export async function makeRoom(store: EditorStore): Promise<void> {
 
 /** The page is going away: guests are told right away, as nothing can be waited for. */
 export function endAllHosting(): void {
-  for (const store of Array.from(boards.keys())) endHosting(store).catch(reportEnding)
+  for (const store of boards.stores()) endHosting(store).catch(reportEnding)
 }

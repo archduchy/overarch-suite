@@ -1,3 +1,4 @@
+import type { RobloxSettings } from '@open-pencil/scene-graph/plugin-data'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { RobloxItem, RobloxProperties } from './file/values'
@@ -32,7 +33,6 @@ export type RobloxRole =
   | 'picture'
   /** A see-through holder that fades what it holds as one. */
   | 'group'
-/** A stroke drawn over what its layer holds. */
 
 export interface RobloxPicture {
   /** The name the picture has in the file, in Studio, and in `screen.json`. */
@@ -41,13 +41,19 @@ export interface RobloxPicture {
   width: number
   height: number
   bytes: Uint8Array
+  /** Why the first of its layers is a picture. */
+  why: string
+  /** The layers it shows. */
+  layers: string[]
 }
 
-/** An auto layout as Roblox lays it out, for a box whose children it places. */
+/** A list, a grid, or a scrolled canvas: what places a box's children other than the box. */
 export interface RobloxList {
   items: RobloxItem[]
-  /** The box its children's shares are of: the layer's without its padding. */
+  /** The box its children's shares are of: the layer's without its padding, or its whole canvas. */
   content: Rect
+  /** All a scrolling frame scrolls over, which its padding is of. */
+  canvas?: Rect
 }
 
 export interface RobloxTextFacts {
@@ -61,7 +67,14 @@ export interface RobloxTextFacts {
 
 /** One object of the exported screen, its box in the screen's pixels. */
 export interface RobloxObject {
-  className: 'Frame' | 'ImageLabel' | 'TextLabel' | 'CanvasGroup'
+  className:
+    | 'Frame'
+    | 'ImageLabel'
+    | 'TextLabel'
+    | 'CanvasGroup'
+    | 'ScrollingFrame'
+    | 'TextButton'
+    | 'ImageButton'
   role: RobloxRole
   nodeId: string
   name: string
@@ -81,6 +94,8 @@ export interface RobloxObject {
   picture?: RobloxPicture
   text?: RobloxTextFacts
   list?: RobloxList
+  /** What someone chose for how it is placed and sized. */
+  settings?: Pick<RobloxSettings, 'sizes' | 'anchor' | 'keepsRatio' | 'uiScale'>
 }
 
 /** Something about the exported screen a person should know, by kind, with the layers it is about. */

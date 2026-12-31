@@ -13,6 +13,7 @@ import { isEasing, variableValueReferences } from '@open-pencil/scene-graph/vari
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { cssColor } from '../export/css'
+import { colorFormulaToCSS } from './color-formula'
 import { formulaToCSS } from './formula'
 import { collectionVariables, tokenSlug, variableCSSNames, variableNamespace } from './names'
 import { createTokenValidator, parseWithBrowser, type TokenValidator } from './validate'
@@ -126,6 +127,8 @@ function modeValue(
   if (typeof value === 'object' && 'expression' in value) {
     if (value.expression === 'FORMULA' && variable.type === 'FLOAT')
       return formulaToCSS(value.value, variable, variables, names)
+    if (value.expression === 'FORMULA' && variable.type === 'COLOR')
+      return colorFormulaToCSS(value.value, context)
     if (variable.type === 'BOOLEAN') return { issue: 'is a boolean, which CSS has no value for' }
     return { issue: 'uses an expression that CSS token export does not support' }
   }

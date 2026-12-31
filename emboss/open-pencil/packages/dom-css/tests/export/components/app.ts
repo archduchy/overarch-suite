@@ -28,7 +28,8 @@ export function linkedApp(prefix: string, packages: readonly string[]): LinkedAp
     for (const name of packages)
       await symlink(
         dirname(Bun.resolveSync(`${name}/package.json`, import.meta.dir)),
-        join(root, 'node_modules', name)
+        join(root, 'node_modules', name),
+        'junction'
       )
     return root
   }

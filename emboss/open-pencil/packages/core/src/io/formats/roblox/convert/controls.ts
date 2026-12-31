@@ -3,7 +3,7 @@ import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 
-import { drawnBounds, holdsText, isPainted, shownChildren } from './looks'
+import { drawnBounds, holdsText, isPainted, shownChildren, standsAlone } from './looks'
 import { boundsOf } from './place'
 
 /** What people call the parts of a screen a player uses. One word each: `Buttons` holds several. */
@@ -76,6 +76,7 @@ export class Controls {
   /** Whether a player reads or uses this layer, with all it holds. */
   has(node: SceneNode): boolean {
     if (node.type === 'TEXT') return node.text.trim() !== ''
+    if (standsAlone(node)) return true
     const box = boundsOf(getAxisAlignedWorldBounds(node, this.graph))
     const share = (widthOf(box) * heightOf(box)) / (widthOf(this.#screen) * heightOf(this.#screen))
     if (share > MOST_OF_SCREEN) return false

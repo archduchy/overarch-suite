@@ -31,7 +31,8 @@ function holdQuietly(profile) {
     // Windows may take half a minute to clear an ended program away; the next one need not wait for that.
     process.once('exit', () => fs.closeSync(lock))
     return true
-  } catch {
+  } catch (error) {
+    if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
     return false
   }
 }

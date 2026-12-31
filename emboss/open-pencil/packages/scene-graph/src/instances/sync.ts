@@ -3,7 +3,12 @@ import { isEqual } from 'es-toolkit/predicate'
 
 import { isFollowing } from '../cause'
 import type { SceneGraph } from '../graph'
-import { isOwnedSlotContent, ownsSlotContent, slotPropertyId } from '../slots/frames'
+import {
+  fillsRemovedSlot,
+  isOwnedSlotContent,
+  ownsSlotContent,
+  slotPropertyId
+} from '../slots/frames'
 import type { SceneNode } from '../types'
 import { applyBoundPaintColors, applyBoundPaintColorsIn } from '../variables/paints'
 import { componentLayerAt, overriddenFields } from './addressing'
@@ -209,7 +214,8 @@ function orderChildren(graph: SceneGraph, parent: SceneNode, copyIds: readonly s
  * The copy of `compChild` in `instParent`: the one it has, moved here when the layer moved
  * inside the component; one a sync removed, brought back; or a new one, without its layers,
  * which syncing it then builds. Undefined when the copy it has holds `instParent` itself, and for
- * what others changed, whose own edit brings the copies it makes and moves.
+ * what others changed, unless it is drawn for everyone: their own edit brings the copies it makes
+ * and moves.
  */
 function placeCopy(
   graph: SceneGraph,
@@ -221,7 +227,7 @@ function placeCopy(
   const id = copyLayerId(graph, context.scope, compChild)
   const inPlace = graph.getNode(id)
   if (inPlace?.parentId === instParent.id) return { copy: inPlace, created: false }
-  if (isFollowing(graph.cause)) return undefined
+  if (isFollowing(graph.cause) && !graph.isDrawingForAll) return undefined
   const existing = inPlace && heldCopy(graph, context.owner, id)
   if (existing) {
     if (existing.id === instParent.id || graph.isDescendant(instParent.id, existing.id))
@@ -242,6 +248,29 @@ function placeCopy(
 /** Whether `id` names a copy `context` makes, rather than a layer of the instance's own. */
 function isCopyOf(context: InstanceSyncContext, id: string): boolean {
   return parseInstanceLayerId(id)?.owner === context.owner.id
+}
+
+/** Notes a copy that is a slot until this sync, whose layer is not that slot any more. */
+function noteFormerSlot(context: InstanceSyncContext, copy: SceneNode, source: SceneNode): void {
+  const slot = slotPropertyId(copy)
+  if (slot && slot !== slotPropertyId(source)) context.formerSlots.add(copy.id)
+}
+
+/** Leaves the copies of `instParent` that are not `placed` for the sync to remove. */
+function addLeftovers(
+  graph: SceneGraph,
+  context: InstanceSyncContext,
+  instParent: SceneNode,
+  placed: ReadonlySet<string>
+): void {
+  // What an instance held in a slot goes with the slot. Any other layer of its own stays, such as
+  // one a document from before copies were named by their paths holds.
+  const left = instParent.childIds.filter((id) => !placed.has(id))
+  const wasSlot =
+    left.length > 0 &&
+    instParent.type !== 'INSTANCE' &&
+    (context.formerSlots.has(instParent.id) || fillsRemovedSlot(graph, instParent))
+  for (const id of left) if (wasSlot || isCopyOf(context, id)) context.leftovers.add(id)
 }
 
 /**
@@ -269,6 +298,7 @@ export function syncChildren(
     placedIds.add(copy.id)
     context.matched.add(copy.id)
     const match = { compParent, instParent, compChild, instChild: copy }
+    noteFormerSlot(context, copy, compChild)
     if (syncCopy(graph, context, match, ownerProtection(graph, context, copy, compChild)))
       constrained = true
     // A swapped instance shows its own component, which syncs it as one of its instances; the
@@ -296,9 +326,8 @@ export function syncChildren(
     }
   }
   // So does the order they are in, and which of them are gone.
-  if (isFollowing(graph.cause)) return constrained
-  for (const childId of instParent.childIds)
-    if (!placedIds.has(childId) && isCopyOf(context, childId)) context.leftovers.add(childId)
+  if (isFollowing(graph.cause) && !graph.isDrawingForAll) return constrained
+  addLeftovers(graph, context, instParent, placedIds)
   orderChildren(graph, instParent, copyIds)
   // A group fits layers its constraints moved; else it keeps the component's box, as a boolean must.
   if (constrained) fitCopiedGroup(graph, instParent.id)
@@ -359,6 +388,7 @@ export function syncCopyFromSource(
   if (!scope || !source || !parent || !sourceParent) return
   const context = createInstanceSyncContext(scope)
   const match = { compParent: sourceParent, instParent: parent, compChild: source, instChild: copy }
+  noteFormerSlot(context, copy, source)
   syncCopy(graph, context, match, ownerProtection(graph, context, copy, source))
   if (!isSwappedIn(context, copy) && !ownsSlotContent(graph, copy, slotPropertyId(source)))
     syncChildren(graph, context, source, copy)

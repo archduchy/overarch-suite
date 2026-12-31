@@ -3,9 +3,12 @@ import type { Fill, SceneNode } from '@open-pencil/scene-graph'
 
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { shapeText } from '#core/canvas/text/shape'
+import { shownText } from '#core/text/case'
+import { characterFamily } from '#core/text/character/face'
 import { characterStyles } from '#core/text/character/style'
 import { textDecorationRects } from '#core/text/decorations'
 import type { OutlineCommand } from '#core/text/font/glyphs'
+import { nextGraphemeBoundary } from '#core/text/graphemes'
 import { outlineInk } from '#core/text/ink'
 import {
   getTextOutlineSupport,
@@ -15,17 +18,42 @@ import {
 
 import { appendOutlineCommand } from './commands'
 
+/** The first character that is drawn but that no loaded font has, or null. */
+function characterWithoutFont(node: SceneNode): string | null {
+  const text = shownText(node)
+  for (let index = 0; index < text.length; index = nextGraphemeBoundary(text, index)) {
+    const character = String.fromCodePoint(text.codePointAt(index) ?? 0)
+    if (DRAWN_AS_NOTHING.test(character)) continue
+    if (characterFamily(node, text, index) === null) return character
+  }
+  return null
+}
+
+const DRAWN_AS_NOTHING = /[\s\p{Default_Ignorable_Code_Point}]/u
+
 /**
- * The glyphs the canvas draws, list markers included, when every one has an outline; text set
- * partly in a fallback or variable font has none and keeps the outline layout's own glyphs.
+ * Whether the canvas's own layout may give outlines the outline layout cannot: that one knows the
+ * text's own font and the script fallbacks, and joins no Arabic letters, while the canvas draws a
+ * letter from any loaded font that has it.
+ */
+function mayShape(node: SceneNode): boolean {
+  const support = getTextOutlineSupport(node)
+  if (support.supported || support.reason === 'complex-script') return true
+  return support.reason === 'missing-glyph' && characterWithoutFont(node) === null
+}
+
+/**
+ * The glyphs the canvas draws, list markers included, when every one has an outline; text whose
+ * fonts cannot be told, or with an emoji, has none and keeps the outline layout's own glyphs.
  */
 function shapedOutlines(r: SkiaRenderer, node: SceneNode): TextOutlineGlyph[] | null {
-  if (!r.fontProvider || !getTextOutlineSupport(node).supported) return null
+  if (!r.fontProvider || !mayShape(node)) return null
   const shaped = shapeText(r.ck, r.fontProvider, node)
   if (!shaped) return null
   const outlines: TextOutlineGlyph[] = []
   for (const glyph of shaped.glyphs) {
-    if (!glyph.commands) return null
+    // An emoji is a picture; its square only holds its place.
+    if (!glyph.commands || glyph.emojiCodePoints) return null
     outlines.push({ ...glyph, commands: glyph.commands })
   }
   return outlines
@@ -39,6 +67,31 @@ function glyphPath(r: SkiaRenderer, commands: OutlineCommand[], x: number, y: nu
   if (!detached.isEmpty()) return detached
   detached.delete()
   return null
+}
+
+/**
+ * Why a text gives no letter outlines, in words for whoever asked for them; null when it does, or
+ * when only a renderer could tell.
+ */
+export function missingTextOutline(r: SkiaRenderer | null, node: SceneNode): string | null {
+  if (r && shapedOutlines(r, node)) return null
+  const support = getTextOutlineSupport(node)
+  if (support.supported) return null
+  switch (support.reason) {
+    case 'missing-font':
+      return `its font "${node.fontFamily}" is not loaded or not installed`
+    case 'missing-glyph': {
+      const character = characterWithoutFont(node)
+      if (character) return `no loaded font has "${character}"`
+      return r && 'it has an emoji or a letter whose font gives no outline'
+    }
+    case 'complex-script':
+      return r && 'its joined script has no outlines here'
+    case 'empty-text':
+      return 'it has no text'
+    default:
+      return 'it is not text'
+  }
 }
 
 /** Each glyph the text draws as a path of its own, in the text's box. */

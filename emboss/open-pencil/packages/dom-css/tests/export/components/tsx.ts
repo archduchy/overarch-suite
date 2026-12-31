@@ -61,21 +61,39 @@ export async function written(
 const CSS_MODULES =
   "declare module '*.module.css' { const styles: Record<string, string>; export default styles }"
 
+const COMPILER_OPTIONS: ts.CompilerOptions = {
+  strict: true,
+  noEmit: true,
+  skipLibCheck: true,
+  jsx: ts.JsxEmit.ReactJSX,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  target: ts.ScriptTarget.ES2022,
+  types: []
+}
+
+/** The packages' own files as parsed, which every check reads again and no test changes. */
+const packageFiles = new Map<string, ts.SourceFile | undefined>()
+
+/** Reads what a test generated anew, and each file of a package once. */
+function compilerHost(): ts.CompilerHost {
+  const host = ts.createCompilerHost(COMPILER_OPTIONS)
+  const { getSourceFile } = host
+  host.getSourceFile = (path, ...rest) => {
+    if (!path.includes('/node_modules/')) return getSourceFile(path, ...rest)
+    if (!packageFiles.has(path)) packageFiles.set(path, getSourceFile(path, ...rest))
+    return packageFiles.get(path)
+  }
+  return host
+}
+
 /** A generated component's type errors, checked as an app's strict TypeScript would. */
 export async function typeErrors(folder: string, name: string): Promise<string[]> {
   await writeFile(join(folder, 'css-modules.d.ts'), CSS_MODULES)
   const program = ts.createProgram(
     [join(folder, `${name}.tsx`), join(folder, 'css-modules.d.ts')],
-    {
-      strict: true,
-      noEmit: true,
-      skipLibCheck: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      target: ts.ScriptTarget.ES2022,
-      types: []
-    }
+    COMPILER_OPTIONS,
+    compilerHost()
   )
   return ts
     .getPreEmitDiagnostics(program)

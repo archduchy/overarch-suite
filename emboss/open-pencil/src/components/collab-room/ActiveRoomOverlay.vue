@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useEditorStore } from '@/app/editor/active-store'
+
 import BoardNotice from './BoardNotice.vue'
 import RoomScreen from './RoomScreen.vue'
 import { useBoardTab } from './useBoardTab'
 
-/** Someone else's board in the active tab: its screen while it is on the way, or what to know. */
-const board = useBoardTab()
+/** Someone else's board in this tab: its screen while it is on the way, or what to know. */
+const board = useBoardTab(useEditorStore())
 </script>
 
 <template>

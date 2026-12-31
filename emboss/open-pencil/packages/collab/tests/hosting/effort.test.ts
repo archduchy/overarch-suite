@@ -106,7 +106,7 @@ describe("a small edit that would have everyone's app stand still is refused", (
     )
     expect(bytes).toBeLessThan(30_000)
     expect(refused).toEqual([TOO_OFTEN])
-  }, 20_000)
+  })
 })
 
 describe('what people do on a board with a long history is taken at once', () => {
@@ -160,5 +160,5 @@ describe('what people do on a board with a long history is taken at once', () =>
     expect(refused).toEqual([])
     expect(took).toBeLessThan(3000)
     expect(layers.has('layer 0')).toBe(false)
-  }, 20_000)
+  })
 })

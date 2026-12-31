@@ -1,4 +1,4 @@
-import type { Fill, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { Fill, SceneGraph, SceneNode, Stroke } from '@open-pencil/scene-graph'
 import { TRANSPARENT } from '@open-pencil/scene-graph/constants'
 import { nodeCornerRadii } from '@open-pencil/scene-graph/corners'
 import { dimension, splitCSSValue } from '@open-pencil/scene-graph/css'
@@ -289,6 +289,11 @@ function placePicture(
   const { image } = picture
   const naturalSize = (origin: Rect) => naturalPictureSize(image, origin, svgSize)
   const repeated = repeatedPlacement(node, picture, naturalSize)
+  if (repeated && image.kind === 'gradient' && repeatsUnderBorder(node, picture, repeated.rect)) {
+    const whole = { x: 0, y: 0, width: node.width, height: node.height }
+    const fill = pictureFill(image, whole, repeated.rect)
+    return fill ? placeFill(graph, node, picture, fill, whole, index) : 0
+  }
   // Only a fill can paint under the picture its layer shows, which is the layer's top fill.
   if (repeated && picture.underPicture) return 0
   if (repeated) return placePattern(graph, node, picture, repeated, index, artwork)
@@ -407,6 +412,40 @@ function repeatedPlacement(
     y: picture.repeat.y && !spans(rect.y, rect.height, clip.y, clip.height)
   }
   return repeat.x || repeat.y ? { rect, clip, repeat } : null
+}
+
+/**
+ * Whether a gradient fills the box inside a border and repeats only below that border, which hides
+ * it: what `border: 2px solid; background: linear-gradient()` asks for. It is an ordinary gradient
+ * fill then, one the person can edit, rather than a pattern of copies nobody sees.
+ */
+function repeatsUnderBorder(node: SceneNode, picture: BackgroundPicture, rect: Rect): boolean {
+  const inside = insetArea(node, picture.origin)
+  const fills =
+    rect.x === inside.x &&
+    rect.y === inside.y &&
+    rect.width === inside.width &&
+    rect.height === inside.height
+  if (!fills || !node.strokes.some(hidesWhatIsBelow)) return false
+  const { origin } = picture
+  const border = (weight: number) =>
+    node.independentStrokeWeights ? weight : (node.strokes.at(0)?.weight ?? 0)
+  return (
+    border(node.borderTopWeight) >= origin.top &&
+    border(node.borderRightWeight) >= origin.right &&
+    border(node.borderBottomWeight) >= origin.bottom &&
+    border(node.borderLeftWeight) >= origin.left
+  )
+}
+
+/** Whether a border has neither gaps nor see-through color. */
+function hidesWhatIsBelow(stroke: Stroke): boolean {
+  return (
+    stroke.visible &&
+    stroke.align === 'INSIDE' &&
+    (stroke.dashPattern ?? []).length === 0 &&
+    stroke.opacity * stroke.color.a >= 1
+  )
 }
 
 /**

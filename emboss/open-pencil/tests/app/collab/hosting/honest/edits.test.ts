@@ -11,7 +11,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import type { EditorStore } from '@/app/editor/session'
 
-import { lost, reopened } from '#tests/helpers/collab/honest/apart'
+import { lost, reopened, stale, untilSynced } from '#tests/helpers/collab/honest/apart'
 import { endBoards, held, shared } from '#tests/helpers/collab/honest/board'
 import { lostFromLoop } from '#tests/helpers/collab/honest/loop'
 
@@ -448,12 +448,14 @@ describe.each(fixtures)('an honest guest on a board opened from %s.fig', (file) 
 })
 
 /**
- * As `board.sound`, but by the rule of the `honest/apart` tests: a layer of the file may be as the
- * live document shows it or as it is once its instances have caught up, and an instance of a
- * component that is gone may be a frame with the same contents.
+ * As `board.sound`, but by the rule of the `honest/apart` tests: an instance of a component that is
+ * gone may be a frame with the same contents.
  */
 async function keptByFile(board: Awaited<ReturnType<typeof shared<unknown>>>) {
   await board.settle()
+  await untilSynced(board.host)
+  await board.settle()
+  expect(stale(board.host.graph)).toEqual([])
   expect(board.refused).toEqual([])
   expect(held(board.guest.graph)).toEqual(held(board.host.graph))
   expect(lost(board.host.graph, await reopened(board.host.graph))).toEqual([])

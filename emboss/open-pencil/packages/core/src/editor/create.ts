@@ -154,7 +154,7 @@ export function createEditor(options?: EditorOptions) {
     requestRender,
     onEditorEvent
   })
-  const { scheduleComponentSync, flushComponentSync, isSyncingComponents, withoutComponentSync } =
+  const { scheduleComponentSync, withoutComponentSync, instanceSync } =
     createComponentSyncScheduler(() => _graph, requestRender)
 
   const { subscribeToGraph, unsubscribeFromGraph } = createGraphEventSubscription({
@@ -415,8 +415,7 @@ export function createEditor(options?: EditorOptions) {
     // Lifecycle
     beginInteractiveEdit,
     isInteractiveEditing: signals.isInteractiveEditing,
-    isSyncingComponents,
-    flushComponentSync,
+    ...instanceSync,
     requestRender,
     requestRefresh,
     textSelectionChanged: signals.textSelectionChanged,
@@ -444,7 +443,7 @@ export function createEditor(options?: EditorOptions) {
     // Canvas and frame guides
     ...createGuideActions(ctx),
     ...designIssues,
-    ...createFindActions(ctx, nodes, flushComponentSync),
+    ...createFindActions(ctx, nodes, instanceSync.flushComponentSync),
 
     // Shapes & tools
     ...shapeActions,

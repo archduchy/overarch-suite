@@ -56,6 +56,22 @@ describe('export_image tool', () => {
     expect(calls[0]?.scale).toBe(1)
   })
 
+  test('draws the longest edge at an exact size, larger than the layer or smaller', async () => {
+    const { figma } = setupToolTest()
+    const icon = figma.createRectangle()
+    icon.resize(48, 36)
+    const scales: number[] = []
+    figma.exportImage = async (_ids, { scale = 0 }) => {
+      scales.push(scale)
+      return new Uint8Array([1])
+    }
+    for (const size of [16, 1024]) {
+      const result = await getTool('export_image').execute(figma, { ids: [icon.id], size })
+      expect(result).toMatchObject({ width: size, height: size * 0.75 })
+    }
+    expect(scales.map((scale) => Math.ceil(scale * 48))).toEqual([16, 1024])
+  })
+
   test('names an ID that is not in the document instead of reporting nothing visible', async () => {
     const { figma } = setupToolTest()
     const frame = figma.createFrame()

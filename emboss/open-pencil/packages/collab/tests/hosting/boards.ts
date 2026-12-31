@@ -23,7 +23,7 @@ import {
   createMemoryPeerLinks
 } from '@open-pencil/test-support/collab/memory-transport'
 
-/** Waits short enough for a test and long enough for a busy machine. */
+/** The waits of a hosted room, shortened for tests. */
 export const QUICK: HostingTiming = {
   knockMs: 10,
   knockMaxMs: 40,
@@ -87,6 +87,7 @@ export function testEditor(graph = new SceneGraph(), name = 'Untitled'): TestEdi
     requestRender: () => undefined,
     refreshVariables: () => undefined,
     layOutPeerChanges: () => undefined,
+    syncPeerComponents: () => undefined,
     refreshDocumentSettings: () => undefined,
     adoptChanges: (apply) => apply(),
     get currentPageId() {

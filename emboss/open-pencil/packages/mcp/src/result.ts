@@ -1,5 +1,7 @@
 import { Buffer } from 'node:buffer'
 
+import { omit } from 'es-toolkit/object'
+
 import { errorMessage } from '@open-pencil/std/errors'
 
 export type MCPContent =
@@ -38,9 +40,12 @@ export function fail(e: unknown): MCPResult {
   return { content: [{ type: 'text', text: JSON.stringify({ error: msg }) }], isError: true }
 }
 
+/** The tools whose picture comes with facts about it, which go beside it as text. */
+const PICTURES_WITH_FACTS = new Set(['diff_pixels', 'preview_roblox_screen'])
+
 /** The picture a tool gave as an image a model can look at, or null for any other result. */
 export function imageResult(toolName: string, result: Record<string, unknown>): MCPResult | null {
-  const { base64, mimeType } = result
+  const { base64, mimeType, ...rest } = result
   if (typeof base64 !== 'string' || typeof mimeType !== 'string') return null
   if (!mimeType.startsWith('image/')) return null
   const bytes = Buffer.byteLength(base64, 'utf8')
@@ -48,5 +53,8 @@ export function imageResult(toolName: string, result: Record<string, unknown>): 
     const hint = 'Export a smaller region or lower the scale/resolution.'
     return fail(new Error(resultTooLargeMessage(`Image from "${toolName}"`, bytes, hint)))
   }
-  return { content: [{ type: 'image', data: base64, mimeType }] }
+  const image: MCPContent = { type: 'image', data: base64, mimeType }
+  if (!PICTURES_WITH_FACTS.has(toolName)) return { content: [image] }
+  const facts = JSON.stringify(omit(rest, ['byteLength']), null, 2)
+  return { content: [image, { type: 'text', text: facts }] }
 }

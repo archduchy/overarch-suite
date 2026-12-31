@@ -19,6 +19,8 @@ export const SHOWN = 12
  * follows from a guest's change it writes a second after the last one.
  */
 const QUIET_MS = 1300
+/** By when the host has to be done: it writes three seconds after a change at the latest. */
+const SILENT_MS = 3000 + 2 * QUIET_MS
 /** What the host tells of a person's share is as old as this at most. */
 const TOLD_MS = 700
 
@@ -195,7 +197,7 @@ export async function furnishedBoard(boards: ReturnType<typeof createHostedBoard
   const isRefused = () => refused
   const quiet = async () => {
     last = performance.now()
-    await until(() => performance.now() - last > QUIET_MS)
+    await until(() => performance.now() - last > QUIET_MS, SILENT_MS)
   }
   const put = pen(doc, store.state.currentPageId)
   doc.transact(() => {

@@ -10,6 +10,8 @@ import {
 
 import { normalizeStyleProps } from '.'
 import { designJSXProp } from '../definitions'
+import { solid } from '../helpers/paints'
+import { colorSchema } from '../helpers/schema'
 import { parseScriptInput } from '../schema'
 
 const FILL_RULES = { nonzero: 'NONZERO', evenodd: 'EVENODD' } as const
@@ -22,7 +24,8 @@ const vectorPropsSchema = v.pipe(
       v.array(
         v.object({
           windingRule: v.picklist(['NONZERO', 'EVENODD', 'NONE']),
-          data: v.string()
+          data: v.string(),
+          fill: v.optional(colorSchema)
         })
       )
     )
@@ -38,7 +41,8 @@ function parsedNetwork(result: ReturnType<typeof parseSVGPathData>, which: strin
 /**
  * The vector network a `<Vector>`'s `d` or `paths` draws, in the coordinates they are written
  * in, or null when it has neither. `d` reads as SVG does, its open subpaths filled only when
- * `fillsOpenSubpaths`; `paths` as Figma's `vectorPaths`, each in any SVG path syntax.
+ * `fillsOpenSubpaths`; `paths` as Figma's `vectorPaths`, each in any SVG path syntax and with a
+ * fill of its own when it has one.
  */
 function vectorNetworkProp(
   props: Record<string, unknown>,
@@ -54,9 +58,12 @@ function vectorNetworkProp(
   }
   if (!parsed.paths) return null
   return mergeVectorNetworks(
-    parsed.paths.map(({ windingRule, data }, index) =>
-      parsedNetwork(parseVectorPathData(data, windingRule), `paths[${index}]`)
-    )
+    parsed.paths.map(({ windingRule, data, fill }, index) => {
+      const network = parsedNetwork(parseVectorPathData(data, windingRule), `paths[${index}]`)
+      if (fill === undefined) return network
+      const regions = network.regions.map((region) => ({ ...region, fills: [solid(fill)] }))
+      return { ...network, regions }
+    })
   )
 }
 

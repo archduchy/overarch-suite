@@ -88,7 +88,7 @@ test('half an hour of dragging one layer while offline packs into a few bytes an
   const update = Y.encodeStateAsUpdateV2(sam.doc, since)
   expect(update.length).toBeLessThan(1000)
   expect(sam.judge(update).kind).toBe('taken')
-}, 20_000)
+})
 
 test.each([1, HIGHEST])(
   'as is a long drag while someone drags the same (client %d)',

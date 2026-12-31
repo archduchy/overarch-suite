@@ -18,7 +18,7 @@ import {
 import { isMemoryShortage } from '@open-pencil/std/errors'
 
 import { easingFromKiwi } from '../easing'
-import { formulaOperatorOfFigmaFunction } from '../formula'
+import { formulaOperatorOfFigmaFunction, shadeOfChoice } from '../formula'
 import { mapUnsupportedExpressionReferences } from '../unsupported'
 
 /** The ID of the variable a reference names, or undefined when the document has none. */
@@ -96,15 +96,16 @@ function expressionValue(
       throw new UnsupportedExpressionError(`${operator} uses a variable this document lacks`)
     return formulaOperand(variableValueFromKiwi(arg, resolve, depth + 1))
   })
-  const node = { operator, operands }
+  const written = { operator, operands }
+  const node = shadeOfChoice(written) ?? written
   // Figma writes the result type; a formula of references alone would otherwise leave it open.
-  const written = v.safeParse(
+  const type = v.safeParse(
     v.picklist(['FLOAT', 'BOOLEAN', 'STRING', 'COLOR']),
     entry.resolvedDataType
   )
   const formula = v.safeParse(variableFormulaSchema, {
     expression: 'FORMULA',
-    type: written.success ? written.output : inferredType(node),
+    type: type.success ? type.output : inferredType(node),
     value: node
   })
   // Operands Figma itself would not resolve are kept as written rather than refused.

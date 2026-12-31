@@ -4,6 +4,7 @@ import type { Size } from '@open-pencil/scene-graph/primitives'
 
 import type { SVGClipPathRegion, SVGElementLayer, SVGTextInfo } from '#core/icons/types'
 
+import { blurDeviation, filterOf } from './blur'
 import {
   inlineStyles,
   opacityValue,
@@ -41,15 +42,18 @@ export function elementLayer(
   traversal: Traversal,
   element: Element,
   kind: SVGElementLayer['kind'],
-  scope: Pick<Scope, 'presentation' | 'referenced'>,
+  scope: Pick<Scope, 'presentation' | 'referenced' | 'transform'>,
   clip: number | null
 ): SVGElementLayer {
+  const filter = filterOf(element)
+  const deviation = filter && blurDeviation(filter, traversal.elementsById)
   return {
     key: traversal.nextKey++,
     kind,
     name: scope.referenced ? null : element.getAttribute('id') || null,
     opacity: opacityValue(inlineStyles(element).get('opacity') ?? element.getAttribute('opacity')),
     visible: presentationVisible(scope.presentation),
-    clip
+    clip,
+    ...(deviation ? { blur: { deviation, transform: scope.transform } } : {})
   }
 }

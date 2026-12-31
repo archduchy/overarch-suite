@@ -11,5 +11,6 @@ export {
   type WebPageImporter,
   type WebPageImportRequest
 } from './create/web-page'
+export { fillTemplate } from './create/template'
 export { createVector } from './create/vector'
 export { createConnectorTool } from './create/connector'

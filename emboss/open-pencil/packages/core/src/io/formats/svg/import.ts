@@ -7,20 +7,21 @@ import type { IconPaint } from '@open-pencil/scene-graph/icons'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 
 import { BLACK } from '#core/constants'
-import type { SVGElementLayer } from '#core/icons/types'
 import { createPlacedVector, vectorizedPathPaints } from '#core/vector/vectorize/placement'
 import {
   svgToVectorPaths,
   type SVGVectorizeResult,
   type VectorizedClip,
+  type VectorizedElement,
   type VectorizedPath,
   type VectorizedText
 } from '#core/vector/vectorize/svg/to-vectors'
 
 import { parseSVGDocument } from './document'
+import { svgImportLosses } from './dropped'
 import { parseSVGSize, svgRootId } from './metadata'
 import { withLoadedStylesheets } from './styles/engine'
-import { createSVGText, importedTextWeights } from './text/import'
+import { blurEffects, createSVGText, importedTextWeights } from './text/import'
 
 export type SVGImportData = SVGVectorizeResult &
   Size & {
@@ -28,6 +29,8 @@ export type SVGImportData = SVGVectorizeResult &
     name: string | null
     /** Without a width, height, or viewBox the SVG has no frame, only a group of its layers. */
     sized: boolean
+    /** What the markup draws that its layers do not, one line each (`svgImportLosses`). */
+    dropped: string[]
   }
 
 export interface SVGImportOptions {
@@ -77,7 +80,8 @@ export function prepareSVGImport(
     }
   ) ?? { paths: [], texts: [], contentBounds: { x: 0, y: 0, width: 0, height: 0 } }
   const texts = options.keepTextWeights ? vectorized.texts : importedTextWeights(vectorized.texts)
-  return { width, height, name: svgRootId(markup), sized, ...vectorized, texts }
+  const dropped = svgImportLosses(markup)
+  return { width, height, name: svgRootId(markup), sized, dropped, ...vectorized, texts }
 }
 
 function createGroup(graph: SceneGraph, parentId: string, props: Partial<SceneNode>): string {
@@ -111,7 +115,7 @@ function createClipGroup(
 
 function clipFor(
   clips: VectorizedClip[] | undefined,
-  element: SVGElementLayer
+  element: VectorizedElement
 ): VectorizedClip | null {
   const clip = element.clip === null ? null : clips?.[element.clip]
   return clip && clip.shapes.length > 0 ? clip : null
@@ -119,9 +123,9 @@ function clipFor(
 
 /** A path or a text, with the elements it was drawn in. */
 interface Drawable {
-  elements: SVGElementLayer[]
+  elements: VectorizedElement[]
   clips?: VectorizedClip[]
-  create: (parentId: string, element: SVGElementLayer) => void
+  create: (parentId: string, element: VectorizedElement) => void
 }
 
 /** Paths and texts in drawing order: each text goes before the path it preceded. */
@@ -139,6 +143,7 @@ function drawables(
         name: element.name ?? 'Vector',
         opacity: element.opacity,
         visible: element.visible,
+        ...blurEffects(element),
         ...vectorizedPathPaints(path)
       })
       if (vector) parentIds.add(parentId)
@@ -194,7 +199,8 @@ function createSVGLayers(
       parentId = createGroup(graph, parentId, {
         name: element.name ?? 'Group',
         opacity: element.opacity,
-        visible: element.visible
+        visible: element.visible,
+        ...blurEffects(element)
       })
       open.push({ key: element.key, parentId })
     }

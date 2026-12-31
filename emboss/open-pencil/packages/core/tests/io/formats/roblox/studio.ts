@@ -23,6 +23,7 @@ type PropertyType =
   | 'NumberSequence'
   | 'Font'
   | 'Content'
+  | 'Rect2D'
   | 'BinaryString'
 /** An enum's name, saved as a `token` that is one of its numbers. */
 type EnumName = `Enum.${string}`
@@ -39,6 +40,7 @@ const ENUM_NUMBERS: Readonly<Record<EnumName, readonly number[]>> = {
   'Enum.LineJoinMode': [0, 1, 2],
   'Enum.ScaleType': [0, 1, 2, 3, 4],
   'Enum.ScreenInsets': [0, 1, 2, 3],
+  'Enum.ScrollingDirection': [1, 2, 4],
   'Enum.SortOrder': [0, 1, 2],
   'Enum.StrokeSizingMode': [0, 1],
   'Enum.TextXAlignment': [0, 1, 2],
@@ -64,6 +66,29 @@ const GUI_OBJECT: Members = {
   Size: 'UDim2',
   ZIndex: 'int'
 }
+const IMAGE: Members = {
+  ...GUI_OBJECT,
+  ImageColor3: 'Color3',
+  ImageContent: 'Content',
+  ImageTransparency: 'float',
+  ScaleType: 'Enum.ScaleType',
+  SliceCenter: 'Rect2D',
+  SliceScale: 'float'
+}
+const TEXT: Members = {
+  ...GUI_OBJECT,
+  FontFace: 'Font',
+  LineHeight: 'float',
+  RichText: 'bool',
+  Text: 'string',
+  TextColor3: 'Color3',
+  TextScaled: 'bool',
+  TextSize: 'float',
+  TextTransparency: 'float',
+  TextWrapped: 'bool',
+  TextXAlignment: 'Enum.TextXAlignment',
+  TextYAlignment: 'Enum.TextYAlignment'
+}
 const CLASSES: Readonly<Record<string, Members>> = {
   ScreenGui: {
     ...INSTANCE,
@@ -73,27 +98,16 @@ const CLASSES: Readonly<Record<string, Members>> = {
   },
   Frame: GUI_OBJECT,
   CanvasGroup: { ...GUI_OBJECT, GroupColor3: 'Color3', GroupTransparency: 'float' },
-  ImageLabel: {
+  ScrollingFrame: {
     ...GUI_OBJECT,
-    ImageColor3: 'Color3',
-    ImageContent: 'Content',
-    ImageTransparency: 'float',
-    ScaleType: 'Enum.ScaleType'
+    CanvasSize: 'UDim2',
+    ScrollBarThickness: 'int',
+    ScrollingDirection: 'Enum.ScrollingDirection'
   },
-  TextLabel: {
-    ...GUI_OBJECT,
-    FontFace: 'Font',
-    LineHeight: 'float',
-    RichText: 'bool',
-    Text: 'string',
-    TextColor3: 'Color3',
-    TextScaled: 'bool',
-    TextSize: 'float',
-    TextTransparency: 'float',
-    TextWrapped: 'bool',
-    TextXAlignment: 'Enum.TextXAlignment',
-    TextYAlignment: 'Enum.TextYAlignment'
-  },
+  ImageLabel: IMAGE,
+  ImageButton: { ...IMAGE, AutoButtonColor: 'bool' },
+  TextLabel: TEXT,
+  TextButton: { ...TEXT, AutoButtonColor: 'bool' },
   UIAspectRatioConstraint: {
     ...INSTANCE,
     AspectRatio: 'float',
@@ -114,8 +128,19 @@ const CLASSES: Readonly<Record<string, Members>> = {
     Color: 'ColorSequence',
     Offset: 'Vector2',
     Rotation: 'float',
+    Scale: 'float',
     Transparency: 'NumberSequence',
     Type: 'Enum.GradientType'
+  },
+  UIGridLayout: {
+    ...INSTANCE,
+    CellPadding: 'UDim2',
+    CellSize: 'UDim2',
+    FillDirection: 'Enum.FillDirection',
+    FillDirectionMaxCells: 'int',
+    HorizontalAlignment: 'Enum.HorizontalAlignment',
+    SortOrder: 'Enum.SortOrder',
+    VerticalAlignment: 'Enum.VerticalAlignment'
   },
   UIListLayout: {
     ...INSTANCE,
@@ -134,6 +159,7 @@ const CLASSES: Readonly<Record<string, Members>> = {
     PaddingRight: 'UDim',
     PaddingTop: 'UDim'
   },
+  UIScale: { ...INSTANCE, Scale: 'float' },
   UIShadow: {
     ...INSTANCE,
     BlurRadius: 'UDim',
@@ -145,6 +171,7 @@ const CLASSES: Readonly<Record<string, Members>> = {
     Transparency: 'float',
     ZIndex: 'int'
   },
+  UITextSizeConstraint: { ...INSTANCE, MaxTextSize: 'int', MinTextSize: 'int' },
   UIStroke: {
     ...INSTANCE,
     ApplyStrokeMode: 'Enum.ApplyStrokeMode',
@@ -186,6 +213,15 @@ const hasParts = (names: readonly string[]) => (_text: string, node: Element) =>
   return (
     tagsOf(found) === names.join(' ') && found.every((part) => NUMBER.test(part.textContent ?? ''))
   )
+}
+
+/** A box by two of its corners, the second one further right and down. */
+function isBox(_text: string, node: Element): boolean {
+  const corners = elements(node)
+  const [x1, y1, x2, y2] = corners.flatMap((corner) =>
+    elements(corner).map((part) => Number(part.textContent))
+  )
+  return tagsOf(corners) === 'min max' && x2 > x1 && y2 > y1
 }
 
 /** Whether stops of `width` numbers run from 0 to 1 in rising times, as Studio demands. */
@@ -238,6 +274,7 @@ const RIGHT: Readonly<Record<PropertyType, (text: string, node: Element) => bool
   NumberSequence: isSequence(3),
   Font: isFont,
   Content: isContent,
+  Rect2D: isBox,
   BinaryString: () => true
 }
 
@@ -253,7 +290,10 @@ function valueProblem(type: PropertyType | EnumName, tag: string, node: Element)
 }
 
 function numbersOf(node: Element): number[] {
-  const parts = elements(node)
+  const parts = elements(node).flatMap((part) => {
+    const inner = elements(part)
+    return inner.length > 0 ? inner : [part]
+  })
   const texts = parts.length > 0 ? parts.map((part) => part.textContent ?? '') : [node.textContent]
   return texts.flatMap((text) => (text ?? '').trim().split(' ').map(Number))
 }
@@ -336,10 +376,13 @@ export const drawnChildren = (object: StudioObject): StudioObject[] =>
 
 const udim = ([scale, offset]: number[], whole: number) => scale * whole + offset
 
-function padded(object: StudioObject, box: Rect): Rect {
+function padded(object: StudioObject, box: Rect, unit: number): Rect {
   const padding = modifier(object, 'UIPadding')
   if (!padding) return box
-  const side = (name: string, whole: number) => udim(padding.numbers[name], whole)
+  const side = (name: string, whole: number) => {
+    const [scale, offset] = padding.numbers[name]
+    return udim([scale, offset * unit], whole)
+  }
   const left = side('PaddingLeft', box.width)
   const top = side('PaddingTop', box.height)
   return {
@@ -350,10 +393,18 @@ function padded(object: StudioObject, box: Rect): Rect {
   }
 }
 
-function sizeIn(object: StudioObject, holder: Rect): Vector {
+/** How much larger an object's own `UIScale` makes it. */
+const ownScale = (object: StudioObject) => modifier(object, 'UIScale')?.numbers.Scale[0] ?? 1
+
+/** An object's size in `holder`, where every offset is `unit` pixels of the screen. */
+function sizeIn(object: StudioObject, holder: Rect, unit: number): Vector {
   const { numbers } = object
   const [xs, xo, ys, yo] = numbers.Size
-  const size = { x: udim([xs, xo], holder.width), y: udim([ys, yo], holder.height) }
+  const scale = ownScale(object)
+  const size = {
+    x: udim([xs, xo * unit], holder.width) * scale,
+    y: udim([ys, yo * unit], holder.height) * scale
+  }
   const aspect = modifier(object, 'UIAspectRatioConstraint')
   if (!aspect) return size
   const [ratio] = aspect.numbers.AspectRatio
@@ -367,14 +418,16 @@ const VERTICAL_SHARE = [0.5, 0, 1]
 function listed(
   list: StudioObject,
   children: StudioObject[],
-  content: Rect
+  content: Rect,
+  unit: number
 ): Map<StudioObject, Rect> {
   const row = list.numbers.FillDirection[0] === 0
   const ordered = children.toSorted((a, b) => a.numbers.LayoutOrder[0] - b.numbers.LayoutOrder[0])
   const room = row ? content.width : content.height
-  const sizes = ordered.map((child) => sizeIn(child, content))
+  const sizes = ordered.map((child) => sizeIn(child, content, unit))
   const lengths = sizes.map((size) => (row ? size.x : size.y))
-  let gap = udim(list.numbers.Padding, room)
+  const [gapShare, gapOffset] = list.numbers.Padding
+  let gap = udim([gapShare, gapOffset * unit], room)
   const sum = () => lengths.reduce((total, length) => total + length, 0)
   const free = room - sum() - gap * (ordered.length - 1)
   const filling = ordered.filter(
@@ -417,30 +470,87 @@ function listed(
   return places
 }
 
+/** Where a grid puts its cells: as many to a line as fit, but no more than its limit. */
+function inGrid(
+  grid: StudioObject,
+  children: StudioObject[],
+  content: Rect,
+  unit: number
+): Map<StudioObject, Rect> {
+  const { numbers } = grid
+  const across = ([xs, xo]: number[]) => udim([xs, xo * unit], content.width)
+  const down = ([, , ys, yo]: number[]) => udim([ys, yo * unit], content.height)
+  const cell = { x: across(numbers.CellSize), y: down(numbers.CellSize) }
+  const gap = { x: across(numbers.CellPadding), y: down(numbers.CellPadding) }
+  const byRows = numbers.FillDirection[0] === 0
+  const [length, room, space] = byRows
+    ? [cell.x, content.width, gap.x]
+    : [cell.y, content.height, gap.y]
+  const fitting = Math.max(1, Math.floor((room + space) / (length + space)))
+  const most = numbers.FillDirectionMaxCells[0] || fitting
+  const line = Math.min(fitting, most)
+  const lines = Math.ceil(children.length / line)
+  const inLine = Math.min(line, children.length)
+  const [columns, rows] = byRows ? [inLine, lines] : [lines, inLine]
+  const taken = {
+    x: columns * cell.x + (columns - 1) * gap.x,
+    y: rows * cell.y + (rows - 1) * gap.y
+  }
+  const left =
+    content.x + (content.width - taken.x) * HORIZONTAL_SHARE[numbers.HorizontalAlignment[0]]
+  const top = content.y + (content.height - taken.y) * VERTICAL_SHARE[numbers.VerticalAlignment[0]]
+  const ordered = children.toSorted((a, b) => a.numbers.LayoutOrder[0] - b.numbers.LayoutOrder[0])
+  return new Map(
+    ordered.map((child, index) => {
+      const [along, over] = [index % line, Math.floor(index / line)]
+      const [column, row] = byRows ? [along, over] : [over, along]
+      const x = left + column * (cell.x + gap.x)
+      const y = top + row * (cell.y + gap.y)
+      return [child, { x, y, width: cell.x, height: cell.y }]
+    })
+  )
+}
+
+/** All a scrolling frame scrolls over, at its start; for others their box. */
+function canvasOf(object: StudioObject, box: Rect, unit: number): Rect {
+  if (object.className !== 'ScrollingFrame') return box
+  const [xs, xo, ys, yo] = object.numbers.CanvasSize
+  return {
+    ...box,
+    width: Math.max(box.width, udim([xs, xo * unit], box.width)),
+    height: Math.max(box.height, udim([ys, yo * unit], box.height))
+  }
+}
+
 /** Where Roblox puts everything drawn on a screen of `width` by `height`, before turning it. */
 export function layOut(gui: StudioObject, width: number, height: number): Map<StudioObject, Rect> {
   const boxes = new Map<StudioObject, Rect>()
-  const place = (object: StudioObject, box: Rect) => {
+  const place = (object: StudioObject, box: Rect, outerUnit: number) => {
     boxes.set(object, box)
-    const content = padded(object, box)
+    const unit = outerUnit * ownScale(object)
+    const content = padded(object, canvasOf(object, box, unit), unit)
     const children = object.children.filter(isDrawn)
     const list = modifier(object, 'UIListLayout')
-    const places = list ? listed(list, children, content) : null
+    const grid = modifier(object, 'UIGridLayout')
+    let places: Map<StudioObject, Rect> | null = null
+    if (list) places = listed(list, children, content, unit)
+    else if (grid) places = inGrid(grid, children, content, unit)
     for (const child of children) {
-      const size = sizeIn(child, content)
+      const size = sizeIn(child, content, unit)
       const [xs, xo, ys, yo] = child.numbers.Position
       const [anchorX, anchorY] = child.numbers.AnchorPoint
       place(
         child,
         places?.get(child) ?? {
-          x: content.x + udim([xs, xo], content.width) - anchorX * size.x,
-          y: content.y + udim([ys, yo], content.height) - anchorY * size.y,
+          x: content.x + udim([xs, xo * unit], content.width) - anchorX * size.x,
+          y: content.y + udim([ys, yo * unit], content.height) - anchorY * size.y,
           width: size.x,
           height: size.y
-        }
+        },
+        unit
       )
     }
   }
-  place(gui, { x: 0, y: 0, width, height })
+  place(gui, { x: 0, y: 0, width, height }, 1)
   return boxes
 }

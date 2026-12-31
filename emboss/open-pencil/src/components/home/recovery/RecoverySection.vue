@@ -46,8 +46,8 @@ function refresh(): void {
 watchImmediate([() => allTabs.value.length, focused], refresh)
 
 /**
- * When and how big; a crash's copy says so first, as the start no longer asks about it, and so
- * does one of a board that was hosted, whose guests wait for a new link.
+ * When and how big; a crash's copy says so first, and so does one of a board that was hosted,
+ * whose guests wait for a new link.
  */
 function metadata(snapshot: RecoverableSnapshot): string {
   const details = `${dates.listed(snapshot.updatedAt)} · ${formatStorageBytes(snapshot.byteLength)}`

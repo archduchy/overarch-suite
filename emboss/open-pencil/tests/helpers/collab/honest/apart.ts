@@ -112,24 +112,30 @@ function propertiesOf(graph: SceneGraph) {
 }
 
 /**
- * A copy of the live document with every instance brought up to date with its component. A live
- * instance can lag behind after a race (an older editor fault, see the `todo` in
- * `honest/apart.test.ts`), and the file that follows the component is then the right one. The copy
- * keeps the live document, and everything the test does next, untouched.
+ * The instances that change when they are synced with their component: a board at rest has none.
+ * One inside another instance is synced as part of that one, which decides its size and contents.
  */
-function caughtUp(graph: SceneGraph) {
+export function stale(graph: SceneGraph) {
   const copy = new SceneGraph()
   copy.nodes = new Map([...graph.nodes].map(([id, node]) => [id, structuredClone(node)]))
   copy.rootId = graph.rootId
   copy.variables = structuredClone(graph.variables)
   copy.variableCollections = structuredClone(graph.variableCollections)
   copy.instanceIndex = structuredClone(graph.instanceIndex)
-  // Twice: a component's own nested instances first have to be current for its instances.
-  for (let pass = 0; pass < 2; pass++)
-    for (const node of Array.from(copy.getAllNodes()))
-      if (node.type === 'INSTANCE' && copy.getNode(node.id) && hasComponent(copy, node))
-        copy.syncInstance(node.id)
-  return copy
+  const shown = (id: string): unknown => {
+    const node = copy.getNode(id)
+    return node && [node.name, node.type, kept(copy, node), node.childIds.map(shown)]
+  }
+  const found: string[] = []
+  for (const node of Array.from(copy.getAllNodes())) {
+    if (node.type !== 'INSTANCE' || !copy.getNode(node.id) || !hasComponent(copy, node)) continue
+    if (node.parentId && copy.closest(node.parentId, (one) => one.type === 'INSTANCE')) continue
+    const before = JSON.stringify(shown(node.id))
+    copy.syncInstance(node.id)
+    const after = JSON.stringify(shown(node.id))
+    if (before !== after) found.push(`${node.name} (${node.id}): ${before} | synced ${after}`)
+  }
+  return found
 }
 
 const hasComponent = (graph: SceneGraph, node: SceneNode) =>
@@ -202,34 +208,22 @@ function disagreement(
     .map((key) => `${key} ${JSON.stringify(want[key])} | file ${JSON.stringify(is[key])}`)
 }
 
-/**
- * Every way the saved file differs from the live document; empty when it keeps everything. Each
- * layer of the file may be what the live document shows or what it shows once its instances have
- * caught up: either way the file loses nothing a person saw. A layer matches one of the two in
- * every compared field; a mix of both fails.
- */
+/** Every way the saved file differs from the live document; empty when it keeps everything. */
 export function lost(live: SceneGraph, file: SceneGraph) {
-  const synced = caughtUp(live)
   const found: string[] = []
   const walk = (a: SceneNode, b: SceneNode | undefined, path: string, nested: boolean) => {
     if (!b) return found.push(`${path}: missing from the file`)
-    const shown = live.getNode(a.id)
-    const differ = disagreement(synced.getNode(a.id) ? synced : live, a, file, b, nested)
-    const asLive = differ.length > 0 && shown ? disagreement(live, shown, file, b, nested) : differ
-    if (differ.length > 0 && asLive.length > 0)
-      found.push(`${path}: caught up ${differ.join(', ')}; as live ${asLive.join(', ')}`)
-    const caught = synced.getNode(a.id) ? synced.getChildren(a.id) : []
-    const raw = shown ? live.getChildren(shown.id) : []
+    const differ = disagreement(live, a, file, b, nested)
+    if (differ.length > 0) found.push(`${path}: ${differ.join(', ')}`)
+    const mine = live.getChildren(a.id)
     const theirs = file.getChildren(b.id)
-    // Where catching up adds or removes layers, the file's count says which of the two it holds.
-    const mine = theirs.length !== caught.length && theirs.length === raw.length ? raw : caught
     if (theirs.length > mine.length) found.push(`${path}: the file holds more layers than live`)
     const inside = nested || a.type === 'INSTANCE'
     mine.forEach((child, i) => walk(child, theirs[i], `${path}/${child.name}`, inside))
   }
   const pages = file.getPages()
-  if (pages.length !== synced.getPages().length) found.push('the number of pages differs')
-  synced.getPages().forEach((page, i) => walk(page, pages[i], page.name, false))
+  if (pages.length !== live.getPages().length) found.push('the number of pages differs')
+  live.getPages().forEach((page, i) => walk(page, pages[i], page.name, false))
   const names = (graph: SceneGraph) =>
     [...graph.variables.values()]
       .filter((variable) => !variable.deleted)
@@ -240,36 +234,19 @@ export function lost(live: SceneGraph, file: SceneGraph) {
   return found
 }
 
-/**
- * The least a file must hold where a fault of the live editor keeps `lost` from passing: every
- * layer of the live document, under its name, once its instances have caught up (a stale instance
- * still shows layers its component no longer has). Empty when none is missing.
- */
-export function missing(live: SceneGraph, file: SceneGraph) {
-  const found: string[] = []
-  const synced = caughtUp(live)
-  const walk = (a: SceneNode, b: SceneNode, path: string) => {
-    const theirs = [...file.getChildren(b.id)]
-    for (const child of synced.getChildren(a.id)) {
-      const at = theirs.findIndex((node) => node.name === child.name)
-      if (at === -1) found.push(`${path}/${child.name}: missing from the file`)
-      else walk(child, theirs.splice(at, 1)[0], `${path}/${child.name}`)
-    }
-  }
-  walk(
-    expectDefined(synced.getNode(synced.rootId), 'document'),
-    expectDefined(file.getNode(file.rootId), 'document'),
-    ''
-  )
-  return found
-}
-
 export async function reopened(graph: SceneGraph) {
   const bytes = await exportFigFile(graph)
   const opened = await parseFigFile(bytes.slice().buffer)
   populateAllFigPages(opened)
   return opened
 }
+
+/** Waits until the host's instances are in line, or past the longest pause the sync takes. */
+export async function untilSynced(host: EditorStore) {
+  for (const end = Date.now() + 5000; stale(host.graph).length > 0 && Date.now() < end;)
+    await Bun.sleep(50)
+}
+
 let words = 0
 
 /**
@@ -381,14 +358,18 @@ export async function board<T>(
   await settle()
 
   /** `saved: false` leaves out saving and reopening the file, the slow part. */
-  async function sound({ saved = true, check = lost } = {}) {
+  async function sound({ saved = true } = {}) {
     await settle()
+    // The host syncs the instances of components others changed a moment after they stop.
+    await untilSynced(host)
+    await settle()
+    expect(stale(host.graph)).toEqual([])
     expect(refused).toEqual([])
     for (const { store } of guests) {
       expect(held(store.graph)).toEqual(held(host.graph))
       expect(propertiesOf(store.graph)).toEqual(propertiesOf(host.graph))
     }
-    if (saved) expect(check(host.graph, await reopened(host.graph))).toEqual([])
+    if (saved) expect(lost(host.graph, await reopened(host.graph))).toEqual([])
   }
   return { host, guests, guest: guests[0].store, made, page, refused, settle, sound }
 }
@@ -513,20 +494,16 @@ export async function race<T>(
   b: Awaited<ReturnType<typeof board<T>>>,
   scripts: Step[][],
   involved: string[],
-  {
-    back,
-    short = false,
-    check = lost
-  }: { back?: () => Promise<unknown>; short?: boolean; check?: typeof lost } = {}
+  { back, short = false }: { back?: () => Promise<unknown>; short?: boolean } = {}
 ) {
   const people = [b.host, ...b.guests.map((guest) => guest.store)]
   const undo = people.map((store, i) => does(store, scripts[i]))
   await back?.()
-  await b.sound({ check })
+  await b.sound()
   const again = people.map((store, i) => does(store, touch(involved, 150 + i * 10)))
-  await b.sound({ saved: !short, check })
+  await b.sound({ saved: !short })
   for (const back of [...again.reverse(), ...undo.reverse()]) back()
-  await b.sound({ check })
+  await b.sound()
 }
 export type Table<T> = Record<string, (made: T) => Step[][]>
 

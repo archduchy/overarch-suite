@@ -1,12 +1,10 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 
 import { recordsOf } from '#core-tests/helpers/fig/patch'
 import { PROPERTY_CASES } from '#core-tests/helpers/property-cases'
 
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
 import { type NodeType, SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-
-setDefaultTimeout(60_000)
 
 type FieldsTaking<Empty> = {
   [K in keyof SceneNode]-?: Empty extends SceneNode[K] ? K : never

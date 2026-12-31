@@ -23,10 +23,12 @@ import type { InstanceOverrideField } from './overrides'
 export interface InstanceSyncContext extends CopyScope {
   matched: Set<string>
   leftovers: Set<string>
+  /** Copies that were a slot until this sync, whose content goes with the slot. */
+  formerSlots: Set<string>
 }
 
 export function createInstanceSyncContext(scope: CopyScope): InstanceSyncContext {
-  return { ...scope, matched: new Set(), leftovers: new Set() }
+  return { ...scope, matched: new Set(), leftovers: new Set(), formerSlots: new Set() }
 }
 
 /** The copies one sync of a component's instances removed, by owner and copy. */

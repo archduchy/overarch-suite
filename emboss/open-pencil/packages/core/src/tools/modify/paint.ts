@@ -10,6 +10,7 @@ import { WIDTH_PROFILES } from '@open-pencil/scene-graph/stroke-widths'
 import { graphOf } from '#core/figma-api/graph'
 import { storeImage } from '#core/figma-api/images'
 import { defineTool, nodeIdInputSchema, toolNumber, nodeNotFound } from '#core/tools/schema'
+import { undrawnTextStrokes } from '#core/tools/text-strokes'
 
 export const setFill = defineTool({
   name: 'set_fill',
@@ -80,7 +81,8 @@ export const setFill = defineTool({
 export const setStroke = defineTool({
   name: 'set_stroke',
 
-  description: 'Set the stroke (border) of a node.',
+  description:
+    'Set the stroke (border) of a node. On text it outlines the letters: use align OUTSIDE to keep them at full weight. `note` says when an outline cannot be drawn, and why.',
   execution: { kind: 'sync', mutation: 'properties' },
   input: v.strictObject({
     id: nodeIdInputSchema,
@@ -111,7 +113,8 @@ export const setStroke = defineTool({
     node.strokeWeight = weight
     node.strokeAlign = align
     if (width_profile) node.variableWidthStrokeProperties = { widthProfile: width_profile }
-    return { id, color: c, weight: weight }
+    const [note] = undrawnTextStrokes(graphOf(figma), figma.renderer, [id])
+    return { id, color: c, weight: weight, ...(note ? { note } : {}) }
   }
 })
 

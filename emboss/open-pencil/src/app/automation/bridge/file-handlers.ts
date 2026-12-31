@@ -17,7 +17,13 @@ import { resolveBrowserFileURL } from '@/app/document/io/browser'
 import { documentPathFor } from '@/app/document/io/names'
 import { SaveConflictError } from '@/app/document/io/save/conflict'
 import { savedWithoutMessage } from '@/app/document/io/save/left-out'
-import { fullDiskPath, isDiskPath, type ServedFiles } from '@/app/document/io/served'
+import {
+  fullDiskPath,
+  isDiskPath,
+  readServedModified,
+  type ServedFiles
+} from '@/app/document/io/served'
+import { readFileModified } from '@/app/document/io/source/modified'
 import type { EditorStore } from '@/app/editor/active-store'
 import { openBrowserFileFromURL } from '@/app/shell/menu/files'
 import { openFileFromPath } from '@/app/shell/menu/use'
@@ -43,9 +49,12 @@ function leftOutResult(store: AutomationTarget['store']) {
   }
 }
 
-const saveArgsSchema = v.object({ path: v.optional(v.string()) })
+/** False from a tool call that may not replace another file at its path; the CLI does not say. */
+const overwriteEntry = { overwrite: v.optional(v.boolean(), true) }
+const saveArgsSchema = v.object({ path: v.optional(v.string()), ...overwriteEntry })
 const createArgsSchema = v.object({
   path: v.optional(v.string()),
+  ...overwriteEntry,
   kind: v.optional(v.picklist(DOCUMENT_KINDS)),
   name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1)))
 })
@@ -131,6 +140,11 @@ function unsavedDocumentError(store: AutomationTarget['store']): Error {
   )
 }
 
+/** Whether a file is at `path`; throws when a browser app cannot ask the server, and saves nothing. */
+async function isThere(path: string): Promise<boolean> {
+  return (await (isTauri() ? readFileModified({ path }) : readServedModified(path))) !== null
+}
+
 /** Tells an agent what to do about a file its save left alone. */
 function explainConflict(error: unknown): never {
   if (!(error instanceof SaveConflictError)) throw error
@@ -143,6 +157,7 @@ function explainConflict(error: unknown): never {
 
 const closeArgsSchema = v.object({
   path: v.optional(v.string()),
+  ...overwriteEntry,
   unsaved: v.optional(v.picklist(['error', 'save', 'discard']), 'error')
 })
 
@@ -152,7 +167,11 @@ const closeArgsSchema = v.object({
  */
 export function createFileHandlers(files?: ServedFiles) {
   // Automation never opens the Save dialog: nobody may be there to answer it.
-  async function saveWithoutPrompt(store: AutomationTarget['store'], path?: string): Promise<void> {
+  async function saveWithoutPrompt(
+    store: AutomationTarget['store'],
+    path?: string,
+    overwrite = true
+  ): Promise<void> {
     const name = store.state.documentName
     // close_document with unsaved "save" uses this too, so an existing file is checked the same way.
     assertAutomationSaveDestination(store, path || undefined)
@@ -163,6 +182,12 @@ export function createFileHandlers(files?: ServedFiles) {
     const current = store.getDocumentFilePath()
     const inPlace =
       !path || (!isTauri() && !!current && pathsMatch(await fullDiskPath(path), current))
+    if (path && !inPlace && !overwrite && (await isThere(path))) {
+      throw new Error(
+        `"${path}" is already there, so nothing was saved. ` +
+          'Pass overwrite: true to replace it, or another path.'
+      )
+    }
     const saved = inPlace
       ? await store.saveFigFile({ unattended: true }).catch(explainConflict)
       : await store.saveFigFileToPath(path)
@@ -170,13 +195,21 @@ export function createFileHandlers(files?: ServedFiles) {
   }
 
   async function handleSaveFile(target: AutomationTarget, args: unknown): Promise<unknown> {
-    const { path } = parseToolArgs('save_document', saveArgsSchema, args)
-    await saveWithoutPrompt(target.store, path)
-    return { ok: true, result: { saved: true, ...leftOutResult(target.store) } }
+    const { path, overwrite } = parseToolArgs('save_document', saveArgsSchema, args)
+    await saveWithoutPrompt(target.store, path, overwrite)
+    const saved = target.store.getDocumentFilePath()
+    return {
+      ok: true,
+      result: {
+        saved: true,
+        ...(isDiskPath(saved) && { path: saved }),
+        ...leftOutResult(target.store)
+      }
+    }
   }
 
   async function handleCloseFile(target: AutomationTarget, args: unknown): Promise<unknown> {
-    const { path, unsaved } = parseToolArgs('close_document', closeArgsSchema, args)
+    const { path, overwrite, unsaved } = parseToolArgs('close_document', closeArgsSchema, args)
     const store = target.store
     let leftOut = {}
     if (guestsOn([store]) > 0) {
@@ -195,7 +228,7 @@ export function createFileHandlers(files?: ServedFiles) {
         )
       }
       if (unsaved === 'save') {
-        await saveWithoutPrompt(store, path)
+        await saveWithoutPrompt(store, path, overwrite)
         leftOut = leftOutResult(store)
       }
     }
@@ -206,10 +239,10 @@ export function createFileHandlers(files?: ServedFiles) {
 
   // Creating and opening work while the selected tab is Home or a New tab.
   async function handleNewDocument(args: unknown): Promise<TargetResponse> {
-    const { path, kind, name } = parseToolArgs('create_document', createArgsSchema, args)
+    const { path, overwrite, kind, name } = parseToolArgs('create_document', createArgsSchema, args)
     const tab = await createDocumentTabWith(newDocumentKind(path, kind), async ({ store }) => {
       // A saved document is named after its file.
-      if (path) await saveWithoutPrompt(store, path)
+      if (path) await saveWithoutPrompt(store, path, overwrite)
       else if (name) store.renameDocument(name)
     })
     // The agent holds its id now, which only a document with a copy keeps after a crash.

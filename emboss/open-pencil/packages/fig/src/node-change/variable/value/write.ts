@@ -17,16 +17,20 @@ import {
 
 import { variableAlias } from '../bindings'
 import { easingToKiwi } from '../easing'
-import { figmaFormulaFunction } from '../formula'
+import { choiceOfShade, figmaFormulaFunction, isFigmaOperator } from '../formula'
 import { mapUnsupportedExpressionReferences, unsupportedExpressionData } from '../unsupported'
 
-/** A variable's value, or a condition, as Figma's files hold it. */
+/**
+ * A variable's value, or a condition, as Figma's files hold it. `modeId` is the mode a variable
+ * holds it in, for a color that Figma keeps as it looks there.
+ */
 export function variableValueToKiwi(
   graph: SceneGraph,
   value: VariableValue,
   type: string,
   ids?: ReadonlyMap<string, GUID>,
-  modes?: ReadonlyMap<string, GUID>
+  modes?: ReadonlyMap<string, GUID>,
+  modeId?: string
 ): VariableDataEntry {
   if (isUnsupportedVariableValue(value)) {
     const data = unsupportedExpressionData(value.value)
@@ -43,7 +47,7 @@ export function variableValueToKiwi(
   if (typeof value === 'object' && 'expression' in value && value.expression === 'FORMULA') {
     const formula = v.parse(variableFormulaSchema, value)
     if (formula.type !== type) throw new Error('Formula type does not match variable type')
-    return formulaToKiwi(graph, formula.value, ids)
+    return formulaToKiwi(graph, withoutShades(graph, formula.value, modeId), ids)
   }
   if (typeof value === 'object' && 'expression' in value) {
     const expression = v.parse(variableColorExpressionSchema, value)
@@ -88,6 +92,22 @@ export function variableValueToKiwi(
   }
 }
 
+/** The formula with each shade as a choice Figma's expressions can hold. */
+function withoutShades(
+  graph: SceneGraph,
+  node: VariableFormulaNode,
+  modeId?: string
+): VariableFormulaNode {
+  return foldFormula<VariableFormulaNode>(node, {
+    literal: (value) => value,
+    reference: (aliasId) => ({ aliasId }),
+    operation: ({ operator }, operands) =>
+      isFigmaOperator(operator)
+        ? { operator, operands }
+        : choiceOfShade({ operator, operands }, (id) => graph.resolveVariable(id, modeId))
+  })
+}
+
 function formulaToKiwi(
   graph: SceneGraph,
   node: VariableFormulaNode,
@@ -102,15 +122,19 @@ function formulaToKiwi(
   return foldFormula<VariableDataEntry>(node, {
     literal: (value) => variableValueToKiwi(graph, value, formulaValueType(value), ids),
     reference: (id) => variableValueToKiwi(graph, { aliasId: id }, known(typeOf(id)), ids),
-    operation: (operation, operands) => ({
-      dataType: 'EXPRESSION',
-      resolvedDataType: known(inferFormulaType(operation, formulaTypeOfId)),
-      value: {
-        expressionValue: {
-          expressionFunction: figmaFormulaFunction(operation.operator),
-          expressionArguments: operands
+    operation: (operation, operands) => {
+      const { operator } = operation
+      if (!isFigmaOperator(operator)) throw new Error(`Figma has no function for ${operator}`)
+      return {
+        dataType: 'EXPRESSION',
+        resolvedDataType: known(inferFormulaType(operation, formulaTypeOfId)),
+        value: {
+          expressionValue: {
+            expressionFunction: figmaFormulaFunction(operator),
+            expressionArguments: operands
+          }
         }
       }
-    })
+    }
   })
 }

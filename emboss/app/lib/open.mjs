@@ -27,10 +27,7 @@ import { spawnWindow } from './window.mjs'
 
 const START_DEADLINE_MS = 30_000
 const MAX_LOG_BYTES = 1_000_000
-/**
- * The editor without a window may have running calls to finish and documents to write down, and a
- * PC busy with other work takes most of a minute to end a program.
- */
+/** How long the editor without a window gets to finish running calls, write its documents down and end. */
 const GIVE_WAY_MS = 120_000
 /** It may wait for that, and then start. */
 const EDITOR_MS = 200_000
@@ -39,7 +36,8 @@ const APP_API = `${ORIGIN}/__openpencil/app/`
 function savedToken() {
   try {
     return readFileSync(paths.token, 'utf8').trim() || null
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
     return null
   }
 }
@@ -71,7 +69,7 @@ async function greet(port, signal = AbortSignal.timeout(3_000)) {
 
 /**
  * 'ours', 'other' when another program answers on the port, 'none', or 'unclear' when nothing came
- * in time or the answer broke off, as on a busy PC. No secret is sent to find out.
+ * in time or the answer broke off. No secret is sent to find out.
  */
 export const whoAnswers = async () => (await greet(config.appPort)).who
 
@@ -138,7 +136,7 @@ export async function windowOpen() {
 
 export async function stopServer() {
   let who = await whoAnswers()
-  // A server on a busy PC may only be slow to answer.
+  // No answer in time says nothing yet, so it is asked again.
   for (let tries = 0; who === 'unclear' && tries < 5; tries++) who = await whoAnswers()
   if (who !== 'ours') return who !== 'unclear'
   if (!(await ask('stop', 'POST')).ok) return false
@@ -266,7 +264,10 @@ export async function openWindow({ byPerson = false } = {}) {
  */
 export async function ensureEditor() {
   for (let tries = 0; tries < 3; tries++) {
-    const answer = await ask('editor', 'POST', undefined, EDITOR_MS).catch(() => null)
+    const answer = await ask('editor', 'POST', undefined, EDITOR_MS).catch((error) => {
+      console.error(`The server did not start an editor: ${error.message}`)
+      return null
+    })
     if (answer?.ok) return
     if (answer?.needsWindow) {
       // Of a build from before an update, with no window open: the new one can do without.

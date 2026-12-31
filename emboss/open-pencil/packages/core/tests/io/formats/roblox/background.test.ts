@@ -174,10 +174,14 @@ describe('the background as one picture', () => {
     const one = await convertScreen(graph, frame.id, { background: 'one' })
     expectPlaces(graph, frame.id, one)
     expect(texts(one)).toEqual(texts(parts))
-    // Its many thin edges, and nothing else.
-    expect(await lookDifference(graph, frame.id, 'one')).toBeLessThan(0.01)
     expect(one.pictures.length).toBeLessThan(parts.pictures.length)
     expect(JSON.stringify([...graph.nodes.values()])).toBe(before)
+  })
+
+  test('looks like that screen too', async () => {
+    const { graph, frame } = awkwardDesign(await getCanvasKit())
+    // Its many thin edges, and nothing else.
+    expect(await lookDifference(graph, frame.id, 'one')).toBeLessThan(0.01)
   })
 
   test('stops when asked to', async () => {

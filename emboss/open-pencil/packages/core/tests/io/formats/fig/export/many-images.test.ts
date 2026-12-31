@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { fixtureBytes, layerNamed } from '#core-tests/helpers/fig/patch'
@@ -19,8 +19,6 @@ import {
   imagesThatFit
 } from '#core/io/formats/fig/export/images'
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
-
-setDefaultTimeout(120_000)
 
 /** What a file holds at most, beside its three other parts. */
 const ROOM = 65_535 - 3

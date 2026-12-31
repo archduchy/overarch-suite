@@ -74,7 +74,8 @@ const LOCAL_STATE = {
 export function readPreferences(profile) {
   try {
     return JSON.parse(readFileSync(join(profile, 'Default', 'Preferences'), 'utf8'))
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`The browser's settings could not be read: ${error.message}`)
     return {}
   }
 }

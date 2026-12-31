@@ -19,8 +19,8 @@ export async function takeClickedLink(fetcher: typeof fetch = fetch): Promise<st
       body: '{}'
     })
     return response.ok ? v.parse(linkSchema, await response.json()).link : null
-  } catch {
-    // No launcher, or an older one: nothing is waiting.
+  } catch (error) {
+    console.warn('[Join link] The launcher could not be asked for a clicked link:', error)
     return null
   }
 }

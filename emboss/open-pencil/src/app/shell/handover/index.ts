@@ -46,7 +46,7 @@ import {
  * other comes; the documents move with it, unsaved changes included. Only undo starts anew.
  */
 
-/** The page reaches the server that reads files some seconds after it loads, on a busy PC. */
+/** How long the page may take to reach the server that reads files. */
 const FILES_WAIT_MS = 30 * SECOND_MS
 
 async function openOrigin(origin: DocumentOrigin): Promise<EditorStore> {

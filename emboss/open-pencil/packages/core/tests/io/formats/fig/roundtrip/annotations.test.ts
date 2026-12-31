@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { fixtureBytes, layerNamed, recordsOf } from '#core-tests/helpers/fig/patch'
@@ -8,7 +8,6 @@ import { exportFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
-setDefaultTimeout(60_000)
 beforeAll(async () => {
   await initCodec()
 })

@@ -28,7 +28,6 @@ function cursorCount(peer: Peer) {
 test('people on a board share edits, selections, and cursors, also after a lost connection', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {
@@ -91,7 +90,6 @@ test('people on a board share edits, selections, and cursors, also after a lost 
 })
 
 test('two board tabs stay live at once, each syncing with its own host', async ({ browser }) => {
-  test.setTimeout(90_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {
@@ -124,7 +122,6 @@ test('two board tabs stay live at once, each syncing with its own host', async (
 test("a guest's page list shows which page the host is on, and who is there on hover", async ({
   browser
 }) => {
-  test.setTimeout(90_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {

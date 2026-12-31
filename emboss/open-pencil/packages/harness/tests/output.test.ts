@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-const output = join(import.meta.dir, '../src/output.ts')
+const output = pathToFileURL(join(import.meta.dir, '../src/output.ts')).href
 // The companion runs under Node, whose console writes through process.stdout.
 const nodeRunsTypeScript =
   spawnSync('node', ['-e', 'process.exit(process.features.typescript ? 0 : 1)']).status === 0

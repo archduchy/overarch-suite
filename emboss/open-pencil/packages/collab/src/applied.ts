@@ -1,3 +1,5 @@
+import type { SceneGraph } from '@open-pencil/scene-graph'
+
 import type { LayerFields } from './followed'
 import type { Unsent } from './unsent'
 
@@ -9,6 +11,8 @@ export interface AppliedChanges {
   derived: readonly string[]
   /** The fields they gave values of layers that are bound to variables. */
   told: LayerFields
+  /** The layers they changed, and the parents that layers were moved or deleted from. */
+  touched: ReadonlySet<string>
   /** The layers whose bindings they may give another value, with those bindings they brought. */
   rebound: LayerFields
 }
@@ -17,6 +21,7 @@ export const NO_CHANGES: AppliedChanges = {
   isLegacy: false,
   derived: [],
   told: new Map(),
+  touched: new Set(),
   rebound: new Map()
 }
 
@@ -30,4 +35,14 @@ export interface ApplyOptions {
   only?: ReadonlySet<string>
   /** Fields to leave as they are. */
   except?: ReadonlySet<string>
+}
+
+/** These layers and the parents they have now. */
+export function withParents(graph: SceneGraph, ids: Iterable<string>): Set<string> {
+  const all = new Set(ids)
+  for (const id of ids) {
+    const parentId = graph.getNode(id)?.parentId
+    if (parentId) all.add(parentId)
+  }
+  return all
 }

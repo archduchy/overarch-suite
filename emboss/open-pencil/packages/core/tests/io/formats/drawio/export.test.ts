@@ -18,9 +18,8 @@ import Matrix from '@open-pencil/scene-graph/matrix'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '#core/io'
-import type { ExportTarget } from '#core/io'
+import type { ExportTarget, ExportWarning } from '#core/io'
 import { sceneGraphToDrawIO } from '#core/io/formats/drawio'
-import type { ExportEffectWarning } from '#core/io/formats/svg'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
@@ -211,7 +210,7 @@ describe('saving a draw.io file', () => {
     const label = expectDefined(graph.getChildren(shape.id).find((child) => child.type === 'TEXT'))
     graph.updateNode(label.id, { effects: [effect('DROP_SHADOW')] })
 
-    const warnings: ExportEffectWarning[] = []
+    const warnings: ExportWarning[] = []
     sceneGraphToDrawIO(graph, { pageIds: [page.id] }, { onWarning: (w) => warnings.push(w) })
 
     expect(warnings).toEqual([expect.objectContaining({ effect: 'DROP_SHADOW', nodeId: label.id })])
@@ -253,7 +252,7 @@ describe('saving a draw.io file', () => {
       effects: [effect('BACKGROUND_BLUR')]
     })
 
-    const warnings: ExportEffectWarning[] = []
+    const warnings: ExportWarning[] = []
     const result = sceneGraphToDrawIO(
       graph,
       { pageIds: [page.id] },

@@ -19,6 +19,19 @@ async function scratch() {
 }
 
 describe('writeFileAtomic', () => {
+  test('leaves a file that is there when it may not replace one, and makes a new one whole', async () => {
+    const dir = await scratch()
+    const [there, fresh] = [join(dir, 'there.svg'), join(dir, 'new.svg')]
+    await writeFile(there, 'old')
+
+    await expect(writeFileAtomic(there, 'new', { existing: 'refuse' })).rejects.toThrow('EEXIST')
+    await writeFileAtomic(fresh, 'new', { existing: 'refuse' })
+
+    expect(await readFile(there, 'utf8')).toBe('old')
+    expect(await readFile(fresh, 'utf8')).toBe('new')
+    expect((await readdir(dir)).sort()).toEqual(['new.svg', 'there.svg'])
+  })
+
   test('replaces a file, keeping its mode and leaving nothing beside it', async () => {
     const dir = await scratch()
     const path = join(dir, 'doc.json')

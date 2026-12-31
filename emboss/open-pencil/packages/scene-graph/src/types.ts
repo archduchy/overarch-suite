@@ -1368,7 +1368,7 @@ export type VariableLiteral = Color | number | string | boolean | Easing
 /** The types a formula computes with and gives; easings and timings are not among them. */
 export type VariableFormulaType = 'COLOR' | 'FLOAT' | 'STRING' | 'BOOLEAN'
 export type VariableFormulaLiteral = Color | number | string | boolean
-/** The arithmetic, comparison, logic and conversions a formula combines values with. */
+/** The arithmetic, comparison, logic, conversions and shades a formula combines values with. */
 export const VARIABLE_FORMULA_OPERATORS = [
   'add',
   'subtract',
@@ -1386,7 +1386,12 @@ export const VARIABLE_FORMULA_OPERATORS = [
   'not',
   'text',
   'truthy',
-  'if'
+  'if',
+  'mix',
+  'darken',
+  'lighten',
+  'saturate',
+  'fade'
 ] as const
 export type VariableFormulaOperator = (typeof VARIABLE_FORMULA_OPERATORS)[number]
 export interface VariableFormulaOperation {

@@ -4,6 +4,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
+const { note } = require('./notes.cjs')
+
 const FIRST = { width: 1500, height: 950 }
 /** Bigger or smaller than any real one. */
 const LEAST = 200
@@ -24,8 +26,8 @@ function readPlace(file, first, screen) {
   let saved = {}
   try {
     saved = JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}
-  } catch {
-    // None yet, or a damaged one.
+  } catch (error) {
+    if (error.code !== 'ENOENT') note(error)
   }
   const place = { rect: null, isMaximized: saved.maximized === true, isLight: saved.light === true, allowed: {} }
   for (const [what, isAllowed] of Object.entries(saved.allowed ?? {})) {

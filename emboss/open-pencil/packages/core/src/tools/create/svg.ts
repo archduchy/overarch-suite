@@ -25,12 +25,15 @@ export async function importSVGLayers(
     y?: number
     fit?: { width: number; height: number }
     transparentFrame?: boolean
+    /** Told what the markup draws that the layers do not, when there is any. */
+    onDropped?: (dropped: string[]) => void
   } = {}
 ): Promise<SceneNode | null> {
   // The engine loads outside the import's edit, so an edit made meanwhile stays out of its undo step.
   await graphOf(figma).waitOutsideEdit(prepareSVGStyles(svg))
   const data = prepareSVGImport(svg, { defaultColor: options.color, fit: options.fit })
   if (!data) return null
+  if (data.dropped.length > 0) options.onDropped?.(data.dropped)
   // Text is measured and placed as it is created, so its fonts load first.
   await graphOf(figma).waitOutsideEdit(
     Promise.all(
@@ -53,7 +56,7 @@ export const importSVG = defineTool({
   name: 'import_svg',
 
   description:
-    'Import SVG markup as editable layers, as pasting it into Figma does: a frame (a group without width, height, or viewBox) with a group per <g>, a vector per shape, a text per <text>, named by id, and mask groups for clipping. Supports shapes, <tspan> styles, inherited attributes, opacity, transforms, gradients, clip paths, and internal <use>.',
+    'Import SVG markup as editable layers, as pasting it into Figma does: a frame (a group without width, height, or viewBox) with a group per <g>, a vector per shape, a text per <text>, named by id, and mask groups for clipping. Supports shapes, <tspan> styles, inherited attributes, opacity, transforms, gradients, clip paths, internal <use>, and a filter that only blurs, as a layer blur. What it cannot draw, such as masks, other filters, pictures, and dashes, it names in dropped. The frame gets a white fill, as in Figma; transparent leaves it see-through, for icons and other artwork.',
   execution: { kind: 'async', mutation: 'document' },
   input: v.strictObject({
     svg: v.pipe(
@@ -74,20 +77,32 @@ export const importSVG = defineTool({
         v.description('Default color for currentColor fills/strokes (default: #000000)')
       )
     ),
+    transparent: v.optional(
+      v.pipe(
+        v.boolean(),
+        v.description('Leave the created frame without its white fill (default: false)')
+      )
+    ),
     parent_id: v.optional(v.pipe(v.string(), v.description('Parent node ID'))),
     x: v.optional(toolNumber(v.pipe(v.number(), v.description('X position')))),
     y: v.optional(toolNumber(v.pipe(v.number(), v.description('Y position'))))
   }),
   execute: async (figma, args) => {
     if (!args.svg || typeof args.svg !== 'string') return { error: 'svg parameter is required' }
+    let dropped: string[] | undefined
     const frame = await importSVGLayers(figma, args.svg, {
       name: args.name,
       color: args.color,
       parentId: args.parent_id,
+      transparentFrame: args.transparent,
+      onDropped: (lost) => (dropped = lost),
       x: args.x,
       y: args.y
     })
-    if (!frame) return { error: 'No supported SVG elements found in the markup' }
-    return { id: frame.id, name: frame.name, type: frame.type }
+    if (!frame) {
+      const why = dropped ? `: ${(dropped as string[]).join('; ')}` : ''
+      return { error: `No supported SVG elements found in the markup${why}` }
+    }
+    return { id: frame.id, name: frame.name, type: frame.type, dropped }
   }
 })

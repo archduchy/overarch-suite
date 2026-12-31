@@ -80,7 +80,8 @@ export default defineCommand({
         include_hidden: args['include-hidden'],
         include_locked: args['include-locked'],
         include_absolute: args['include-absolute'],
-        type: args.type
+        type: args.type,
+        detail: 'full'
       },
       args
     )

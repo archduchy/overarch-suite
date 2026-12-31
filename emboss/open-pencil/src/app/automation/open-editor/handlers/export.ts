@@ -39,6 +39,7 @@ export const exportFile: AppToolHandler<'export_file'> = async (target, args) =>
       ? { text: new TextDecoder().decode(file.bytes) }
       : { base64: fromUint8Array(file.bytes) }),
     mimeType: file.mime,
-    ...(leftOut?.length && { left_out: leftOut })
+    ...(leftOut?.length && { left_out: leftOut }),
+    ...(file.uploads?.length && { uploads: file.uploads })
   }
 }

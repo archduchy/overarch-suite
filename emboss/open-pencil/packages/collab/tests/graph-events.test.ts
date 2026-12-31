@@ -59,6 +59,7 @@ function openPeer(pace?: Pace) {
     requestRender: () => undefined,
     refreshVariables: () => undefined,
     layOutPeerChanges: () => undefined,
+    syncPeerComponents: () => undefined,
     refreshDocumentSettings: () => undefined
   }
   const ynodes = ydoc.getMap<Y.Map<unknown>>('nodes')
@@ -178,26 +179,22 @@ describe('what a variable gives layers while it is dragged', () => {
   test.each([
     ['one that the variable had on the way', 20],
     ['any other', 77]
-  ])(
-    'gives way to a value given by hand, %s, in the middle and after',
-    async (_, width) => {
-      const { one, two, ids, step } = await dragVariable()
-      two.graph.updateNode(ids[0], { width })
-      await pause(20)
-      expect(one.graph.getNode(ids[0])?.width).toBe(width)
-      await pause(WAIT_MS)
-      two.graph.updateNode(ids[1], { width })
-      await pause(WAIT_MS)
-      for (const peer of [one, two]) {
-        expect(ids.map((id) => peer.graph.getNode(id)?.width)).toEqual([width, width, 40])
-      }
-      // It can follow from the variable again with the next change of that.
-      await step(50)
-      await pause(WAIT_MS)
-      expect(two.graph.getNode(ids[2])?.width).toBe(50)
-    },
-    10_000
-  )
+  ])('gives way to a value given by hand, %s, in the middle and after', async (_, width) => {
+    const { one, two, ids, step } = await dragVariable()
+    two.graph.updateNode(ids[0], { width })
+    await pause(20)
+    expect(one.graph.getNode(ids[0])?.width).toBe(width)
+    await pause(WAIT_MS)
+    two.graph.updateNode(ids[1], { width })
+    await pause(WAIT_MS)
+    for (const peer of [one, two]) {
+      expect(ids.map((id) => peer.graph.getNode(id)?.width)).toEqual([width, width, 40])
+    }
+    // It can follow from the variable again with the next change of that.
+    await step(50)
+    await pause(WAIT_MS)
+    expect(two.graph.getNode(ids[2])?.width).toBe(50)
+  })
 })
 
 describe('edits that go on, as a drag does', () => {

@@ -20,6 +20,7 @@ export function collabEditor(store: EditorStore, followFileName = false): RoomEd
     requestRender: () => store.requestRender(),
     refreshVariables: (scope) => store.refreshVariables(scope),
     layOutPeerChanges: (layerIds) => store.layOutPeerChanges(layerIds),
+    syncPeerComponents: (layerIds) => store.syncPeerComponents(layerIds),
     refreshDocumentSettings: () => store.refreshDocumentSettings(),
     isPagePending: (pageId) => store.isPagePending(pageId),
     adoptChanges: (apply) => store.adoptChanges(apply),

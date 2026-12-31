@@ -18,6 +18,9 @@ export type { PaintBlend } from './blend/modes'
 export type { Paint, RGBColor } from './blend/paint'
 export type { Brush, PenPoint } from './stroke/brush'
 export { Stroke } from './stroke/stroke'
+export { bristleStroke, type Bristles } from './stroke/bristles'
+export { tipFromPicture, tipStroke, type PictureTip, type TipStray } from './stroke/tip-stroke'
+export { SmudgeStroke, smudgeSettings } from './retouch/tools/smudge'
 export {
   PNGWriter,
   bandCount,
@@ -63,3 +66,6 @@ export { featherMask, smoothMask } from './mask/feather'
 export { borderMask, growMask } from './mask/grow'
 export { outlineOf, type Outline } from './mask/outline'
 export { colorRangeMask, wandMask, type WandOptions } from './mask/wand'
+export { traceAreas, type TracedLayer, type TraceOptions } from './trace/trace'
+export type { TraceSource } from './trace/areas'
+export { areaOf } from './trace/contours'

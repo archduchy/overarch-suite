@@ -29,6 +29,7 @@ import { drawLineStroke } from './line'
 import { drawOutlinedDashes } from './outlined-dashes'
 import { regionStrokeOutline } from './regions'
 import { drawDashedRectStroke, strokeDashesByOutline } from './sides'
+import { drawTextStroke } from './text'
 import { varyingStrokePaths, withStrokeSides } from './widths'
 
 function drawVectorStrokeGeometry(
@@ -173,7 +174,8 @@ function drawNodeStroke(
     return
   }
   if (!sg) {
-    if (vectorPaths) drawAlignedVectorPathStrokes(r, canvas, node, vectorPaths, stroke, sc)
+    if (node.type === 'TEXT') drawTextStroke(r, canvas, node, stroke, sc)
+    else if (vectorPaths) drawAlignedVectorPathStrokes(r, canvas, node, vectorPaths, stroke, sc)
     else drawRegularStroke(r, canvas, node, stroke, sc)
     return
   }

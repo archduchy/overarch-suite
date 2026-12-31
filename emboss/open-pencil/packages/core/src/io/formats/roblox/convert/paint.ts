@@ -1,4 +1,4 @@
-import type { Fill, GradientStop, SceneNode, Stroke } from '@open-pencil/scene-graph'
+import type { Fill, SceneNode, Stroke } from '@open-pencil/scene-graph'
 import { compositeOver } from '@open-pencil/scene-graph/color'
 import { nodeCornerRadii } from '@open-pencil/scene-graph/corners'
 import { drawsStrokeSides } from '@open-pencil/scene-graph/geometry'
@@ -20,11 +20,14 @@ import {
   type RobloxProperties,
   type SequenceStop
 } from '#core/io/formats/roblox/file/values'
+import {
+  gradientProperties,
+  lookGradient,
+  sequenceStops,
+  WHITE
+} from '#core/io/formats/roblox/look/gradient'
 
-/** The most stops a Roblox gradient is given; its sequences hold no more than twenty. */
-const MOST_STOPS = 10
 const NEAR = 0.001
-const WHITE = { r: 1, g: 1, b: 1 }
 
 /** How a layer's fills look in Roblox: a background, and a gradient over it. */
 export interface NativeFill {
@@ -74,50 +77,6 @@ function solidFill(paint: Color, opacity: number): NativeFill {
     },
     modifiers: []
   }
-}
-
-function mixed(a: GradientStop, b: GradientStop, at: number): Color {
-  const share = b.position > a.position ? (at - a.position) / (b.position - a.position) : 0
-  const between = (from: number, to: number) => from + (to - from) * share
-  return {
-    r: between(a.color.r, b.color.r),
-    g: between(a.color.g, b.color.g),
-    b: between(a.color.b, b.color.b),
-    a: between(a.color.a, b.color.a)
-  }
-}
-
-function colorAt(stops: readonly GradientStop[], at: number): Color {
-  const after = stops.findIndex((stop) => stop.position >= at)
-  if (after === -1) return stops[stops.length - 1].color
-  if (after === 0) return stops[0].color
-  return mixed(stops[after - 1], stops[after], at)
-}
-
-/**
- * The stops from `from` to `to` along the gradient as a Roblox sequence, which has to have one at
- * each end. Two at one place, a hard edge, stand a hair apart.
- */
-function sequenceStops(
-  stops: readonly GradientStop[],
-  from: number,
-  to: number
-): SequenceStop<Color>[] | null {
-  const sorted = stops.toSorted((a, b) => a.position - b.position)
-  const span = to - from
-  if (Math.abs(span) < NEAR || sorted.length === 0) return null
-  const inner = sorted
-    .map((stop) => ({ at: (stop.position - from) / span, value: stop.color }))
-    .filter(({ at }) => at > NEAR && at < 1 - NEAR)
-  if (span < 0) inner.reverse()
-  let last = 0
-  const result = [{ at: 0, value: colorAt(sorted, from) }]
-  for (const { at, value } of inner) {
-    last = Math.max(at, last + NEAR)
-    if (last < 1) result.push({ at: last, value })
-  }
-  result.push({ at: 1, value: colorAt(sorted, to) })
-  return result.length <= MOST_STOPS ? result : null
 }
 
 function gradientFill(
@@ -252,14 +211,16 @@ const STROKE_JOINS = {
   ROUND: ROBLOX_ENUMS.LineJoinMode.Round
 } as const
 
-/** The one plain stroke all of a layer's strokes make: none, one, or null for no plain one. */
-export function plainStroke(node: SceneNode): Stroke | null | 'none' {
+/**
+ * The one stroke all of a layer's strokes make, whatever its paint, as wide all round and without
+ * dashes: none, one, or null when they make no such one.
+ */
+export function plainPaintedStroke(node: SceneNode): Stroke | null | 'none' {
   const strokes = shownPaints(node.strokes).filter((stroke) => stroke.weight > 0)
   if (strokes.length === 0) return 'none'
   const [stroke] = strokes
   const plain =
     strokes.length === 1 &&
-    stroke.type === 'SOLID' &&
     !blends(stroke) &&
     !(stroke.dashPattern?.some((dash) => dash > 0) ?? false) &&
     !drawsStrokeSides(node) &&
@@ -267,18 +228,32 @@ export function plainStroke(node: SceneNode): Stroke | null | 'none' {
   return plain ? stroke : null
 }
 
+/** The one plain stroke all of a layer's strokes make: none, one, or null for no plain one. */
+export function plainStroke(node: SceneNode): Stroke | null | 'none' {
+  const stroke = plainPaintedStroke(node)
+  if (stroke === null || stroke === 'none') return stroke
+  return stroke.type === 'SOLID' || strokeGradient(node, stroke) ? stroke : null
+}
+
+const strokeGradient = (node: SceneNode, stroke: Stroke) =>
+  stroke.type === 'SOLID' ? null : lookGradient(stroke, node)
+
 /** A plain stroke as Roblox draws one round a box, its width growing with the box. */
 export function nativeStroke(node: SceneNode, stroke: Stroke, opacity: number): RobloxItem {
   const shorter = Math.max(NEAR, Math.min(node.width, node.height))
-  return item('UIStroke', {
+  const gradient = strokeGradient(node, { ...stroke, opacity: stroke.opacity * opacity })
+  const outline = item('UIStroke', {
     ApplyStrokeMode: token(ROBLOX_ENUMS.ApplyStrokeMode.Border),
     BorderStrokePosition: token(STROKE_POSITIONS[stroke.align]),
-    Color: color(stroke.color),
+    // The gradient multiplies the stroke's colour, so that is white.
+    Color: color(gradient ? WHITE : stroke.color),
     LineJoinMode: token(STROKE_JOINS[stroke.join ?? 'MITER']),
     StrokeSizingMode: token(ROBLOX_ENUMS.StrokeSizingMode.ScaledSize),
     Thickness: float(stroke.weight / shorter),
-    Transparency: float(1 - alphaOf(stroke) * opacity)
+    Transparency: float(gradient ? 0 : 1 - alphaOf(stroke) * opacity)
   })
+  if (gradient) outline.children.push(item('UIGradient', gradientProperties(gradient)))
+  return outline
 }
 
 /** Shadows Roblox can cast from a box: plain ones without spread, whose meaning differs. */

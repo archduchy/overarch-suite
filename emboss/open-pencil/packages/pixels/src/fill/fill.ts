@@ -1,8 +1,8 @@
 import { COVER, Painter, type Paint } from '../blend/paint'
 import type { TileEdit } from '../edit'
+import { editTiles } from '../edited-tiles'
 import { FULL_MASK_TILE, type Mask } from '../mask/mask'
 import { wandMask, type WandOptions } from '../mask/wand'
-import { editTiles } from '../edited-tiles'
 import { TILE, TILE_PIXELS, txOf, tyOf, type PixelRect, type TileGrid } from '../tiles'
 
 const FULL_COVER = new Uint16Array(TILE_PIXELS).fill(COVER)

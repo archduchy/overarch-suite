@@ -80,7 +80,7 @@ function united(r: SkiaRenderer, paths: Path[]): Path[] {
 }
 
 /** `path`'s area grown by `amount`, or shrunk when it is negative; an open path's outline. */
-function offsetArea(
+export function offsetArea(
   r: SkiaRenderer,
   path: Path,
   amount: number,

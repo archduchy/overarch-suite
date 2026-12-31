@@ -20,6 +20,7 @@ export default defineConfig(
       copy: './src/copy.ts',
       constraints: './src/constraints.ts',
       'css/index': './src/css/index.ts',
+      'drawing/index': './src/drawing/index.ts',
       'export-format': './src/export-format.ts',
       'export-scale': './src/export-scale.ts',
       'fields/index': './src/fields/index.ts',

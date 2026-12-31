@@ -23,7 +23,7 @@ import { folderOf, freeProfile, profileFree, savedBrowser, saveBrowser } from '.
 import { moveIntoPlace } from './take-over.mjs'
 
 const PROFILE_MS = 15_000
-/** How long a browser may take to write the data down once all of it is there; a busy PC is slow. */
+/** How long a browser may take to write the data down once all of it is there. */
 const WRITTEN_MS = 60_000
 /** Neither page has said anything for this long. */
 const STALLED_MS = 120_000
@@ -106,12 +106,12 @@ const isSame = (from, wanted) =>
 
 const newName = () => join(DATA_DIR, `${COPYING}${process.pid}-${randomBytes(4).toString('hex')}`)
 
-/** One that a virus scanner still reads is removed the next time. */
+/** Removes a folder; one that is still in use is removed the next time. */
 function remove(folder) {
   try {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-  } catch {
-    // Nothing uses it.
+  } catch (error) {
+    console.error(`${folder} could not be removed yet: ${error.message}`)
   }
 }
 
@@ -225,8 +225,8 @@ export function createCarryOver({ route, farewell, log, hasWindow = false, stall
     try {
       const trouble = JSON.parse(readFileSync(paths.withoutOld, 'utf8'))
       if (trouble.profile === from.profile) return trouble
-    } catch {
-      // None so far.
+    } catch (error) {
+      if (error.code !== 'ENOENT') log(`The note about the old data could not be read: ${error.message}`)
     }
     return { profile: from.profile, failed: 0, told: false }
   }

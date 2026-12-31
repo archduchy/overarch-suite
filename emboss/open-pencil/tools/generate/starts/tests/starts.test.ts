@@ -118,5 +118,5 @@ describe.each(STARTS.map((start) => [start.id, start] as const))('the %s start',
       expect(broken).toEqual([])
       expect(outline(graph)).toEqual(before)
     })
-  }, 60_000)
+  })
 })

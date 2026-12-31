@@ -91,7 +91,7 @@ async function board() {
 /** Whether the host took everything Sam did, with no reload. */
 async function expectTaken({ ann, sam }: { ann: TestHost; sam: TestGuest }) {
   sam.draw('Last')
-  // It comes in behind the rest, which on a busy machine takes a while for a large paste.
+  // It comes in behind the rest of the paste.
   await until(() => ann.has('Last'), 'what Sam drew last', 30_000)
   await settle()
   expect(sam.reloads).toEqual([])
@@ -148,7 +148,7 @@ describe('what a guest may not add leaves its own copy before it is sent', () =>
       expect(found('Large')).toEqual({ image: large.image, original: undefined })
     }
     expect(held).toEqual(['pictures'])
-  }, 60_000)
+  })
 
   test('a text link that would run something goes, a web link stays', async () => {
     const { ann, sam, held } = await board()
@@ -363,7 +363,7 @@ describe('a large edit that breaks no rule', () => {
     await until(() => ann.editor.graph.images.has(imageHash), 'the picture', 30_000)
     expect(held).toEqual([])
     await expectTaken({ ann, sam })
-  }, 90_000)
+  })
 
   test('arrives after a lost connection too', async () => {
     const { ann, sam } = await board()
@@ -373,5 +373,5 @@ describe('a large edit that breaks no rule', () => {
     await until(() => sam.phases.includes('reconnecting'), 'the line lost')
     await until(() => ann.has(last), 'what was drawn meanwhile', 60_000)
     await expectTaken({ ann, sam })
-  }, 90_000)
+  })
 })

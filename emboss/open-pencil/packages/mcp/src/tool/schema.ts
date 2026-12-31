@@ -1,6 +1,6 @@
 import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import { omitBy } from 'es-toolkit/object'
-import type * as v from 'valibot'
+import * as v from 'valibot'
 
 import {
   jsonSchemaTarget,
@@ -77,3 +77,10 @@ export function toolInputSchema<T extends v.GenericSchema>(
     }
   }
 }
+
+export const overwriteSchema = v.optional(
+  v.pipe(
+    v.boolean(),
+    v.description('Replace a file already at path; without it, that file stays and the call fails')
+  )
+)

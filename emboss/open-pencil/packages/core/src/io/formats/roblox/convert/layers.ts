@@ -19,6 +19,7 @@ import type {
 } from '#core/io/formats/roblox/pictures/render'
 import type { RobloxObject, RobloxTextMode } from '#core/io/formats/roblox/types'
 
+import { nativeGrid } from './grid'
 import { nativeList, type FlowChild } from './list'
 import {
   castsWhatItHolds,
@@ -38,6 +39,7 @@ import type { ExportNotes } from './notes'
 import { fadedGroup, holderFor, objectFor, pictureFor, pictureParts } from './objects'
 import {
   blends,
+  flatColor,
   NO_FILL,
   nativeCorners,
   nativeFill,
@@ -57,6 +59,10 @@ import {
   type Placement
 } from './place'
 import type { Scenery } from './scenery'
+import { SCROLLED_CLIP, scrollObject, scrollsUpright } from './scroll'
+import { settle } from './settle'
+import { cutGradient, slantedBox } from './slant'
+import { isSliced, sliceProperties } from './slice'
 import { nativeText } from './text'
 
 export interface ConvertContext {
@@ -197,7 +203,7 @@ async function lineLayer(
   const { graph } = context
   const stroke = strokeOf(node)
   const plain =
-    stroke &&
+    stroke?.type === 'SOLID' &&
     placementOf(graph, node) &&
     (stroke.cap ?? node.strokeCap) === 'NONE' &&
     node.effects.every((effect) => !effect.visible)
@@ -218,14 +224,51 @@ async function lineLayer(
   ]
 }
 
+/** A shape that is no upright box: a cut one where Roblox can cut it, a picture elsewhere. */
+async function slantedLayer(
+  context: ConvertContext,
+  node: SceneNode,
+  holder: Holder
+): Promise<RobloxObject[]> {
+  const { graph } = context
+  const cut = slantedBox(graph, node)
+  const paint = flatColor(shownPaints(node.fills))
+  if (!cut || !paint || cutOddly(holder.clips, drawnBounds(graph, node), cut, [0, 0, 0, 0]))
+    return wholePicture(context, node, holder)
+  const opacity = paint.a * node.opacity * holder.opacity
+  const modifiers = cutGradient(cut, opacity)
+  return [
+    objectFor(node, {
+      className: 'Frame',
+      role: 'box',
+      box: cut.box,
+      rotation: cut.rotation,
+      properties: {
+        BackgroundColor3: color(paint),
+        // The gradient holds how see-through the shape is, where there is one.
+        BackgroundTransparency: float(modifiers.length > 0 ? 0 : 1 - opacity)
+      },
+      modifiers
+    })
+  ]
+}
+
 async function shapeLayer(
   context: ConvertContext,
   node: SceneNode,
   holder: Holder
 ): Promise<RobloxObject[]> {
   if (node.type === 'LINE') return lineLayer(context, node, holder)
+  const own = placementOf(context.graph, node)
+  if (own && isSliced(node, own)) {
+    const placed = await picture(context, node, { kind: 'whole' })
+    if (!placed) return []
+    const object = pictureFor(node, placed, holder.opacity)
+    Object.assign(object.properties, sliceProperties(node, own, placed))
+    return [object]
+  }
   const place = hasNativeShape(node) ? nativePlace(context, node, holder.clips) : null
-  if (!place) return wholePicture(context, node, holder)
+  if (!place) return slantedLayer(context, node, holder)
   const asOne = node.opacity < 1 && fadesAsOne(context.graph, node)
   const opacity = holder.opacity * node.opacity
   const object = objectFor(node, {
@@ -329,12 +372,19 @@ async function containerLook(
   if (context.scenery?.screen === node) return sceneryLook(context, context.scenery, object)
   if (!isPainted(node) || context.scenery?.looks.has(node.id)) return look
   const blended = paintNeedsBackdrop(node)
-  const place = blended ? null : nativePlace(context, node, clips)
+  const at = placementOf(context.graph, node)
+  const sliced = isSliced(node, at)
+  const place = blended || sliced ? null : nativePlace(context, node, clips)
   if (!place) {
     const placed = await picture(context, node, { kind: 'own' }, blended)
     if (!placed) return look
-    if (sameRect(placed.box, object.box)) Object.assign(object, pictureParts(placed, opacity))
-    else look.before.push(pictureFor(node, placed, opacity))
+    const shown = pictureFor(node, placed, opacity)
+    if (at && sliced) Object.assign(shown.properties, sliceProperties(node, at, placed))
+    // A scrolling frame shows no picture of its own.
+    if (node.scrollDirection === 'NONE' && sameRect(placed.box, object.box)) {
+      const { className, box, picture: image, properties } = shown
+      Object.assign(object, { className, box, picture: image, properties })
+    } else look.before.push(shown)
     return look
   }
   const own = nativeLook(node, opacity, strokeOf(node))
@@ -357,10 +407,13 @@ async function containerLook(
 async function childObjects(
   context: ConvertContext,
   node: SceneNode,
-  holder: Holder
+  holder: Holder,
+  takes: (child: SceneNode) => boolean
 ): Promise<{ objects: RobloxObject[]; flow: FlowChild[] | null }> {
   const { graph } = context
-  const children = paintOrder(node).flatMap((id) => graph.getNode(id) ?? [])
+  const children = paintOrder(node)
+    .flatMap((id) => graph.getNode(id) ?? [])
+    .filter(takes)
   const runs = maskRuns(children, isVisibleMask)
   const objects: RobloxObject[] = []
   const flow: FlowChild[] = []
@@ -392,13 +445,47 @@ async function childObjects(
   return { objects, flow: runs.length > 0 ? null : flow }
 }
 
-/** Lets Roblox line up what `object` holds, where its own list can do what the layer's does. */
-function layInList(node: SceneNode, box: Rect, object: RobloxObject, flow: FlowChild[]): void {
-  const list = nativeList(node, box, flow, object.children.length)
-  if (!list) return
-  object.list = list
-  flow.forEach((child, index) => {
-    child.object.order = index + 1
+/** The frame and the frames round it, any of which may hide what scrolls into it later. */
+function framesRound(graph: SceneGraph, node: SceneNode): SceneNode[] {
+  const holder = node.parentId ? graph.getNode(node.parentId) : undefined
+  return holder && holder.type !== 'CANVAS' ? [node, ...framesRound(graph, holder)] : [node]
+}
+
+/** What a container holds, in it or, for what stays while the rest scrolls, over it. */
+async function heldObjects(context: ConvertContext, node: SceneNode, holder: Holder) {
+  const { graph, book } = context
+  if (!scrollsUpright(graph, node)) {
+    const held = await childObjects(context, node, holder, () => true)
+    return { ...held, over: [] }
+  }
+  const stays = ({ scrollBehavior }: SceneNode) => scrollBehavior === 'FIXED'
+  const held = await book.withoutClips(framesRound(graph, node), () =>
+    childObjects(
+      context,
+      node,
+      { clips: [SCROLLED_CLIP], opacity: holder.opacity },
+      (child) => !stays(child)
+    )
+  )
+  const { objects: over } = await childObjects(context, node, holder, stays)
+  return { ...held, over }
+}
+
+/** Gives what `object` holds its turns, and lets Roblox line it up where its list or grid can do what the layer's does. */
+function arrange(node: SceneNode, box: Rect, object: RobloxObject, flow: FlowChild[] | null): void {
+  object.children.forEach((child, index) => {
+    child.order = index + 1
+  })
+  if (!flow) return
+  const count = object.children.length
+  const list = nativeList(node, box, flow, count)
+  const grid = list ? null : nativeGrid(node, box, flow, count)
+  const made = list ?? grid?.list
+  if (!made) return
+  object.list = { ...made, ...(object.list?.canvas && { canvas: object.list.canvas }) }
+  const inTurn = grid?.flow ?? flow.map((child) => child.object)
+  inTurn.forEach((child, index) => {
+    child.order = index + 1
   })
 }
 
@@ -414,7 +501,9 @@ async function containerLayer(
 ): Promise<RobloxObject[]> {
   const { graph } = context
   const clip = clipOf(graph, node)
-  if (isDrawing(graph, node) || cutsTurned(graph, node)) return wholePicture(context, node, holder)
+  const scrolls = scrollsUpright(graph, node)
+  if (!scrolls && (isDrawing(graph, node) || cutsTurned(graph, node)))
+    return wholePicture(context, node, holder)
   const opacity = holder.opacity * node.opacity
   const asOne = opacity < 1 && fadesAsOne(graph, node)
   const inside: Holder = {
@@ -429,7 +518,7 @@ async function containerLayer(
     clips: holder.clips,
     opacity: inside.opacity
   })
-  const { objects, flow } = await childObjects(context, node, inside)
+  const { objects, flow, over } = await heldObjects(context, node, inside)
   if (box.width <= 0 || box.height <= 0) {
     const all = [...look.before, ...look.back, ...objects]
     return asOne ? faded(context, node, all, opacity) : all
@@ -437,17 +526,24 @@ async function containerLayer(
 
   object.children = [...look.back, ...objects]
   if (object.children.length === 0 && isScenery(context, node)) return look.before
-  object.children.forEach((child, index) => {
-    child.order = index + 1
-  })
   if (clip?.upright) object.properties.ClipsDescendants = bool(true)
-  if (flow && place?.rotation === 0) layInList(node, box, object, flow)
-  const all = [...look.before, object]
+  const room = scrolls ? scrollObject(graph, node, object) : box
+  arrange(node, room, object, place?.rotation === 0 ? flow : null)
+  const all = [...look.before, object, ...over]
   return asOne ? faded(context, node, all, opacity) : all
 }
 
 /** A layer and what it holds as Roblox objects, the first at the back; none for one not shown. */
 export async function layerObjects(
+  context: ConvertContext,
+  node: SceneNode,
+  holder: Holder
+): Promise<RobloxObject[]> {
+  return settle(context.graph, node, await plainObjects(context, node, holder))
+}
+
+/** What a layer becomes by its look alone. */
+async function plainObjects(
   context: ConvertContext,
   node: SceneNode,
   holder: Holder

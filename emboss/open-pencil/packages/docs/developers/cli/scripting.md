@@ -87,6 +87,12 @@ openpencil eval design.fig -c "figma.currentPage.name = 'Updated'" -o updated.fi
 cat transform.js | openpencil eval design.fig --stdin --write
 ```
 
+`--script` reads the code from a UTF-8 file instead. Use it in Windows PowerShell, which pipes arrows, accents, and emoji as `?`:
+
+```sh
+openpencil eval design.fig --script transform.js --write
+```
+
 ## One page of a large file
 
 A `.fig` script loads every page before it runs, which takes a while for a file with tens of pages. `--page` with a page name, or `--page-id` with an ID from `openpencil pages design.fig`, loads only that page, besides the first page every file opens on, and runs the script on it as `figma.currentPage`. Other pages have no layers until the script loads them, as in Figma's dynamic-page mode: `page.loadAsync()`, `figma.setCurrentPageAsync(page)`, `figma.getNodeByIdAsync(id)` and `figma.loadAllPagesAsync()` load them. `figma.getNodeById(id)`, and tools that take layer IDs, find layers on loaded pages only, and `getNodeByIdAsync` cannot find a layer inside an instance on a page not loaded yet. `--write` and `--output` save every page, loaded or not. Removing a variable or collection unbinds only the layers on loaded pages, so call `figma.loadAllPagesAsync()` first. `openpencil tool call` takes the same options.

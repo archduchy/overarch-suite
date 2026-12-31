@@ -9,6 +9,7 @@ import { chooseTauriFigSavePath } from '@/app/document/io/save/targets'
 import { createDocumentWriter } from '@/app/document/io/write'
 
 import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
+import { EMPTY_FILE_INFO, createSaveFiles, pathOf } from '#tests/helpers/tauri/save-files'
 
 function streamOf(...chunks: number[][]): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -21,35 +22,25 @@ function streamOf(...chunks: number[][]): ReadableStream<Uint8Array> {
 
 const bytesOf = (args: unknown) => (args instanceof Uint8Array ? [...args] : args)
 
-/** The decoded path a `write_file` call names in its headers. */
 let partials = 0
 
 /**
  * Mocks the desktop app for a save: it names each save's copy beside the file it was given, as
- * `allow_save_partial` does, and `handler` answers everything else.
+ * `allow_save_partial` does, and tells what it wrote, unless `handler` does; that answers everything
+ * else.
  */
 function mockSaves(handler: Parameters<typeof mockTauriIPC>[0]) {
+  const files = createSaveFiles()
   return mockTauriIPC((cmd, args, options) => {
-    if (cmd !== 'allow_save_partial') return handler(cmd, args, options)
+    if (cmd !== 'allow_save_partial') {
+      files.seen(cmd, args, options)
+      const answer = handler(cmd, args, options)
+      if (cmd !== 'plugin:fs|lstat') return answer
+      return answer ?? files.lstat(v.parse(v.object({ path: v.string() }), args).path)
+    }
     const path = v.parse(v.object({ path: v.string() }), args).path
     return `${path}.${(partials++).toString(16).padStart(8, '0')}.saving`
   })
-}
-
-function pathOf(options: unknown): string {
-  const headers = (options as { headers?: { path?: string } } | undefined)?.headers
-  return decodeURIComponent(headers?.path ?? '')
-}
-
-const EMPTY_FILE_INFO = {
-  isFile: false,
-  isDirectory: false,
-  isSymlink: false,
-  size: 0,
-  mtime: null,
-  atime: null,
-  birthtime: null,
-  readonly: false
 }
 
 function writer(options: Partial<Parameters<typeof createDocumentWriter>[0]> = {}) {
@@ -173,6 +164,31 @@ describe('Tauri document IO helpers', () => {
     await expect(writer()(streamOf([1, 2, 3]), 1)).rejects.toThrow('Only 2 of 3 bytes')
     expect(calls).not.toContain('plugin:fs|rename')
     expect(calls.at(-1)).toBe('plugin:fs|remove')
+  })
+
+  test('leaves the file alone when nobody can say how much of the copy the disk took', async () => {
+    const calls: string[] = []
+    await mockSaves((cmd, args) => {
+      calls.push(cmd)
+      if (cmd === 'plugin:fs|lstat' && JSON.stringify(args).includes('.saving'))
+        throw new Error('Access is denied. (os error 5)')
+      return null
+    })
+
+    await expect(writer()(streamOf([1, 2, 3]), 1)).rejects.toThrow('Access is denied')
+    expect(calls).not.toContain('plugin:fs|rename')
+  })
+
+  test('writes nothing when it cannot tell whether the file is a symbolic link', async () => {
+    const calls: string[] = []
+    await mockSaves((cmd) => {
+      calls.push(cmd)
+      if (cmd === 'plugin:fs|lstat') throw new Error('Access is denied. (os error 5)')
+      return null
+    })
+
+    await expect(writer()(streamOf([1]), 1)).rejects.toThrow('Access is denied')
+    expect(calls).toEqual(['plugin:fs|lstat'])
   })
 
   test('writes through a symbolic link instead of replacing it', async () => {

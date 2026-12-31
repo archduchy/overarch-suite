@@ -183,11 +183,12 @@ const isSoundNumber = (number: number | undefined, type: Variable['type']) =>
 function storedValue(
   { graph, ids, modes, canWriteKept }: ValueWrite,
   value: VariableValue,
-  { type }: Variable
+  { type }: Variable,
+  modeId: string
 ): VariableDataEntry | undefined {
   try {
     if (isUnsupportedVariableValue(value) && !canWriteKept(value.value)) return undefined
-    const data = variableValueToKiwi(graph, value, type, ids, modes)
+    const data = variableValueToKiwi(graph, value, type, ids, modes, modeId)
     if (!isSoundNumber(data.value?.floatValue, type)) return undefined
     return isReadableVariableData(data) ? data : undefined
   } catch (error) {
@@ -205,7 +206,7 @@ function storedValues(
 ) {
   const { modes } = write
   const entry = (mode: string, value: VariableValue) => {
-    const variableData = storedValue(write, value, variable)
+    const variableData = storedValue(write, value, variable, mode)
     if (!variableData && !variable.deleted)
       write.noteLeftOut?.({ name: variable.name, field: 'valuesByMode' })
     return variableData ? [{ modeID: modes.get(mode) ?? stringToGuid(mode), variableData }] : []

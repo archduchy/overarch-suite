@@ -14,6 +14,7 @@ import { strokeVaries } from '@open-pencil/scene-graph/stroke-widths'
 
 import { isPathTextWithStrokeGeometry } from '#core/canvas/strokes/dispatch'
 import { exportArea } from '#core/io/formats/raster'
+import type { ExportWarning } from '#core/io/types'
 
 import {
   nextDefId,
@@ -25,7 +26,8 @@ import {
   type GradientBox,
   type SVGExportContext
 } from './defs'
-import { layerEffects, withLayerEffects, type ExportEffectWarning } from './effects'
+import { layerEffects, withLayerEffects } from './effects'
+import { reportPaintChanges } from './paints'
 import { round } from './paths'
 
 export { geometryBlobToSVGPath, nodeOutlinePath, type OutlineNode } from './paths'
@@ -43,9 +45,10 @@ import { svg, svgElement, renderSVGNode } from './node'
 import type { SVGNode } from './node'
 import { boxOutlineElement, nodeShapeElements, vectorShapeElements } from './shape/elements'
 import { shapeWithTextDetailElements } from './shape/with-text'
-import { alignedStroke, alignedStrokeElement, textStrokeElements } from './strokes'
+import { alignedStroke, alignedStrokeElement } from './strokes'
 import { renderTextNode } from './text/export'
 import type { SVGTextLayout } from './text/lines'
+import { strokedTextElements } from './text/strokes'
 import { varyingStrokeElements } from './varying-strokes'
 
 // --- Main recursive renderer ---
@@ -236,13 +239,14 @@ function textElements(node: SceneNode, visibleStrokes: Stroke[], ctx: SVGExportC
   const drawnFill = node.fills.find(isDrawnPaint)
   const fill = exportedFill(drawnFill, node, ctx, 'layer')
   const text = renderTextNode(node, drawnFill ? fill.color : 'none', ctx, fill.opacity)
-  const strokes = textStrokeElements(node, visibleStrokes, ctx)
+  const strokes = strokedTextElements(node, visibleStrokes, ctx)
   return isPathTextWithStrokeGeometry(node) ? [...strokes, text] : [text, ...strokes]
 }
 
 function drawNode(layer: SceneNode, ctx: SVGExportContext): SVGNode | null {
   const node = withDrawnStrokes(layer, ctx.graph)
   const effects = layerEffects(node, ctx)
+  reportPaintChanges(node, ctx)
   const { attrs: groupAttrs, clipId } = buildGroupAttrs(node, ctx)
 
   const visibleStrokes = node.strokes.filter(
@@ -316,8 +320,8 @@ export interface SVGExportOptions {
   xmlDeclaration?: boolean
   /** The profile the SVG writes colors in; the document's own unless given. */
   colorSpace?: ColorProfile
-  /** Receives each effect the export leaves out because SVG cannot draw it, such as glass. */
-  onWarning?: (warning: ExportEffectWarning) => void
+  /** Receives each effect or paint the export leaves out or changes because SVG cannot draw it. */
+  onWarning?: (warning: ExportWarning) => void
   /**
    * Line breaks of text nodes as the editor laid them out, wraps included. Without them, only
    * explicit newlines start a new baseline, which renderers that do not wrap SVG text keep.

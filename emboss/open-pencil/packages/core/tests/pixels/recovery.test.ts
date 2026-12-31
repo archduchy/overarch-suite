@@ -112,7 +112,7 @@ describe('painting after a crash', () => {
     const { editor, found } = await reopened(new Uint8Array(readFileSync(join(folder, 'copy.fig'))))
     expect(found).toBe(1)
     expect(computeImageHash(await pixelsOf(editor))).toBe(strokes[2])
-  }, 30_000)
+  })
 
   test('what came back can be undone, saved, and lost again', async () => {
     const { copy, session, hash } = await painted()

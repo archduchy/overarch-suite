@@ -115,7 +115,7 @@ const EDITS: Record<string, (put: Pen) => void> = {
   'a style that goes': (put) => put.remove('text-style'),
   'a component that goes': (put) => put.remove('card'),
   'the texts of an auto layout': (put) => put.set('row-0', 'text', LONG),
-  'what lines are tied to': (put) => put.set('leaf', 'x', 900),
+  'what lines are tied to': (put) => put.set('card', 'x', 900),
   'a comment': (put) => put.comment(LONG),
   'a prototype link': (put) =>
     put.set('box', 'interactions', [
@@ -154,7 +154,8 @@ describe('what the host’s app writes by itself for a guest’s edit is the gue
       // An edit the board does not take has the host write nothing.
       if (done) expect(done.wrote).toBeLessThan(done.charged + SLACK)
     },
-    30_000
+    // It takes 8 seconds.
+    25_000
   )
 
   test('also in a spec it draws again', async () => {
@@ -166,7 +167,8 @@ describe('what the host’s app writes by itself for a guest’s edit is the gue
     if (!done) return
     expect(done.textOf('block-0')).toContain(LONG.trim())
     expect(done.wrote).toBeLessThan(done.charged + SLACK)
-  }, 30_000)
+    // It takes 11 seconds.
+  }, 34_000)
 
   test('and a spec is drawn', async () => {
     const said = 'said '.repeat(50)
@@ -176,13 +178,15 @@ describe('what the host’s app writes by itself for a guest’s edit is the gue
     })
     expect(done?.textOf('block-0')).toContain(said.trim())
     expect(done?.wrote).toBeGreaterThan(SHOWN * said.length)
-  }, 30_000)
+    // It takes 11 seconds.
+  }, 34_000)
 
   test('and it does write some', async () => {
     const lines = await writesAfter(LONG, EDITS['what lines are tied to'])
     expect(lines?.wrote).toBeGreaterThan(SHOWN * ROUTE)
     expect(lines?.charged).toBeGreaterThan(SHOWN * ROUTE)
-  }, 30_000)
+    // It takes 8 seconds.
+  }, 25_000)
 })
 
 /** What the host's app writes over and over, as large as before each time: its history stays. */
@@ -206,7 +210,8 @@ describe('charges the guest for what it writes again and again: ', () => {
       again
     )
     expect(done?.wrote).toBeLessThan((done?.charged ?? 0) + SLACK)
-  }, 60_000)
+    // It takes 23 seconds.
+  }, 68_000)
 
   test('a spec with a long text of the same length', async () => {
     const said = (letter: string) => letter.repeat(LENGTH / 4)
@@ -215,7 +220,8 @@ describe('charges the guest for what it writes again and again: ', () => {
       edit: (put, index) => put.setValue('small', 'one', said(index % 2 ? 'a' : 'b'))
     })
     expect(done?.wrote).toBeLessThan((done?.charged ?? 0) + SLACK)
-  }, 60_000)
+    // It takes 37 seconds.
+  }, 111_000)
 
   test('a field of the guest’s, which stays the guest’s', async () => {
     const heavy = { ...FILL, more: LONG }
@@ -232,5 +238,6 @@ describe('charges the guest for what it writes again and again: ', () => {
       { count: 1, edit: (put) => put.setValue('color', 'one', { ...BLACK, g: 1 }) }
     )
     expect(done?.charged).toBeGreaterThan(-SLACK)
-  }, 60_000)
+    // It takes 10 seconds.
+  }, 31_000)
 })

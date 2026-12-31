@@ -3,6 +3,7 @@ import { lstat, remove, rename, writeFile as tauriWrite } from '@tauri-apps/plug
 import * as v from 'valibot'
 
 import { createMutex } from '@open-pencil/std/async'
+import { errorMessage } from '@open-pencil/std/errors'
 
 import { describeDiagnosticError, recordDocumentFailure } from '@/app/diagnostics'
 import { isDiskPath, writeServedFile } from '@/app/document/io/served'
@@ -82,17 +83,26 @@ async function writeTauriFile(path: string, stream: ReadableStream<Uint8Array>):
   return written
 }
 
+/** Whether `path` is a symbolic link; a file that is not there yet is none. */
+async function isLink(path: string): Promise<boolean> {
+  try {
+    return (await lstat(path)).isSymlink
+  } catch (error) {
+    if (/\(os error [23]\)/.test(errorMessage(error))) return false
+    throw error
+  }
+}
+
 /**
  * Writes `stream` beside `path` and moves it over `path` once it is complete, so a save that fails
  * partway, or that the disk did not take whole, leaves the file as it was. The editor reaches only
  * files it was given, so the desktop app names and allows each save's copy, beside a document it
  * was given (`allow_save_partial`). A symbolic link is written through instead, so it keeps
- * pointing at its target, as a save always did, but only once every byte is there: a document
- * that fails to be written out would otherwise have emptied its file by then.
+ * pointing at its target, once every byte is there.
  * @returns whether the file was replaced rather than written in place.
  */
 async function saveTauriFile(path: string, stream: ReadableStream<Uint8Array>): Promise<boolean> {
-  if ((await lstat(path).catch(() => null))?.isSymlink) {
+  if (await isLink(path)) {
     const whole = await new Response(stream).blob()
     if (whole.size === 0) throw new Error('The document came out empty')
     await writeTauriFile(path, whole.stream())
@@ -101,13 +111,15 @@ async function saveTauriFile(path: string, stream: ReadableStream<Uint8Array>): 
   const partial = v.parse(v.string(), await invoke<unknown>('allow_save_partial', { path }))
   try {
     const written = await writeTauriFile(partial, stream)
-    const saved = await lstat(partial).catch(() => null)
-    if (saved && saved.size !== written)
+    const saved = await lstat(partial)
+    if (saved.size !== written)
       throw new Error(`Only ${saved.size} of ${written} bytes reached the disk`)
     await rename(partial, path)
     return true
   } catch (error) {
-    await remove(partial).catch(() => undefined)
+    await remove(partial).catch((left: unknown) => {
+      console.warn('[Save] The unfinished copy could not be removed:', left)
+    })
     throw error
   }
 }

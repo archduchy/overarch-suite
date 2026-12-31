@@ -6,7 +6,6 @@ const TABS = 10
 // A page past the browser's limit on WebGL contexts loses its oldest, which may be the canvas in
 // front. Hidden tabs and closed ones kept theirs until their canvas was garbage collected.
 test('tabs opened and closed leave the page their WebGL contexts', async ({ page }) => {
-  test.setTimeout(120_000)
   const refused: string[] = []
   page.on('console', (message) => {
     if (/too many active webgl contexts/i.test(message.text())) refused.push(message.text())

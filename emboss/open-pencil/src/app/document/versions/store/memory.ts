@@ -49,7 +49,11 @@ export function createMemoryVersionStore(): VersionStore {
     },
     async fileId(handle) {
       for (const [id, saved] of files) {
-        if (await saved.isSameEntry(handle).catch(() => false)) return id
+        const isSame = await saved.isSameEntry(handle).catch((error: unknown) => {
+          console.warn('[Versions] A saved file could not be compared:', error)
+          return false
+        })
+        if (isSame) return id
       }
       const id = `browser-file:${createCanvasId()}`
       files.set(id, handle)

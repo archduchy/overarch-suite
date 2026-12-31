@@ -62,7 +62,8 @@ export function createDocumentExportActions(
       format: format.label,
       ext: `.${result.extension}`,
       mime: result.mimeType,
-      warnings: result.warnings
+      warnings: result.warnings,
+      uploads: result.uploads
     }
   }
 

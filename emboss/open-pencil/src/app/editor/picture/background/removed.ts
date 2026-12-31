@@ -1,4 +1,8 @@
-import { isLazyImageName, prepareImages } from '@open-pencil/scene-graph/images'
+import {
+  UnreadableImageError,
+  isLazyImageName,
+  prepareImages
+} from '@open-pencil/scene-graph/images'
 
 import type { EditorStore } from '@/app/editor/active-store'
 
@@ -40,8 +44,11 @@ export async function keptPicture(
 ): Promise<{ name: string; bytes: Uint8Array } | null> {
   const { images } = store.graph
   const painted = isLazyImageName(name)
-  // One that cannot be read may be another layer's; this one is asked for right after.
-  if (painted) await prepareImages(images).catch(() => undefined)
+  // One that cannot be read may be another layer's; whether it is this one shows in the next line.
+  if (painted)
+    await prepareImages(images).catch((error: unknown) => {
+      if (!(error instanceof UnreadableImageError)) throw error
+    })
   const bytes = images.get(name)
   if (!bytes) return null
   return { name: painted ? store.storeImage(bytes) : name, bytes }

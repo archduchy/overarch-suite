@@ -1,6 +1,6 @@
 import type { Chat } from '@ai-sdk/vue'
 import type { ChatTransport, UIMessage } from 'ai'
-import { inject, onScopeDispose, provide, ref, shallowReactive, shallowRef } from 'vue'
+import { inject, onScopeDispose, provide, ref, shallowRef } from 'vue'
 import type { InjectionKey, ShallowRef } from 'vue'
 
 import { resumingAgent } from '@/app/ai/agents/acp/session'
@@ -20,6 +20,7 @@ import { createChatChoices, type ChatChoices } from '@/app/ai/chat/thinking'
 import { designModelProfile } from '@/app/ai/models'
 import { followTurnUndo } from '@/app/ai/reply/undo'
 import type { EditorStore } from '@/app/editor/active-store'
+import { createStoreMap } from '@/app/editor/store-map'
 
 /** Settings every chat's transport reads, and those only Pi reads when its session starts. */
 const revisions = { transport: ref(0), harness: ref(0) }
@@ -52,7 +53,7 @@ export interface DocumentChat {
 }
 
 // Reactive, so what reads a document's chat without opening one sees it when it opens.
-const chats = shallowReactive(new Map<EditorStore, DocumentChat>())
+const chats = createStoreMap<DocumentChat>()
 
 /** The chat of `store`'s document if it has one; reading it never opens one. */
 export function openDocumentChat(store: EditorStore): DocumentChat | null {
@@ -117,7 +118,7 @@ export function documentChat(store: EditorStore): DocumentChat {
 /** Saves every open document's conversation; with `stop`, stops their replies and agents too. */
 export async function settleDocumentChats(stop: boolean): Promise<void> {
   await Promise.allSettled(
-    [...chats.values()].map(({ history }) => (stop ? history.dispose() : history.flush()))
+    chats.values().map(({ history }) => (stop ? history.dispose() : history.flush()))
   )
 }
 

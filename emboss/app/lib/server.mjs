@@ -8,7 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 import { createCarryOver } from './carry-over.mjs'
-import { APP_DIR, config, currentBuild, ensureDataDir, ORIGIN, paths } from './config.mjs'
+import {
+  APP_DIR, config, currentBuild, DATA_DIR, ensureDataDir, HOW_TO_ADD_A_FOLDER, moreFolders, ORIGIN, paths
+} from './config.mjs'
 import { createEditor } from './editor.mjs'
 import { NeedsWindow, StartError, WindowFailed } from './errors.mjs'
 import { createFarewell, pageWith } from './farewell.mjs'
@@ -75,8 +77,9 @@ function readSettings() {
   try {
     const saved = parseMCPSettings(JSON.parse(readFileSync(paths.mcpSettings, 'utf8')))
     if (saved) return saved
-  } catch {
-    // None saved yet.
+    log('The saved tool settings are damaged, so every tool is on')
+  } catch (error) {
+    if (error.code !== 'ENOENT') log(`The saved tool settings could not be read, so every tool is on: ${error.message}`)
   }
   return { disabledTools: [], scope: 'document' }
 }
@@ -278,6 +281,14 @@ async function startMCP() {
     mcpRoots: folders.length > 0 ? folders : undefined,
     // What the person started Emboss with opens in the page wherever it lies.
     givenFiles: givenFiles.has,
+    rememberFile: givenFiles.keep,
+    // A session's own project comes from its connector (`mcp.mjs`), never from a tool call.
+    chosenFolders: {
+      project: config.projectFolder,
+      more: moreFolders,
+      closed: [APP_DIR, DATA_DIR],
+      howToAdd: HOW_TO_ADD_A_FOLDER
+    },
     disabledTools: settings.disabledTools,
     scope: settings.scope,
     // Claude reads the list once, often before a design is open, so none waits for one.

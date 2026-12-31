@@ -12,6 +12,8 @@ import {
   withMeshHandle,
   withMeshPointAt,
   withMeshPositionReset,
+  withOuterHandlesKept,
+  withStraightOuterEdges,
   type MeshGradient,
   type MeshPoint
 } from '@open-pencil/scene-graph/mesh'
@@ -212,5 +214,62 @@ describe('editing a mesh', () => {
       top: { x: 0.1, y: -0.2 }
     })
     expect(withMeshCurveReset(moved, 4).points[4]).toEqual({ position: { x: 0.2, y: 0.7 } })
+  })
+})
+
+describe('a mesh whose corners were moved onto a slanted shape', () => {
+  /** The corners of mesh_repro.jsx: a slanted quad, top left, top right, bottom left, bottom right. */
+  const moved = (): MeshGradient => ({
+    ...uniformMesh(2, 2, () => WHITE),
+    points: [
+      { position: { x: 0.333, y: 0 } },
+      { position: { x: 1, y: 0.2 } },
+      { position: { x: 0, y: 1 } },
+      { position: { x: 0.778, y: 1 } }
+    ]
+  })
+
+  /** How far the four edges stray from the straight lines between the corners. */
+  function strayed(mesh: MeshGradient): number {
+    const [a, b, c, d] = mesh.points.map(({ position }) => position)
+    const edges = [
+      { from: a, to: b, at: (t: number) => meshCellPoint(mesh, 0, 0, t, 0) },
+      { from: c, to: d, at: (t: number) => meshCellPoint(mesh, 0, 0, t, 1) },
+      { from: a, to: c, at: (t: number) => meshCellPoint(mesh, 0, 0, 0, t) },
+      { from: b, to: d, at: (t: number) => meshCellPoint(mesh, 0, 0, 1, t) }
+    ]
+    let most = 0
+    for (const { from, to, at } of edges) {
+      const across = { x: to.x - from.x, y: to.y - from.y }
+      for (let t = 0; t <= 1; t += 0.05) {
+        const p = at(t)
+        const off = (p.x - from.x) * across.y - (p.y - from.y) * across.x
+        most = Math.max(most, Math.abs(off) / Math.hypot(across.x, across.y))
+      }
+    }
+    return most
+  }
+
+  test('covers the shape when its outer edges are made straight', () => {
+    expect(strayed(moved())).toBeGreaterThan(0.01)
+    expect(strayed(withStraightOuterEdges(moved()))).toBeLessThan(1e-9)
+  })
+
+  test('keeps handles that are set, and leaves level and upright edges automatic', () => {
+    const mesh = moved()
+    mesh.points[0].right = { x: 0.1, y: 0.3 }
+    const straight = withStraightOuterEdges(mesh)
+    expect(straight.points[0].right).toEqual({ x: 0.1, y: 0.3 })
+    // The bottom edge is level.
+    expect(straight.points[2].right).toBeUndefined()
+    const even = uniformMesh(3, 3, () => WHITE)
+    expect(withStraightOuterEdges(even)).toEqual(even)
+  })
+
+  test('a bent edge read from elsewhere survives being written out', () => {
+    expect(strayed(withStraightOuterEdges(withOuterHandlesKept(moved())))).toBeCloseTo(
+      strayed(moved()),
+      9
+    )
   })
 })

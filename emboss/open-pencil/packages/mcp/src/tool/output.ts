@@ -1,16 +1,19 @@
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, readlink, realpath, type FileHandle } from 'node:fs/promises'
-import { dirname, basename, join, parse, resolve, sep as osSep } from 'node:path'
+import { access, lstat, mkdir, open, readlink, realpath, type FileHandle } from 'node:fs/promises'
+import { dirname, basename, extname, join, parse, resolve, sep as osSep } from 'node:path'
 
 import { compact } from 'es-toolkit/array'
 import { omit } from 'es-toolkit/object'
 import { toUint8Array } from 'js-base64'
+import type * as v from 'valibot'
 
 import { MAX_REMOTE_FILE_BYTES } from '@open-pencil/core/io/remote'
+import { hasCode, ifThere, writeFileAtomic } from '@open-pencil/core/node/fs'
+import { imageSize } from '@open-pencil/scene-graph/images'
 
-import { ok } from '#mcp/result'
-import type { MCPResult } from '#mcp/result'
+import { assertReachable, type FileFolders } from '#mcp/folders'
 import type { MCPRoots } from '#mcp/root'
+import { overwriteSchema } from '#mcp/tool/schema'
 
 /** Returns true for filesystem errors that indicate a missing or unresolvable path (ENOENT, ENOTDIR, ELOOP). */
 function isMissingPathError(e: unknown): boolean {
@@ -164,41 +167,84 @@ async function canonicalLegacyRoot(root: string): Promise<string> {
   return directory
 }
 
+/** The folders of `root` as canonical paths. */
+async function reachableFolders(root: MCPRoots): Promise<FileFolders> {
+  if (typeof root === 'string') return { folders: [await canonicalLegacyRoot(root)] }
+  return 'folders' in root ? root : { folders: root }
+}
+
 export async function resolveSafePath(filePath: string, root: MCPRoots): Promise<SafePathResult> {
-  const first = typeof root === 'string' ? root : root[0]
+  const several = typeof root === 'string' ? [root] : root
+  const given = 'folders' in several ? several.folders : several
+  const [first] = given
   if (!first) throw new Error('No MCP roots configured')
   const resolved = resolve(first, filePath)
-  const directories = typeof root === 'string' ? [await canonicalLegacyRoot(root)] : root
-  assertKnownPlace(resolved, [first, ...directories])
+  const reachable = await reachableFolders(root)
+  assertKnownPlace(resolved, [first, ...reachable.folders])
   const realPath = await canonicalTarget(resolved)
-  if (
-    !directories.some(
-      (directory) => realPath === directory || realPath.startsWith(directory + osSep)
-    )
-  ) {
-    throw new Error('Path is outside the allowed roots')
-  }
+  assertReachable(realPath, reachable, resolved)
   return { realPath, resolved }
 }
 
+/** What every path argument of a file tool says about where it can be. */
+export const FILE_PATH_RULE =
+  "Whole paths work in the allowed folders, such as this session's project; a refusal names them. " +
+  'A relative path starts at the first, the designs folder.'
+
+/** What a tool's result writes to a file. */
+interface FileOutput {
+  content: (result: Record<string, unknown>) => string | Uint8Array | null
+  /** The endings its file can have, so that a drawing never lands in a script or a settings file. */
+  endings: (result: Record<string, unknown>) => readonly string[]
+}
+
+const IMAGE_ENDINGS: Partial<Record<string, readonly string[]>> = {
+  'image/png': ['.png'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/webp': ['.webp']
+}
+
+const base64Of = (result: Record<string, unknown>) =>
+  typeof result.base64 === 'string' ? toUint8Array(result.base64) : null
+
+const textOf = ({ text }: Record<string, unknown>) => (typeof text === 'string' ? text : null)
+
+const SCRIPT_ENDINGS = ['.luau', '.lua', '.txt']
+
 /**
- * The tools whose `path` names a file to write their result to, and the bytes each writes. Other
+ * The tools whose `path` names a file to write their result to, and what each writes. Other
  * tools' `path` is their own data, such as `create_vector`'s SVG path, and never touches disk.
  */
-const FILE_OUTPUTS: Record<
-  string,
-  (result: Record<string, unknown>) => string | Uint8Array | null
-> = {
-  export_svg: (result) => (typeof result.svg === 'string' ? result.svg : null),
-  get_jsx: (result) => (typeof result.jsx === 'string' ? result.jsx : null),
-  export_image: (result) =>
-    typeof result.base64 === 'string' ? toUint8Array(result.base64) : null,
-  export_pdf: (result) => (typeof result.base64 === 'string' ? toUint8Array(result.base64) : null),
-  export_file: (result) => {
-    if (typeof result.text === 'string') return result.text
-    return typeof result.base64 === 'string' ? toUint8Array(result.base64) : null
+const FILE_OUTPUTS: Partial<Record<string, FileOutput>> = {
+  export_svg: {
+    content: ({ svg }) => (typeof svg === 'string' ? svg : null),
+    endings: () => ['.svg']
+  },
+  get_jsx: {
+    content: ({ jsx }) => (typeof jsx === 'string' ? jsx : null),
+    endings: () => ['.jsx', '.tsx', '.txt']
+  },
+  export_image: {
+    content: base64Of,
+    endings: ({ mimeType }) => IMAGE_ENDINGS[String(mimeType)] ?? []
+  },
+  export_pdf: { content: base64Of, endings: () => ['.pdf'] },
+  export_roblox_changes: {
+    content: textOf,
+    endings: ({ file_name: name }) =>
+      String(name).endsWith('.rbxmx') ? ['.rbxmx', '.rbxlx'] : SCRIPT_ENDINGS
+  },
+  export_roblox_script: { content: textOf, endings: () => SCRIPT_ENDINGS },
+  preview_roblox_screen: { content: base64Of, endings: () => ['.png'] },
+  diff_pixels: { content: base64Of, endings: () => ['.png'] },
+  export_file: {
+    content: (result) => textOf(result) ?? base64Of(result),
+    endings: ({ file_name: name }) =>
+      typeof name === 'string' && extname(name) ? [extname(name).toLowerCase()] : []
   }
 }
+/** What a result holds of the file itself, left out once that is written. */
+const CONTENT_FIELDS = ['svg', 'jsx', 'base64', 'text', 'byteLength', 'file_name']
 
 const FILE_OUTPUT_HINTS: Partial<Record<string, string>> = {
   get_jsx: 'Or pass path to write the complete JSX to a file.'
@@ -208,7 +254,7 @@ export function withoutOutputPath(
   toolName: string,
   args: Record<string, unknown>
 ): Record<string, unknown> {
-  return writesFileOutput(toolName) ? omit(args, ['path']) : args
+  return writesFileOutput(toolName) ? omit(args, ['path', 'overwrite']) : args
 }
 
 export function withFileOutputHint<T extends Record<string, unknown>>(
@@ -228,16 +274,53 @@ export function writesFileOutput(toolName: string): boolean {
   return toolName in FILE_OUTPUTS
 }
 
+/** The input of a tool that writes a file, with the switch that lets it replace one. */
+export function withOverwrite(toolName: string, entries: v.ObjectEntries): v.ObjectEntries {
+  return writesFileOutput(toolName) ? { ...entries, overwrite: overwriteSchema } : entries
+}
+
+/** Says that a file is in the way, and what to do about it. */
+function existsError(path: string, stats: { size: number; mtime: Date } | null): Error {
+  const about = stats
+    ? ` (${stats.size} bytes, changed ${stats.mtime.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })})`
+    : ''
+  return new Error(
+    `"${path}" is already there${about}, so nothing was written. ` +
+      'Pass overwrite: true to replace it, or another path.'
+  )
+}
+
+/** Fails when a file could not be written to a path, before the work of making its content. */
+export async function assertWritable(
+  filePath: string,
+  root: MCPRoots,
+  overwrite: boolean
+): Promise<void> {
+  const { realPath } = await resolveSafePath(filePath, root)
+  const stats = overwrite ? null : await ifThere(lstat(realPath))
+  if (stats) throw existsError(realPath, stats)
+}
+
+export interface WriteOptions {
+  /**
+   * Marks a canonical path the person was asked about: the write then fails if its folder
+   * resolves anywhere else, such as a folder swapped for a link while they were asked.
+   */
+  approved?: boolean
+  /** Replaces a file that is there; without it, that file stays and the write fails. */
+  overwrite?: boolean
+}
+
 /**
- * Write `content` to a path inside `root`, creating its folders, and return where it landed.
- * `approved` marks a canonical path the person was asked about: the write then fails if its
- * folder resolves anywhere else, such as a folder swapped for a link while they were asked.
+ * Write `content` to a path inside `root`, creating its folders, and return where it landed. The
+ * file is written beside its place and moved there whole, so whatever fails on the way, an older
+ * file stays as it was.
  */
 export async function writeInsideRoot(
   filePath: string,
   root: MCPRoots,
   content: string | Uint8Array,
-  { approved = false }: { approved?: boolean } = {}
+  { approved = false, overwrite = false }: WriteOptions = {}
 ): Promise<{ written: string; byteLength: number }> {
   const { resolved } = await resolveSafePath(filePath, root)
   // The folder is used by its canonical path, so a folder swapped for a link above the file
@@ -251,28 +334,31 @@ export async function writeInsideRoot(
   await moved(parentDir)
   await mkdir(parentDir, { recursive: true })
   await moved((await resolveSafePath(parentDir, root)).realPath)
-  // The file itself is written by name, never through a link in its place, such as one put
-  // there while the person was asked about the file. Windows has no O_NOFOLLOW (it is undefined
-  // there), so the file is emptied only once the one opened is the regular file of that name.
   const target = join(parentDir, basename(resolved))
-  const handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW)
-  try {
-    const [opened, named] = await Promise.all([
-      handle.stat({ bigint: true }),
-      lstat(target, { bigint: true })
-    ])
-    if (!named.isFile() || named.dev !== opened.dev || named.ino !== opened.ino) {
-      throw new Error(`${resolved} is not a regular file.`)
-    }
-    await handle.truncate(0)
-    await handle.writeFile(content)
-  } finally {
-    await handle.close()
+  const there = await ifThere(lstat(target))
+  if (there && !overwrite) throw existsError(target, there)
+  // A link in the file's place, such as one put there while the person was asked, is not written
+  // through, nor replaced: it is not the file that was named.
+  if (there && !there.isFile()) throw new Error(`${target} is not a regular file.`)
+  if (there) {
+    // Moving a file over a read-only one can succeed, so the file is asked first.
+    await access(target, constants.W_OK).catch((error) => {
+      if (!hasCode(error, 'EACCES', 'EPERM')) throw error
+      throw new Error(`${target} is read-only, so nothing was written.`)
+    })
   }
-  await resolveSafePath(target, root)
+  try {
+    await writeFileAtomic(target, content, {
+      existing: overwrite ? 'replace' : 'refuse',
+      neverInPlace: true
+    })
+  } catch (error) {
+    // One that came while this was written.
+    throw hasCode(error, 'EEXIST') ? existsError(target, await ifThere(lstat(target))) : error
+  }
   const byteLength =
     typeof content === 'string' ? Buffer.byteLength(content, 'utf8') : content.byteLength
-  return { written: resolved, byteLength }
+  return { written: target, byteLength }
 }
 
 const READ_CHUNK_BYTES = 1024 * 1024
@@ -337,18 +423,42 @@ export async function readInsideRoot(
   }
 }
 
+export interface ToolOutputOptions {
+  /** Asked before the file is written, with its canonical path. */
+  consent?: (path: string) => Promise<void>
+  overwrite?: boolean
+}
+
+/**
+ * Writes what a tool made to the file its caller named, and answers with where it is, its size,
+ * and all the result says beside the content, such as what the format could not hold. Null when
+ * the result holds no content, as when the tool failed.
+ */
 export async function writeToolOutput(
   toolName: string,
   result: Record<string, unknown>,
   filePath: string,
   root: MCPRoots,
-  /** Asked before the file is written, with its canonical path. */
-  consent?: (path: string) => Promise<void>
-): Promise<MCPResult | null> {
-  const content = FILE_OUTPUTS[toolName]?.(result)
-  if (content == null) return null
+  { consent, overwrite = false }: ToolOutputOptions = {}
+): Promise<Record<string, unknown> | null> {
+  const output = FILE_OUTPUTS[toolName]
+  const content = output?.content(result)
+  if (!output || content == null) return null
   // The file written is the one asked about, even if a link inside the root changes meanwhile.
   const { realPath } = await resolveSafePath(filePath, root)
+  const endings = output.endings(result)
+  if (endings.length > 0 && !endings.includes(extname(realPath).toLowerCase())) {
+    throw new Error(
+      `"${realPath}" does not end in ${endings.join(' or ')}, which is what ${toolName} makes here. ` +
+        'Nothing was written.'
+    )
+  }
+  await assertWritable(realPath, root, overwrite)
   await consent?.(realPath)
-  return ok(await writeInsideRoot(realPath, root, content, { approved: consent !== undefined }))
+  const file = await writeInsideRoot(realPath, root, content, {
+    approved: consent !== undefined,
+    overwrite
+  })
+  const size = typeof content === 'string' ? null : imageSize(content)
+  return { ...file, ...omit(result, CONTENT_FIELDS), ...size }
 }

@@ -26,6 +26,7 @@ export {
   widthOnSegment,
   widthPointsAlong,
   widthStops,
+  WIDTH_PROFILE_STOPS,
   WIDTH_PROFILES,
   type DrawnWidthProfile,
   type PathWidth,

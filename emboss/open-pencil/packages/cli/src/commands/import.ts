@@ -16,7 +16,7 @@ import { fetchRemoteFile, type RemoteFileKind } from '@open-pencil/core/io/remot
 import { errorMessage } from '@open-pencil/std/errors'
 
 import { requireFile } from '#cli/app/client'
-import { fmtList, ok, printError } from '#cli/format'
+import { fmtList, ok, printError, warn } from '#cli/format'
 import { writeFigDocument } from '#cli/headless'
 
 const OUTPUT_FORMATS = new Set(['fig', 'json'])
@@ -257,6 +257,8 @@ export default defineCommand({
       printError(errorMessage(error))
       process.exit(1)
     }
+    for (const message of new Set(imported.dropped.map((dropped) => dropped.message)))
+      console.log(warn(message))
     const output = await writeOutput(args, input.title, imported)
     const pages = imported.graph.getPages()
     const summary = {

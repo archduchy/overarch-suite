@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { ExportEffectWarning } from '@open-pencil/core/io/formats/svg'
 import { noise, texture } from '@open-pencil/design-jsx'
 import { SceneGraph as Graph } from '@open-pencil/scene-graph'
 import type { Effect, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { polygonBlob } from '@open-pencil/test-support/geometry'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '#core/io'
+import type { ExportWarning } from '#core/io'
 import { noiseDensityTable } from '#core/io/formats/svg/grain'
 
 import { BLACK_STROKE, svgOf } from './helpers'
@@ -32,8 +32,8 @@ function exported(
   effects: Effect[],
   props: Partial<SceneNode> = {},
   type: SceneNode['type'] = 'RECTANGLE'
-): { svg: string; warnings: ExportEffectWarning[] } {
-  const warnings: ExportEffectWarning[] = []
+): { svg: string; warnings: ExportWarning[] } {
+  const warnings: ExportWarning[] = []
   const svg = svgOf(
     (graph: SceneGraph, pageId: string) => [
       graph.createNode(type, pageId, {
@@ -352,12 +352,12 @@ describe('SVG export effects, as Figma exports them', () => {
       fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, opacity: 0.3, visible: true }],
       effects: [effect('GLASS', { radius: 4 })]
     })
-    const callbackWarnings: ExportEffectWarning[] = []
+    const callbackWarnings: ExportWarning[] = []
 
     const result = await io.exportContent(
       'svg',
       { graph, target: { scope: 'node', nodeId: node.id } },
-      { onWarning: (warning: ExportEffectWarning) => callbackWarnings.push(warning) }
+      { onWarning: (warning: ExportWarning) => callbackWarnings.push(warning) }
     )
 
     expect(result.warnings).toEqual([

@@ -170,7 +170,7 @@ const timelineShown = computed(() => showPanels.value && propertiesTab.value ===
 const notesShown = computed(() => showPanels.value && resolveEditorProfile(store.state).filmstrip)
 const editor = useMessages('editor')
 // Until someone else's board arrives there is nothing to edit, so its screen replaces the editor.
-const { pending: roomPending } = useBoardTab()
+const { pending: roomPending } = useBoardTab(store)
 </script>
 
 <template>

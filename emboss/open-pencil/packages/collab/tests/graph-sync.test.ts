@@ -22,6 +22,7 @@ function headlessEditor(graph: SceneGraph): CollabEditor {
     requestRender: () => undefined,
     refreshVariables: () => undefined,
     layOutPeerChanges: () => undefined,
+    syncPeerComponents: () => undefined,
     refreshDocumentSettings: () => undefined
   }
 }

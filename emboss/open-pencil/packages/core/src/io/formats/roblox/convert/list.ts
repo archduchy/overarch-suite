@@ -14,25 +14,25 @@ export interface FlowChild {
 }
 
 /** How far a list may put a child from where the design has it, in the design's pixels. */
-const CLOSE = 0.5
+export const CLOSE = 0.5
 
 const START = 0
 const MIDDLE = 0.5
 const END = 1
 
 const ALONG = { MIN: START, CENTER: MIDDLE, MAX: END, SPACE_BETWEEN: START } as const
-const HORIZONTAL = {
+export const HORIZONTAL = {
   [START]: ROBLOX_ENUMS.HorizontalAlignment.Left,
   [MIDDLE]: ROBLOX_ENUMS.HorizontalAlignment.Center,
   [END]: ROBLOX_ENUMS.HorizontalAlignment.Right
 } as const
-const VERTICAL = {
+export const VERTICAL = {
   [START]: ROBLOX_ENUMS.VerticalAlignment.Top,
   [MIDDLE]: ROBLOX_ENUMS.VerticalAlignment.Center,
   [END]: ROBLOX_ENUMS.VerticalAlignment.Bottom
 } as const
 
-type Share = typeof START | typeof MIDDLE | typeof END
+export type Share = typeof START | typeof MIDDLE | typeof END
 
 function acrossShare(node: SceneNode): Share | null {
   if (node.counterAxisAlign === 'CENTER') return MIDDLE
@@ -75,7 +75,7 @@ function listItems(
     ? { HorizontalAlignment: HORIZONTAL[along], VerticalAlignment: VERTICAL[across] }
     : { HorizontalAlignment: HORIZONTAL[across], VerticalAlignment: VERTICAL[along] }
   const spreading = token(ROBLOX_ENUMS.UIFlexAlignment.SpaceBetween)
-  const items = [
+  return [
     item('UIListLayout', {
       FillDirection: token(ROBLOX_ENUMS.FillDirection[row ? 'Horizontal' : 'Vertical']),
       HorizontalAlignment: token(alignment.HorizontalAlignment),
@@ -83,20 +83,43 @@ function listItems(
       Padding: share(spread ? 0 : node.itemSpacing / (row ? content.width : content.height)),
       SortOrder: token(ROBLOX_ENUMS.SortOrder.LayoutOrder),
       ...(spread && (row ? { HorizontalFlex: spreading } : { VerticalFlex: spreading }))
-    })
+    }),
+    ...paddingItems(node, box)
   ]
+}
+
+/** An auto layout's padding, as shares of its box. */
+export function paddingItems(node: SceneNode, box: Rect): RobloxItem[] {
   if (node.paddingLeft || node.paddingRight || node.paddingTop || node.paddingBottom) {
-    items.push(
+    return [
       item('UIPadding', {
         PaddingBottom: share(node.paddingBottom / box.height),
         PaddingLeft: share(node.paddingLeft / box.width),
         PaddingRight: share(node.paddingRight / box.width),
         PaddingTop: share(node.paddingTop / box.height)
       })
-    )
+    ]
   }
-  return items
+  return []
 }
+
+/** What an auto layout's padding leaves of `box`, or null for nothing. */
+export function contentOf(node: SceneNode, box: Rect): Rect | null {
+  const content = {
+    x: box.x + node.paddingLeft,
+    y: box.y + node.paddingTop,
+    width: box.width - node.paddingLeft - node.paddingRight,
+    height: box.height - node.paddingTop - node.paddingBottom
+  }
+  return content.width > 0 && content.height > 0 ? content : null
+}
+
+/** Whether all a layer holds takes a turn in its layout, each layer as one object. */
+export const allInFlow = (children: readonly FlowChild[], objects: number) =>
+  children.length > 1 &&
+  // Roblox lists everything a list holds, a layer placed by hand or an extra picture as well.
+  children.length === objects &&
+  children.every(({ node }) => node.layoutPositioning !== 'ABSOLUTE')
 
 /** Lets the layers that fill keep filling, where that changes nothing now: the list is full. */
 function growChildren(children: readonly FlowChild[]): void {
@@ -122,19 +145,9 @@ export function nativeList(
     node.layoutWrap === 'NO_WRAP' &&
     node.itemSpacing >= 0 &&
     across !== null &&
-    children.length > 1 &&
-    // Roblox lists everything a list holds, a layer placed by hand or an extra picture as well.
-    children.length === objects &&
-    children.every(({ node: child }) => child.layoutPositioning !== 'ABSOLUTE')
-  if (!fits) return null
-
-  const content = {
-    x: box.x + node.paddingLeft,
-    y: box.y + node.paddingTop,
-    width: box.width - node.paddingLeft - node.paddingRight,
-    height: box.height - node.paddingTop - node.paddingBottom
-  }
-  if (content.width <= 0 || content.height <= 0) return null
+    allInFlow(children, objects)
+  const content = fits ? contentOf(node, box) : null
+  if (!content || across === null) return null
   const spread = node.primaryAxisAlign === 'SPACE_BETWEEN'
   const along: Share = ALONG[node.primaryAxisAlign]
   const flow = children.map(({ object }) => object)

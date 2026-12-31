@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { SceneGraph } from '@open-pencil/scene-graph'
 
+import { lintIgnoresOf } from '#core/lint/ignores'
 import {
+  allowOverhang,
   analyzeOverlaps,
   computeOverlaps,
   type AnalyzeOverlapsResult,
@@ -471,6 +473,41 @@ describe('analyze overlaps', () => {
   })
 })
 
+describe('analyze_overlaps answers', () => {
+  function banner() {
+    const graph = new SceneGraph()
+    const box = frame(graph, 'Banner', pageId(graph), 0, 0, 200, 100)
+    const ribbon = rect(graph, 'Ribbon end', box.id, -30, 20, 60, 20)
+    return { graph, box, ribbon, api: new FigmaAPI(graph) }
+  }
+
+  test('take one line per finding, and everything with detail "full"', async () => {
+    const { api, box, ribbon } = banner()
+    expect(await analyzeOverlaps.execute(api, {})).toEqual({
+      overlaps: [
+        `critical parent-overflow: "Ribbon end" (${ribbon.id}) sticks out of "Banner" (${box.id}), 50% of it (px: left 30)`
+      ],
+      summary: { analyzedNodes: 2, overlapCount: 1, bySeverity: expect.any(Object) }
+    })
+    const full = (await analyzeOverlaps.execute(api, { detail: 'full' })) as AnalyzeOverlapsResult
+    expect(full.overlaps[0]).toMatchObject({ severity: 'critical', past: { left: 30 } })
+  })
+
+  test('leave out a layer marked as meant to stick out, until the mark is taken away', async () => {
+    const { graph, api, ribbon } = banner()
+    const ids = [ribbon.id]
+    expect(await allowOverhang.execute(api, { ids })).toEqual({ allowed: true, ids, changed: 1 })
+    expect(await analyzeOverlaps.execute(api, {})).toMatchObject({
+      overlaps: [],
+      summary: { overlapCount: 0, allowedOverhang: 1 }
+    })
+    // Lint's own ignores on the layer stay as they were.
+    expect(lintIgnoresOf(graph.getNode(ribbon.id) ?? ribbon)).toEqual(['parent-overflow'])
+    await allowOverhang.execute(api, { ids, allowed: false })
+    expect(await analyzeOverlaps.execute(api, {})).toMatchObject({ summary: { overlapCount: 1 } })
+  })
+})
+
 describe('analyze_overlaps arguments', () => {
   test('refuse a category, ratio, or limit the analysis cannot take', async () => {
     const api = new FigmaAPI(new SceneGraph())
@@ -484,7 +521,8 @@ describe('analyze_overlaps arguments', () => {
       expect(() => analyzeOverlaps.execute(api, args)).toThrow('analyze_overlaps')
     }
     const result = (await analyzeOverlaps.execute(api, {
-      category: 'overlay, sibling-overlap'
+      category: 'overlay, sibling-overlap',
+      detail: 'full'
     })) as AnalyzeOverlapsResult
     expect(result.summary.overlapCount).toBe(0)
   })

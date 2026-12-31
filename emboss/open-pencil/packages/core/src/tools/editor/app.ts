@@ -130,7 +130,8 @@ export const exportFile = defineAppTool({
   description:
     'Export layers, a page, or the document as PowerPoint (pptx), an animation (lottie, ' +
     'dotlottie), draw.io, or one screen for Roblox Studio (roblox: a zip with the screen, its ' +
-    'pictures, and a Read me; give that frame’s ID in ids). md, design-md, and spec write one ' +
+    'pictures, and a Read me; give that frame’s ID in ids unless the page has one frame; uploads ' +
+    'lists the pictures it needs uploaded and why, left_out what is not as in the design). md, design-md, and spec write one ' +
     'spec layer as Markdown, as DESIGN.md, or as a bundle, so they need its ID in ids. Text ' +
     'formats come back as text, the ' +
     'others as base64. export_image, export_svg, and export_pdf do the rest.',

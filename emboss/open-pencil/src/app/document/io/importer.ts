@@ -13,12 +13,14 @@ import type { EditorPreparationUpdate } from '@/app/editor/preparation/types'
  * content, or code preview, since most sessions never import HTML.
  */
 export async function loadHTMLImporter() {
-  const [layers, browser] = await Promise.all([
+  const [layers, browser, styles] = await Promise.all([
     import('@open-pencil/core/io/formats/html/layers'),
-    import('@open-pencil/dom-css/browser')
+    import('@open-pencil/dom-css/browser'),
+    import('@open-pencil/dom-css/scene-graph')
   ])
   return {
     HTML_IMPORT_VIEWPORT: layers.HTML_IMPORT_VIEWPORT,
+    droppedStyles: styles.droppedStyles,
     loadPageFontFaces: layers.loadPageFontFaces,
     sceneGraphFromStyledHTML: layers.sceneGraphFromStyledHTML,
     browserHTMLHasBoxes: browser.browserHTMLHasBoxes,
@@ -40,6 +42,8 @@ export interface HTMLLayersOptions {
   signal?: AbortSignal
   /** Told each phase the build reaches, and how many of a web page's files have loaded. */
   update?: (update: EditorPreparationUpdate) => void
+  /** Told what the page shows that its layers do not, one sentence each. */
+  onDropped?: (messages: string[]) => void
 }
 
 /**
@@ -57,6 +61,7 @@ export async function buildHTMLLayers(
   const until = <T>(work: Promise<T>) => (signal ? untilAborted(work, signal) : work)
   const {
     HTML_IMPORT_VIEWPORT,
+    droppedStyles,
     loadPageFontFaces,
     sceneGraphFromStyledHTML,
     browserHTMLToDesignDocument
@@ -87,6 +92,7 @@ export async function buildHTMLLayers(
   signal?.throwIfAborted()
   counting = false
   update?.({ phase: 'layout', detail: pageName })
+  options.onDropped?.(droppedStyles(styled).map(({ message }) => message))
   return until(
     sceneGraphFromStyledHTML(styled, {
       pageName,

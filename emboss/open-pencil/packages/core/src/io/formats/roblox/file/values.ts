@@ -1,6 +1,6 @@
-import type { Color, Vector } from '@open-pencil/scene-graph/primitives'
+import type { Color, Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
-/** A Roblox `UDim`: a share of the parent plus pixels. */
+/** A Roblox `UDim`: a share of the parent plus pixels, which Roblox keeps whole. */
 export interface UDim {
   scale: number
   offset: number
@@ -35,6 +35,7 @@ export type RobloxValue =
   | { type: 'Vector2'; value: Vector }
   | { type: 'UDim'; value: UDim }
   | { type: 'UDim2'; value: UDim2 }
+  | { type: 'Rect'; value: Rect }
   | { type: 'Color3'; value: RobloxColor }
   | { type: 'ColorSequence'; value: SequenceStop<RobloxColor>[] }
   | { type: 'NumberSequence'; value: SequenceStop<number>[] }

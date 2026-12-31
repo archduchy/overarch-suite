@@ -24,7 +24,10 @@ async function originOf(store: EditorStore): Promise<DocumentOrigin> {
   if (isUntouchedDocument(store)) return { from: 'nothing', kind: store.state.documentKind }
   const binding = store.getStorageBinding()
   if (binding && store.hasUnsavedChanges()) {
-    const saved = store.saveFigFile({ unattended: true }).catch(() => false)
+    const saved = store.saveFigFile({ unattended: true }).catch((error: unknown) => {
+      console.warn(`[Handover] Could not save "${store.state.documentName}" to its storage:`, error)
+      return false
+    })
     await Promise.race([saved, sleep(STORAGE_SAVE_MS)])
   }
   if (!store.hasUnsavedChanges()) {

@@ -71,7 +71,7 @@ static class Launcher
             Set(store, 5, BuildInfo.AppId);
             Marshal.ReleaseComObject(store);
         }
-        catch (Exception) { }  // Only the look of the taskbar button depends on it.
+        catch (Exception error) { Note("the taskbar button could not be named: " + error.Message); }
     }
 
     static void Set(IPropertyStore store, uint id, string text)
@@ -189,7 +189,10 @@ static class Launcher
             if (arg.Trim() == "" || arg.StartsWith("--")) return "";
             string path = arg.Replace("\"", "");
             try { path = Path.GetFullPath(path); }
-            catch (Exception) { }  // open.mjs does not find it either.
+            // Not a path; open.mjs says that there is no such file.
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+            catch (PathTooLongException) { }
             files.Append(" --file \"").Append(path.TrimEnd('\\')).Append('"');
         }
         return files.ToString();
@@ -278,6 +281,26 @@ static class Launcher
         return Path.Combine(home, BuildInfo.HomeFolder);
     }
 
+    // One line in the log that the server writes as well.
+    static void Note(string text)
+    {
+        string programFolder = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+        string logs = Path.Combine(DataFolder(Path.Combine(programFolder, BuildInfo.AppFolder).TrimEnd('\\')), "logs");
+        string line = DateTime.UtcNow.ToString("o") + " Emboss.exe: " + text + "\n";
+        try
+        {
+            Directory.CreateDirectory(logs);
+            // A running server keeps this file open for writing.
+            using (FileStream log = new FileStream(Path.Combine(logs, "server.log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+            {
+                byte[] bytes = new UTF8Encoding(false).GetBytes(line);
+                log.Write(bytes, 0, bytes.Length);
+            }
+        }
+        catch (IOException) { Console.Error.Write(line); }
+        catch (UnauthorizedAccessException) { Console.Error.Write(line); }
+    }
+
     const int NeedsWindow = 6;
 
     static string LastError(string appFolder)
@@ -296,7 +319,7 @@ static class Launcher
     const int DyingThreads = 3;
 
     // Windows ends a program only after each of its threads has run once more. Chromium gives its
-    // thread for chores the lowest priority, so on a busy PC that takes up to a minute, in which the
+    // thread for chores the lowest priority, so that can take up to a minute, in which the
     // profile stays taken. This raises the threads of the browser with that name and id, or of every
     // one with that name that has only such threads left.
     static int Hurry(string name, string id)
@@ -321,7 +344,9 @@ static class Launcher
                         CloseHandle(handle);
                     }
                 }
-                catch (Exception) { }  // It ended meanwhile.
+                // It ended meanwhile, or belongs to another account.
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
                 finally { process.Dispose(); }
             }
             if (!found) return 0;
@@ -371,7 +396,9 @@ static class Launcher
                     }
             }
         }
-        catch (Exception) { }  // The default one is enough.
+        catch (System.Security.SecurityException error) { Note("the list of browsers could not be read: " + error.Message); }
+        catch (UnauthorizedAccessException error) { Note("the list of browsers could not be read: " + error.Message); }
+        catch (IOException error) { Note("the list of browsers could not be read: " + error.Message); }
         return found;
     }
 
@@ -385,8 +412,11 @@ static class Launcher
                 "\"profile\"\\s*:\\s*\"([a-z0-9]+-profile(?:-[0-9]+)?)\"");
             if (saved.Success) name = saved.Groups[1].Value;
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        // The first start.
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (IOException error) { Note("browser.json could not be read: " + error.Message); }
+        catch (UnauthorizedAccessException error) { Note("browser.json could not be read: " + error.Message); }
         return Path.Combine(dataFolder, name);
     }
     const string FirstProfile = "edge-profile";

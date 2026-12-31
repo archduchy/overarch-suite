@@ -25,7 +25,7 @@ const ANSWER_MS = 5000
 const GOODBYE_MS = 4000
 /** How much of that its databases may take to write it. */
 const WRITE_MS = 2500
-/** A precaution for what is not in a database, such as small settings: nothing tells when it is on the disk. */
+/** How long small settings, which are in no database, get to reach the disk. */
 const SETTLE_MS = 700
 /** A page that keeps ending is not loaded again and again. */
 const MOST_CRASHES = 3
@@ -69,7 +69,7 @@ setSwitches(app.commandLine, order)
 app.enableSandbox()
 app.setName(order.name)
 app.setAppUserModelId(order.appId)
-// Sites a person signs in at see an ordinary browser, as they did before.
+// Sites a person signs in at see an ordinary browser.
 app.userAgentFallback = app.userAgentFallback.replace(/ \S+(?= Chrome\/)/g, '').replace(/ Electron\/\S+/, '')
 Menu.setApplicationMenu(null)
 
@@ -356,6 +356,5 @@ function start() {
   })
 
   frame?.showWhenDrawn()
-  // A failure is told by the event above.
-  void guardRequests(session, order).then(() => page.loadURL(order.url)).catch(() => {})
+  void guardRequests(session, order).then(() => page.loadURL(order.url)).catch(note)
 }

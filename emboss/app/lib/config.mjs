@@ -9,12 +9,19 @@ import { fileURLToPath } from 'node:url'
 
 export const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const configPath = resolve(process.env.EMBOSS_CONFIG || join(APP_DIR, 'config.json'))
+export const CONFIG_FILE = configPath
 
 function port(value, name) {
   if (!Number.isInteger(value) || value < 1024 || value > 65535)
     throw new Error(`${name} in config.json must be a whole number from 1024 to 65535`)
   return value
 }
+
+/** The folders a setting names; `~/` is this account's home folder. */
+const foldersOf = (value, base) =>
+  [value ?? []].flat().filter((folder) => typeof folder === 'string' && folder.trim()).map((folder) =>
+    folder.startsWith('~/') ? join(homedir(), folder.slice(2)) : resolve(base, folder)
+  )
 
 function readConfig() {
   const raw = JSON.parse(readFileSync(configPath, 'utf8'))
@@ -38,10 +45,10 @@ function readConfig() {
     appPort,
     mcp,
     mcpPort,
-    /** The only folders Claude may open and save files in; `~/` is this account's home folder. */
-    designs: [raw.designs ?? []].flat().map((folder) =>
-      folder.startsWith('~/') ? join(homedir(), folder.slice(2)) : resolve(base, folder)
-    ),
+    /** Where designs are kept; Claude always reaches these. The first is made when it is missing. */
+    designs: foldersOf(raw.designs, base),
+    /** Whether a Claude session also uses the project folder it was started in; `false` turns it off. */
+    projectFolder: raw.projectFolder ?? true,
     /** The browser to open Emboss in, instead of its own window (`browsers.mjs`). */
     browser: raw.browser ?? raw.edge ?? null,
     icon: resolve(base, raw.icon ?? 'icon/emboss-2.ico'),
@@ -56,6 +63,19 @@ function readConfig() {
 }
 
 export const config = readConfig()
+
+/**
+ * Further folders the owner lets Claude use, "folders" in `config.json`. Read again for each call,
+ * so a new one counts at once. It throws while the file cannot be read, which the MCP server says in
+ * a refusal; which of them are too wide is the server's to say too (`packages/mcp/src/folders.ts`).
+ */
+export const moreFolders = () =>
+  foldersOf(JSON.parse(readFileSync(configPath, 'utf8')).folders, dirname(configPath))
+
+/** What Claude hears, and tells the owner, when a file lies outside the folders. */
+export const HOW_TO_ADD_A_FOLDER =
+  `Only the owner adds a folder: in "folders" in ${configPath}, such as ` +
+  '"folders": ["D:/games/art"]. It counts from the next call. Ask them rather than changing it.'
 
 /** `Emboss.exe` works this out the same way and says it in EMBOSS_DATA. */
 function dataFolder() {
@@ -87,9 +107,11 @@ export const paths = {
   discovery: join(DATA_DIR, 'run', 'mcp.json'),
   mcpSettings: join(DATA_DIR, 'run', 'mcp-settings.json'),
   serving: join(DATA_DIR, 'run', 'serving.json'),
+  /** What Claude hears at first, for each build, so that this needs no server (`first-answers.mjs`). */
+  firstAnswers: join(DATA_DIR, 'run', 'first-answers'),
   /** What the editor without a window had open, for whichever editor starts next (`editor.mjs`). */
   openDocuments: join(DATA_DIR, 'run', 'open-documents.json'),
-  /** The files the person started Emboss with, newest first (`given.mjs`). */
+  /** The files the person started Emboss with, and documents Claude used, newest first (`given.mjs`). */
   givenFiles: join(DATA_DIR, 'run', 'given-files.json'),
   /** Lies here while the browser profile has only been used without a window. */
   noWindowYet: join(DATA_DIR, 'run', 'no-window-yet'),
@@ -111,7 +133,8 @@ const FIRST_VERSION = '0.19.0'
 function readRecord(dir) {
   try {
     return JSON.parse(readFileSync(join(dir, 'build.json'), 'utf8'))
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`${dir}: build.json could not be read: ${error.message}`)
     return null
   }
 }
@@ -131,8 +154,9 @@ export function currentBuild() {
     const dir = config.build ?? join(paths.builds, id)
     if (!existsSync(join(dir, 'web', 'index.html'))) return null
     const record = readRecord(dir)
-    return { id, dir, version: buildVersion(dir), needsWindow: record !== null && record.version === undefined, hasWindow: record?.hasWindow === true }
-  } catch {
+    return { id, dir, version: record?.version ?? FIRST_VERSION, needsWindow: record !== null && record.version === undefined, hasWindow: record?.hasWindow === true }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`The record of the build in use could not be read: ${error.message}`)
     return null
   }
 }

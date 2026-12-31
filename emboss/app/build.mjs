@@ -56,8 +56,9 @@ function removeOldBuilds(keep) {
     const { build, pid } = JSON.parse(readFileSync(paths.serving, 'utf8'))
     process.kill(pid, 0)
     keep.push(build)
-  } catch {
-    // Nothing is being served.
+  } catch (error) {
+    // Nothing is being served, or its server has ended.
+    if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
   }
   for (const entry of readdirSync(paths.builds, { withFileTypes: true })) {
     if (entry.isDirectory() && !keep.includes(entry.name)) {

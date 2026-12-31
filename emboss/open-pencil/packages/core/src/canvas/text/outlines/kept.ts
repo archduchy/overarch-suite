@@ -8,7 +8,7 @@ import { PARAGRAPH_INPUT_KEYS } from '#core/canvas/text/paragraph/inputs'
 import { textGlyphPaths } from './glyphs'
 
 /** What a text's glyph outlines are built from; anything else about it may change under them. */
-const GLYPH_INPUT_KEYS = [
+export const GLYPH_INPUT_KEYS = [
   ...PARAGRAPH_INPUT_KEYS,
   'textAlignVertical',
   'textPathData',

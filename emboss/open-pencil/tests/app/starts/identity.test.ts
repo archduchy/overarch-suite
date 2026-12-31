@@ -65,7 +65,7 @@ describe('a document made from a start', () => {
       second.createShape('RECTANGLE', 0, 0, 40, 40)
       expect((await reopened(second.graph)).rootId).toBe(second.graph.rootId)
     }
-  }, 60_000)
+  })
 
   test('starts without the versions of an earlier one, and does not take them along', async () => {
     const first = await openedStart('shop')
@@ -84,7 +84,7 @@ describe('a document made from a start', () => {
     expect((await getVersionStore().list(firstId)).map((version) => version.name)).toEqual([
       'First shop'
     ])
-  }, 30_000)
+  })
 
   test('gives its colors and component edits to another made from the same start', async () => {
     const source = await openedStart('shop')
@@ -114,5 +114,5 @@ describe('a document made from a start', () => {
       expect(layerCalled(each, pasted, ITEM)?.fills[0]?.color).toMatchObject(GREEN)
       expect(layerCalled(each, pasted, 'Crown')?.fills[0]?.color).toMatchObject(RED)
     }
-  }, 60_000)
+  })
 })

@@ -11,6 +11,8 @@ import {
 } from '@open-pencil/dom-css'
 import {
   designDocumentToLayers,
+  droppedStyles,
+  type DroppedStyle,
   type HTMLTheme,
   type ThemeMode
 } from '@open-pencil/dom-css/scene-graph'
@@ -83,6 +85,8 @@ export interface ReadHTMLResult {
   /** The styled DOM the layers were built from. */
   styled: DesignDocument
   graph: SceneGraph
+  /** What the page shows that the layers do not, by layer. */
+  dropped: DroppedStyle[]
 }
 
 /** The base URL a page without one gets, so its relative URLs reach `readAsset`. */
@@ -226,7 +230,7 @@ export async function readHTMLDocument(
     // A page read from the web keeps its address; one from disk has none to keep.
     pageURL: isWebPage(baseURL) ? baseURL : undefined
   })
-  return { styled, graph }
+  return { styled, graph, dropped: droppedStyles(styled) }
 }
 
 /**

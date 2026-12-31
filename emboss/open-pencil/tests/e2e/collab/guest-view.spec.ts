@@ -55,7 +55,8 @@ async function setRole(host: Peer, role: 'Can only view' | 'Can edit') {
 test('a guest arrives with the whole page in view, small layers at their own size', async ({
   browser
 }) => {
-  test.setTimeout(120_000)
+  // It takes about 18 seconds.
+  test.setTimeout(60_000)
   await withTwo(browser, async (host, guest) => {
     const card = await addRectangle(host, 'Card')
     await host.page.evaluate((id) => {
@@ -80,7 +81,8 @@ test('a guest arrives with the whole page in view, small layers at their own siz
 })
 
 test('a viewer is told so, and reads values where an editor changes them', async ({ browser }) => {
-  test.setTimeout(120_000)
+  // It takes about 13 seconds.
+  test.setTimeout(40_000)
   await withTwo(browser, async (host, guest) => {
     const card = await addRectangle(host, 'Card')
     await joinBoard(guest, await hostBoard(host))
@@ -117,7 +119,8 @@ test('a viewer is told so, and reads values where an editor changes them', async
 })
 
 test('tabs say whose board they hold, and joining again adds none', async ({ browser }) => {
-  test.setTimeout(150_000)
+  // It takes about 12 seconds.
+  test.setTimeout(40_000)
   await withTwo(browser, async (host, guest) => {
     const card = await addRectangle(host, 'Card')
     await host.page.evaluate(() => {
@@ -151,7 +154,6 @@ test('tabs say whose board they hold, and joining again adds none', async ({ bro
 })
 
 test('the name given for hosting is the one joining starts with, and back', async ({ browser }) => {
-  test.setTimeout(90_000)
   await withTwo(browser, async (host, guest) => {
     await addRectangle(host, 'Card')
     const link = await hostBoard(host)

@@ -2,8 +2,9 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { copyFills } from '@open-pencil/scene-graph/copy'
 
 import type { SkiaRenderer } from '#core/canvas'
-import { canMakeBooleanSourceNode } from '#core/canvas/boolean'
+import { canContainFlattenableChildren, canMakeBooleanSourcePath } from '#core/canvas/boolean'
 import { flattenNodesToVectorProps } from '#core/canvas/flatten'
+import { missingTextOutline } from '#core/canvas/text/outlines/glyphs'
 
 /** Without a renderer there are no outlines to merge: the first layer's box stands in. */
 function flattenPlaceholder(graph: SceneGraph, nodes: SceneNode[], parentId: string): SceneNode {
@@ -18,6 +19,25 @@ function flattenPlaceholder(graph: SceneGraph, nodes: SceneNode[], parentId: str
   })
 }
 
+/** Each shown layer in `nodes` that gives Flatten no shape, named with the reason. */
+function unflattenable(graph: SceneGraph, renderer: SkiaRenderer, nodes: SceneNode[]): string[] {
+  return nodes.flatMap((node) => {
+    const named = `"${node.name}" (${node.type}, ${node.id})`
+    if (node.type === 'TEXT') {
+      const reason = missingTextOutline(renderer, node)
+      return reason ? [`${named}: ${reason}`] : []
+    }
+    if (!canMakeBooleanSourcePath(node)) return [`${named}: a ${node.type} has no shape of its own`]
+    if (!canContainFlattenableChildren(node)) return []
+    const children = node.childIds.flatMap((id) => graph.getNode(id) ?? [])
+    return unflattenable(
+      graph,
+      renderer,
+      children.filter((child) => child.visible)
+    )
+  })
+}
+
 /** The vector `flatten` makes from `nodes` in `parentId`, before the sources are removed. */
 export function flattenSceneNodes(
   graph: SceneGraph,
@@ -26,10 +46,14 @@ export function flattenSceneNodes(
   parentId: string
 ): SceneNode {
   if (!renderer) return flattenPlaceholder(graph, nodes, parentId)
-  if (nodes.some((node) => !canMakeBooleanSourceNode(node, graph))) {
-    throw new Error('Cannot flatten unsupported node type')
+  const problems = unflattenable(graph, renderer, nodes)
+  if (problems.length > 0) {
+    throw new Error(`Cannot flatten, and nothing was changed. ${problems.join('; ')}`)
   }
   const vectorProps = flattenNodesToVectorProps(renderer, graph, nodes)
-  if (!vectorProps) throw new Error('Cannot flatten empty node path')
+  if (!vectorProps) {
+    const names = nodes.map((node) => `"${node.name}" (${node.type}, ${node.id})`).join(', ')
+    throw new Error(`Cannot flatten, and nothing was changed. ${names}: nothing in it has an area`)
+  }
   return graph.createNode('VECTOR', parentId, vectorProps)
 }

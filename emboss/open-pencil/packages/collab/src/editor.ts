@@ -47,6 +47,11 @@ export interface CollabEditor {
   refreshVariables(scope: BindingScope): void
   /** Lays out again what holds these layers and what is in them, after a peer changed them. */
   layOutPeerChanges(layerIds: readonly string[]): void
+  /**
+   * Brings the instances of the components that hold these layers, or that these instances show,
+   * in line with them, as what several people changed at once can leave them behind.
+   */
+  syncPeerComponents(layerIds: Iterable<string>): void
   /** Applies the document settings a peer changed: libraries, color space, kind. */
   refreshDocumentSettings(): void
   /**

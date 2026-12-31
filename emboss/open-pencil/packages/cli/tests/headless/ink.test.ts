@@ -1,8 +1,12 @@
-import { describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
+import { stopMeasuringTextHeadlessly } from '@open-pencil/core/io/formats/raster'
 import { SceneGraph } from '@open-pencil/scene-graph'
 
 import { createHeadlessFigma } from '#cli/tool-data'
+
+// Tests of other packages in this process estimate their text.
+afterAll(stopMeasuringTextHeadlessly)
 
 setDefaultTimeout(60_000)
 

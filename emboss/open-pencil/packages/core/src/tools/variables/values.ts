@@ -8,11 +8,17 @@ import {
   type SceneGraph,
   type TokenExpression,
   type Variable,
-  type VariableType
+  type VariableType,
+  type VariableValue
 } from '@open-pencil/scene-graph'
 import { parseColor } from '@open-pencil/scene-graph/color'
 import { parseCSSEasing, parseCSSTime } from '@open-pencil/scene-graph/css'
-import { parseVariableFormula, VariableFormulaError } from '@open-pencil/scene-graph/variables'
+import {
+  formulaTypeOf,
+  parseFormulaValue,
+  parseVariableFormula,
+  VariableFormulaError
+} from '@open-pencil/scene-graph/variables'
 
 import { tokenCSSValue } from '#core/editor/variables/css'
 import type { FigmaVariableValue } from '#core/figma-api'
@@ -53,6 +59,24 @@ export function parseVariableValue(
     : { error: `"${value}" is not an easing preset or a CSS cubic-bezier()` }
 }
 
+/** The value a formula gives a variable that is about to be made, or why it gives none. */
+function newVariableFormula(
+  graph: SceneGraph,
+  source: string,
+  name: string,
+  type: VariableType,
+  collectionId: string
+): { value: VariableValue } | { error: string } {
+  const given = formulaTypeOf(type)
+  if (!given) return { error: `A formula cannot give ${type}` }
+  try {
+    return { value: parseFormulaValue(graph, source, { type: given, name, collectionId }) }
+  } catch (error) {
+    if (error instanceof VariableFormulaError) return { error: error.message }
+    throw error
+  }
+}
+
 export const createVariable = defineTool({
   name: 'create_variable',
 
@@ -62,7 +86,13 @@ export const createVariable = defineTool({
     name: v.pipe(v.string(), v.description('Variable name')),
     type: v.pipe(v.picklist(VARIABLE_TYPES), v.description('Variable type')),
     collection_id: collectionInputSchema,
-    value: v.optional(v.pipe(v.string(), v.description(`Initial value: ${VALUE_FORMATS}`)))
+    value: v.optional(v.pipe(v.string(), v.description(`Initial value: ${VALUE_FORMATS}`))),
+    formula: v.optional(
+      v.pipe(
+        v.string(),
+        v.description('Instead of value: a formula for every mode, as set_variable takes it')
+      )
+    )
   }),
   execute: (figma, args) => {
     // The value is checked first, so a value the variable cannot hold creates nothing.
@@ -71,18 +101,26 @@ export const createVariable = defineTool({
         ? undefined
         : parseVariableValue(args.type, args.value, graphOf(figma).documentColorSpace)
     if (parsed && 'error' in parsed) return parsed
+    if (args.value !== undefined && args.formula !== undefined)
+      return { error: 'Give value or formula, not both' }
     const collection = liveCollectionNamed(graphOf(figma), args.collection_id)
+    const formula =
+      args.formula === undefined
+        ? undefined
+        : newVariableFormula(graphOf(figma), args.formula, args.name, args.type, collection.id)
+    if (formula && 'error' in formula) return formula
     const variable = figma.variables.createVariable(args.name, collection.id, args.type)
-    if (parsed) {
-      for (const modeId of Object.keys(variable.valuesByMode))
-        variable.setValueForMode(modeId, parsed.value)
+    const record = graphOf(figma).variables.get(variable.id)
+    for (const modeId of Object.keys(variable.valuesByMode)) {
+      if (parsed) variable.setValueForMode(modeId, parsed.value)
+      if (formula && record) writeVariableValue(graphOf(figma), record, modeId, formula.value)
     }
     return graphOf(figma).variables.get(variable.id)
   }
 })
 
 const FORMULA_FORMAT =
-  'a formula over numbers and other variables, each in braces, such as {space/base} * 2 + 4; the canvas evaluates it and .fig files keep it'
+  'a formula over numbers, colors and other variables, each in braces, such as {space/base} * 2 + 4. Colors shade by percent: darken({piece}, 40), lighten(), saturate() (negative for duller), fade(), mix({a}, {b}, 30); whatever is bound follows when {piece} changes. The canvas evaluates it and .fig files keep it'
 const CSS_FORMAT =
   'CSS for this mode, such as calc(var(--space-base) * 2 + 4px) or clamp(1rem, 4vw, 1.5rem). Arithmetic over numbers, lengths and tokens becomes the formula it computes; anything else, such as % or vw, is written to CSS export while the canvas keeps drawing the value. An empty string clears it'
 

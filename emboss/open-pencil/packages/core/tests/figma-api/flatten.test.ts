@@ -77,3 +77,22 @@ describe('FigmaAPI renderer-backed flatten', () => {
     surface.delete()
   })
 })
+
+describe('flatten says which layer it cannot take', () => {
+  test('names the text and the reason, and leaves the layers', async () => {
+    const api = createAPI()
+    const { renderer, surface } = await createRenderer()
+    api.setRenderer(renderer)
+    const rect = api.createRectangle()
+    const text = api.createText()
+    const raw = graphOf(api).getNode(text.id)
+    graphOf(api).updateNode(text.id, { name: 'Label', text: 'Hi', fontFamily: 'No Such Font' })
+
+    expect(raw).toBeDefined()
+    expect(() => api.flatten([rect, text], api.currentPage)).toThrow(
+      `Cannot flatten, and nothing was changed. "Label" (TEXT, ${text.id}): its font "No Such Font" is not loaded or not installed`
+    )
+    expect(api.getNodeById(rect.id)).not.toBeNull()
+    surface.delete()
+  })
+})

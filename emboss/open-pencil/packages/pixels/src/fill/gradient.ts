@@ -1,9 +1,9 @@
 import { Composer, type ComposeOptions } from '../blend/compose'
 import type { RGBColor } from '../blend/paint'
 import { emptyEdit, type TileEdit } from '../edit'
+import { editTiles } from '../edited-tiles'
 import { FULL_MASK_TILE, type Mask } from '../mask/mask'
 import type { PixelPoint } from '../mask/shapes'
-import { editTiles } from '../edited-tiles'
 import { TILE, txOf, tyOf, type TileGrid } from '../tiles'
 import { insideOf } from './fill'
 

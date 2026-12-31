@@ -12,6 +12,9 @@ import { instanceMainComponent } from '../instances/main-component'
 import { assignmentOverrideField, hasInstanceOverride } from '../instances/overrides'
 import type { SceneNode } from '../types'
 
+/** What an instance assigns a slot it holds content of its own in. */
+const FILLED = ''
+
 /** The slot property a frame holds the content of, if it is a slot. */
 export function slotPropertyId(node: SceneNode): string | undefined {
   return node.componentPropertyReferences.find((reference) => reference.field === 'SLOT_CONTENT')
@@ -57,13 +60,31 @@ export function isOwnedSlotContent(graph: SceneGraph, node: SceneNode): boolean 
   return !!found && found.type !== 'INSTANCE'
 }
 
-/** The name of a slot property as the instance's component (or the component's set) defines it. */
-function slotName(graph: SceneGraph, instance: SceneNode, propertyId: string) {
+/** The properties the instance's component and the component's set define. */
+function definitionsOf(graph: SceneGraph, instance: SceneNode) {
   const component = instanceMainComponent(graph, instance)
   const set = component?.parentId ? graph.nodes.get(component.parentId) : undefined
-  return [component, set]
-    .flatMap((node) => node?.componentPropertyDefinitions ?? [])
-    .find((definition) => definition.id === propertyId && definition.type === 'SLOT')?.name
+  return [component, set].flatMap((node) => node?.componentPropertyDefinitions ?? [])
+}
+
+/** The name of a slot property as the instance's component (or the component's set) defines it. */
+function slotName(graph: SceneGraph, instance: SceneNode, propertyId: string) {
+  return definitionsOf(graph, instance).find(
+    (definition) => definition.id === propertyId && definition.type === 'SLOT'
+  )?.name
+}
+
+/**
+ * Whether the instance around `node` fills a slot its component has no more, as when somebody
+ * fills it while somebody else removes it.
+ */
+export function fillsRemovedSlot(graph: SceneGraph, node: SceneNode): boolean {
+  const holder = graph.closest(node.id, (ancestor) => ancestor.type === 'INSTANCE')
+  if (!holder) return false
+  const defined = new Set(definitionsOf(graph, holder).map(({ id }) => id))
+  return Object.entries(holder.componentPropertyAssignments).some(
+    ([id, value]) => value === FILLED && !defined.has(id)
+  )
 }
 
 /** An instance's slot frames, without entering nested instances, whose slots are their own. */
@@ -212,9 +233,9 @@ function unassignSlotContent(graph: SceneGraph, holder: SceneNode, propertyId: s
  */
 export function assignOwnSlotContent(graph: SceneGraph, holder: SceneNode, propertyId: string) {
   graph.updateNode(holder.id, {
-    componentPropertyAssignments: { ...holder.componentPropertyAssignments, [propertyId]: '' }
+    componentPropertyAssignments: { ...holder.componentPropertyAssignments, [propertyId]: FILLED }
   })
   if (!isInstanceLayerId(holder.id)) return
-  const owner = setLayerOverride(graph, holder, assignmentOverrideField(propertyId), '')
+  const owner = setLayerOverride(graph, holder, assignmentOverrideField(propertyId), FILLED)
   if (owner) graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
 }

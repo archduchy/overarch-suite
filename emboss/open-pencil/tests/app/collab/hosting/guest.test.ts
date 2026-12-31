@@ -199,6 +199,19 @@ describe("someone else's board", () => {
     expect(ends).toEqual([{ reason: 'ended', hostName: 'Dana' }])
   })
 
+  test('says so when its tab cannot be closed', async () => {
+    const { store, over, ends } = await openBoard({ mayKeepCopy: false })
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const stuck = vi.spyOn(store, 'discardRecovery').mockRejectedValue(new Error('File is in use'))
+    over('left')
+    await until(() => toast.toasts.value.length > 0)
+    expect(toast.toasts.value[0]).toMatchObject({ variant: 'error' })
+    expect(warned).toHaveBeenCalledTimes(1)
+    expect(ends).toEqual([])
+    stuck.mockRestore()
+    warned.mockRestore()
+  })
+
   test('asks before closing while only this copy has the latest edits', async () => {
     const { store, say } = await openBoard()
     say({}, 'host-offline')

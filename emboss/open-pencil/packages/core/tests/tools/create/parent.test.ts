@@ -61,6 +61,26 @@ const ARGS: Partial<Record<string, ArgsFor>> = {
   create_vector: (parent) => ({ x: 0, y: 0, path: 'M0 0 L10 10', parent_id: parent }),
   create_slice: (parent) => ({ x: 0, y: 0, width: 10, height: 10, parent_id: parent }),
   reparent_node: (parent, f) => ({ id: f.loose, parent_id: parent }),
+  draw_ink: (parent) => ({
+    lines: [
+      {
+        points: [
+          { x: 0, y: 0 },
+          { x: 10, y: 10 }
+        ]
+      }
+    ],
+    parent_id: parent
+  }),
+  mirror_layers: (parent) => ({
+    area: { x: 0, y: 0, width: 20, height: 20 },
+    parent_id: parent
+  }),
+  perspective_blocks: (parent) => ({
+    frame: { x: 0, y: 0, width: 20, height: 20 },
+    blocks: [{ shape: 'BOX', x: 0, z: 0, width: 1, height: 1, depth: 1 }],
+    parent_id: parent
+  }),
   edit_picture: (parent) => ({ action: 'new', width: 10, height: 10, parent_id: parent }),
   render: (parent) => ({ jsx: '<Frame w={20} h={20} bg="#f00" />', parent_id: parent }),
   import_svg: (parent) => ({
@@ -69,6 +89,10 @@ const ARGS: Partial<Record<string, ArgsFor>> = {
   }),
   generate_vector: (parent) => ({ prompt: 'a square', parent_id: parent, width: 10, height: 10 }),
   import_mermaid: (parent) => ({ mermaid: 'graph TD; A-->B', parent_id: parent }),
+  import_roblox_screen: (parent) => ({
+    data: '[{"name":"Bar","x":0,"y":0,"width":10,"height":10}]',
+    parent_id: parent
+  }),
   import_web_page: (parent) => ({ url: 'example.com', parent_id: parent }),
   insert_icon: (parent) => ({ name: 'lucide:heart', parent_id: parent }),
   insert_library_component: (parent) => ({

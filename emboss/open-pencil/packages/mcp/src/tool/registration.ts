@@ -1,10 +1,4 @@
-import type {
-  CallToolResult,
-  InputRequiredResult,
-  McpServer,
-  ToolCallback,
-  ServerContext
-} from '@modelcontextprotocol/server'
+import type { McpServer, ToolCallback } from '@modelcontextprotocol/server'
 import * as v from 'valibot'
 
 import { toolInputFor } from '@open-pencil/core/tools'
@@ -15,15 +9,20 @@ import { MCP_GUIDES } from '#mcp/guides'
 import type { RPCJSONObject } from '#mcp/json'
 import { fail, imageResult, ok } from '#mcp/result'
 import { normalizedRoots, type MCPRoots } from '#mcp/root'
+import type { MCPAgentSession, MCPToolSettled } from '#mcp/tool/agent-session'
+import { registerCallTool, type CallableTool } from '#mcp/tool/call-tool'
 import { createDocumentKindTools } from '#mcp/tool/document-kinds'
-import { readFileInput, withFileInput } from '#mcp/tool/input'
+import { exportSet, exportSetEntries, type ExportSetArgs } from '#mcp/tool/export-set'
+import { argsForApp, withFileInput } from '#mcp/tool/input'
 import { createToolDescriptors, getMCPToolDefinitions } from '#mcp/tool/manifest'
 import { toolAnnotations, type ToolDescriptor, type ToolPolicy } from '#mcp/tool/metadata'
 import { passNotices } from '#mcp/tool/notices'
 import {
+  assertWritable,
+  FILE_PATH_RULE,
   resolveSafePath,
   withFileOutputHint,
-  withoutOutputPath,
+  withOverwrite,
   writeToolOutput,
   writesFileOutput
 } from '#mcp/tool/output'
@@ -38,46 +37,27 @@ import {
   splitAutomationTarget,
   withTarget
 } from '#mcp/tool/rpc'
-import { toolInputSchema } from '#mcp/tool/schema'
+import { savedFile, savedPathOf, type SavedFile } from '#mcp/tool/saved-file'
+import { overwriteSchema, toolInputSchema } from '#mcp/tool/schema'
 import { SELECTION_SCOPE_FILE_OUTPUT_ERROR } from '#mcp/tool/scope'
-
-export type MCPToolSettled = (context: ServerContext) => Promise<void>
 
 /** The app's recent files; the server keeps only those `open_document` could reach. */
 const recentFilesResultSchema = v.object({
   files: v.array(v.object({ path: v.string(), name: v.string(), updated_at: v.string() }))
 })
 
-/** Who sends a session's tool calls: any MCP client, or an ACP or Pi harness chat in the app. */
-export const MCP_AGENT_KINDS = ['mcp', 'acp', 'harness'] as const
-export type MCPAgentKind = (typeof MCP_AGENT_KINDS)[number]
-
-/** The session tool calls come from, so the app can show the client as an agent at work. */
-export interface MCPAgentSession {
-  id: string
-  kind: MCPAgentKind
-  resumes?: string
-  /** Whether the client said, with `none` as its `x-openpencil-resumes`, that this is its first. */
-  first?: boolean
-  /** The app chat the session belongs to, from its `x-openpencil-chat` header. */
-  chat?: string
-  /**
-   * Whether the client loads tools only up to a total schema size, from its
-   * `x-openpencil-defers-tools` header: the session gets `call_mcp_tool`, and tool schemas
-   * leave out `document_id` and `page_id`, since its calls go to its chat's document.
-   */
-  defersTools?: boolean
-}
-
 export interface RegisterToolsOptions {
   policy: ToolPolicy
-  mcpRoot?: MCPRoots | null
+  /** Where file tools read and write; a function says it anew for each call. */
+  mcpRoot?: MCPRoots | (() => Promise<MCPRoots>) | null
   sendRPC: RPCSender
   agentSession?: MCPAgentSession
   /** Transport lifecycle cleanup after tool execution, including cancellation. */
   onToolSettled?: MCPToolSettled
   /** Asked before a tool reads or writes a file its caller named. */
   pathConsent?: PathConsent
+  /** Told the canonical path of each document a call may open or save, before the app does. */
+  onDocumentPath?: (path: string) => void
   /** See `ServerOptions.listEveryKind`. */
   listEveryKind?: boolean
 }
@@ -107,9 +87,13 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
     if (!agentSession.chat) return session
     return { ...session, chat: agentSession.chat, call: agentCallId(context.mcpReq._meta) }
   }
-  const resolvedRoot = normalizedRoots(options.mcpRoot)
+  const { mcpRoot } = options
+  const fixedRoot = typeof mcpRoot === 'function' ? null : normalizedRoots(mcpRoot)
+  const canUseFiles = typeof mcpRoot === 'function' || fixedRoot !== null
+  const currentRoot = async (): Promise<MCPRoots | null> =>
+    typeof mcpRoot === 'function' ? mcpRoot() : fixedRoot
   const consent = askPath(options.pathConsent, () => mcpServer.server.getClientVersion()?.name)
-  const descriptors = descriptorByName(createToolDescriptors(resolvedRoot !== null))
+  const descriptors = descriptorByName(createToolDescriptors(canUseFiles))
   const callable = new Map<string, CallableTool>()
   const register = <InputArgs extends v.GenericSchema>(
     name: string,
@@ -141,13 +125,27 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
     )
   }
 
+  /**
+   * The path of a document the app then opens or saves itself: inside the folders, allowed by the
+   * person where they are asked, and from then on in the app's reach.
+   */
+  const documentPath = async (tool: string, path: string | undefined) => {
+    const root = path === undefined ? null : await currentRoot()
+    if (path === undefined || root === null) return undefined
+    const { realPath } = await resolveSafePath(path, root)
+    await consent(tool, 'write')(realPath)
+    options.onDocumentPath?.(realPath)
+    return realPath
+  }
+
   // The tools that take no argument but the name every tool takes.
   const nameOnly = v.strictObject(agentNameSchema)
-  const canWriteFiles = resolvedRoot !== null
   const kindTools = createDocumentKindTools(sendRPC)
   for (const def of getMCPToolDefinitions()) {
     const input = toolInputFor(def, 'mcp')
-    const entries = resolvedRoot ? withFileInput(def.name, input.entries) : input.entries
+    const entries = canUseFiles
+      ? withOverwrite(def.name, withFileInput(def.name, input.entries))
+      : input.entries
     const registered = register(
       def.name,
       {
@@ -164,9 +162,11 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           if (policy.scope === 'selection' && filePath !== null) {
             return fail(new Error(SELECTION_SCOPE_FILE_OUTPUT_ERROR))
           }
-          const appArgs = resolvedRoot
-            ? await readFileInput(def.name, toolArgs, resolvedRoot, consent(def.name, 'read'))
-            : withoutOutputPath(def.name, toolArgs)
+          const root = await currentRoot()
+          const overwrite = toolArgs.overwrite === true
+          // Before the work of making the file, not after it.
+          if (root && filePath !== null) await assertWritable(filePath, root, overwrite)
+          const appArgs = await argsForApp(def.name, toolArgs, root, consent(def.name, 'read'))
           const call = {
             ...target,
             name: def.name,
@@ -179,21 +179,22 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           const res = result as { ok?: boolean; result?: unknown; error?: string }
           if (res.ok === false) return fail(new Error(res.error))
           const r = res.result as RPCJSONObject | undefined
-          if (r && filePath && resolvedRoot) {
-            const written = await writeToolOutput(
-              def.name,
-              r,
-              filePath,
-              resolvedRoot,
+          if (r && filePath !== null && root) {
+            const written = await writeToolOutput(def.name, r, filePath, root, {
               // What the export wrote, which decides the files the app lets it write unasked.
-              consent(def.name, 'write', typeof r.mimeType === 'string' ? r.mimeType : undefined)
-            )
-            if (written) return written
+              consent: consent(
+                def.name,
+                'write',
+                typeof r.mimeType === 'string' ? r.mimeType : undefined
+              ),
+              overwrite
+            })
+            if (written) return ok(written, def.name)
           }
           // Only an image goes back as one; a PDF stays base64 in the JSON result, as described.
           const image = r && imageResult(def.name, r)
           if (image) return image
-          const answer = ok(withFileOutputHint(def.name, r, canWriteFiles), def.name)
+          const answer = ok(withFileOutputHint(def.name, r, canUseFiles), def.name)
           // A tool that refuses says why in its result, some with what else it found.
           return typeof r?.error === 'string' ? { ...answer, isError: true } : answer
         } catch (e) {
@@ -232,46 +233,86 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
   register(
     'save_document',
     {
-      description: resolvedRoot
-        ? 'Save the current document to a .fig file, a .jam file for a board, or a .deck file for slides. If path is provided, it must be inside the configured MCP root.'
+      description: canUseFiles
+        ? 'Save the current document to a .fig file, a .jam file for a board, or a .deck file for slides: the one it is open from, or the one path names in the allowed folders. Another file already at path is only replaced with overwrite: true. Answers with the whole path and the size in bytes.'
         : 'Save the current document to a .fig file, a .jam file for a board, or a .deck file for slides. Saves to the file the document is open from, and fails when it has none.',
-      inputSchema: resolvedRoot
+      inputSchema: canUseFiles
         ? v.strictObject({
             path: v.optional(
               v.pipe(
                 v.string(),
                 v.minLength(1),
                 v.description(
-                  'Path for the .fig file, .jam for a board, or .deck for slides, absolute or relative to the MCP root'
+                  `Path for the .fig file, .jam for a board, or .deck for slides. ${FILE_PATH_RULE}`
                 )
               )
             ),
+            overwrite: overwriteSchema,
             ...automationTargetSchema
           })
         : v.strictObject({ ...automationTargetSchema })
     },
-    async (args: { path?: string; document_id?: string; page_id?: string }, context) => {
+    async (
+      args: { path?: string; overwrite?: boolean; document_id?: string; page_id?: string },
+      context
+    ) => {
       try {
-        const safePath =
-          args.path !== undefined && resolvedRoot
-            ? await resolveSafePath(args.path, resolvedRoot)
-            : undefined
-        if (safePath) await consent('save_document', 'write')(safePath.realPath)
+        const path = await documentPath('save_document', args.path)
         const { target } = splitAutomationTarget(args)
         const res = await sendCommand(sendRPC, 'save_document', {
           ...target,
-          path: safePath?.realPath,
+          ...(path && { path, overwrite: args.overwrite ?? false }),
           agent: agent(context, args)
         })
-        const path = safePath ? { path: safePath.resolved } : {}
-        return ok(withTarget({ saved: true, ...path, ...leftOutOf(res) }, res))
+        const file = await savedFile(path ?? savedPathOf(res.result))
+        return ok(withTarget({ saved: true, ...file, ...leftOutOf(res) }, res))
       } catch (e) {
         return fail(e)
       }
     }
   )
 
-  if (resolvedRoot) {
+  if (canUseFiles) {
+    register(
+      'export_set',
+      { inputSchema: v.strictObject({ ...exportSetEntries, ...automationTargetSchema }) },
+      async (args: ExportSetArgs & { document_id?: string; page_id?: string }, context) => {
+        try {
+          if (policy.scope === 'selection') throw new Error(SELECTION_SCOPE_FILE_OUTPUT_ERROR)
+          const root = await currentRoot()
+          if (!root) throw new Error('There is no folder to write to')
+          const { target } = splitAutomationTarget(args)
+          const { signal } = context.mcpReq
+          const { realPath: folder } = await resolveSafePath(args.folder, root)
+          const result = await exportSet(
+            { ...args, folder },
+            {
+              root,
+              signal,
+              consent: consent('export_set', 'write'),
+              callTool: async (name, toolArgs) => {
+                const call = { ...target, name, args: toolArgs, agent: agent(context, args) }
+                const answer = (await sendRPC({ command: 'tool', args: call }, signal)) as {
+                  ok?: boolean
+                  result?: RPCJSONObject
+                  error?: string
+                }
+                const error = answer.ok === false ? answer.error : answer.result?.error
+                if (answer.ok === false || typeof error === 'string') {
+                  throw new Error(typeof error === 'string' ? error : 'The app gave no reason')
+                }
+                return answer.result
+              }
+            }
+          )
+          const answer = ok(result, 'export_set')
+          return result.written === 0 ? { ...answer, isError: true } : answer
+        } catch (e) {
+          return fail(e)
+        }
+      }
+    )
+
     register(
       'open_document',
       {
@@ -279,25 +320,24 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           path: v.pipe(
             v.string(),
             v.minLength(1),
-            v.description('Path to the design file, absolute or relative to the MCP root')
+            v.description(`Path to the design file. ${FILE_PATH_RULE}`)
           ),
           ...automationTargetSchema
         })
       },
       async (args: { path: string; document_id?: string; page_id?: string }, context) => {
         try {
-          const safe = await resolveSafePath(args.path, resolvedRoot)
           // The app reads the file, and saves to it later, so opening asks to write it too.
-          await consent('open_document', 'write')(safe.realPath)
+          const path = await documentPath('open_document', args.path)
           const { target } = splitAutomationTarget(args)
           const result = await sendRPC({
             command: 'open_document',
-            args: { ...target, path: safe.realPath, agent: agent(context, args) }
+            args: { ...target, path, agent: agent(context, args) }
           })
           const res = result as { ok?: boolean; result?: unknown; target?: unknown; error?: string }
           if (res.ok === false) return fail(new Error(res.error))
           void kindTools.refresh()
-          const response: { opened: true; target?: unknown } = { opened: true }
+          const response: { opened: true; path?: string; target?: unknown } = { opened: true, path }
           if (res.target) response.target = res.target
           return ok(response)
         } catch (e) {
@@ -312,9 +352,13 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           agent: agent(context, args)
         })
         const { files } = v.parse(recentFilesResultSchema, res.result)
+        const root = await currentRoot()
         const insideRoot = await Promise.all(
           files.map((file) =>
-            resolveSafePath(file.path, resolvedRoot).then(
+            (root
+              ? resolveSafePath(file.path, root)
+              : Promise.reject(new Error('No folders'))
+            ).then(
               () => true,
               () => false
             )
@@ -335,10 +379,11 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
               v.string(),
               v.minLength(1),
               v.description(
-                'Path for the new .fig file, .jam for a board, or .deck for slides, absolute or relative to the MCP root'
+                `Path for the new .fig file, .jam for a board, or .deck for slides. ${FILE_PATH_RULE}`
               )
             )
           ),
+          overwrite: overwriteSchema,
           kind: v.optional(
             v.pipe(
               v.picklist(DOCUMENT_KINDS),
@@ -362,6 +407,7 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
       async (
         args: {
           path?: string
+          overwrite?: boolean
           kind?: DocumentKind
           name?: string
           document_id?: string
@@ -373,15 +419,13 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           if (args.name !== undefined && args.path !== undefined) {
             throw new Error('Pass path or name, not both: a saved document is named after its file')
           }
-          const safePath =
-            args.path !== undefined ? await resolveSafePath(args.path, resolvedRoot) : undefined
-          if (safePath) await consent('create_document', 'write')(safePath.realPath)
+          const path = await documentPath('create_document', args.path)
           const { target } = splitAutomationTarget(args)
           const result = await sendRPC({
             command: 'create_document',
             args: {
               ...target,
-              path: safePath?.realPath,
+              ...(path && { path, overwrite: args.overwrite ?? false }),
               kind: args.kind,
               name: args.name,
               agent: agent(context, args)
@@ -390,7 +434,10 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
           const res = result as { ok?: boolean; result?: unknown; target?: unknown; error?: string }
           if (res.ok === false) return fail(new Error(res.error))
           void kindTools.refresh()
-          const response: { created: true; target?: unknown } = { created: true }
+          const response: SavedFile & { created: true; target?: unknown } = {
+            created: true,
+            ...(await savedFile(path))
+          }
           if (res.target) response.target = res.target
           return ok(response)
         } catch (e) {
@@ -415,15 +462,16 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
   register(
     'close_document',
     {
-      inputSchema: resolvedRoot
+      inputSchema: canUseFiles
         ? v.strictObject({
             ...closeEntries,
+            overwrite: overwriteSchema,
             path: v.optional(
               v.pipe(
                 v.string(),
                 v.minLength(1),
                 v.description(
-                  'With unsaved "save": .fig path for a document never saved, inside the MCP root'
+                  `With unsaved "save": .fig path for a document never saved. ${FILE_PATH_RULE}`
                 )
               )
             )
@@ -434,22 +482,19 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
       args: {
         unsaved?: 'error' | 'save' | 'discard'
         path?: string
+        overwrite?: boolean
         document_id?: string
         page_id?: string
       },
       context
     ) => {
       try {
-        const safePath =
-          args.path !== undefined && resolvedRoot
-            ? await resolveSafePath(args.path, resolvedRoot)
-            : undefined
-        if (safePath) await consent('close_document', 'write')(safePath.realPath)
+        const path = await documentPath('close_document', args.path)
         const { target } = splitAutomationTarget(args)
         // An app chat's agent closes the chat's document unless it names another.
         const rpcArgs: Record<string, unknown> = { ...target, agent: agent(context, args) }
         if (args.unsaved) rpcArgs.unsaved = args.unsaved
-        if (safePath) rpcArgs.path = safePath.realPath
+        if (path) Object.assign(rpcArgs, { path, overwrite: args.overwrite ?? false })
         const res = await sendCommand(sendRPC, 'close_document', rpcArgs)
         const closed = (res.result as { closed?: boolean } | undefined)?.closed === true
         return ok(withTarget({ closed, ...leftOutOf(res) }, res))
@@ -545,53 +590,4 @@ export function registerTools(mcpServer: McpServer, options: RegisterToolsOption
   if (agentSession?.defersTools) registerCallTool(mcpServer, callable, options.onToolSettled)
   // A session starts with the tools for the kinds of document the app has open.
   void kindTools.refresh()
-}
-
-/** A registered tool as `call_mcp_tool` runs it: its input, and its handler. */
-interface CallableTool {
-  input: v.GenericSchema
-  run: (args: unknown, context: ServerContext) => Promise<CallToolResult | InputRequiredResult>
-}
-
-const callToolInputSchema = v.strictObject({
-  toolName: v.pipe(v.string(), v.description('The Emboss tool, such as create_shape')),
-  arguments: v.optional(
-    v.pipe(v.record(v.string(), v.unknown()), v.description('The arguments its schema describes'))
-  )
-})
-
-/**
- * Antigravity CLI holds back the tools past its schema budget and tells its model to call them
- * through `call_mcp_tool`, which it does not provide over ACP; this is that tool. It runs only the
- * tools this session registered, after checking the arguments as a direct call would.
- */
-function registerCallTool(
-  mcpServer: McpServer,
-  callable: ReadonlyMap<string, CallableTool>,
-  onToolSettled: MCPToolSettled | undefined
-): void {
-  mcpServer.registerTool(
-    'call_mcp_tool',
-    {
-      description:
-        'Call an Emboss tool by name, with the arguments its schema describes. Use it for the Emboss tools that are not loaded as functions.',
-      inputSchema: toolInputSchema(callToolInputSchema),
-      annotations: toolAnnotations('write')
-    },
-    async ({ toolName, arguments: args = {} }, context) => {
-      try {
-        const tool = callable.get(toolName)
-        if (!tool) return fail(new Error(`No Emboss tool named "${toolName}"`))
-        const parsed = v.safeParse(tool.input, args)
-        if (!parsed.success) {
-          return fail(
-            new Error(`Invalid arguments for ${toolName}:\n${v.summarize(parsed.issues)}`)
-          )
-        }
-        return await tool.run(parsed.output, context)
-      } finally {
-        await onToolSettled?.(context)
-      }
-    }
-  )
 }

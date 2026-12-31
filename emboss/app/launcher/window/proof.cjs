@@ -13,7 +13,7 @@ const APP_ROUTE = '/__openpencil/app/'
 const PASS_COOKIE = 'emboss-window'
 /** Tells our server that the page had put its token here. */
 const TOKEN_LEFT_OUT = 'Bearer left-out'
-/** A busy PC may need long; until then the request waits. */
+/** How long the server may take to answer; until then the request waits. */
 const HELLO_MS = 30_000
 /** A hello whose connection broke off is said again after this, within the same time. */
 const AGAIN_MS = 100
@@ -179,7 +179,7 @@ function guardRequests({ webRequest, cookies }, { origin, key, mcpPort }) {
   webRequest.onErrorOccurred({ urls }, forget)
   webRequest.onCompleted({ urls }, forget)
 
-  // Of a window from before this.
+  // A pass that an older window left behind.
   return cookies.remove(`${origin}${APP_ROUTE}`, PASS_COOKIE).catch(note)
 }
 

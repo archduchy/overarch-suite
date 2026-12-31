@@ -64,4 +64,4 @@ test('many elbows that take long to route are routed bit by bit', async () => {
   expect(arrived()).toBe(ELBOWS)
   // It takes several turns, of which none lasts for all of them.
   expect(longest).toBeLessThan((performance.now() - from) * 0.75)
-}, 60_000)
+})

@@ -31,7 +31,6 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 test.beforeEach(() => {
   allowAppBoot()
-  test.setTimeout(test.info().timeout + 30_000)
 })
 
 /** Playwright drives an installed Firefox over WebDriver BiDi, which lacks some of its parts. */
@@ -352,7 +351,8 @@ test('something of the person’s own drawn on the end card stays', async ({ pag
 })
 
 test('the practice document shared on a board is an ordinary document', async ({ browser }) => {
-  test.setTimeout(120_000)
+  // It takes about 12 seconds.
+  test.setTimeout(40_000)
   const broker = await startBroker()
   const peers: Peer[] = []
   try {

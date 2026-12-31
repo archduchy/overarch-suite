@@ -93,4 +93,5 @@ test('someone new, the file and a board opened anew have all that follows from a
   await makeRoom(store)
   await until(() => board.host.state().people.length > 0)
   expect(await missedBy(board, 'Cem', store.graph)).toEqual([])
-}, 90_000)
+  // It takes 9 seconds.
+}, 26_000)

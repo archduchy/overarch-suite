@@ -9,7 +9,7 @@ export type {
 export { ALL_TOOLS, CORE_TOOLS, EXTENDED_TOOLS } from './registry'
 export { APP_TOOLS, EDITOR_TOOLS, OPEN_EDITOR_TOOLS } from './editor'
 export type { EditorToolDef, EditorToolScope, ListedTool } from './editor'
-export { exportImage } from './vector'
+export { exportImage, MAX_EXPORT_EDGE } from './vector'
 export {
   defineTool,
   nodeToResult,

@@ -28,7 +28,7 @@ const CALLS_MS = 15_000
 /** A page that reloads is back within this. */
 const RELOAD_MS = 5_000
 const HURRY_MS = 400
-/** How long Windows may take to end one that is done, on a busy PC. */
+/** How long Windows may take to end one that is done. */
 const ENDED_MS = 30_000
 const STAYS =
   'Emboss works without a window right now, with unsaved work that it could not hand over, and it ' +
@@ -44,7 +44,8 @@ const pause = (ms, value) => sleep(ms, value, { ref: false })
 function readOpenDocuments() {
   try {
     return JSON.parse(readFileSync(paths.openDocuments, 'utf8'))
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(`The list of open documents could not be read: ${error.message}`)
     return null
   }
 }
@@ -113,7 +114,7 @@ export function createEditor({ ticketUrl, running, log, leaveMs = 30_000, quietM
     return mine
   }
 
-  /** Its browser has ended, though its line to the server can stay for a while on a busy PC. */
+  /** Its browser has ended; its line to the server can stay open longer. */
   function forgetHiddenPages() {
     for (const [stream, isHidden] of pages) {
       if (!isHidden) continue

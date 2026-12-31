@@ -1,7 +1,6 @@
 /**
- * Written before the search was changed a second time, by someone who had seen no list and no code,
- * and first tried when that work was done. With every answer they accepted; an empty list means the
- * app has nothing for it. Never used to tune the search.
+ * Phrases with every answer that counts as right; an empty list means the app has nothing for it.
+ * Never used to tune the search.
  */
 export const SECOND: readonly (readonly [said: string, answers: readonly string[]])[] = [
   ['go back a step', ['edit.undo', 'version-history']],

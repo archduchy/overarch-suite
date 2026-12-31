@@ -4,6 +4,7 @@ import type { SizeLimits } from '@open-pencil/collab/hosting'
 
 import { expect, openContext } from '#tests/e2e/fixtures'
 import { CanvasHelper } from '#tests/helpers/canvas'
+import { useOwnClipboard } from '#tests/helpers/clipboard'
 
 import type { TestBroker } from './broker'
 
@@ -41,6 +42,7 @@ export async function createPeer(
   const context = await openContext(browser, { viewport: { width: 1280, height: 800 } })
   try {
     await context.addInitScript(keepConnections)
+    await useOwnClipboard(context)
     const page = await context.newPage()
     await page.goto(`/?test&introducer=${encodeURIComponent(broker.url)}`)
     await page.waitForFunction(() => window.openPencil?.test?.collab !== undefined)
@@ -58,9 +60,13 @@ export async function createPeer(
   }
 }
 
-/** What went wrong in the page, besides the automation server these tests do without. */
+/** What Chromium says when the automation server, which these tests do without, is not there. */
+const NO_AUTOMATION =
+  /^WebSocket connection to 'ws:\/\/127\.0\.0\.1:7600\/[^']*' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED$/
+
+/** What went wrong in the page. */
 export function boardErrors(peer: Peer): string[] {
-  return peer.canvas.errors.filter((error) => !error.includes('127.0.0.1:7600'))
+  return peer.canvas.errors.filter((error) => !NO_AUTOMATION.test(error))
 }
 
 /** Hosts the peer's document, lets everyone with the link straight in, and gives the link. */

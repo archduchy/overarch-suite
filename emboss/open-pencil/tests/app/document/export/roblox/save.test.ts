@@ -60,7 +60,7 @@ describe('saving a screen for Roblox', () => {
     for (const id of ids.values()) expect(model).toContain(`rbxassetid://${id}`)
 
     expect(JSON.stringify([...graph.getAllNodes()])).toBe(before)
-  }, 30_000)
+  })
 })
 
 test('tells when the browser put a file in its downloads instead of asking where', async () => {

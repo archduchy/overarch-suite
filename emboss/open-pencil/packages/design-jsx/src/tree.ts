@@ -288,8 +288,15 @@ export type VectorProps = {
   /** Path data as SVG writes it, filled under `fillRule`; an open subpath fills only without a stroke. */
   d?: string
   fillRule?: 'nonzero' | 'evenodd'
-  /** Paths with their own winding rules, as export writes them; `NONE` draws an open path. */
-  paths?: Array<{ windingRule: 'NONZERO' | 'EVENODD' | 'NONE'; data: string }>
+  /**
+   * Paths with their own winding rules, as export writes them; `NONE` draws an open path. One with
+   * a `fill` has that colour of its own.
+   */
+  paths?: Array<{
+    windingRule: 'NONZERO' | 'EVENODD' | 'NONE'
+    data: string
+    fill?: string | Color
+  }>
 }
 export type TextProps = BaseProps
 
