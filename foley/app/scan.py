@@ -18,11 +18,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config, licenses, store
-from .config import inside, is_link, norm
+from .config import LOW, SKIP_IN_PROJECTS, inside, is_link, norm
 
-LOW, NO_WINDOW = 0x4000, 0x08000000  # "below normal" and no console. Not "idle": beside a render that gets almost no turns
+NO_WINDOW = 0x08000000
 HEAD = 65536
-SKIP_IN_PROJECTS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".cache", "cache", ".webview", ".window", "site-packages", "$recycle.bin"}
 PROJECT_LIMIT = 150_000  # files per project looked through for copies
 SLOW_TRIES = 3  # scans that try a sound whose reading takes too long, before it counts as one that can't be read
 MUSIC = re.compile(r"(?:^|[^a-z])(music|songs?|soundtracks?|bgm|nihilore)(?:[^a-z]|$)")

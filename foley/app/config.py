@@ -6,6 +6,10 @@ import os
 import re
 from pathlib import Path
 
+# Kept here, not in the scanner, so the window starts without loading it.
+LOW = 0x4000  # "below normal". Not "idle": beside a render that gets almost no turns
+SKIP_IN_PROJECTS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".cache", "cache", ".webview", ".window", "site-packages", "$recycle.bin"}
+
 ROOT = Path(__file__).resolve().parent.parent
 
 

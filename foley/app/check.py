@@ -51,7 +51,7 @@ def listen(d) -> bool:
 RULES = {
     "listen": (listen,), "heard": (num,), "paths": (ids,), "copy_files": (ids,), "credits": (ids,),
     "find": (query,), "item": (num,), "folders": (lambda v: text(v, 40), lambda v: text(v, 400)), "thumbs": (lambda v: ids(v, 24),),
-    "big": (num,), "sheet": (num,), "sound": (num,), "star": (ids, lambda v: type(v) is bool), "coll_new": (lambda v: text(v, 100),),
+    "big": (num,), "sheet": (num,), "sound": (num,), "star": (ids, lambda v: type(v) is bool), "coll_new": (lambda v: text(v, 100), lambda v: v == [] or ids(v)),
     "coll_rename": (num, lambda v: text(v, 100)), "coll_delete": (num,), "coll_put": (num, ids, lambda v: type(v) is bool), "lost": (coll,),
     "reveal": (num,), "subfolders": (text, text), "plan": (ids, text, text),
     "send": (lambda v: type(v) is str and re.fullmatch(r"[0-9a-f]{24}", v) is not None,),

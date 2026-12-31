@@ -23,8 +23,12 @@ body{--side:348px}
 .results{flex:1;min-width:0;overflow-y:auto;overflow-anchor:none;padding:2px 6px 24px 2px;margin-left:-2px}
 .results #rows:focus{outline:0}
 /* the ring goes round the part on screen, and only while no chosen row shows the place */
-:root:not(.bym) .results:has(#rows:focus-visible):not(:has(.sel)){outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
+:root:not(.bym) .results:has(#rows:focus-visible):not(:has(.sel,.away)){outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
 .results .empty{margin:14vh auto 0;max-width:46ch;text-align:center}
+/* room for the rows of a long list that are not in the page (near() in app.js) */
+@property --above{syntax:'<length>';inherits:false;initial-value:0px}
+@property --below{syntax:'<length>';inherits:false;initial-value:0px}
+#rows{padding-block:var(--above) var(--below)}
 .list{display:flex;flex-direction:column;gap:1px}
 .r{position:relative;display:flex;align-items:center;gap:12px;height:54px;padding:0 10px 0 8px;border-radius:12px;content-visibility:auto;contain-intrinsic-size:auto 54px}
 .r:hover{background:var(--soft)}
@@ -57,7 +61,7 @@ button.lead:hover,.playing button.lead{background-color:var(--blue)!important;co
 /* played today: a little quieter */
 :is(.r,.tile).heard:not(.sel,.playing) b{color:var(--ink2);font-weight:400}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px}
-.tile{position:relative;border-radius:14px;padding:7px 7px 9px;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 200px}
+.tile{position:relative;border-radius:14px;padding:7px 7px 9px;min-width:0;contain:content}
 .tile:not(.sel):hover{background:var(--soft)}
 .ph{position:relative;aspect-ratio:1;border-radius:10px;background-color:var(--card);display:grid;place-items:center;overflow:hidden;color:var(--mute);border:0;padding:0;width:100%}
 button.ph:hover{background-color:var(--ctlh)}
@@ -112,7 +116,7 @@ button.badge{border:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}butt
 .facts{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px;margin:0}.facts dt{color:var(--mute)}.facts dd{margin:0;color:var(--ink2);overflow-wrap:anywhere}
 .uses p{margin:0 0 6px}.uses b{font-weight:600}
 /* many chosen: a bar of the menu's glass over the end of the results */
-.choosing{padding-bottom:64px}
+#rows.choosing{padding-bottom:calc(64px + var(--below))}
 .many{position:absolute;left:0;right:0;bottom:18px;width:max-content;max-width:100%;margin:0 auto;z-index:5;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 18px;border-radius:99px;background:var(--menu);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);font-size:13px;white-space:nowrap}
 /* send to project */
 .dialog:has(.send){width:min(760px,100%)}
