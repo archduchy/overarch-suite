@@ -1,0 +1,7 @@
+/* Several things chosen at once (1.2.0): the box drawn with the mouse, "5 selected" above the fields, and Turn round in the view's bar. */
+.box-select { position: absolute; z-index: 6; pointer-events: none; box-sizing: border-box; border: 1px solid var(--v3-flat-sel); }
+.box-select::before { content: ""; position: absolute; inset: 0; background: var(--v3-flat-sel); opacity: .12; }
+.several-count { margin: 0 0 4px; font-size: 12px; color: var(--mute); }
+.vp-toolbar .turn-round { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.vp-toolbar .turn-round[hidden] { display: none; }
+.vp-toolbar .turn-round > span { color: var(--mute); }

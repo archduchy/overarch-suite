@@ -1,4 +1,4 @@
-// 0.4.0, .obj models: shapes, colours, pictures, what is missing, damaged and hostile files, and the way through the real dialog.
+// .obj models: shapes, colours, pictures, what is missing, damaged and hostile files, and the way through the real dialog.
 module.exports = async (h) => {
 	const L = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { fs, path } = h, { attempt, near, newScene } = L, app = process.env.R6T_APP;
 	const url = (f) => require("node:url").pathToFileURL(path.join(app, "out", f)).href, O = await import(url("shared/obj.mjs")), G = await import(url("shared/glb.mjs"));

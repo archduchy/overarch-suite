@@ -1,4 +1,4 @@
-// Autosave (0.7.0): damaged, cut-off, strange and hostile copies, a full disk, limits, and the text of a copy beside the app's own.
+// Autosave: damaged, cut-off, strange and hostile copies, a full disk, limits, and the text of a copy beside the app's own.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const R = require("./lib-recovery.cjs")(h), { check, fs, path } = h, { attempt, K, B, P } = R, tr = { [P]: [K(0, 0), K(.5, 30)] }, old = path.join(R.home, "run-20261226-120000-00000001");
@@ -8,7 +8,7 @@ module.exports = async (h) => {
 		const same = async (what) => { const r = await h.js(`(()=>{const d=__animator.store.doc,a=JSON.parse([...__animator.studio.recovery.pieces(d)].join("")),b=JSON.parse(__animator.studio.recovery.text(__animator.store.doc));return [JSON.stringify(a)===JSON.stringify(b),JSON.stringify(a).slice(0,200),JSON.stringify(b).slice(0,200),b.schema]})()`); check(`${what}: the copy says what the file would say`, r[0], J(r)); return r[3]; };
 		await R.fresh({ [P]: Array.from({ length: 230 }, (_, i) => K(i / 60, i, i % 2 ? B : {})), "RightShoulder.rotation.yaw": [K(1, 5)] }, { length: 4, workArea: [0, 4] }, { statics: { "LeftShoulder.rotation.pitch": 12 }, markers: [{ t: 1, name: "hit", note: "a", length: .5 }] }); await same("an animation with 230 keys"); await R.fresh(); await same("an empty animation");
 		await R.newScene("S"); await h.press("[data-action=new-box]"); await h.store(`s.apply(d=>({...d,tracks:{...d.tracks,"o1.position.x":[${J(K(0, 1))},${J(K(1, 2))}]}}),"k")`); await same("a scene");
-		await R.project("D", 300, 200); await same("an empty 2D project"); await R.bring(R.pic("q.png", R.quarters(40, 20))); await same("a 2D project with a picture"); const I = require("./lib-ink.cjs")(h); await h.press("[data-action=new-drawing]").catch(() => { }); await h.nap(200);
+		await R.project("D", 300, 200); await same("an empty 2D project"); await R.bring(R.pic("q.png", R.quarters(40, 20))); await same("a 2D project with a picture"); const I = require("./lib-ink.cjs")(h); await h.press("[data-action=new-drawing]"); await h.nap(200);
 		const strokes = await I.many(180, 300, 200); await h.store(`s.apply(d=>({...d,layers:d.layers.map(l=>l.kind==="drawing"?{...l,cels:[{t:0,art:${J(strokes)}},{t:.5,art:[]},{t:1,art:${J(strokes.slice(0, 50))}}]}:l)}),"ink")`); check("drawn frames", await same("a 2D project with 180 strokes in frames") === 2);
 	});
 	await attempt("damaged", async () => {

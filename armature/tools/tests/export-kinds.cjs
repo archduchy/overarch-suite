@@ -1,4 +1,4 @@
-// 0.5.0, File > Export…: an R6 animation, an R6 scene with its precomp and camera, and a scene with an own model and a light. What is only there for working stays out.
+// File > Export…: an R6 animation, an R6 scene with its precomp and camera, and a scene with an own model and a light. What is only there for working stays out.
 module.exports = async (h) => {
 	const X = require("./lib-export.cjs")(h), M = require("./lib-models.cjs"), { attempt, K, P } = X, { fs, path } = h, J = JSON.stringify, f = (n) => path.join(X.out, n), small = { size: "own", w: "320", h: "180" };
 	const hold = (t, v) => K(t, v, { inInterp: "hold", outInterp: "hold", continuous: false });
@@ -21,7 +21,7 @@ module.exports = async (h) => {
 		const src = path.join(process.env.R6ANIM_DIR, "Kick", "Kick.r6anim"); fs.mkdirSync(path.dirname(src), { recursive: true }); const d = JSON.parse(fs.readFileSync(path.join(process.env.R6ANIM_DIR, "running", "running.r6anim"), "utf8"));
 		fs.writeFileSync(src, J({ ...d, meta: { ...d.meta, name: "Kick" }, comp: { fps: 30, length: 1, loop: false, workArea: [0, 1] }, weapon: null, tracks: { [P]: [hold(0, 0), hold(9 / 30, 90), hold(10 / 30, 0)] }, statics: {}, handTrack: [], markers: [] }));
 		h.queue.open.push(src); await h.key("Ctrl+o"); await h.until(`__animator.file.path()===${J(src)}`, 8000); await h.nap(200); const m = await h.modal(); if (m.length) throw new Error("fixture: " + m); await h.press('[data-file="newSceneFrom"]'); await h.until("!!__animator.store.doc.layers", 5000); await h.nap(500);
-		await h.press('[data-action="new-null"]').catch(() => { }); await h.nap(100); const doc = await h.doc(); h.note(doc.layers.map((l) => l.kind)); await X.open(); h.check("a scene with a camera takes the camera's view", await X.get("view") === "camera"); await h.key("Escape"); await h.nap(150);
+		await h.press('[data-action="new-null"]'); await h.nap(100); const doc = await h.doc(); h.note(doc.layers.map((l) => l.kind)); await X.open(); h.check("a scene with a camera takes the camera's view", await X.get("view") === "camera"); await h.key("Escape"); await h.nap(150);
 		const said = await X.make({ kind: "webm", ...small }, f("Kick.webm")); if (X.has) { const l = X.pictures(f("Kick.webm"), 320, 180), p = X.probe(f("Kick.webm")); h.check("scene: the animation inside it moves at its picture 9 only", p.frames === l.length && J(others(l)) === "[9]", [said, p, others(l)]); }
 const pre = doc.layers.find((l) => l.kind === "precomp"); await h.store(`s.apply(d=>({...d,layers:d.layers.map(l=>l.id===${J(pre.id)}?{...l,src:"Gone/Gone.r6anim"}:l)}),"k")`); await X.open(); h.check("an animation that is gone is named before anything is made", (await X.says()).includes(pre.name + ": its animation is missing"), await X.says()); await h.key("Escape"); await h.nap(100); await h.key("Ctrl+z"); await h.nap(300);
 	});

@@ -1,0 +1,14 @@
+/* The anchor point (1.2.0): its mark in the 3D view, its section, and its button over the 2D stage. */
+.anchor-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.anchor-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.anchor-mark[hidden] { display: none; }
+.anchor-mark::before, .anchor-mark::after { content: ""; position: absolute; box-sizing: border-box; }
+.anchor-mark::before { left: -5px; top: -5px; width: 10px; height: 10px; border: 1.5px solid var(--v3-flat-sel); border-radius: 50%; box-shadow: 0 0 0 1px var(--v3-flat-handle), inset 0 0 0 1px var(--v3-flat-handle); }
+.anchor-mark::after { left: -8px; top: -8px; width: 16px; height: 16px; background: linear-gradient(var(--v3-flat-sel), var(--v3-flat-sel)) 50% 0 / 1.5px 4px no-repeat, linear-gradient(var(--v3-flat-sel), var(--v3-flat-sel)) 50% 100% / 1.5px 4px no-repeat, linear-gradient(var(--v3-flat-sel), var(--v3-flat-sel)) 0 50% / 4px 1.5px no-repeat, linear-gradient(var(--v3-flat-sel), var(--v3-flat-sel)) 100% 50% / 4px 1.5px no-repeat; }
+.anchor-marks.on .anchor-mark::before { background: var(--v3-flat-sel); }
+[data-panel=anchor] .row[hidden] { display: none; }
+[data-panel=anchor] .anchor-to { gap: 4px; }
+[data-panel=anchor] .anchor-to .btn { flex: 1 1 0; padding: 0 2px; }
+[data-panel=anchor] .anchor-keep .lbl { flex: 1; width: auto; max-width: none; }
+[data-panel=anchor] .anchor-keep .fields { flex: none; }
+.flat-tools [data-flat=anchor] { display: inline-flex; align-items: center; gap: 5px; --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='5'/%3E%3Cpath d='M12 2v5m0 10v5M2 12h5m10 0h5'/%3E%3C/svg%3E"); }

@@ -119,7 +119,19 @@ electron.contextBridge.exposeInMainWorld("dropped", {
 	doc: (n, i) => call("drop:doc", n, i),
 	model: (n, i) => call("drop:model", n, i),
 	pictures: (n) => call("drop:pictures", n),
-	series: (n) => call("drop:series", n)
+	series: (n) => call("drop:series", n),
+	preset: (n, i) => call("drop:preset", n, i)
+});
+/** The owner's presets of effects (main/presets.cjs): a file goes by its plain name, never by a path. */
+electron.contextBridge.exposeInMainWorld("effectPresets", {
+	list: () => call("fx:list"),
+	save: (text, replace = false) => call("fx:save", text, replace),
+	rename: (file, name) => call("fx:rename", file, name),
+	remove: (file) => call("fx:remove", file),
+	back: (undo) => call("fx:back", undo),
+	import: () => call("fx:import"),
+	export: (file) => call("fx:export", file),
+	show: (file = null) => call("fx:show", file)
 });
 /** Open where the owner left off, and files the app is started with (main/session.cjs): by number, never by a path the page names. */
 electron.contextBridge.exposeInMainWorld("sessions", {

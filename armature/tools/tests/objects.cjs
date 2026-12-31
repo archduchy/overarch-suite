@@ -1,4 +1,4 @@
-// 0.4.0, simple objects and lights: making them, what they are, colour, keys, parents, undo, save and open, files changed by hand.
+// simple objects and lights: making them, what they are, colour, keys, parents, undo, save and open, files changed by hand.
 module.exports = async (h) => {
 	const L = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { attempt, near, at, file, bring, newScene, autoKey, pull, statics, select, menu, track } = L;
 	const B = `(await import("./assets/index-BarETlm1.js"))`, sel = async () => (await h.st()).sel.layer;

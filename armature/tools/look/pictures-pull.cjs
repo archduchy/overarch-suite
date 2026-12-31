@@ -1,4 +1,4 @@
-// Pictures of the dots at the ends of limbs (0.9.0). Not a test. R6T_THEME=light or dark. Run it through locked.sh.
+// Pictures of the dots at the ends of limbs. Not a test. R6T_THEME=light or dark. Run it through locked.sh.
 module.exports = async (h) => {
 	const L = require("../tests/lib-pull.cjs")(h), M = require("../tests/lib-models.cjs"), { fs, path } = h, { attempt, fresh, drag, select, eye } = L;
 	await h.js(`Look.theme(${JSON.stringify(process.env.R6T_THEME ?? "dark")})`); await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.nap(900);

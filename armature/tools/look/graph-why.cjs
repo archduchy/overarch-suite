@@ -1,5 +1,4 @@
-// Why was dragging keys in the Value graph slow with 100 bones and 6,300 keys? The same drag with parts of the drawing left out, the page's own profile of one drag, and ways of drawing the same lines timed by themselves.
-// Most of the time was the painting that comes after the page's own work, in another process: 300 dashed lines are 93,000 dashes, and each selected key had four drawings of its own. Run it on an older app folder to see it.
+// Times a drag of keys in the Value graph (100 bones, 6,300 keys) with parts of the drawing left out, the page's own profile of one drag, and ways of drawing the same lines timed by themselves.
 module.exports = async (h) => {
 	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), J = JSON.stringify; await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
 	const gpu = h.electron.app.getGPUFeatureStatus(); h.note(`canvas ${gpu["2d_canvas"]}, compositing ${gpu.gpu_compositing}, raster ${gpu.rasterization}`);

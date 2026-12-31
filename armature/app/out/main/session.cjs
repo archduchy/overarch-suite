@@ -23,8 +23,8 @@ function clean(j, ok = () => true) {
  * list too. remember(paths): puts them there. most: bytes of a file. tell(): the page hears that a file was asked for.
  */
 function registerSession({ handle, file, knows, open, remember, most, tell }) {
-	const lines = new Map(); let kept = null, text = "", running = false, items = [], asked = [];
-	const read = () => { let j = null; try { text = fs.readFileSync(file(), "utf8"); j = JSON.parse(text); } catch { text = ""; } return kept = clean(j); };
+	const lines = new Map(); let kept = null, text = "", damaged = false, running = false, items = [], asked = [];
+	const read = () => { let j = null; damaged = false; try { text = fs.readFileSync(file(), "utf8"); j = JSON.parse(text); } catch (e) { text = ""; if (e.code !== "ENOENT") { damaged = true; console.warn("session.json:", e.message); } } return kept = clean(j); };
 	const write = () => {
 		const s = JSON.stringify(kept); if (s === text) return true; const f = file(), t = `${f}.${process.pid}.tmp`;
 		try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(t, s); fs.renameSync(t, f); text = s; return true; } catch (e) { console.warn("session.json:", e.message); return false; }
@@ -37,16 +37,16 @@ function registerSession({ handle, file, knows, open, remember, most, tell }) {
 
 	handle("session:on", async (on) => { if (!kept) read(); if (typeof on === "boolean") { kept.on = on; if (!on) { kept.files = []; kept.active = -1; } write(); } return kept.on; });
 	/**
-	* The page has started and the rescued copies are dealt with; `skip`: files that came back from one. Gives { files, active, view, held }: held = the files that stay closed because
-	* the last start didn't get through.
+	* The page has started and the rescued copies are dealt with; `skip`: files that came back from one. Gives { files, active, view, held, damaged, unkept }: held = the files that stay closed
+	* because the last start didn't get through; damaged: the list can't be read; unkept: it can't be written.
 	*/
 	handle("session:start", async (skip) => {
 		read(); items = []; running = true; const not = new Set((Array.isArray(skip) ? skip : []).filter((p) => typeof p === "string").map((p) => p.toLowerCase()));
 		const { files, active, view } = kept, want = kept.on ? files.map((f, n) => ({ ...f, n })).filter((f) => !not.has(f.path.toLowerCase())) : [];
-		if (kept.opening && want.length) { kept.opening = false; kept.files = []; kept.active = -1; write(); remember(want.map((f) => f.path)); return { files: [], active: -1, view: null, held: want.map((f) => path.basename(f.path)) }; }
-		kept.opening = want.length > 0; if (!write() && want.length) console.warn("session.json can't be written: a file that ends the program would not be noticed");
+		if (kept.opening && want.length) { kept.opening = false; kept.files = []; kept.active = -1; write(); remember(want.map((f) => f.path)); return { files: [], active: -1, view: null, held: want.map((f) => path.basename(f.path)), damaged, unkept: false }; }
+		kept.opening = want.length > 0; const unkept = !write();
 		const out = offer(want.map((f) => f.path), false, want).map((x, k) => ({ ...x, time: want[k].time, stage: want[k].stage }));
-		return { files: out, active: want.findIndex((f) => f.n === active), view, held: [] };
+		return { files: out, active: want.findIndex((f) => f.n === active), view, held: [], damaged, unkept };
 	});
 	/** The files the program was started with since the page last asked. */
 	handle("session:asked", async () => { const l = asked; asked = []; if (l.length && kept) { kept.opening = true; write(); } return offer(l, true); });

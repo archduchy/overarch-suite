@@ -1,4 +1,4 @@
-// K43: could maximise and full screen grow over 440 ms without native code? Numbers only, on the unseen window: how far the page is behind when the window is sized step by step,
+// Maximise and full screen growing over 440 ms without native code. Numbers only, on the unseen window: how far the page is behind when the window is sized step by step,
 // and how long the other way (a second window with a picture of the page) needs before anything can move.
 module.exports = async (h) => {
 	const W = h.win, { K, B, fresh, select } = require("../tests/lib.cjs")(h), mid = (a, q = .5) => +[...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))].toFixed(1);

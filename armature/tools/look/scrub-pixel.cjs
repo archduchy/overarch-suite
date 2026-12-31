@@ -1,4 +1,4 @@
-// Speed of pixel mode (0.6.2): scrubbing 24 frames of 200 strokes on 256 x 256 with ghosts, one more stroke on a frame of 5,000, and the largest stage. Milliseconds the page works on one picture.
+// Speed of pixel mode: scrubbing 24 frames of 200 strokes on 256 x 256 with ghosts, one more stroke on a frame of 5,000, and the largest stage. Milliseconds the page works on one picture.
 module.exports = async (h) => {
 	const P = require("../tests/lib-pixel.cjs")(h), J = JSON.stringify; await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
 	const cost = async (name, code, n = 24) => h.note(name + ": " + await h.js(`(async()=>{const l=[];for(let i=0;i<${n};i++){const t=performance.now();${code};await new Promise(r=>requestAnimationFrame(()=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)}));l.push(performance.now()-t)}l.sort((a,b)=>a-b);return "middle "+l[l.length>>1].toFixed(1)+", worst "+l.at(-1).toFixed(1)})()`));

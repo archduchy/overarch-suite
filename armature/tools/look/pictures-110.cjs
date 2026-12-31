@@ -12,6 +12,6 @@ module.exports = async (h) => {
 		h.win.setContentSize(1100, 460); await h.nap(400); await menu("Animation"); await h.shot(`${theme}-3-scrolls`); await shut(); h.win.setContentSize(...was); await h.nap(400);
 		await fresh({ "RightShoulder.rotation.pitch": [K(0, 0), K(1, 60)] }); await choose("RightShoulder"); await menu("Animation"); await h.shot(`${theme}-4-animation-menu`); await h.press('[data-command="addShake"]'); await h.nap(400); await h.shot(`${theme}-5-shake`);
 		for (const p of ["file", "pose", "note"]) await h.click(...await h.at(`[data-panel="${p}"] h2`)); await h.nap(300); await h.shot(`${theme}-6-folded`);
-		await h.click(...await h.at('[data-panel="shake"] h2')); await h.js(`document.querySelector('[data-panel="pose"] h2').focus()`); await h.key("Tab"); await h.nap(300); await h.shot(`${theme}-7-shake-folded`); for (const p of ["file", "pose", "note", "shake"]) await h.click(...await h.at(`[data-panel="${p}"] h2`));
+		await h.click(...await h.at('[data-panel="effects"] h2')); await h.js(`document.querySelector('[data-panel="pose"] h2').focus()`); await h.key("Tab"); await h.nap(300); await h.shot(`${theme}-7-shake-folded`); for (const p of ["file", "pose", "note", "shake"]) await h.click(...await h.at(`[data-panel="${p}"] h2`));
 	}
 };

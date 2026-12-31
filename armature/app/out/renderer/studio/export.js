@@ -186,7 +186,7 @@ async function run(doc, p, tab, again = null, lost = []) {
 		const job = { ...p, shoot: roblox ? null : shots.camera(shots.subject(doc), p), check, step: bar.step, send: (b, at) => window.results.write(id, b, at), picture: (b) => window.results.picture(id, b), again: () => window.results.again(id), name: got.name, file: (which, b) => window.results.file(id, which, b) };
 		if (roblox) await save(doc, p, job.send, (n) => { bar.step(n); check(); }); else if (p.kind === "easel") ({ edge } = await easel(job)); else await (p.kind === "series" ? series(job) : p.kind === "sheet" ? sheet(job) : video(p.kind, job)); check();
 		end = await window.results.end(id);
-	} catch (e) { await window.results.stop(id).catch(() => { }); if (!(e instanceof Stopped)) wrong = e; } finally { app.viewport.rest(false); shots.tidy(); bar.close(); }
+	} catch (e) { await window.results.stop(id).catch((x) => console.warn("export:", x.message)); if (!(e instanceof Stopped)) wrong = e; } finally { app.viewport.rest(false); shots.tidy(); bar.close(); }
 	if (wrong) { if (wrong.message !== "This export was stopped.") await app.showMessage("The export did not work", wrong.message); return; }
 	if (!end) { app.timeline.notice("The export was stopped"); return; }
 	const cut = wasCut();

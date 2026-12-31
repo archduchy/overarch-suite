@@ -1,4 +1,4 @@
-// Pixel mode of a 2D project (0.6.2), for both sides: every pixel is one of the project's chosen colours or see-through, never anything between. Strokes, fills
+// Pixel mode of a 2D project, for both sides: every pixel is one of the project's chosen colours or see-through, never anything between. Strokes, fills
 // and pictures are the same data as in a smooth project (curves2d.mjs); here they are put onto whole pixels by hand, because a canvas always softens its edges.
 // In here a pixel is a number: 0 = see-through, 1 = the first of the project's colours, and so on.
 import { geometry } from "./curves2d.mjs";

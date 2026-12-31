@@ -5,6 +5,8 @@ const J = JSON.stringify, path = require("node:path"), fs = require("node:fs"), 
 /** Some parts of a bundle as functions of their own. `parts`: names of source files, from the first up to the one after `..`. */
 function piece(file, parts, names, given = {}) {
 	const text = fs.readFileSync(file, "utf8"), all = [...text.matchAll(/^\/\/ src\/.*$/gm)].map((m) => [m[0].slice(7), m.index]), cut = (n) => { const i = all.findIndex(([x]) => x === n); if (i < 0) throw new Error("not in the bundle: " + n); return text.slice(all[i][1], all[i + 1]?.[1]); };
+	// what the bundle takes from app/out/shared by an import line, under the names it gives it
+	for (const [, l, from] of text.matchAll(/^import \{([^}]*)\} from "(\.[^"]*\/shared\/[^"]+)";/gm)) { const m = require(path.resolve(path.dirname(file), from)); for (const n of l.split(",")) { const [a, b = a] = n.trim().split(" as "); given = { [b]: m[a], ...given }; } }
 	return new Function(...Object.keys(given), `${parts.map(cut).join("\n")}\nreturn { ${names.join(", ")} };`)(...Object.values(given));
 }
 async function run(check, root, many = 400) {
@@ -70,7 +72,7 @@ async function run(check, root, many = 400) {
 	}
 	const all = [...Object.keys(DO).filter((k) => k !== "copy"), "shake (Claude)", "removeShake (Claude)", "mirrorLater (Claude)", "reverseKeys (Claude)", "closeLoop (Claude)", "insertFrames (Claude)", "removeFrames (Claude)", "key (Claude)", "static (Claude)"]; check("each of them changed something at least once", all.every((k) => count[k] > 0), all.filter((k) => !count[k]));
 
-	// the review's case: every key of an arm with a shake, half a cycle later on the other arm
+	// every key of an arm with a shake, half a cycle later on the other arm
 	const P = "RightShoulder.rotation.pitch", A = "RightShoulder.shakeAmplitude", one = (() => { const d = S.add({ ...W.newDoc("Wave"), tracks: { [P]: [key(0, 10), key(30, 50)] } }, ["RightShoulder"], { seed: 7, loop: false }), { [A]: _, ...statics } = d.statics; return { ...d, statics, tracks: { ...d.tracks, [A]: [key(0, 100), key(30, 40)] } }; })(), props = [P, A], refs = props.flatMap((id) => one.tracks[id].map((k) => ({ id, t: k.t })));
 	const win = T.mirrorLater(one, refs, { by: 60, replace: true, angle }), claude = M.applyOps(one, [{ op: "mirrorLater", props }]); check("an arm with its shake, later on the other side: it opens, and the shake went along", !win.refuse && win.doc.shakes.LeftShoulder?.seed === 7 && win.doc.tracks["LeftShoulder.shakeAmplitude"]?.length > 1 && wrong(win.doc) === "", win.refuse ?? wrong(win.doc));
 	check("and Claude's op makes the very same", claude.ok && J(M.serialize(claude.doc)) === J(M.serialize(win.doc)), claude.error ?? claude.notes);

@@ -1,0 +1,16 @@
+// Pictures of Effect Controls, the Effects list and the Effect menu in both themes, in a large and a small window, and what sticks out. Run it through locked.sh.
+module.exports = async (h) => {
+	const D = require("../tests/lib-draw.cjs")(h), L = { ...D, ...require("../tests/lib-shake.cjs")(h) }, { fs, path } = h, { fresh, K, choose } = L, J = JSON.stringify, R = "RightShoulder";
+	const size = async (w, ht) => { await h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: 1, mobile: false }); await h.nap(500); }, shot = async (n) => { await h.nap(400); fs.writeFileSync(path.join(process.env.R6T_OUT, n + ".png"), Buffer.from((await h.send("Page.captureScreenshot", { format: "png" })).data, "base64")); };
+	const run = (id) => h.js(`import("./studio/app.js").then(({app})=>{app.runCommand(${J(id)},app.commandCtx)})`).then(() => h.nap(150)), open = () => h.js(`document.querySelectorAll(".fx-card.shut .twirl").forEach(n=>n.click())`).then(() => h.nap(200));
+	const out = async (n) => { const o = await h.js(`(()=>{const l=[];for(const p of [document.querySelector('[data-panel="effects"]'),document.querySelector(".fx-list")]){if(!p?.offsetParent)continue;const b=p.getBoundingClientRect();for(const e of p.querySelectorAll("*")){if(!e.offsetParent)continue;const r=e.getBoundingClientRect(),cs=getComputedStyle(e);if(r.right>b.right+.5||r.left<b.left-.5||(e.scrollWidth>e.clientWidth+1&&e.clientWidth>0&&cs.display!=="inline"&&cs.textOverflow!=="ellipsis"))l.push(e.tagName+"."+e.className+" "+(e.dataset.fx??e.textContent.slice(0,24))+" "+[r.left-b.left,b.right-r.right,e.scrollWidth-e.clientWidth].map(Math.round))}}return l})()`); h.check(`nothing sticks out: ${n}`, o.length === 0, o.slice(0, 12)); };
+	for (const [name, w, ht] of [["wide", 1600, 1000], ["narrow", 640, 700]]) {
+		await size(w, ht);
+		for (const theme of ["dark", "light"]) {
+			await h.js(`Look.theme(${J(theme)})`); await h.nap(500); const n = `${name}-${theme}`;
+			await fresh({ [`${R}.rotation.pitch`]: [K(0, 0), K(1, 60)] }); await choose(R); for (const k of ["Shake", "Overshoot", "Loop"]) await run(`effects${k}`); await h.js(`document.querySelector('[data-effect="overshoot:1"] .fx-head').focus()`); await shot(`${n}-1-cards`); await out(`${n} cards`); await open(); await h.js(`document.querySelectorAll('.shake-fold[aria-expanded="false"]').forEach(n=>n.click())`); await h.js(`document.querySelector('[data-effect="shake:1"]').scrollIntoView({block:"start"})`); await shot(`${n}-2-open`); await out(`${n} open`);
+			await h.js(`document.querySelector('[data-effect="loop:1"]').scrollIntoView({block:"end"})`); await shot(`${n}-3-open-end`); await h.key("Ctrl+5"); await shot(`${n}-4-list`); await out(`${n} list`); await h.key("Escape"); await h.press('[data-menu="Effect"]'); await shot(`${n}-5-menu`); await h.key("Escape"); await h.key("Escape");
+			await D.project(`Flat ${n}`, 400, 250); await D.bring(D.pic("dot.png", D.plain(90, 60, D.R))); await choose("p1"); for (const k of ["DropShadow", "Glow", "Outline"]) await run(`effects${k}`); await open(); await h.js(`document.querySelector('[data-effect="dropShadow:1"]').scrollIntoView({block:"start"})`); await shot(`${n}-6-look`); await out(`${n} look`);
+		}
+	}
+};

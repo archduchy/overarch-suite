@@ -6,25 +6,27 @@
 :root{
  --tl-bg:#1a1a20;--tl-layer:#22222a;--tl-prop:#1a1a20;--tl-sel-layer:#273256;--tl-sel-prop:#202a48;--tl-line:#2a2a33;--tl-outside:rgba(0,0,0,.28);
  --tl-ruler:#15151a;--tl-tick:#5f5f6b;--tl-label:#90909d;--tl-wa:#4a4a58;--tl-wa-end:#8b8b96;--tl-marker:#c8c8d2;--tl-marker-bar:rgba(200,200,210,.45);
- --tl-key:#c8c8d2;--tl-key-sel:#4b76ff;--tl-key-sel-line:#ffffff;--tl-key-part:#9db0e6;--tl-key-line:#0d0d10;--tl-cti:#4b76ff;--tl-bar:#3f5f9a;--tl-bar-sel:#5f86d6;--tl-bar-missing:#b3383d;--tl-bar-edge:#1f2c4a;
+ --tl-key:#c8c8d2;--tl-key-sel:#4b76ff;--tl-key-sel-line:#ffffff;--tl-key-dim:#62626e;--tl-key-sel-dim:#34509f;--tl-key-line:#0d0d10;--tl-cti:#4b76ff;--tl-bar:#3f5f9a;--tl-bar-sel:#5f86d6;--tl-bar-missing:#b3383d;--tl-bar-edge:#1f2c4a;
  --box-fill:rgba(75,118,255,.14);--box-line:#7f9dff;
  --cv-red:#e05a5a;--cv-green:#5ac05a;--cv-blue:#5a8ae0;--cv-lift:#e0c04a;--cv-forward:#4ac0c0;--cv-side:#c06ad0;--cv-air:#e08a3a;--cv-other:#cccccc;
  --gr-grid:#24242c;--gr-axis:#3a3a46;--gr-key:#ffd23f;--gr-line:rgba(255,210,63,.7);--gr-key-edge:#1a1a20;--gr-pick:rgba(255,255,255,.055);
  --gr-part-1:#ad56fa;--gr-part-2:#4bd3e3;--gr-part-3:#3fbf00;--gr-part-4:#a47032;--gr-part-5:#fd809c;--gr-part-6:#3a83be;--gr-part-7:#139465;--gr-part-8:#9ca1f7;
  --pv-line:#c8c8d2;--pv-custom:#6a8dff;--pv-back:#15151a;--pv-frame:#33333d;--pv-guide:#5f5f6b;
  --v3-bg:#1d1d23;--v3-grid:#5a5a68;--v3-grid2:#33333d;--v3-null:#e6e6e6;--v3-camera:#d9d9d9;--v3-poi:#9a9a9a;--v3-x:#ff0000;--v3-y:#00ff00;--v3-z:#0000ff;--v3-active:#ffff00;--v3-ring:.25;--v3-bone:#7fd6c8;--v3-bone-on:#ffd23f;--v3-pull:#ff7ac2;--v3-pull-on:#ffffff;--v3-pull-edge:#141418;--v3-path:#8fd0ff;--v3-path-key:#ffd23f;--v3-path-edge:#141418;
- --v3-check-a:#3a3a44;--v3-check-b:#4a4a56;--v3-flat-edge:#6b6b78;--v3-flat-sel:#4b76ff;--v3-flat-handle:#ffffff;--v3-flat-lost:#55555f;--v3-flat-lost-ink:#e6e6ec;--v3-flat-before:#ff9a4a;--v3-flat-after:#4ab0ff}
+ --v3-check-a:#3a3a44;--v3-check-b:#4a4a56;--v3-flat-edge:#6b6b78;--v3-flat-sel:#4b76ff;--v3-flat-handle:#ffffff;--v3-flat-lost:#55555f;--v3-flat-lost-ink:#e6e6ec;--v3-flat-before:#ff9a4a;--v3-flat-after:#4ab0ff;
+ --axis-x:#ff8f8f;--axis-y:#6fd46f;--axis-z:#93b8ff}
 :root.light{
  --tl-bg:#ffffff;--tl-layer:#f2f2f6;--tl-prop:#ffffff;--tl-sel-layer:#d3ddff;--tl-sel-prop:#e4eaff;--tl-line:#e4e4ea;--tl-outside:rgba(60,60,80,.08);
  --tl-ruler:#f5f5f7;--tl-tick:#a0a0a8;--tl-label:#67676c;--tl-wa:#c6c6d0;--tl-wa-end:#8e8e98;--tl-marker:#5a5a66;--tl-marker-bar:rgba(90,90,102,.35);
- --tl-key:#6b6b76;--tl-key-sel:#1a3dd4;--tl-key-sel-line:#0a1a66;--tl-key-part:#5570dc;--tl-key-line:#ffffff;--tl-cti:#2f5bff;--tl-bar:#a9bdf2;--tl-bar-sel:#7f9df0;--tl-bar-missing:#e5767a;--tl-bar-edge:#8a9fd8;
+ --tl-key:#6b6b76;--tl-key-sel:#1a3dd4;--tl-key-sel-line:#0a1a66;--tl-key-dim:#b4b4be;--tl-key-sel-dim:#8a9ce6;--tl-key-line:#ffffff;--tl-cti:#2f5bff;--tl-bar:#a9bdf2;--tl-bar-sel:#7f9df0;--tl-bar-missing:#e5767a;--tl-bar-edge:#8a9fd8;
  --box-fill:rgba(47,91,255,.10);--box-line:#2f5bff;
  --cv-red:#d0312d;--cv-green:#1f8f3a;--cv-blue:#1f6fe0;--cv-lift:#9a7700;--cv-forward:#0f8a8a;--cv-side:#a03cb8;--cv-air:#b8620a;--cv-other:#55555e;
  --gr-grid:#ededf2;--gr-axis:#c6c6d0;--gr-key:#a87200;--gr-line:#a87200;--gr-key-edge:#ffffff;--gr-pick:rgba(60,60,80,.075);
  --gr-part-1:#96009c;--gr-part-2:#249dcc;--gr-part-3:#4fa516;--gr-part-4:#7d2c00;--gr-part-5:#f95490;--gr-part-6:#2036d4;--gr-part-7:#026d4a;--gr-part-8:#ab6aff;
  --pv-line:#55555e;--pv-custom:#2f5bff;--pv-back:#f5f5f7;--pv-frame:#d6d6de;--pv-guide:#a0a0a8;
  --v3-bg:#e9e9ee;--v3-grid:#a5a5b0;--v3-grid2:#cfcfd8;--v3-null:#55555e;--v3-camera:#5a5a64;--v3-poi:#7a7a84;--v3-x:#d61f1f;--v3-y:#148a2e;--v3-z:#1f4fe0;--v3-active:#a06a00;--v3-ring:.7;--v3-bone:#0b7f74;--v3-bone-on:#c24a00;--v3-pull:#c2187e;--v3-pull-on:#ffffff;--v3-pull-edge:#ffffff;--v3-path:#1a5fd0;--v3-path-key:#c24a00;--v3-path-edge:#ffffff;--menu:rgba(255,255,255,.95);
- --v3-check-a:#ffffff;--v3-check-b:#e2e2e8;--v3-flat-edge:#9a9aa6;--v3-flat-sel:#1a4dff;--v3-flat-handle:#ffffff;--v3-flat-lost:#c4c4ce;--v3-flat-lost-ink:#33333b;--v3-flat-before:#e06a10;--v3-flat-after:#1a78d8}
+ --v3-check-a:#ffffff;--v3-check-b:#e2e2e8;--v3-flat-edge:#9a9aa6;--v3-flat-sel:#1a4dff;--v3-flat-handle:#ffffff;--v3-flat-lost:#c4c4ce;--v3-flat-lost-ink:#33333b;--v3-flat-before:#e06a10;--v3-flat-after:#1a78d8;
+ --axis-x:#b01818;--axis-y:#0b5f1c;--axis-z:#1a44c4}
 
 /* ---- the window: the free part of the bar drags it, Windows itself does the edges */
 .rz{display:none}
@@ -91,7 +93,10 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .fold::before{width:14px;color:var(--mute)}
 .fold-bar:hover .fold::before{color:var(--ink)}
 .folded .fold{--i:var(--i-closed)}
-.folded:not([data-panel=shake])>h2{margin-bottom:0}
+/* pictures instead of masks, as in the timeline's rows: a mask for each section makes every drawing of the column dearer */
+@media (forced-colors:none){.fold::before{-webkit-mask:none;mask:none;background:var(--p) center/contain no-repeat}
+.fold{--p:var(--p-open-mute)}.fold-bar:hover .fold{--p:var(--p-open-ink)}.folded .fold{--p:var(--p-closed-mute)}.folded .fold-bar:hover .fold,.folded.fold-bar:hover .fold{--p:var(--p-closed-ink)}}
+.folded:not([data-panel=effects])>h2{margin-bottom:0}
 .panel.folded>:not(h2,.shake-head){display:none!important}
 .menu-more{--i:var(--i-closed);display:inline-grid;place-items:center;flex:none;margin-right:-3px;color:var(--mute)}
 .menu-sub-list{min-width:230px;box-sizing:border-box}
@@ -116,6 +121,7 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 
 /* ---- the parts of the window: cards with small gaps between them */
 #app{position:relative;height:100%;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,538fr) minmax(0,370fr);gap:6px;padding:4px 6px 6px}
+@media (min-width:1400px){#app{grid-template-columns:minmax(0,1fr) 380px}}
 #stage{display:flex;min-width:0;min-height:0}
 #viewport,#side,#bottom{position:relative;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);min-width:0;min-height:0}
 #viewport{flex:1;overflow:hidden;background:var(--v3-bg)}
@@ -129,6 +135,7 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 #pulls{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
 #pulls :is(.dot,.bend){fill:var(--v3-pull);stroke:var(--v3-pull-edge);stroke-width:2;paint-order:stroke}
 #pulls .on{fill:var(--v3-pull-on);stroke:var(--v3-pull);stroke-width:4}
+#pulls .short{stroke-dasharray:3 3}
 #pulls :is(.chain,.stem){fill:none;stroke:var(--v3-pull);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 #pulls .stem{stroke-width:1.5;stroke-dasharray:2 4}
 #side{overflow:hidden auto;font-size:12px}
@@ -182,7 +189,7 @@ body.flat :is(.vp-toolbar>.seg,.vp-toolbar [data-handles=space],[data-panel=came
 body.flat .tl-row.layer .name{cursor:grab}
 body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 
-/* ---- the panels at the right: small controls, 24 high in rows 2 apart, so that as many rows show as before the new look */
+/* ---- the panels at the right: small controls, 24 high in rows 2 apart */
 :root{--on:color-mix(in srgb,var(--blue) 34%,var(--card));--dense:24px}
 :root.light{--on:color-mix(in srgb,var(--blue) 16%,#fff)}
 .panel{padding:6px 12px 7px}
@@ -193,6 +200,23 @@ body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 .lbl{width:92px;flex:none;color:var(--mute);white-space:nowrap}
 .fields{display:flex;gap:4px;flex:1;min-width:0}
 .fields .num{contain:strict;flex:1;padding:0 6px}
+/* X, Y, Z (shared/axes.mjs): the letter inside the field, at its left, so that it drags and clicks like the number. In a window that is wide enough the column is too, and three such fields stand beside their name; else they get the whole width, under it. */
+.num[data-axis]{position:relative;padding-left:15px}
+.num[data-axis]::before{content:attr(data-axis);position:absolute;left:5px;top:0;font-size:10px;font-weight:700}
+.num[data-axis="X"]::before{color:var(--axis-x)}
+.num[data-axis="Y"]::before{color:var(--axis-y)}
+.num[data-axis="Z"]::before{color:var(--axis-z)}
+.fields .num[data-axis]{padding:0 4px 0 13px}
+.fields .num[data-axis]::before{left:4px}
+@media (max-width:1399px){#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.lbl{width:100%;line-height:16px}
+#side .row:has(>.fields>.num[data-axis]~.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%}}
+/* a column too narrow even for that: one field under another */
+@media (max-width:640px){#side .row:has(>.fields>.num[data-axis]~.num[data-axis]){flex-wrap:wrap;row-gap:0}
+#side .row:has(>.fields>.num[data-axis]~.num[data-axis])>.lbl{width:100%}
+#side .row:has(>.fields>.num[data-axis]~.num[data-axis])>.fields{flex-basis:100%;flex-direction:column;gap:2px}
+#side .row .fields .num[data-axis]{flex:none}
+#side .row:has(>.btn~.btn){flex-wrap:wrap}}
 .saves{gap:4px}
 .saves .lbl{width:34px}
 #side .saves .btn{flex:1 1 0;padding:0 4px}
@@ -236,10 +260,10 @@ input[type=range]{width:120px}
 .shake-head{display:flex;align-items:center;gap:6px;min-height:var(--dense)}
 .shake-head h2{margin:0}
 .shake-name{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#side .shake-head .btn{flex:none}
-[data-panel=shake] .fields{align-items:center}
-#side [data-shake=random]{flex:none}
-[data-panel=shake] .fields .stopwatch{margin:0 1px 0 2px}
+#app [data-panel=effects] .shake-head .btn{flex:none}
+[data-panel=effects] .fields{align-items:center}
+#app [data-panel=effects] [data-shake=random]{flex:none}
+[data-panel=effects] .fields .stopwatch{margin:0 1px 0 2px}
 .shake-hint{margin:2px 0;color:var(--mute);line-height:15px}
 .shake-fold{display:flex;align-items:center;gap:3px;height:var(--dense);margin:0 0 0 -3px;padding:0 6px 0 0;border:0;border-radius:7px;background:none;color:var(--infofg);font:inherit;cursor:pointer}
 .shake-fold:hover{color:var(--ink)}
@@ -338,6 +362,15 @@ input[type=range]{width:120px}
 .tl-row .num{width:64px;flex:none;height:18px;line-height:18px;padding:0 5px;border-radius:5px;background:none;box-shadow:none}
 .tl-row .num:hover{background:var(--ctl)}
 .tl-row .axes .num{width:auto;min-width:34px;font-size:11px}
+.tl-row .num[data-axis]{width:72px;padding:0 3px 0 13px}
+.tl-row .num[data-axis]::before{left:4px}
+.tl-row .axes .num[data-axis]{width:auto;padding:0 3px 0 11px}
+.tl-row .axes .num[data-axis]::before{left:2px;font-size:9px}
+/* the torso's place has four (Air): set tighter, so that -1234.56 four times stays inside its row in the narrowest timeline */
+.tl-row .axes:has(>.num:nth-child(4)){gap:0}
+.tl-row .axes:has(>.num:nth-child(4))>.num[data-axis]{min-width:0;font-size:10px;padding:0 2px 0 9px;letter-spacing:-.02em}
+.tl-row .axes:has(>.num:nth-child(4))>.num[data-axis]::before{left:1px;font-size:8px}
+@media (max-width:640px){.tl-row .axes:has(>.num:nth-child(4))>.num[data-axis]{padding:0 0 0 8px}}
 .tl-row .hand{flex:none;width:74px}
 #bottom .tl-row select{height:18px;font-size:11px;padding:0 18px 0 8px;background-position:right 3px center,0 0;background-size:12px 12px,100% 100%}
 .tl-row .parent-select{flex:none;width:130px}
@@ -451,7 +484,7 @@ body.snap .toasts{visibility:hidden}
 .hk-gap{flex:1}
 
 /* ---- a small window */
-@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}#bottom .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=shake] .lbl{width:60px}[data-panel=shake] .fields .num{padding:0 3px}#side [data-panel=shake] .row>.btn{padding:0 7px}}
+@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}#bottom .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=effects] .lbl{width:60px}[data-panel=effects] .fields .num{padding:0 3px}#side [data-panel=effects] .row>.btn{padding:0 7px}}
 @media (max-height:700px){#app{grid-template-rows:minmax(0,335fr) minmax(0,240fr)}}
 @media (max-height:520px){#app{grid-template-rows:minmax(0,57fr) minmax(0,43fr)}}
 @media (prefers-reduced-transparency:reduce){:is(.menu-list,.key-menu,.between),:is(.modal,.modal-ghost)::before{backdrop-filter:none!important}:is(.menu-list,.key-menu,.between){background:var(--card)!important}}

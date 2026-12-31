@@ -4,6 +4,7 @@
 // its turn its dot lies on the curve through those that had theirs.
 import { app, THREE } from "./app.js";
 import { boneOf, boneRow, placeOf, restFor } from "../../shared/kinds.mjs";
+import { apart, moves } from "../../shared/base.mjs";
 import { chainOf, endAt, rigOf } from "../../shared/pull.mjs";
 import { isShakeId } from "../../shared/shake.mjs";
 import { countOf, countsNow } from "./pull.js";
@@ -13,9 +14,9 @@ const WORK = 3, FIRST = 7, DRAGGED = .5, MOST = 1200, MOVE = 300, AT_ONCE = 24, 
 const PARTS = { Neck: "Head", Root: "Torso", RightShoulder: "Right Arm", LeftShoulder: "Left Arm", RightHip: "Right Leg", LeftHip: "Left Leg", Weapon: "Weapon" };
 
 // --- the switch: kept on this PC, off until it is wanted -----------------------------------------------------------------------------------------
-let on = false; try { on = localStorage.getItem(KEY) === "1"; } catch { }
+let on = false; try { on = localStorage.getItem(KEY) === "1"; } catch (x) { console.warn("the path switch can't be kept:", x.message); }
 export const pathOn = () => on;
-export function showPath(to = !on) { on = to === true; try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { } for (const b of document.querySelectorAll("[data-onion=path]")) b.setAttribute("aria-checked", String(on)); }
+export function showPath(to = !on) { on = to === true; try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (x) { console.warn("the path switch can't be kept:", x.message); } for (const b of document.querySelectorAll("[data-onion=path]")) b.setAttribute("aria-checked", String(on)); }
 /** The switch in the Onion Skin window. */
 export function pathRow(box) {
 	if (app.isFlat(app.store.doc)) return;
@@ -33,6 +34,8 @@ function stillFrame(doc, m, frameAt) {
 	const key = [m.asset, ...channels(m.id, ["position", "rotation", "scale"]).map((id) => app.valueAt(doc, id, 0))].join(); if (stood.key !== key || !stood.frame.nulls[m.id]) stood = { key, frame: frameAt(0) };
 	return stood.frame;
 }
+/** Where Position lies in the world: at the anchor of a thing that has one. */
+const anchorIn = (doc, frame, id) => { const g = app.severalParts.sceneGizmoLocal(doc, frame, id); return g ? point(g.parent, g.p) : null; };
 /** Of the selected row: { row, at(t), keys: the channels whose keys get a bigger dot }, or null when it has no path. */
 function subjectOf(doc, layer) {
 	const holds = app.sceneDeps.holds, frameAt = (t) => app.sceneAt(doc, app.sceneDeps.anims, t, holds);
@@ -41,10 +44,10 @@ function subjectOf(doc, layer) {
 		return part && (row !== "Weapon" || doc.weapon !== null) ? { row, keys: app.partIds(doc, row), at: (t) => { const cf = app.poseToWorld(app.poseAt(doc, t), hold)[part]; return cf ? point(cf, end) : null; } } : null;
 	}
 	const l = doc.layers.find((x) => x.id === layer);
-	if (l) return { row: layer, keys: app.partIds(doc, layer), at: (t) => { const f = frameAt(t); return (l.kind === "camera" ? f.camera?.id === l.id ? f.camera.cf : null : l.kind === "precomp" ? f.precomps[l.id]?.place : f.nulls[l.id])?.p ?? null; } };
+	if (l) return { row: layer, keys: app.partIds(doc, layer), at: (t) => { const f = frameAt(t); return (l.kind === "camera" ? f.camera?.id === l.id ? f.camera.cf : null : l.kind === "precomp" ? f.precomps[l.id]?.place : f.nulls[l.id] && l.anchor ? { p: anchorIn(doc, f, l.id) } : f.nulls[l.id])?.p ?? null; } };
 	const m = doc.layers.find((x) => x.kind === "model" && boneOf(x, layer) >= 0), rest = m && restFor(m); if (!rest) return null;
 	// a model that neither moves nor shakes nor hangs from anything needs the scene worked out once
-	const i = boneOf(m, layer), g = rigOf(rest), still = !m.parent && !doc.shakes?.[m.id] && !Object.keys(doc.tracks).some((id) => id.startsWith(`${m.id}.`) && doc.tracks[id].length) ? stillFrame(doc, m, frameAt) : null;
+	const i = boneOf(m, layer), g = rigOf(rest), still = !m.parent && !moves(doc, m.id, { from: 0, to: doc.comp.length }) && !Object.keys(doc.tracks).some((id) => id.startsWith(`${m.id}.`) && doc.tracks[id].length) ? stillFrame(doc, m, frameAt) : null;
 	return { row: layer, asset: m.asset, keys: [...new Set([i, ...chainOf(g, i, countOf(m, i)).bones])].flatMap((b) => channels(boneRow(m, b), ["rotation", "position"])), at(t) {
 		const frame = still ? { ...still, t } : frameAt(t); if (!frame.nulls[m.id]) return null;
 		const top = placeOf(doc, m, frame), had = new Map(), world = (b) => { let c = had.get(b); if (!c) had.set(b, c = app.cfMul(app.cfMul(rest.bones[b].parent < 0 ? top : world(rest.bones[b].parent), rest.rest[b]), app.nullLocal(doc, boneRow(m, b), t))); return c; };
@@ -61,14 +64,14 @@ function alike(a, b) {
 }
 /** The times between which a differs from b, as [from, to] pairs, or null for all of it. */
 export function changedBetween(a, b) {
-	const out = new Map();
+	const out = new Map(); if (a.effects !== undefined || b.effects !== undefined) { if (a === b) return []; return null; } // an effect may look at any other time
 	for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
 		if (a[k] === b[k] || k === "meta" || k === "markers") continue;
 		if (k !== "tracks") { if (alike(a[k], b[k])) continue; return null; }
 		for (const id of new Set([...Object.keys(a.tracks), ...Object.keys(b.tracks)])) {
 			const x = a.tracks[id] ?? [], y = b.tracks[id] ?? []; if (x === y) continue;
 			// how fast a shake is counts for every time after it, and in a loop for those before it too
-			if (isShakeId(id) && id.endsWith("Frequency")) return null;
+			if (apart(id) && !(isShakeId(id) && id.endsWith("Amplitude"))) return null;
 			if (!x.length || !y.length) { if (x.length !== y.length) return null; continue; }
 			let i = 0, j = 0; while (i < x.length && i < y.length && alike(x[i], y[i])) i++; if (i === x.length && i === y.length) continue;
 			while (j < x.length - i && j < y.length - i && alike(x[x.length - 1 - j], y[y.length - 1 - j])) j++;

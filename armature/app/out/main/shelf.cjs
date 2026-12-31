@@ -25,10 +25,12 @@ function shelf({ ends, endOf, most, root, allowed }) {
 		if (waiting.has(id)) return waiting.get(id);
 		const last = seen.has(id) ? at(seen.get(id)) : null;
 		if (last) return last;
-		let all = []; try { all = fs.readdirSync(root(), { withFileTypes: true }); } catch { /* no folder yet */ }
+		let all = []; try { all = fs.readdirSync(root(), { withFileTypes: true }); } catch (e) { if (e.code !== "ENOENT") throw e; }
 		for (const d of all) if (d.isDirectory()) { const b = inside(path.join(root(), d.name, "assets")); if (b) return b; }
 		return null;
 	};
+	/** For showing it: as `find`, but a file that lies beside the scene and isn't what it was any more is said to be damaged, not gone. */
+	const read = (id, scene) => { const b = find(id, scene); if (!b && allowed(scene) && ends.some((e) => stat(path.join(folderOf(scene), id + e))?.isFile())) throw new Error("Its file in the assets folder is damaged."); return b; };
 	/** Everything a scene uses is put in the assets folder beside it. Gives the ones that are nowhere to be found. */
 	const keep = (scene, ids) => {
 		const lost = [], folder = folderOf(scene);
@@ -52,6 +54,6 @@ function shelf({ ends, endOf, most, root, allowed }) {
 	const away = (id) => { const f = seen.get(id); if (!f) return null; const p = path.relative(root(), f), parts = p.split(path.sep); return !path.isAbsolute(p) && parts.length === 3 && parts[0] !== ".." && parts[1] === "assets" ? null : f; };
 	/** Takes in picked bytes: { id, fresh } (fresh: no scene can be using it yet). */
 	const take = (bytes) => { const id = print(bytes), fresh = !waiting.has(id); waiting.set(id, bytes); return { id, fresh }; };
-	return { find, keep, take, away, picked: (id) => waiting.get(id) ?? null, names: (id) => ends.map((e) => id + e), drop: (id) => { if (isId(id)) waiting.delete(id); } };
+	return { find, read, keep, take, away, picked: (id) => waiting.get(id) ?? null, names: (id) => ends.map((e) => id + e), drop: (id) => { if (isId(id)) waiting.delete(id); } };
 }
 module.exports = { shelf, isId, stat };

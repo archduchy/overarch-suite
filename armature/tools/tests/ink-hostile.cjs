@@ -1,4 +1,4 @@
-// 2D projects whose drawings are damaged or made to harm (0.6.1): refused with one sentence, nothing runs, no other computer is asked, and what is too much says so.
+// 2D projects whose drawings are damaged or made to harm: refused with one sentence, nothing runs, no other computer is asked, and what is too much says so.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), { check, fs, path } = h, { attempt } = D, asked = []; h.win.webContents.session.webRequest.onBeforeRequest((d, cb) => { if (!/^(file|devtools|data|blob):/.test(d.url)) asked.push(d.url); cb({}); });

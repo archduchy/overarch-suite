@@ -1,4 +1,4 @@
-// 0.11.0: what is exported shakes as the window shows it: pictures of a scene and of a 2D project, and the file for Roblox Studio.
+// what is exported shakes as the window shows it: pictures of a scene and of a 2D project, and the file for Roblox Studio.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-draw.cjs")(h), X = require("./lib-export.cjs")(h), L = { ...D, ...require("./lib-shake.cjs")(h) }, Q = require("./lib-roblox.cjs"), { fs, path } = h, { attempt, K, shake, choose, press, seen } = L, f = (n) => path.join(X.out, n);

@@ -1,5 +1,5 @@
 // For menu-outlines and menu-panels: what of menus is painted, frame by frame (`panels`, `watch`, `seen`), and opening and closing them.
-const J = JSON.stringify, NAMES = ["File", "Edit", "Composition", "Layer", "Animation", "View", "Help"];
+const J = JSON.stringify, NAMES = ["File", "Edit", "Composition", "Layer", "Effect", "Animation", "View", "Help"];
 module.exports = async (h) => {
 	const L = require("./lib.cjs")(h), { attempt } = L;
 	// What of menus is painted in a frame: the rects of all that has a ground, a shadow, an edge or a blur, cut to its clip-path; those that lie on one another are one panel.

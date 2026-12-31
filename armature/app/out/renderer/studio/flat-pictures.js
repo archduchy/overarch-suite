@@ -61,8 +61,9 @@ function load(id) {
 	const e = { state: "loading", bitmap: null, w: 0, h: 0, why: "", room: 0, wanted: false }; held.set(id, e);
 	e.done = (async () => {
 		try {
-			const bytes = await window.drawings.read(pathOf(id), id);
-			if (!bytes) { e.state = "lost"; e.why = "The picture file is missing."; } else await decode(e, bytes);
+			// one whose file is damaged is looked for again like a missing one: the right file may be put back
+			let why = "The picture file is missing."; const bytes = await window.drawings.read(pathOf(id), id).catch((x) => { why = x.message; return null; });
+			if (!bytes) { e.state = "lost"; e.why = why; } else await decode(e, bytes);
 		} catch (x) { fail(e, x); }
 		if (held.get(id) !== e) { room -= e.room; e.room = 0; e.bitmap?.close(); return; } // let go meanwhile
 		tell();

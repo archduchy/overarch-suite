@@ -43,7 +43,7 @@ typed sign; glass only for bars, menus and dialogs, flat inside the timeline, gr
 - **K8**: the second row is 34 high, not 50.85, and rows, gaps and small buttons are tighter than in the other apps: at the same window size the 3D view, the right
   column and the timeline must show as much as 0.2.1 did. `tools/look/room.cjs` measures it, `look-fixes-2.cjs` keeps it.
 - **Panel headings** are 13 px, smaller than the suite's card titles (15), for the same reason.
-- **Selected keys** have an edge of their own (`--tl-key-sel-line`: white in dark, dark blue in light), so that they show on the blue of a highlighted row.
+- **Selected keys** have an edge of their own (`--tl-key-sel-line`: white in dark, dark blue in light), so that they show on the blue of a highlighted row. A row's key of which only some are selected has that edge and a blue middle line; its halves keep their own colours, because a half now says how the movement comes in or goes out.
 - **Lists in the rows of a model** are 18 high, others 24: the timeline's rows are 22, because its canvas draws them so.
 - **K19, K20, K30, K31**: only in Settings; the work area fills the window and has no tables or badges. Rows of the timeline are 22 high because its canvas draws them so.
 - **K18**: no second row under the menus.

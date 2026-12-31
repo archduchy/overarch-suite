@@ -2,7 +2,10 @@
 // others. Pure functions over a document, for the window (renderer/studio/retime.js) and Claude's ops (main/retime-op.cjs). Each gives { doc, … }, or { refuse }: one
 // plain sentence, and nothing changed. A document is never changed in place. `o.name(id)` names a row for the owner, `o.angle(id)` tells a channel in degrees.
 // A shake's strength and speed are rows with keys like any other; what else it needs (docs/shake.md, "When time changes") comes from shake.mjs. Without a shake nothing there runs.
-import { isShakeId, looped, otherSide, settle } from "./shake.mjs";
+import { apart, looped, otherSide, rule, settle } from "./base.mjs";
+import { isShakeId } from "./shake.mjs";
+import { ordinary } from "./auto-bezier.mjs";
+import { ACROSS, alone, joined, newly, reach, said, setAcross } from "./one-side.mjs";
 const SAME = 1e-6, HAND = "Weapon.hand", INFLUENCE = 33.33;
 const same = (a, b) => Math.abs(a - b) <= SAME, isScene = (doc) => doc.kind === "scene", many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 /** The place of the key at t in a row (-1: none), looked for by halving, as a row can have thousands of keys; and whether a time is among these. */
@@ -13,7 +16,7 @@ const refuse = (text) => ({ refuse: text }), copy = (k) => ({ ...k, inEase: { ..
  * The same row of the other arm or leg, or null: nothing else has another side here. Its numbers are the same there. A shake's strength and speed go along like any row;
  * the shake they belong to comes with them (otherSide() in shake.mjs), so there are never such keys without one. The only rule for this: the window and Claude's ops both use it.
  */
-export function otherLimb(id) { const m = /^(Right|Left)((?:Shoulder|Hip)\.(?:(?:rotation|slide)\..+|shake(?:Amplitude|Frequency)))$/.exec(id); return m && `${m[1] === "Right" ? "Left" : "Right"}${m[2]}`; }
+export function otherLimb(id) { if (apart(id) && !isShakeId(id)) { const r = /^(Right|Left)((?:Shoulder|Hip)\..+)$/.exec(id); return r && `${r[1] === "Right" ? "Left" : "Right"}${r[2]}`; } const m = /^(Right|Left)((?:Shoulder|Hip)\.(?:(?:rotation|slide)\..+|shake(?:Amplitude|Frequency)))$/.exec(id); return m && `${m[1] === "Right" ? "Left" : "Right"}${m[2]}`; }
 export const frameOf = (doc, t) => Number((t * doc.comp.fps).toFixed(2));
 
 // --- times ---
@@ -29,7 +32,7 @@ function neat(x) { const p = Number(x.toPrecision(11)); return (Math.abs(p - x) 
 // --- the curve between two keys, as `segmentBezier` and `evaluate` in the bundles have it ---
 const share = (percent) => Math.min(1, Math.max(.001, percent / 100)), percent = (x) => Math.min(100, Math.max(.1, x * 100)), mix = (a, b, s) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
 function bezier(a, b) {
-	const dt = b.t - a.t, slope = (b.v - a.v) / dt, side = (on, ease) => on ? [ease.speed, share(ease.influence)] : [slope, 1 / 3], [so, io] = side(a.outInterp === "bezier", a.outEase), [si, ii] = side(b.inInterp === "bezier", b.inEase);
+	const dt = b.t - a.t, slope = (b.v - a.v) / dt, o = a.outInterp === "bezier", i = b.inInterp === "bezier", side = (on, ease, other, across) => on ? [ease.speed, share(ease.influence)] : [slope, other ? reach(across) : 1 / 3], [so, io] = side(o, a.outEase, i, b.inEase), [si, ii] = side(i, b.inEase, o, a.outEase);
 	return [[a.t, a.v], [a.t + io * dt, a.v + so * io * dt], [b.t - ii * dt, b.v - si * ii * dt], [b.t, b.v]];
 }
 const point = (p, s) => { const a = mix(p[0], p[1], s), b = mix(p[1], p[2], s), c = mix(p[2], p[3], s), d = mix(a, b, s), e = mix(b, c, s); return { a, c, d, e, f: mix(d, e, s) }; };
@@ -38,12 +41,23 @@ const straight = (a, b) => a.outInterp !== "bezier" && b.inInterp !== "bezier";
 /**
  * The key that a curve has at t, between keys a and b, when it is cut there: the curve stays the same. Gives also the sides of a and b that face it,
  * and `mid`, the time of the curve's middle, when a handle would have to be longer than its stretch (influences of over 100 together): that no key can hold. */
-function cut(a, b, t) {
+function cut(a, b, t, s) {
 	const make = (v, inSide, outSide) => ({ t, v, inInterp: inSide[0], outInterp: outSide[0], inEase: inSide[1], outEase: outSide[1], continuous: true }), flat = () => ({ speed: 0, influence: INFLUENCE });
 	if (a.outInterp === "hold") return { key: { ...make(a.v, ["linear", flat()], ["hold", flat()]), continuous: false }, out: null, in: null };
 	if (straight(a, b)) return { key: make(a.v + (b.v - a.v) * (t - a.t) / (b.t - a.t), ["linear", flat()], ["linear", flat()]), out: null, in: null };
-	const p = bezier(a, b), q = point(p, solve(p, t)), side = (from, to, whole) => { const dx = Math.abs(to[0] - from[0]); return { speed: dx > 1e-9 ? (to[1] - from[1]) / (to[0] - from[0]) : 0, influence: percent(dx / whole) }; };
-	const over = t - q.a[0] < -1e-9 || q.c[0] - t < -1e-9; return { mid: over ? point(p, .5).f[0] : null, key: make(q.f[1], ["bezier", side(q.d, q.f, t - a.t)], ["bezier", side(q.f, q.e, b.t - t)]), out: side(p[0], q.a, t - a.t), in: side(q.c, p[3], b.t - t) };
+	const p = bezier(a, b), q = point(p, s ?? solve(p, t)), side = (from, to, whole) => { const dx = Math.max(to[0] - from[0], .001 * whole); return { speed: (to[1] - from[1]) / dx, influence: percent(dx / whole) }; };
+	const over = s === undefined && (t - q.a[0] < -1e-9 || q.c[0] - t < -1e-9); return { mid: over ? point(p, .5).f[0] : null, key: make(q.f[1], ["bezier", side(q.d, q.f, t - a.t)], ["bezier", side(q.f, q.e, b.t - t)]), out: side(p[0], q.a, t - a.t), in: side(q.c, p[3], b.t - t) };
+}
+/**
+ * a, b and the keys between them that a cut at t needs, in order: the curve stays the same. A curve no key can hold there is cut in its middle first, which always
+ * works: on the whole frame beside it (`near`) if that is exact too, else right in the middle.
+ */
+function parted(a, b, t, near, deep = 0) {
+	const c = cut(a, b, t), whole = (h) => [h.out ? { ...a, outInterp: "bezier", outEase: h.out } : a, h.key, h.in ? { ...b, inInterp: "bezier", inEase: h.in } : b];
+	if (typeof c.mid !== "number" || deep > 6) return whole(c);
+	if (same(c.mid, t)) return whole(cut(a, b, t, .5));
+	const w = near(c.mid), on = w > a.t + SAME && w < b.t - SAME ? cut(a, b, w) : null, [first, key, last] = whole(on && on.mid === null ? on : cut(a, b, c.mid, .5));
+	return t < key.t ? [...parted(first, key, t, near, deep + 1), last] : [first, ...parted(key, last, t, near, deep + 1)];
 }
 /** The value and the speed of a row at t, and the keys round it. */
 function at(track, t) {
@@ -140,19 +154,19 @@ function backwards(keys, time) {
 }
 /**
  * The hand's keys backwards. A hand holds from its key to the next one, so what is turned round are those stretches: the changes go to the mirrored time and the first key stays
- * where it begins; a key at the very end begins no stretch and stays as well. Where a change would come to lie before the first key or past the end, the times stay.
+ * where it begins; a key at the very end begins no stretch and stays as well. A row that only holds (what "v") goes the same way. Where a change would come to lie before the first key or past the end, the times stay.
  */
-function handBackwards(keys, time, length) {
+function handBackwards(keys, time, length, what = "hand") {
 	const [first] = keys, end = keys.length > 1 && same(time(keys.at(-1).t), first.t), list = end ? keys.slice(0, -1) : keys, rest = list.slice(1).map((k) => time(k.t)), fits = rest.every((t) => t > first.t + SAME && t <= length + SAME);
-	const times = fits ? [first.t, ...rest.reverse()] : list.map((k) => k.t), hands = list.map((k) => k.hand).reverse(); return [...list.map((k, i) => ({ ...k, t: times[i], hand: hands[i] })), ...end ? [{ ...keys.at(-1) }] : []];
+	const times = fits ? [first.t, ...rest.reverse()] : list.map((k) => k.t), hands = list.map((k) => k[what]).reverse(); return [...list.map((k, i) => ({ ...k, t: times[i], [what]: hands[i] })), ...end ? [{ ...keys.at(-1) }] : []];
 }
 /** The selected keys run backwards within the time they cover together. Other keys stay; one of them where a selected key would land: refused. */
 export function reverseKeys(doc, refs, o = {}) {
-	const { fps } = doc.comp, rows = picked(doc, refs), when = (list) => list.flatMap(([, keys]) => keys.map((k) => k.t)), all = when(rows), body = when(rows.filter(([, keys]) => keys[0].hand === undefined)), span = body.length ? body : all, t0 = Math.min(...span), t1 = Math.max(...span), name = o.name ?? ((id) => id);
+	const { fps } = doc.comp, rows = picked(doc, refs), when = (list) => list.flatMap(([, keys]) => keys.map((k) => k.t)), all = when(rows), body = when(rows.filter(([id, keys]) => keys[0].hand === undefined && !rule(id)?.hold)), span = body.length ? body : all, t0 = Math.min(...span), t1 = Math.max(...span), name = o.name ?? ((id) => id);
 	if (all.every((t) => same(t, all[0]))) return refuse("Reverse Keys needs selected keys at two different times at least.");
 	const time = (t) => same(t, t0) ? t1 : same(t, t1) ? t0 : tidy(t0 + t1 - t, fps), tracks = { ...doc.tracks }, keys = []; let { handTrack } = doc;
 	for (const [id, mine] of rows) {
-		const hand = mine[0].hand !== undefined, track = hand ? handTrack : tracks[id], fresh = hand ? handBackwards(mine, time, doc.comp.length) : backwards(mine, time), own = new Set(mine), rest = track.filter((k) => !own.has(k)), lands = among(fresh.map((k) => k.t));
+		const hand = mine[0].hand !== undefined, track = hand ? handTrack : tracks[id], fresh = hand || rule(id)?.hold ? handBackwards(mine, time, doc.comp.length, hand ? "hand" : "v") : backwards(mine, time), own = new Set(mine), rest = track.filter((k) => !own.has(k)), lands = among(fresh.map((k) => k.t));
 		const hit = rest.find((k) => lands(k.t)); if (hit) return refuse(`Not reversed: ${name(id)} has a key on frame ${frameOf(doc, hit.t)} that isn't selected, and a reversed key would land on it. Select it too.`);
 		const next = [...rest, ...fresh].sort(byTime); if (hand) handTrack = next; else tracks[id] = next; for (const k of [...fresh].sort(byTime)) keys.push({ id, t: k.t });
 	}
@@ -163,10 +177,12 @@ export function reverseKeys(doc, refs, o = {}) {
 /** So that a speed carries the curve no further than the value it has to reach (against the way it comes from: a tenth of that). */
 const tamed = (ease, dt, dv) => { const far = Math.abs(ease.speed) * dt, most = Math.abs(dv) * (dv * ease.speed > 0 ? 1 : .1); return far * share(ease.influence) <= most ? ease : { ...ease, influence: Math.max(.1, Math.min(ease.influence, most / far * 100)) }; };
 /** With no key from the start of the work area to its end, a key at the end would bend the curve before it too: then the start gets one as well, and nothing before it changes. */
-function opened(track, from, to) {
+function opened(track, from, to, fps) {
 	const i = track.findLastIndex((k) => k.t < to - SAME), a = track[i], b = track[i + 1]; if (!a || a.t >= from - SAME) return track;
-	const c = b ? cut(a, b, from) : { key: { ...cut({ ...a, outInterp: "hold" }, a, from).key }, out: null }, before = c.out ? { ...a, outInterp: "bezier", outEase: c.out } : b || a.outInterp === "hold" ? a : { ...a, outInterp: "linear" };
-	return [...track.slice(0, i), before, { ...c.key, outInterp: "linear", outEase: { speed: 0, influence: INFLUENCE } }, ...track.slice(i + 1)];
+	const plain = { outInterp: "linear", outEase: { speed: 0, influence: INFLUENCE } };
+	if (!b) return [...track.slice(0, i), a.outInterp === "hold" ? a : { ...a, outInterp: "linear" }, { ...cut({ ...a, outInterp: "hold" }, a, from).key, ...plain }];
+	const all = parted(a, b, from, (m) => tidy(Math.round(m * fps) / fps, fps)), n = all.findIndex((k) => same(k.t, from));
+	return [...track.slice(0, i), ...all.slice(0, n), { ...all[n], ...plain }, ...track.slice(i + 1)];
 }
 /**
  * Every row that has keys gets one at the end of the work area with the value it has at its start, arriving at the speed it leaves the start with. An angle goes to the
@@ -176,7 +192,7 @@ function opened(track, from, to) {
 export function closeLoop(doc, o = {}) {
 	const { workArea: [from, to] } = doc.comp, tracks = { ...doc.tracks }; let rows = 0, replaced = 0, spun = 0;
 	for (const [id, old] of Object.entries(doc.tracks)) {
-		if (!old.length) continue; rows++; const track = opened(old, from, to);
+		if (!old.length) continue; rows++; const track = opened(old, from, to, doc.comp.fps);
 		const s = at(track, from), was = track.find((k) => same(k.t, to)), i = track.findLastIndex((k) => k.t < to - SAME), a = track[i], after = track.some((k) => k.t > to + SAME), k0 = s.key;
 		const turns = o.angle?.(id) ? (valueAt(old, to) - s.v) / 360 : 0, whole = Math.sign(turns) * Math.ceil(Math.abs(turns) - .5 - 1e-9) + 0, v = whole ? s.v + 360 * whole : s.v; if (whole) spun++; if (was) replaced++;
 		let way = "linear", ease = { speed: 0, influence: INFLUENCE };
@@ -186,7 +202,7 @@ export function closeLoop(doc, o = {}) {
 		if (a && way === "bezier") ease = tamed(ease, to - a.t, v - a.v);
 		const out = after ? was ? [was.outInterp, { ...was.outEase }] : [a?.outInterp === "hold" ? "hold" : "linear", { speed: 0, influence: INFLUENCE }] : k0 ? [k0.outInterp, { ...k0.outEase }] : [way, { ...ease }];
 		const key = { ...was, t: was?.t ?? to, v, inInterp: way, outInterp: out[0], inEase: ease, outEase: out[1], continuous: !(way === "bezier" && out[0] === "bezier") || ease.speed === out[1].speed };
-		const next = track.filter((k) => k !== was).map((k) => k === a && i === track.length - 1 && a.outInterp === "bezier" ? { ...a, outEase: tamed(a.outEase, to - a.t, v - a.v) } : k); next.splice(i + 1, 0, key); tracks[id] = next;
+		const next = track.filter((k) => k !== was).map((k) => k === a && i === track.length - 1 && a.outInterp === "bezier" ? { ...a, outEase: tamed(a.outEase, to - a.t, v - a.v) } : k); next.splice(i + 1, 0, key); tracks[id] = joined(track, next, undefined, (t) => !was && same(t, to));
 	}
 	let { handTrack } = doc;
 	if (!isScene(doc) && handTrack.length) { rows++; const was = handTrack.find((k) => same(k.t, to)); if (was) replaced++; handTrack = [...handTrack.filter((k) => k !== was), { ...was, t: was?.t ?? to, hand: handAt(handTrack, from) }].sort(byTime); }
@@ -220,23 +236,23 @@ export function mirrorLater(doc, refs, o) {
 		for (const k of list) { k.inEase.speed /= fps; k.outEase.speed /= fps; }
 		let lap = 0;
 		if (closed) { const d = last.v - first.v; if (o.angle?.(id) && Math.abs(d / 360 - Math.round(d / 360)) < 1e-6) lap = d; else if (Math.abs(d) > 1e-6) open++; first.inInterp = last.inInterp; first.inEase = last.inEase; first.continuous &&= last.continuous; list.pop(); }
-		else { if (last.t === n) { last.t = 0; list.pop(); list.unshift(last); } const a = list.at(-1), b = list[0]; if (Math.abs(a.v - b.v) > 1e-6) open++; if (a.outInterp === "bezier" && a.outEase.speed) a.outInterp = "linear"; if (b.inInterp === "bezier" && b.inEase.speed) b.inInterp = "linear"; }
+		else { if (last.t === n) { last.t = 0; list.pop(); list.unshift(last); } const a = list.at(-1), b = list[0]; if (Math.abs(a.v - b.v) > 1e-6) open++; if (a.outInterp === "bezier" && a.outEase.speed) a.outInterp = "linear"; if (b.inInterp === "bezier" && b.inEase.speed) b.inInterp = "linear"; const eased = alone(a, b); if (eased) (eased === "out" ? a.outEase : b.inEase).across = ACROSS; }
 		for (const k of list) k.t += by;
 		const seam = list.find((k) => k.t === n) ?? (by === 0 ? list.find((k) => k.t === 0) : null) ?? null, out = []; let ends;
 		if (seam) ends = seam.t === n ? [{ ...copy(seam), v: seam.v - lap }, copy(seam)] : [copy(seam), { ...copy(seam), v: seam.v + lap }];
 		else {
 			// the curve that runs over the end of the work area, cut there
 			const around = () => { const i = list.findLastIndex((k) => k.t < n), a = i < 0 ? list.at(-1) : list[i], b = list[(i + 1) % list.length]; return [a, b, i < 0 ? { ...a, t: a.t - n, v: a.v - lap } : a, i === list.length - 1 ? { ...b, t: b.t + n, v: b.v + lap } : b]; };
-			const parted = (t) => { const [a, b, A, B] = around(), c = cut(A, B, t); if (c.out) { a.outInterp = "bezier"; a.outEase = c.out; b.inInterp = "bezier"; b.inEase = c.in; } return c; }, [, , A, B] = around(), { mid } = cut(A, B, n), m = Math.round(mid ?? n);
-			// a very steep curve gets a key in its middle too, on a whole frame, so that each half can be cut
-			if (m !== n && m > A.t && m < B.t) { const { key } = parted(m); list.push(m < n && list[0].t > n ? { ...key, t: m + n, v: key.v + lap } : key); list.sort(byTime); }
-			const c = parted(n); ends = [{ ...copy(c.key), v: c.key.v - lap }, copy(c.key)];
+			// a very steep curve gets keys in its middle too, so that it can be cut
+			const [a, b, A, B] = around(), all = parted(A, B, n, Math.round), first = all[0], last = all.at(-1), key = all.find((k) => same(k.t, n));
+			if (first !== A) { a.outInterp = "bezier"; a.outEase = first.outEase; } if (last !== B) { b.inInterp = "bezier"; b.inEase = last.inEase; }
+			list.push(...all.slice(1, -1).filter((k) => k !== key)); ends = [{ ...copy(key), v: key.v - lap }, copy(key)];
 		}
 		for (const k of list) if (k !== seam) out.push(k.t > n ? { ...k, t: k.t - n, v: k.v - lap } : k);
-		const side = (e) => ({ speed: neat(e.speed * fps), influence: neat(e.influence) }), done = (k, t) => ({ ...k, t, v: neat(k.v), inEase: side(k.inEase), outEase: side(k.outEase) });
+		const side = (e) => ({ ...e, speed: neat(e.speed * fps), influence: neat(e.influence) }), done = (k, t) => ({ ...k, t, v: neat(k.v), inEase: side(k.inEase), outEase: side(k.outEase) });
 		const fresh = [done(ends[0], from), ...out.map((k) => done(k, tidy(from + k.t / fps, fps))), done(ends[1], to)].sort(byTime);
 		const there = among(fresh.map((k) => k.t)), kept = (tracks[other] ?? []).filter((k) => o.replace ? k.t < from - SAME || k.t > to + SAME : !there(k.t));
-		tracks[other] = [...kept, ...fresh].sort(byTime); delete statics[other]; for (const k of fresh) made.push({ id: other, t: k.t });
+		tracks[other] = joined(tracks[other] ?? [], [...kept, ...fresh].sort(byTime), undefined, there); delete statics[other]; for (const k of fresh) made.push({ id: other, t: k.t });
 	}
 	const row = (id) => id.slice(0, id.indexOf(".")), parts = new Map(); for (const { id, other } of rows) parts.set(row(id), [row(id), row(other), parts.get(row(id))?.[2] || isShakeId(id)]);
 	const side = otherSide(doc, { ...doc, tracks, statics }, [...parts.values()], rows.flatMap(({ id, keys }) => keys.map((k) => ({ id, t: k.t })))); return { doc: side.doc, keys: made, middle, outside, open, shakes: side.made, loops: side.loops };
@@ -259,9 +275,11 @@ export function pasteEase(doc, clip, refs) {
 	for (const list of from.values()) list.sort((a, b) => a.dt - b.dt);
 	const tail = (id) => id.slice(id.indexOf(".") + 1), whole = (c) => { const tr = clip.from?.tracks[c.id] ?? [c.key], i = keyOn(tr, clip.t0 + c.dt); return i < 0 ? [[c.key], 0] : [tr, i]; };
 	const tracks = { ...doc.tracks }; let done = 0, left = 0, hands = 0;
+	/** A stretch goes on as straight beside its ease as it did where the ease was copied; one that is eased on one side only here and wasn't there is new. */
+	const across = (was, track, list) => { for (const { i, side, way, tr, j } of list.sort((a, b) => (a.way === "bezier") - (b.way === "bezier"))) { const [n, m] = side === "out" ? [i, j] : [i - 1, j - 1], one = alone(track[n], track[n + 1]); if (one === null) continue; track = alone(tr[m], tr[m + 1]) === one ? setAcross(track, n, one === "out" ? said(tr, m, "out") : said(tr, m + 1, "in")) : newly(was, track, [i], [side]); } return track; };
 	for (const [id, keys] of rows) {
 		if (keys[0].hand !== undefined) { hands += keys.length; continue; }
-		const source = from.get(id) ?? [...from].find(([x]) => tail(x) === tail(id))?.[1] ?? [...from.values()][0], track = doc.tracks[id], next = [...track];
+		const source = from.get(id) ?? [...from].find(([x]) => tail(x) === tail(id))?.[1] ?? [...from.values()][0], track = doc.tracks[id], sides = []; let next = [...track];
 		keys.forEach((k, n) => {
 			const c = source.length === 1 ? source[0] : source[n]; if (!c) { left++; return; }
 			const [tr, j] = whole(c), i = keyOn(track, k.t), s = { in: sideOf(tr, j, "in"), out: sideOf(tr, j, "out") }, t = { in: sideOf(track, i, "in"), out: sideOf(track, i, "out") };
@@ -269,9 +287,9 @@ export function pasteEase(doc, clip, refs) {
 			const speed = (a) => { const part = s[a].part ?? (smooth ? s[a === "in" ? "out" : "in"].part : null); return s[a].ease.speed === 0 ? 0 : part === null ? s[a].ease.speed : neat(part * t[a].slope); }; let [vi, vo] = [speed("in"), speed("out")];
 			// a key passed through at one speed stays one: the middle of both sides, still where they point apart
 			if (smooth) vi = vo = !(i > 0) ? vo : i === track.length - 1 ? vi : vi * vo > 0 ? neat((vi + vo) / 2) : 0;
-			next[i] = { ...k, inInterp: s.in.way, outInterp: s.out.way, inEase: { speed: vi, influence: s.in.ease.influence }, outEase: { speed: vo, influence: s.out.ease.influence }, continuous: c.key.continuous && (vi === vo || !smooth) }; done++;
+			next[i] = { ...ordinary(k), inInterp: s.in.way, outInterp: s.out.way, inEase: { speed: vi, influence: s.in.ease.influence }, outEase: { speed: vo, influence: s.out.ease.influence }, continuous: c.key.continuous && (vi === vo || !smooth), ...c.key.auto === true ? { auto: true } : {} }; done++; sides.push({ i, side: "in", way: s.in.way, tr, j }, { i, side: "out", way: s.out.way, tr, j });
 		});
-		if (JSON.stringify(next) !== JSON.stringify(track)) tracks[id] = next;
+		next = across(track, next, sides); if (JSON.stringify(next) !== JSON.stringify(track)) tracks[id] = next;
 	}
 	return { doc: Object.keys(tracks).some((id) => tracks[id] !== doc.tracks[id]) ? { ...doc, tracks } : doc, done, left, hands };
 }

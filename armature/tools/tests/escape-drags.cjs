@@ -1,4 +1,4 @@
-// Escape while something is dragged with the mouse (1.0.0): a marker, the work area, a layer's bar, a frame of a drawing, a handle or a dot in the graph, a box that selects. Everything is as it was before the drag,
+// Escape while something is dragged with the mouse: a marker, the work area, a layer's bar, a frame of a drawing, a handle or a dot in the graph, a box that selects. Everything is as it was before the drag,
 // nothing more happens until the button is let go, and the next drag works. Keys that are moved, copied or stretched: together.cjs and graph-drag.cjs.
 const J = JSON.stringify;
 module.exports = async (h) => {

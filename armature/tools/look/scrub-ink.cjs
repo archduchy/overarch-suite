@@ -1,4 +1,4 @@
-// Drawing speed (0.6.1): a frame of 5,000 strokes on a stage of 1920 x 1080 while a stroke is drawn, undone, zoomed; and scrubbing over 24 such frames of 200 strokes with and without ghosts.
+// Drawing speed: a frame of 5,000 strokes on a stage of 1920 x 1080 while a stroke is drawn, undone, zoomed; and scrubbing over 24 such frames of 200 strokes with and without ghosts.
 // Numbers are milliseconds between two pictures of the window; it shows 60 a second, so 16.7 is every one of them.
 module.exports = async (h) => {
 	const D = require("../tests/lib-ink.cjs")(h), J = JSON.stringify, five = Number(process.env.R6T_STROKES ?? 5000);

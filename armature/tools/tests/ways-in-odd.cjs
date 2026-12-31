@@ -1,4 +1,4 @@
-// 0.5.1, after the review: .blend scenes that are more than the keys of their actions, simulations that keep files beside the .blend, paths to other computers, hostile and very long animations.
+// .blend scenes that are more than the keys of their actions, simulations that keep files beside the .blend, paths to other computers, hostile and very long animations.
 module.exports = async (h) => {
 	const W = require("./lib-ways.cjs")(h), { path, fs } = h, { attempt } = W, net = require("net"), GOOD = .004, v = process.env.R6T_ODD || "5.2", dir = W.use(v), src = path.join(W.src, "odd"), clean = () => W.wait(() => W.jobs().length === 0);
 	fs.mkdirSync(src, { recursive: true }); const copy = (n) => { fs.copyFileSync(path.join(dir, n), path.join(src, n)); return path.join(src, n); };

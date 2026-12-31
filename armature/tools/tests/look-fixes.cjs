@@ -1,10 +1,10 @@
-// What the two checks of 0.3.0 found about dialogs, questions, menus and the window itself. Each case failed on 0.3.0 as it first was.
+// Tests of dialogs, questions, menus and the window itself.
 module.exports = async (h) => {
 	const { fresh, attempt, B, K, select, menu, P } = require("./lib.cjs")(h); const { fs, path } = h, dir = process.env.R6ANIM_DIR;
 	const look = require(path.join(process.env.R6T_APP, "out/main/look.js"));
 	const tr = { [P]: [K(0, 0, B), K(.5, 30, B), K(1, -20, B)] }, foc = () => h.js(`(()=>{const a=document.activeElement;return a.tagName+"."+a.className+"|"+JSON.stringify({...a.dataset})})()`);
 	const ask = (text) => { const q = { got: "open" }; q.p = look.ask({ title: "Claude asks", text, buttons: ["Allow", "Don't Allow"], cancel: 1, focus: 1 }).then((v) => q.got = v); return q; };
-	const deny = async (q) => { for (let i = 0; i < 4 && q.got === "open"; i++) { await h.press('[data-dialog="message"] [data-message="Don\'t Allow"]').catch(() => { }); await h.nap(300); } };
+	const deny = async (q) => { for (let i = 0; i < 4 && q.got === "open"; i++) { if (await h.js(`!!document.querySelector('[data-dialog="message"]')`)) await h.press('[data-dialog="message"] [data-message="Don\'t Allow"]'); await h.nap(300); } };
 	const shut = async () => { for (let i = 0; i < 4 && (await h.modal()).length; i++) { await h.key("Escape"); await h.nap(300); } };
 	const count = () => h.js(`__animator.store.doc.tracks["${P}"]?.length??0`);
 	const change = (n) => h.store(`s.apply(d=>({...d,comp:{...d.comp,length:${n}}}),"x")`);
@@ -61,12 +61,12 @@ module.exports = async (h) => {
 		}
 		await fresh(tr); const s = await h.at(".tl-speed"), v0 = await h.js(`document.querySelector(".tl-speed").value`); await click(s); await h.nap(60); const last = await h.js(`(()=>{const l=[...document.querySelectorAll("body>.menu .item")].at(-1),r=l.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await click(last); await h.nap(700);
 		h.check("6 a list takes a quick click too", (await h.js(`document.querySelector(".tl-speed").value`)) !== v0 && !await h.js(`!!document.querySelector("body>.menu")`), v0);
-		await h.key("Ctrl+,").catch(() => { }); await menu(/Composition Settings/).catch(() => { }); await h.js(`document.querySelector('.modal [data-comp="cancel"]')`); await shut();
+		await h.key("Ctrl+,"); await menu(/Composition Settings/); await h.js(`document.querySelector('.modal [data-comp="cancel"]')`); await shut();
 	});
 	await attempt("7 crash", async () => {
 		await fresh(tr); const n = boxes().length; h.queue.box.push(0); const loaded = new Promise((r) => h.win.webContents.once("did-finish-load", () => r(true)));
-		h.win.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 }); const again = await Promise.race([loaded, h.nap(4000)]);
-		h.check("7 a page that stopped: Windows' box says so and opens it again", boxes().length === n + 1 && again === true, boxes().slice(n)); if (!again) h.win.webContents.reload(); await h.until("!!window.__animator?.store", 8000); await h.until(`!!document.querySelector('[data-dialog="recovery"]')`, 5000).catch(() => { }); await h.nap(500);
+		h.expectCrash(); h.win.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 }); const again = await Promise.race([loaded, h.nap(4000)]);
+		h.check("7 a page that stopped: Windows' box says so and opens it again", boxes().length === n + 1 && again === true, boxes().slice(n)); if (!again) h.win.webContents.reload(); await h.until("!!window.__animator?.store", 8000); h.check("unsaved work is offered again", await h.until(`!!document.querySelector('[data-dialog="recovery"]')`, 5000)); await h.nap(500);
 		h.check("7 the page that opens again offers the unsaved work (0.7.0)", (await h.modal()).length === 1 && /Unsaved work was found/.test((await h.modal())[0]), await h.modal()); await h.js(`document.querySelector('[data-recovery="later"]')?.click()`); await h.nap(400);
 		await fresh(tr); await change(1.5); h.queue.page = true; h.win.close(); await h.nap(700); h.check("7 afterwards closing asks about unsaved work again", !h.win.isDestroyed() && (await h.modal()).length === 1); await shut();
 		const m = boxes().length; let end; h.queue.box.push(() => new Promise((r) => end = r)); h.win.emit("unresponsive"); h.win.emit("unresponsive"); await h.nap(200); h.check("7 a page that hangs: Windows' box asks once to wait or close", boxes().length === m + 1 && boxes().at(-1).buttons.length === 2, boxes().slice(m));

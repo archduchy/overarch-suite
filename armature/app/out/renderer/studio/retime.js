@@ -3,6 +3,7 @@
 import { app } from "./app.js";
 import { dialog } from "./flat-edit.js";
 import { closeLoop as closed, cycleOf, frameOf, insertFrames, many, mirrorLater as mirrored, pasteEase as eased, removeFrames, reverseKeys as reversed } from "../../shared/retime.mjs";
+import { gapText, loopGap } from "../../shared/links.mjs";
 
 const say = (text, keep) => app.timeline.notice(text, keep), LONG = 7000, SAME = 1e-6;
 /** What the calculations need of the program: names of rows, how long an animation in a scene is, and whether curves keep their shape (not with Separate Axis Rows). */
@@ -38,8 +39,8 @@ export function closeLoop() {
 	if (r.doc === doc) return say(`The loop is closed already: frame ${to} is the same as frame ${from} in every row with keys.`);
 	store.apply(() => r.doc, "close the loop");
 	const shakes = r.shakes ? ` ${r.shakes === 1 ? "One shake loops" : `${r.shakes} shakes loop`} from now on, so ${r.shakes === 1 ? "it moves" : "they move"} a little differently.` : "";
-	if (!r.rows) return say(`Loop closed:${shakes}`, LONG);
-	say(`Loop closed: ${many(r.rows, "row")} with keys now ${r.rows === 1 ? "ends" : "end"} on frame ${to} as on frame ${from}.${shakes}${r.replaced ? ` ${many(r.replaced, "key")} there ${r.replaced === 1 ? "was" : "were"} replaced.` : ""}${r.spun ? ` Full turns stay: ${r.spun === 1 ? "one row ends" : `${r.spun} rows end`} whole turns further on.` : ""}`, LONG);
+	const gap = loopGap(r.doc); if (!r.rows) return say(`Loop closed:${shakes}`, LONG);
+	say(`Loop closed: ${many(r.rows, "row")} with keys now ${r.rows === 1 ? "ends" : "end"} on frame ${to} as on frame ${from}.${shakes}${r.replaced ? ` ${many(r.replaced, "key")} there ${r.replaced === 1 ? "was" : "were"} replaced.` : ""}${r.spun ? ` Full turns stay: ${r.spun === 1 ? "one row ends" : `${r.spun} rows end`} whole turns further on.` : ""}${gap.length ? ` ${gapText(gap)}` : ""}`, LONG);
 }
 
 /** What was left out or doesn't fit, in the notice after mirroring. */

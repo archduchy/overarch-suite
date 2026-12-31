@@ -5,6 +5,7 @@ import { hold, ready as picturesReady, why } from "./flat-pictures.js";
 import { paint } from "./flat-paint.js";
 import { isPixel, snapper } from "../../shared/pixel.mjs";
 import { calm } from "./flat-ink.js";
+import { calmLooks } from "./look-draw.js";
 
 /** One renderer of its own, kept: Claude's picture strips have another, and neither gets in the other's way. */
 let kept = null;
@@ -18,7 +19,7 @@ function stage() {
 }
 /** Free what the last pictures needed. The renderer stays, small. */
 export function tidy() {
-	paper = null; calm();
+	paper = null; calm(); calmLooks();
 	if (!kept) return;
 	kept.view.clear(); kept.renderer.setSize(16, 16, false);
 }
@@ -45,7 +46,7 @@ export async function flatStrip(doc, frames, size) {
 	const shoot = paperOf(doc, { w, h: size, background: background ?? "#d6d6dc", lost: { fill: "#3a3a3e", ink: "#ffffff", font: "\"Segoe UI\", system-ui, sans-serif" } }), strip = new OffscreenCanvas(w * frames.length, size + band), g = strip.getContext("2d");
 	g.fillStyle = "#1c1c1e"; g.fillRect(0, 0, strip.width, strip.height); g.font = `600 ${Math.round(band * .75)}px "Segoe UI", system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#ffffff";
 	frames.forEach((f, i) => { g.drawImage(shoot(f / doc.comp.fps), i * w, 0); g.fillText(size >= 96 ? `frame ${f}` : String(f), (i + .5) * w, size + band / 2, w - 4); if (i) g.fillRect(i * w, 0, 1, size); });
-	letGo(); calm(); const bytes = await strip.convertToBlob({ type: "image/png" });
+	letGo(); calm(); calmLooks(); const bytes = await strip.convertToBlob({ type: "image/png" });
 	return new Promise((done, no) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => no(new Error("the app could not draw the strip")); r.readAsDataURL(bytes); });
 }
 

@@ -1,4 +1,4 @@
-// A numbered series of pictures (walk_01.png, walk_02.png, …): which files belong together, in what order, and which numbers are missing (0.6.2).
+// A numbered series of pictures (walk_01.png, walk_02.png, …): which files belong together, in what order, and which numbers are missing.
 export const SERIES = { count: 1000, bytes: 256 * 1048576 };
 /** "walk_07b.png" → { stem: "walk_", n: 7, tail: "b", end: ".png" }, or null without a number. The last number counts. */
 export function numberOf(file) {

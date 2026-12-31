@@ -54,6 +54,8 @@ export async function takeIn(id, bytes) {
 	return e;
 }
 
+/** Models that were said to be damaged: they are looked for again with every tab, but said once. */
+const told = new Set();
 /** Start loading a model a scene uses; the view is drawn again when it is there. */
 function load(id) {
 	let e = kept.get(id);
@@ -62,7 +64,7 @@ function load(id) {
 	kept.set(id, e);
 	e.done = (async () => {
 		let made;
-		try { const bytes = await window.assets.read(app.tabs.active().path, id); made = bytes ? await prepare(readModel(bytes)) : { state: "missing" }; } catch (x) { console.warn(`model ${id.slice(0, 8)}: ${x.message}`); made = { state: "missing" }; }
+		try { const bytes = await window.assets.read(app.tabs.active().path, id); made = bytes ? await prepare(readModel(bytes)) : { state: "missing" }; } catch (x) { console.warn(`model ${id.slice(0, 8)}: ${x.message}`); made = { state: "missing", why: x.message }; if (!told.has(id)) { told.add(id); app.timeline.notice(`A model can't be shown: ${x.message}`, 12000); } }
 		if (kept.get(id) !== e) return;
 		kept.set(id, made);
 		if (made.state === "ok") setRest(id, made.model);
@@ -219,5 +221,5 @@ export const drawing = {
 	/** The bone lines over the selected model; `l` is null when no model is selected. */
 	overlay(group, root, l, row, rows) { const v = l && views.get(root)?.get(l.id); showBones(group, v?.bones?.length ? v : null, l ? [row, ...rows ?? []].map((r) => boneOf(l, r)).filter((i) => i >= 0) : []); },
 	ghosts: ghostSet((l, style) => { const e = ready(l); if (!e) return null; const flat = ghostMaterial(style), v = drawnModel(l, e, flat); v.own.push(flat); return v; }, (l) => ready(l)),
-	warning(l) { const s = kept.get(l.asset)?.state; return s === "missing" ? `${l.name}: its model file is missing (its keys are kept)` : s === "ok" && !ready(l) ? `${l.name}: its bones do not fit its model file` : null; }
+	warning(l) { const { state: s, why } = kept.get(l.asset) ?? {}; return s === "missing" ? why ? `${l.name}: its model can't be shown (its keys are kept). ${why}` : `${l.name}: its model file is missing (its keys are kept)` : s === "ok" && !ready(l) ? `${l.name}: its bones do not fit its model file` : null; }
 };

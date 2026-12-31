@@ -27,6 +27,14 @@ BASICS
 - Click a heading in the right column to fold that section, Alt+click for all of them (new in 1.1.0).
 - Graph (the button beside it) opens the Graph Editor: drag the two yellow dots to shape the move between two keyframes.
 
+NEW IN 1.2.0
+- The small link beside Torso takes the body off, so the torso moves alone. Click it again to join them.
+- Effect menu: Shake, Sway, Overshoot, Bounce, Delay, Stepped Time, Smooth, Loop; for 2D layers also Blur, Glow, Drop Shadow and more. F3 shows their numbers.
+- Y: drag the point a model, object or picture turns around.
+- Shift and a drag in the 3D view draws a box; everything it touches is moved, turned and sized together.
+- Ctrl+Alt+K: how a keyframe goes in and out. Ctrl+click on a keyframe switches it.
+- A file in which you use one of these can't be opened by 1.1.0. All others can.
+
 YOUR OWN 3D MODELS
 - File > Import 3D Model... takes .glb, .gltf and .obj files, and since 0.5.1 also .fbx and .blend.
 - For .fbx and .blend it needs Blender 4.2 or newer on this PC. Armature runs it unseen for a few seconds and changes nothing in your file; Stop ends it.

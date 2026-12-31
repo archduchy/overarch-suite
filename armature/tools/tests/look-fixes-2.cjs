@@ -1,4 +1,4 @@
-// What the two checks of 0.3.0 found about Escape, the window's buttons, presses beside a dialog, the open files and what is drawn. Each case failed on 0.3.0 as it first was.
+// Tests of Escape, the window's buttons, presses beside a dialog, the open files and what is drawn.
 module.exports = async (h) => {
 	const { fresh, attempt, B, K, select, menu, P } = require("./lib.cjs")(h); const { fs, path } = h;
 	const tr = { [P]: [K(0, 0, B), K(.5, 30, B), K(1, -20, B)] }, foc = () => h.js(`(()=>{const a=document.activeElement;return a.tagName+"."+a.className+"#"+a.id})()`);
@@ -16,7 +16,7 @@ module.exports = async (h) => {
 	await attempt("9 Escape", async () => {
 		await fresh(tr); await select("RightShoulder"); let left = await inFull(async () => { await h.press("#side .num"); await h.nap(200); await h.key("Escape"); }); h.check("9 Escape in a number field only leaves the field", !left.length, left);
 		await select("RightShoulder"); const v0 = JSON.stringify((await h.doc()).tracks); left = await inFull(async () => { await h.nap(300); const g = await h.js(`__animator.gizmoHandle("X")`); await h.drag([g.x, g.y], [g.x + 30, g.y + 30], { during: async () => { await h.key("Escape"); await h.nap(100); } }); });
-		h.check("9 Escape in the middle of a drag does not leave full screen; the turn stays, as in 0.2.1", !left.length && JSON.stringify((await h.doc()).tracks) !== v0, left);
+		h.check("9 Escape in the middle of a drag does not leave full screen; the turn is taken back", !left.length && JSON.stringify((await h.doc()).tracks) === v0, left);
 		left = await inFull(async () => { await h.press('[data-panel="note"] textarea, .panel textarea'); await h.type("x"); await h.key("Escape"); }); h.check("9 Escape in the note only takes the text back", !left.length && !(await h.doc()).meta.note, left);
 		left = await inFull(async () => { await h.key("Escape"); }); h.check("9 Escape with nothing to cancel still leaves full screen", left.join() === "fullscreen false", left);
 	});
@@ -47,7 +47,7 @@ module.exports = async (h) => {
 		await size(1600, 1000);
 	});
 	await attempt("M3 selected keys", async () => {
-		for (const t of ["dark", "light"]) { await theme(t); const c = await h.js(`(()=>{${lum}const s=getComputedStyle(document.documentElement),rgb=(n)=>{const v=s.getPropertyValue(n).trim();if(!/^#/.test(v))return null;return [1,3,5].map(i=>parseInt(v.slice(i,i+2),16))},R=(a,b)=>{const x=rgb(a),y=rgb(b);return x&&y?+con(x,y).toFixed(2):0};return Object.fromEntries(["--tl-sel-layer","--tl-sel-prop"].map(r=>[r,{key:R("--tl-key-sel",r),edge:R("--tl-key-sel-line",r),part:R("--tl-key-part",r)}]).concat([["other key",{key:R("--tl-key-sel","--tl-key")}]]))})()`); const rows = [c["--tl-sel-layer"], c["--tl-sel-prop"]];
+		for (const t of ["dark", "light"]) { await theme(t); const c = await h.js(`(()=>{${lum}const s=getComputedStyle(document.documentElement),rgb=(n)=>{const v=s.getPropertyValue(n).trim();if(!/^#/.test(v))return null;return [1,3,5].map(i=>parseInt(v.slice(i,i+2),16))},R=(a,b)=>{const x=rgb(a),y=rgb(b);return x&&y?+con(x,y).toFixed(2):0};return Object.fromEntries(["--tl-sel-layer","--tl-sel-prop"].map(r=>[r,{key:R("--tl-key-sel",r),edge:R("--tl-key-sel-line",r),part:Math.max(R("--tl-key",r),R("--tl-key-sel-line",r))}]).concat([["other key",{key:R("--tl-key-sel","--tl-key")}]]))})()`); const rows = [c["--tl-sel-layer"], c["--tl-sel-prop"]];
 			h.check(`M3 a selected key stands out from its highlighted row (${t}): its edge or body at least 4.5, both at least 2.9, partly selected 3, and unlike an unselected one`, rows.every((r) => Math.max(r.key, r.edge) >= 4.5 && Math.min(r.key, r.edge) >= 2.9 && r.part >= 3) && c["other key"].key >= 1.35, c); } await theme("dark");
 	});
 	await attempt("M4 notice", async () => {
@@ -65,7 +65,7 @@ module.exports = async (h) => {
 	});
 	await attempt("L11 gaps", async () => {
 		const gap = {}, get = async (k) => { await h.nap(500); gap[k] = await h.js(`(()=>{const b=document.querySelector(".modal .buttons"),n=[...b.parentElement.children].filter(e=>e!==b&&!e.classList.contains("modal-close")&&e.offsetParent&&e.getBoundingClientRect().height>0&&(b.compareDocumentPosition(e)&2)).at(-1);return Math.round(b.getBoundingClientRect().top-n.getBoundingClientRect().bottom)})()`); await shut(); };
-		await fresh(tr); await menu(/Composition Settings/); await get("composition"); await menu(/^Add Marker|Marker/).catch(() => { }); if ((await h.modal()).length) await get("marker"); await select("RightShoulder", [{ id: P, t: .5 }]); await h.key("Ctrl+Shift+k"); await get("velocity"); await h.key("Ctrl+n"); await get("new"); h.check("L11 the same gap above the buttons of every dialog (within 6 px)", Math.max(...Object.values(gap)) - Math.min(...Object.values(gap)) <= 6, gap);
+		await fresh(tr); await menu(/Composition Settings/); await get("composition"); await menu(/^Add Marker|Marker/); if ((await h.modal()).length) await get("marker"); await select("RightShoulder", [{ id: P, t: .5 }]); await h.key("Ctrl+Shift+k"); await get("velocity"); await h.key("Ctrl+n"); await get("new"); h.check("L11 the same gap above the buttons of every dialog (within 6 px)", Math.max(...Object.values(gap)) - Math.min(...Object.values(gap)) <= 6, gap);
 	});
 	await attempt("L1 L3 L5", async () => {
 		await fresh(tr); h.check("L1 Key Pose has its diamond", await h.js(`(()=>{const i=document.querySelector("[data-keying=pose] .ico");return !!i&&getComputedStyle(i,"::before").maskImage.startsWith("url")})()`));

@@ -1,4 +1,4 @@
-// What the review of 1.0.0 found, one part each: Escape in the Shake panel, the arrow keys in a precomp's Start, commands with several parts chosen, Delete after a click on empty
+// One part each: Escape in the Shake panel, the arrow keys in a precomp's Start, commands with several parts chosen, Delete after a click on empty
 // graph space. (The rows of a shake: shake-whole.cjs. Files on a slow drive: session.cjs.)
 const J = JSON.stringify;
 module.exports = async (h) => {
@@ -8,7 +8,7 @@ module.exports = async (h) => {
 	const several = (props, last) => h.store(`s.setSelection({keys:[],layer:${J(last)},props:${J(props)}})`).then(() => h.nap(80)), value = (id, t) => h.js(`import("./studio/app.js").then(({app})=>app.valueAt(app.store.doc,${J(id)},${t}))`);
 	const two = async () => { await fresh({ [P]: [K(0, 10), K(1, 50)], [L]: [K(0, 1), K(1, 2)] }); await autoKey(true); await Z.shake(["RightShoulder"], { amplitude: 100, frequency: 4, seed: 3 }); await Z.shake(["LeftShoulder"], { amplitude: 30, frequency: 9, seed: 5 }); await at(.5); };
 	const keyed = () => h.store(`s.apply(d=>{const st={...d.statics};delete st[${J(A)}];return{...d,statics:st,tracks:{...d.tracks,[${J(A)}]:[${J(K(0, 100))},${J(K(1, 40))}]}}},"k")`).then(() => h.nap(60));
-	const all = () => h.js(`[...document.querySelectorAll('[data-panel="shake"] .num[data-shake]')].filter(n=>n.offsetParent).map(n=>n.dataset.shake)`);
+	const all = () => h.js(`[...document.querySelectorAll('[data-panel="effects"] .num[data-shake]')].filter(n=>n.offsetParent).map(n=>n.dataset.shake)`);
 
 	await attempt("Escape in the Shake panel", async () => {
 		await two(); await Z.choose("RightShoulder"); if ((await all()).length < 9) await Z.press("axes"); // the single axes are folded away at first

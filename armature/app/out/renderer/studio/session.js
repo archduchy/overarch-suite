@@ -21,7 +21,7 @@ const state = () => {
 	}
 	return { files: list.map((x) => x.f), active: list.findIndex((x) => first ? x === first : x.t === now), view: first ? null : app.timeline.view() };
 };
-function report() { clearTimeout(timer); timer = 0; if (!started) return; const s = state(), key = JSON.stringify(s); if (key === sent) return; sent = key; void kept.keep(s).catch(() => { sent = ""; }); }
+function report() { clearTimeout(timer); timer = 0; if (!started) return; const s = state(), key = JSON.stringify(s); if (key === sent) return; sent = key; void kept.keep(s).catch((x) => { sent = ""; console.warn("session:", x.message); }); }
 const plan = () => { if (started && !timer && !app.isPlaying()) timer = setTimeout(report, WHEN.quiet); };
 app.tabs.on("list", plan); app.tabs.on("switch", plan); app.store.on("time", plan); app.onPlayingChange(plan);
 for (const e of ["pointerup", "wheel", "keyup", "change"]) addEventListener(e, plan, { capture: true, passive: true });
@@ -33,7 +33,7 @@ async function openAll(list) { for (; ;) { const bad = await app.files.openGot(l
 /** Until nothing is being typed or asked. */
 const idle = async () => { while (document.querySelector(".modal, .veil") || document.activeElement?.matches?.("input:not([type=range]), textarea, select")) await nap(200); };
 /** They have been open for a while and the program still runs. */
-const good = () => { clearTimeout(safe); safe = setTimeout(() => void kept.opened().catch(() => { }), WHEN.safe); };
+const good = () => { clearTimeout(safe); safe = setTimeout(() => void kept.opened().catch((x) => { console.warn("session:", x.message); app.timeline.notice("Armature could not note that this start went well. Your files may stay closed at the next one.", 15000); }), WHEN.safe); };
 async function askedFor() {
 	if (asking || !started) return; asking = true;
 	try { for (let l; (l = await kept.asked()).length;) { const bad = await openAll(l.map((f) => ({ name: f.name, read: () => kept.read(f.i) }))); good(); if (bad.length) await app.showMessage("Open", names(bad)); } } finally { asking = false; }
@@ -69,6 +69,8 @@ const missing = (bad) => { if (bad.length) app.timeline.notice(bad.length === 1 
 const begun = (async () => {
 	await recovery.begun; let got; try { got = await kept.start(recovery.restored); } catch (e) { console.warn("session:", e.message); started = true; return; }
 	let late = null; const bad = [];
+	if (got.damaged) app.timeline.notice("The list of files that were open is damaged. They are under Open Recent.", 15000);
+	else if (got.unkept) app.timeline.notice("Armature can't write its list of open files, so they won't come back at the next start.", 15000);
 	if (got.held.length) app.timeline.notice("Armature didn't get through its last start, so your files stay closed this time. They are under Open Recent", 15000, () => void app.showMessage("Open Where You Left Off", `These files were open last time:\n\n${got.held.join("\n")}\n\nOne of them may have stopped Armature. Open them one at a time to find out which.`), "Click to see which files");
 	if (got.files.length) { const r = await reopen(got); bad.push(...r.bad); late = r.late; }
 	started = true; missing(bad); good(); await askedFor(); plan();

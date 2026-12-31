@@ -1,4 +1,4 @@
-// Helpers for the tests of pixel mode (0.6.2 on), over lib-ink.cjs.
+// Helpers for the tests of pixel mode, over lib-ink.cjs.
 const J = JSON.stringify;
 module.exports = (h) => {
 	const D = require("./lib-ink.cjs")(h);

@@ -1,6 +1,4 @@
-// What the graphics card is asked for in every frame, counted, not timed (times jump on a busy PC). In 0.3.0 as it first was, scrubbing a 100-bone model was slower than
-// in 0.2.1 for two reasons that no time in the page's own code showed: a mask on every icon of the timeline's rows (each a layer of its own, drawn again for every new time;
-// 205 such layers, now 43) and the blurred glass of the bar (a second pass over the window in every frame, though nothing lies under it). docs/look.md, "Speed".
+// What the graphics card is asked for in every frame, counted, not timed: the layers and blurred passes a scrubbed frame needs. docs/look.md, "Speed".
 module.exports = async (h) => {
 	const S = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { attempt } = require("./lib.cjs")(h);
 	await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.nap(500);
@@ -10,9 +8,11 @@ module.exports = async (h) => {
 		dbg.on("message", hear); await h.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["viz", "cc", "gpu"], excludedCategories: ["*"] } }); await act(); await h.send("Tracing.end"); await over; dbg.off("message", hear); return n;
 	};
 	// the layers a drawing asks for on the side ("SaveLayer"): one for every mask, blur or see-through group
+	// two kinds have nothing to read, in every version: a canvas (it is drawn by its own code, not by the page) and a layer without a size
+	const noPicture = async (l) => !l.width || !l.height || (l.backendNodeId ? (await h.send("DOM.describeNode", { backendNodeId: l.backendNodeId })).node.nodeName === "CANVAS" : false);
 	const sideLayers = async () => {
 		let layers = []; const hear = (_e, m, p) => { if (m === "LayerTree.layerTreeDidChange" && p.layers) layers = p.layers; }; dbg.on("message", hear); await h.send("DOM.enable"); await h.send("LayerTree.enable"); await h.store("s.setTime(s.time+.1)"); await h.nap(500); let n = 0, read = 0;
-		for (const l of layers.filter((l) => l.drawsContent)) { try { const { snapshotId } = await h.send("LayerTree.makeSnapshot", { layerId: l.layerId }), { commandLog } = await h.send("LayerTree.snapshotCommandLog", { snapshotId }); read++; n += commandLog.filter((c) => /^saveLayer/i.test(c.method)).length; await h.send("LayerTree.releaseSnapshot", { snapshotId }); } catch {} }
+		for (const l of layers.filter((l) => l.drawsContent)) { try { const { snapshotId } = await h.send("LayerTree.makeSnapshot", { layerId: l.layerId }), { commandLog } = await h.send("LayerTree.snapshotCommandLog", { snapshotId }); read++; n += commandLog.filter((c) => /^saveLayer/i.test(c.method)).length; await h.send("LayerTree.releaseSnapshot", { snapshotId }); } catch (e) { if (!(await noPicture(l))) h.check("every drawn layer can be read", false, [e.message, l.width, l.height]); } }
 		await h.send("LayerTree.disable"); dbg.off("message", hear); return { n, read };
 	};
 	await attempt("100 bones", async () => {
@@ -20,7 +20,7 @@ module.exports = async (h) => {
 		await h.js(`__animator.store.apply(d=>({...d,tracks:Object.fromEntries(Array.from({length:100},(_,i)=>["${id}_b"+i+".rotation.x",[0,1].map(t=>({t,v:t*4,inInterp:"linear",outInterp:"linear",inEase:{speed:0,influence:33.33},outEase:{speed:0,influence:33.33},continuous:false}))]))}),"k")`);
 		await h.press(`[data-twirl="${id}"]`); await h.nap(500); const c = await canvas();
 		for (const t of ["dark", "light"]) {
-			await h.js(`window.Look?.theme("${t}")`); await h.nap(600);
+			await h.js(`window.Look?.theme("${t}")`); await h.nap(600); h.check(`${t}: no notice is on its way out`, await h.until(`!document.querySelector(".toast.leaving")`, 5000));
 			const css = await h.js(`(()=>{const m=[],b=[];for(const e of document.querySelectorAll("body *")){if(!e.getClientRects().length||e.closest(".toasts"))continue;for(const p of [null,"::before","::after"]){const s=getComputedStyle(e,p);if(p&&s.content==="none")continue;if(s.maskImage!=="none"&&e.closest(".tl-outline"))m.push(e.className+(p??""));if(s.backdropFilter!=="none")b.push(e.className+(p??""))}}return {rows:document.querySelectorAll(".tl-row").length,m:m.length,b}})()`);
 			h.check(`${t}: no icon in the timeline's rows is a mask`, css.rows > 50 && css.m === 0, css); h.check(`${t}: nothing on the work screen but a passing notice blurs what is under it`, css.b.length === 0, css.b);
 			const side = await sideLayers(); h.check(`${t}: the page asks for few layers on the side (under 60)`, side.read > 0 && side.n < 60, side);

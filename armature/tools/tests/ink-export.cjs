@@ -1,4 +1,4 @@
-// File > Export… with drawings (0.6.1): every frame at its moment, see-through where nothing is drawn, never with ghosts, and the Claude tools' strip is the same picture.
+// File > Export… with drawings: every frame at its moment, see-through where nothing is drawn, never with ghosts, and the Claude tools' strip is the same picture.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), X = require("./lib-export.cjs")(h), { check, fs, path } = h, { attempt, like, tool, set, line, click, whole } = D, f = (n) => path.join(X.out, n);
@@ -18,6 +18,6 @@ module.exports = async (h) => {
 	});
 	await attempt("fill and hidden", async () => {
 		await h.store("s.setTime(0)"); await tool("brush"); await set("size", 6); await set("ink", "#000000"); await line([100, 10], [140, 10], [140, 40], [100, 40], [100, 10]); await tool("fill"); await set("ink", "#00a000"); await click(120, 25); const { l } = await series("fill", { size: "stage", rate: "own", back: "none" }), p = X.image(l[0]); check("a filled place is in it, whole", J(at(p, 120, 25)) === "[0,160,0,255]" && J(at(p, 105, 15)) === "[0,160,0,255]" && at(p, 95, 25)[3] === 0, J([at(p, 120, 25), at(p, 105, 15)]));
-		const seam = Array.from({ length: 8 }, (_, i) => at(p, 100 + i, 25)); check("without a gap at the line", seam.every((c) => c[3] === 255), J(seam)); const id = await h.js("__animator.store.doc.layers[0].id"); await h.press(`[data-eye="${id}"]`); const e = await series("none", { size: "stage", rate: "own", back: "none" }); check("a hidden drawing is not", at(X.image(e.l[0]), 120, 25)[3] === 0); await h.key("Ctrl+z").catch(() => { });
+		const seam = Array.from({ length: 8 }, (_, i) => at(p, 100 + i, 25)); check("without a gap at the line", seam.every((c) => c[3] === 255), J(seam)); const id = await h.js("__animator.store.doc.layers[0].id"); await h.press(`[data-eye="${id}"]`); const e = await series("none", { size: "stage", rate: "own", back: "none" }); check("a hidden drawing is not", at(X.image(e.l[0]), 120, 25)[3] === 0); await h.key("Ctrl+z");
 	});
 };

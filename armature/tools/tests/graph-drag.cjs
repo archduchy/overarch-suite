@@ -1,4 +1,4 @@
-// Dragging keys in the Value graph of a model with 100 bones draws and works out only what the drag changes, with the same result as ever; and many curves in a low graph stay readable (1.0.0).
+// Dragging keys in the Value graph of a model with 100 bones draws and works out only what the drag changes, with the same result as ever; and many curves in a low graph stay readable.
 module.exports = async (h) => {
 	const { K, B, fresh, attempt } = require("./lib.cjs")(h), S = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), J = JSON.stringify, near = (a, b) => Math.abs(a - b) < 1e-6;
 	const steps = () => h.js(`(async()=>(await import("./assets/index-BarETlm1.js")).tabs.active().store.past.length)()`), frames = () => h.js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1)))))");

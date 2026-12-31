@@ -1,4 +1,4 @@
-// Zooming in the graphs: by buttons, slider, keys and wheel, about the pointer or the playhead; the view stays until Fit or other parts (0.10.0).
+// Zooming in the graphs: by buttons, slider, keys and wheel, about the pointer or the playhead; the view stays until Fit or other parts.
 module.exports = async (h) => {
 	const { K, B, fresh, attempt, track, select, P, Y } = require("./lib.cjs")(h), J = JSON.stringify, near = (a, b, e = 1.5) => Math.abs(a - b) <= e;
 	let on = false; const graph = async (mode) => { if (!on) { await h.key("Shift+F3"); on = true; } if (await h.js("__animator.graph.mode()") !== mode) await h.press(`[data-graph=${mode}]`); await h.nap(120); };
@@ -26,7 +26,7 @@ module.exports = async (h) => {
 	});
 	await attempt("finer", async () => {
 		await doc(); await select("RightShoulder"); await graph("value"); await h.press("[data-graph=fit]"); await h.nap(60); await h.store("s.setTime(0.5)"); const drag = async () => { const p = await h.js(`__animator.graph.keyXY(${J(P)},0.5)`); await h.drag(p, [p[0] + 60, p[1]], { steps: 6 }); const d = (await track(P)).map((k) => k.t).filter((x) => x > .1 && x < .99 || x > 1.01 && x < 1.99)[0] - .5; await h.key("Ctrl+z"); await h.nap(50); return Math.round(d * 60); };
-		await h.press("[data-graph=snap]").catch(() => {}); await h.press("[data-graph=snap]"); const far = await drag(); for (let i = 0; i < 5; i++) await h.press("[data-graph=time-in]"); await h.nap(80); const close = await drag(); h.check("zoomed in, the same drag moves a key by fewer frames", close >= 1 && close * 4 <= far, [far, close]);
+		await h.press("[data-graph=snap]"); await h.press("[data-graph=snap]"); const far = await drag(); for (let i = 0; i < 5; i++) await h.press("[data-graph=time-in]"); await h.nap(80); const close = await drag(); h.check("zoomed in, the same drag moves a key by fewer frames", close >= 1 && close * 4 <= far, [far, close]);
 	});
 	await attempt("pan and bars", async () => {
 		await doc(); await select("RightShoulder"); await graph("value"); await h.press("[data-graph=fit]"); for (let i = 0; i < 4; i++) await h.press("[data-graph=time-in]"); await h.nap(80); const [l, t, r, b] = await area(), v = await view(); await h.js(`(()=>{const c=document.querySelector(".graph-plot canvas"),o=(x,y,b)=>({bubbles:true,cancelable:true,clientX:x,clientY:y,button:1,buttons:b,pointerId:1});c.dispatchEvent(new PointerEvent("pointerdown",o(${(l + r) / 2},${(t + b) / 2},4)));dispatchEvent(new PointerEvent("pointermove",o(${(l + r) / 2 - 80},${(t + b) / 2 - 20},4)));dispatchEvent(new PointerEvent("pointerup",o(${(l + r) / 2 - 80},${(t + b) / 2 - 20},0)))})()`); await h.nap(80); const w = await view(); h.check("a middle drag moves the view with the pointer", near((w.t0 - v.t0) * v.pxPerSec, 80, 1) && w.v0 !== v.v0, [v, w]);

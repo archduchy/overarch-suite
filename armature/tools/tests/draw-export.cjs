@@ -19,7 +19,7 @@ module.exports = async (h) => {
 	});
 	await attempt("background", async () => {
 		await h.press("[data-action=stage-settings]"); await h.nap(200); await D.fill("stage", { back: "own", colour: "#336699" }); await h.press('[data-dialog="stage"] [data-flat="ok"]'); await h.nap(150);
-		const g = f("wide.png"), m = await X.make({ kind: "sheet", size: "own", w: "300", h: "100", rate: "own", columns: "4", back: "scene" }, g).catch(async (e) => { await h.key("Escape"); return String(e); }), backs = await (async () => { await X.open(); const v = await h.js(`[...document.querySelector('[data-export="back"]').options].map(o=>[o.value,o.textContent])`); await h.key("Escape"); await h.nap(150); return v; })(); h.note([m, backs]);
+		const backs = await (async () => { await X.open(); const v = await h.js(`[...document.querySelector('[data-export="back"]').options].map(o=>[o.value,o.textContent])`); await h.key("Escape"); await h.nap(150); return v; })();
 		const v = backs.find(([, t]) => /Project/.test(t))[0]; await X.make({ kind: "sheet", size: "own", w: "300", h: "150", rate: "own", columns: "4", back: v }, f("wide2.png")); const p = X.part(X.image(f("wide2.png")), 0, 0, 300, 150); check("its own background fills the picture", J(at(p, 1, 1)) === J([51, 102, 153, 255]) && J(at(p, 150, 20)) === J([51, 102, 153, 255]), J([at(p, 1, 1)]));
 		check("made larger, everything grows about the middle", like(at(p, 130, 65), R) && like(at(p, 170, 85), Y) && like(at(p, 117, 75), [51, 102, 153]) && like(at(p, 30, 15), R), J([at(p, 130, 65), at(p, 30, 15)]));
 		await X.make({ kind: "sheet", size: "own", w: "100", h: "100", rate: "own", columns: "4", back: v }, f("tall.png")); const t = X.part(X.image(f("tall.png")), 0, 0, 100, 100); check("another shape shows the whole stage", like(at(t, 45, 47), R) && like(at(t, 10, 30), R, 40), J([at(t, 45, 47), at(t, 10, 30), at(t, 50, 5)]));
@@ -40,7 +40,7 @@ module.exports = async (h) => {
 	await attempt("beside", async () => {
 		await D.newScene("Room"); await X.open(); check("a scene's export has its own choices again", await X.get("view") !== null && await X.get("size") !== "stage" && !(await h.js(`[...document.querySelector('[data-export="size"]').options].some(o=>o.value==="stage")`)), J([await X.get("view"), await X.get("size")])); await h.key("Escape");
 	});
-	await attempt("pictures that are let go meanwhile", async () => { // 0.6.2, after the review: Claude may change a project, or its tab may be closed, while it is exported
+	await attempt("pictures that are let go meanwhile", async () => { // Claude may change a project, or its tab may be closed, while it is exported
 		await D.project("Held", 80, 60); await D.bring(D.pic("held.png", D.quarters(40, 30))); const r = await h.js(`(async()=>{const F=await import(new URL("studio/flat-pictures.js",location.href)),d=__animator.store.doc,id=F.assetsOf(d)[0],go=F.hold(d);__animator.store.apply(x=>({...x,layers:[]}),"away");F.settled([]);const b=F.heldNow().count,kept=F.look(id).state;go();return{id:!!id,kept,gone:b-F.heldNow().count}})()`);
 		check("they stay until the export is done, and go then", r.id && r.kept === "ready" && r.gone === 1, J(r));
 	});

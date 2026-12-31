@@ -52,7 +52,7 @@ module.exports = async (h) => {
 		r = await edit({ op: "mirrorLater", props: [P, A] }); check("mirrorLater: the shake goes along, and the answer says so", !r.err && read(q).shakes.LeftShoulder?.seed === 21 && /went along/.test(r.text), r.err ?? r.text);
 		r = await edit({ op: "static", prop: LA, v: 100 }, { op: "closeLoop" }); check("closeLoop", !r.err, r.err);
 		r = await edit({ op: "shake", layer: "Neck" }, { op: "closeLoop" }); check("closeLoop: the new shake loops, and the answer says so", !r.err && read(q).shakes.Neck.loop && /made to loop/.test(r.text), r.err ?? r.text);
-		h.queue.open.push(q); await key("Ctrl+o"); await h.until(`__animator.file.path()===${J(q)}`, 8000); await h.until("!!__animator.store.doc.shakes?.Neck", 4000).catch(() => {}); check("the page opens what Claude wrote", J((await h.doc()).shakes.LeftShoulder) === J(read(q).shakes.LeftShoulder));
+		h.queue.open.push(q); await key("Ctrl+o"); await h.until(`__animator.file.path()===${J(q)}`, 8000); check("the shake of the neck is there", await h.until("!!__animator.store.doc.shakes?.Neck", 4000)); check("the page opens what Claude wrote", J((await h.doc()).shakes.LeftShoulder) === J(read(q).shakes.LeftShoulder));
 	});
 	await attempt("without a shake", async () => {
 		const p = await fresh({ [P]: [k(0, 0), k(30, 40), k(60, 5)] }); await at(10); await key("F5"); await cmd("closeLoop"); await key("Ctrl+s"); await h.until("!__animator.store.dirty", 4000); check("nothing of it is in the file", !/shake|skips/.test(fs.readFileSync(p, "utf8")) && read(p).schema < 3, read(p).schema);

@@ -1,4 +1,4 @@
-// Before/after cases: each h.check fails on 0.1.0 when the bug is real.
+// Each h.check states behaviour of the app that must hold.
 module.exports = async (h) => {
 	const K = (t, v, o = {}) => ({ t, v, inInterp: "linear", outInterp: "linear", inEase: { speed: 0, influence: 33.33 }, outEase: { speed: 0, influence: 33.33 }, continuous: true, ...o });
 	const B = { inInterp: "bezier", outInterp: "bezier" };

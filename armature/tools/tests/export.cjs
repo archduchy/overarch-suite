@@ -1,4 +1,4 @@
-// 0.5.0, File > Export… of a scene: the window, MP4 and WebM read back by ffprobe, ffmpeg and the runtime itself, a PNG series and a sprite sheet, with a red box that is there in one picture only.
+// File > Export… of a scene: the window, MP4 and WebM read back by ffprobe, ffmpeg and the runtime itself, a PNG series and a sprite sheet, with a red box that is there in one picture only.
 module.exports = async (h) => {
 	const X = require("./lib-export.cjs")(h), { attempt, newScene, select, path, fs } = { ...X, path: h.path, fs: h.fs }, J = JSON.stringify, f = (n) => path.join(X.out, n);
 	const N = 25, AT = 7, FPS = 24; let box;

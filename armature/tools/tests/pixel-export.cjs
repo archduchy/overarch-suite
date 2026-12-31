@@ -1,4 +1,4 @@
-// File > Export… in pixel mode (0.6.2): whole sizes only, every pixel a chosen colour or see-through, and the folder for Easel, judged by Easel's own checks (only read) where it is on this PC.
+// File > Export… in pixel mode: whole sizes only, every pixel a chosen colour or see-through, and the folder for Easel, judged by Easel's own checks (only read) where it is on this PC.
 const J = JSON.stringify, { spawnSync } = require("node:child_process");
 module.exports = async (h) => {
 	const P = require("./lib-pixel.cjs")(h), X = require("./lib-export.cjs")(h), { check, fs, path } = h, { attempt, tool, colour, line, click, judge, count } = P, f = (n) => path.join(X.out, n);
@@ -25,7 +25,7 @@ module.exports = async (h) => {
 		check("the project is unchanged", J(await h.doc()) === before); const again = await into("easel", { kind: "easel" }); const n2 = fs.readdirSync(d).find((x) => x !== name); check("made again: a second folder, its files named after it, the first one untouched", fs.readdirSync(d).length === 2 && fs.readdirSync(path.join(d, n2)).every((x) => x.startsWith(n2 + "_")) && fs.readdirSync(path.join(d, name)).length === 3, J([n2, fs.readdirSync(path.join(d, n2)), again.m]));
 		const real = fs.renameSync, third = f("easel3"); let got = null; fs.renameSync = (a, b) => { if (!got && String(b).startsWith(third) && !/_(sheet|1x)/.test(b)) { got = b; fs.mkdirSync(path.join(b, "somebody's"), { recursive: true }); } return real(a, b); };
 		const m3 = await into("easel3", { kind: "easel" }).finally(() => { fs.renameSync = real; }), n3 = fs.readdirSync(third).find((x) => x !== "Hop"); check("the name was taken while it was made: the folder, its files and the name in the .json go together", !!n3 && fs.readdirSync(path.join(third, n3)).every((x) => x.startsWith(n3 + "_")) && JSON.parse(fs.readFileSync(path.join(third, n3, n3 + "_sheet.json"), "utf8")).name === n3 && fs.readdirSync(path.join(third, "Hop")).length === 1, J([n3, m3.m]));
-		const easel = "D:/claude/pixel art animation testing/tools/pipeline"; if (!fs.existsSync(path.join(easel, "pixelcheck.py"))) { check("Easel is not on this PC, its own checks were not run", true); return; }
+		const easel = "D:/claude/pixel art animation testing/tools/pipeline"; if (!fs.existsSync(path.join(easel, "pixelcheck.py"))) { check("Easel's own checks can run", false, path.join(easel, "pixelcheck.py")); return; }
 		const code = `import sys,json
 sys.dont_write_bytecode=True; sys.path=[p for p in sys.path if p]
 sys.path.insert(0,sys.argv[1])

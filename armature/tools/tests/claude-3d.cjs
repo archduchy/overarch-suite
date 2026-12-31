@@ -1,4 +1,4 @@
-// 0.4.0, Claude's tools on scenes with models, bones, objects and lights.
+// Claude's tools on scenes with models, bones, objects and lights.
 module.exports = async (h) => {
 	const L = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { fs, path } = h, { attempt, near, newScene } = L, J = JSON.stringify;
 	const call = async (tool, a) => { const r = await h.mcp(tool, a); let v = null; try { v = JSON.parse(r.text); } catch { } return { err: r.isError ? r.text.slice(0, 400) : null, v, images: r.imageData ? [r.imageData] : null }; };

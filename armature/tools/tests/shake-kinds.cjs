@@ -1,4 +1,4 @@
-// 0.11.0: Shake on everything a scene and a 2D project have: camera, null, objects, a light, a model and its bones, a bone as a parent, pictures and drawings.
+// Shake on everything a scene and a 2D project have: camera, null, objects, a light, a model and its bones, a bone as a parent, pictures and drawings.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-draw.cjs")(h), L = { ...D, ...require("./lib-shake.cjs")(h) }, M = require("./lib-models.cjs"), { attempt, V, steps, cf, panel, press, choose, seen, shake, statics, pull, newScene, K } = L, { sub, len, turned } = V;
@@ -21,7 +21,7 @@ module.exports = async (h) => {
 	await attempt("the camera", async () => {
 		await choose(ids.box); await h.press('[data-action="new-camera"]'); await h.nap(120); const u = await steps(); await choose("cam"); await press("add"); const r = (await rec()).cam; h.check("the camera: a small shake", r.rotation[0][0] === 1 && r.position[0][0] === .1 && await steps() - u === 1, r);
 		const eye = () => h.js(`(async()=>[...(await import("./studio/app.js")).app.viewport.eye().matrix.elements])()`); await h.js(`(()=>{const s=document.querySelector('[data-field="view"]');s.value="active";s.dispatchEvent(new Event("change"))})()`); await at(.2); const a = await eye(); await at(.35); const b = await eye(); await at(.2); h.check("the view through it moves, the same after a jump", J(a) !== J(b) && J(a) === J(await eye()), [a, b]);
-		await h.press('[data-action="new-null"]').catch(() => {}); h.check("still opens", await parse() === null, await parse());
+		await h.press('[data-action="new-null"]'); h.check("still opens", await parse() === null, await parse());
 	});
 	await attempt("a model and its bones", async () => {
 		await newScene("Model"); await L.bring(L.file("Arm.glb", M.chain({ n: 4, len: 1.2, side: .2, edit: (j) => { j.nodes[1].translation = [0, 1.2, .2]; return j; } }))); const all = ["m1", "m1_b0", "m1_b1", "m1_b2", "m1_b3"], look = () => over(() => Promise.all(all.map(cf))), was = await look();

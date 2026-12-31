@@ -1,4 +1,4 @@
-// Helpers for the tests of .fbx and .blend files and of animations inside models (0.5.1). The files are made once by the Blender on this PC, hidden.
+// Helpers for the tests of .fbx and .blend files and of animations inside models. The files are made once by the Blender on this PC, hidden.
 const cp = require("child_process");
 module.exports = (h) => {
 	const S = require("./lib-studio.cjs")(h), { fs, path } = h, ROOT = path.join(__dirname, "..", ".."), J = JSON.stringify, home = "C:/Program Files/Blender Foundation", base = path.join(ROOT, "test-runs", "blender");
@@ -10,7 +10,7 @@ module.exports = (h) => {
 			const mine = `${dir}-${process.pid}`, r = cp.spawnSync(exe, ["-b", "--factory-startup", "--python-exit-code", "1", "--python", path.join(__dirname, "blender-moves.py"), "--", mine, dir], { windowsHide: true, timeout: 300000 }); if (r.status !== 0) throw new Error("the files could not be made: " + String(r.stderr).slice(-300));
 			try { fs.renameSync(mine, dir); } catch { fs.rmSync(mine, { recursive: true, force: true }); }
 		}
-		fs.mkdirSync(only, { recursive: true }); if (!fs.existsSync(link)) fs.symlinkSync(path.dirname(exe), link, "junction");
+		fs.mkdirSync(only, { recursive: true }); if (!fs.existsSync(link)) try { fs.symlinkSync(path.dirname(exe), link, "junction"); } catch (e) { if (!fs.existsSync(link)) throw e; }
 		process.env.R6ANIM_BLENDER = only; return dir;
 	};
 	const layers = () => h.js("__animator.store.doc.layers?.length??0"), shows = (d) => h.js(`!!document.querySelector('[data-dialog="${d}"]')`);

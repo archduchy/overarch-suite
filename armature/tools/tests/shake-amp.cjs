@@ -1,4 +1,4 @@
-// 1.1.0: a shake's strength is a plain number, 1 for the file's 100, up to 100: shown and typed in the panel, the rows and the graph; the file stays as 1.0.0 wrote it; Claude's amp; at 100 all stays finite and the same at every frame.
+// a shake's strength is a plain number, 1 for the file's 100, up to 100: shown and typed in the panel, the rows and the graph; the file stays as 1.0.0 wrote it; Claude's amp; at 100 all stays finite and the same at every frame.
 // What 1.0.0 wrote is in shake-100.json, recorded once with R6T_RECORD=1 on its own code: don't record it again to make this pass.
 const J = JSON.stringify;
 module.exports = async (h) => {
@@ -25,7 +25,7 @@ module.exports = async (h) => {
 		await press("amplitude"); await h.key("ArrowUp"); await h.key("Shift+ArrowUp"); await h.key("Enter"); await h.nap(60); h.check("arrow keys: a hundredth, with Shift a tenth", await amp() === 76, await amp());
 		await press("amplitude"); h.check("the field to type in has the plain number", await h.js(`document.querySelector(".num-edit")?.value`) === "0.76"); await h.key("Escape"); await h.nap(40);
 		const [x, y] = await where("amplitude"); await h.click(x, y, { button: "right" }); await h.nap(120); const menu = await h.js(`[...document.querySelectorAll(".key-menu:not(.leaving) button")].map(b=>[b.dataset.numberMenu,b.textContent])`); h.check("no percent in its menu", menu.length > 0 && !J(menu).includes("%"), menu); const reset = menu.find(([k, t]) => /reset/i.test(k + t)); if (reset) await h.press(`.key-menu [data-number-menu="${reset[0]}"]`); await h.nap(80); h.check("Reset is 1", !!reset && await amp() === 100, await amp());
-		h.check("no percent anywhere in the panel, its tips too", !(await h.js(`(()=>{const p=document.querySelector('[data-panel="shake"]');return p.textContent+[...p.querySelectorAll("[title]")].map(n=>n.title).join()})()`)).includes("%"));
+		h.check("no percent anywhere in the panel, its tips too", !(await h.js(`(()=>{const p=document.querySelector('[data-panel="effects"]');return p.textContent+[...p.querySelectorAll("[title]")].map(n=>n.title).join()})()`)).includes("%"));
 	});
 	await attempt("the rows and the graph", async () => {
 		await fresh({ [P]: [K(0, 0), K(1, 60)] }); await shake([R], {}); await h.store(`s.apply(d=>({...d,tracks:{...d.tracks,${J(A)}:${J([K(0, 100), K(1, 300)])}}}),"k")`); await h.click(...await h.at(`[data-name="${R}"]`)); await at(0); await h.nap(80);

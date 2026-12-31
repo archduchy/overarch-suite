@@ -8,10 +8,11 @@ export const PART_VARS = ["--gr-part-1", "--gr-part-2", "--gr-part-3", "--gr-par
 const PARTS = Look.colours({}, { p0: "--gr-part-1", p1: "--gr-part-2", p2: "--gr-part-3", p3: "--gr-part-4", p4: "--gr-part-5", p5: "--gr-part-6", p6: "--gr-part-7", p7: "--gr-part-8" });
 export const partColour = (part) => PARTS["p" + part.colour];
 const AXES = Look.colours({}, {
-	pitch: "--cv-red", forward: "--cv-red", x: "--cv-red", yaw: "--cv-green", up: "--cv-green", y: "--cv-green", roll: "--cv-blue", out: "--cv-blue", z: "--cv-blue",
-	Lift: "--cv-lift", Forward: "--cv-forward", Side: "--cv-side", Air: "--cv-air", other: "--cv-other"
+	pitch: "--cv-red", out: "--cv-red", x: "--cv-red", yaw: "--cv-green", up: "--cv-green", y: "--cv-green", roll: "--cv-blue", forward: "--cv-blue", z: "--cv-blue",
+	Side: "--cv-red", Lift: "--cv-green", Forward: "--cv-blue", Air: "--cv-air", other: "--cv-other"
 });
-const AXIS_VARS = { pitch: "--cv-red", forward: "--cv-red", x: "--cv-red", yaw: "--cv-green", up: "--cv-green", y: "--cv-green", roll: "--cv-blue", out: "--cv-blue", z: "--cv-blue", Lift: "--cv-lift", Forward: "--cv-forward", Side: "--cv-side", Air: "--cv-air" };
+// X red, Y green, Z blue, whatever the number is called (a limb's Forward is Z, its Out is X). Air is a second Y and keeps a colour of its own.
+const AXIS_VARS = { pitch: "--cv-red", out: "--cv-red", x: "--cv-red", yaw: "--cv-green", up: "--cv-green", y: "--cv-green", roll: "--cv-blue", forward: "--cv-blue", z: "--cv-blue", Side: "--cv-red", Lift: "--cv-green", Forward: "--cv-blue", Air: "--cv-air" };
 /** As in After Effects: the first axis red, the second green, the third blue (one part shown). */
 export const axisColour = (id) => AXES[id.split(".").pop()] ?? AXES.other;
 export const axisVar = (id) => AXIS_VARS[id.split(".").pop()] ?? "--cv-other";

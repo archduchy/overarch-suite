@@ -1,4 +1,4 @@
-// Autosave (0.7.0): copies are made, go again, and are offered and restored when the page starts anew. The finished program ended by force: tools/look/crash.cjs.
+// Autosave: copies are made, go again, and are offered and restored when the page starts anew. The finished program ended by force: tools/look/crash.cjs.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const R = require("./lib-recovery.cjs")(h), { check, fs, path } = h, { attempt, K, P } = R, tr = { [P]: [K(0, 0), K(.5, 30)] }, read = (f) => fs.readFileSync(f, "utf8");

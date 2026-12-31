@@ -1,4 +1,4 @@
-// 0.11.0: the calculation of a shake alone, without the window (docs/shake.md).
+// the calculation of a shake alone, without the window (docs/shake.md).
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const S = await import(require("node:url").pathToFileURL(h.path.join(process.env.R6T_APP, "out/shared/shake.mjs")).href);

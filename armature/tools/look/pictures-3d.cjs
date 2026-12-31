@@ -1,4 +1,4 @@
-// Pictures of working with models, bones, objects and lights (0.4.0). Not a test. R6T_THEME=light or dark.
+// Pictures of working with models, bones, objects and lights. Not a test. R6T_THEME=light or dark.
 module.exports = async (h) => {
 	const { K, B, attempt } = require("../tests/lib.cjs")(h), S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), { fs, path } = h, size = (w, ht, k) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: k, mobile: false });
 	await h.js(`Look.theme(${JSON.stringify(process.env.R6T_THEME ?? "dark")})`); await size(1600, 1000, 1); await h.nap(900);

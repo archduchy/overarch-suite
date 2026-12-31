@@ -180,9 +180,51 @@ var keymap_default = {
 	showPath: [],
 	openRecent: [],
 	openSave: "Ctrl+Shift+O",
-	addShake: []
+	addShake: [],
+	// 1.2.0 link
+	linkSwitch: [],
+	unlinkHold: [],
+	linkAll: [],
+	// 1.2.0 anchor
+	anchorTool: "Y",
+	anchorToMiddle: [],
+	anchorReset: "Ctrl+Alt+Home",
+	// 1.2.0 effects
+	effectsControls: "F3",
+	effectsList: "Ctrl+5",
+	effectsLast: "Ctrl+Alt+Shift+E",
+	effectsShake: [],
+	effectsSway: [],
+	effectsOvershoot: [],
+	effectsBounce: [],
+	effectsDelay: [],
+	effectsSteps: [],
+	effectsSmooth: [],
+	effectsLoop: [],
+	effectsBlur: [],
+	effectsGlow: [],
+	effectsDropShadow: [],
+	effectsOutline: [],
+	effectsTint: [],
+	effectsBrightnessContrast: [],
+	effectsHueSaturation: [],
+	effectsCopy: [],
+	effectsPaste: [],
+	effectsPasteOriginal: [],
+	effectsPasteSame: [],
+	effectsSave: [],
+	effectsImport: [],
+	effectsKeys: [],
+	effectsClear: [],
+	// 1.2.0 keys
+	linearKeys: [],
+	keyInterpolation: "Ctrl+Alt+K",
+	autoBezier: [],
+	// 1.2.0 several
+	selectAllLayers: "Ctrl+Shift+A",
 };
 // src/core/curves.ts
+var oneSide = require("../shared/one-side.mjs");
 var SAME_TIME = 1e-6;
 var MIN_DT = 1e-9;
 var EASY = {
@@ -196,9 +238,9 @@ function segmentBezier(a, b) {
 	const dt = b.t - a.t;
 	const slope = (b.v - a.v) / dt;
 	const outSpeed = a.outInterp === "bezier" ? a.outEase.speed : slope;
-	const outInfl = a.outInterp === "bezier" ? clampInfl(a.outEase.influence) : 1 / 3;
+	const outInfl = a.outInterp === "bezier" ? clampInfl(a.outEase.influence) : b.inInterp === "bezier" ? oneSide.reach(b.inEase) : 1 / 3;
 	const inSpeed = b.inInterp === "bezier" ? b.inEase.speed : slope;
-	const inInfl = b.inInterp === "bezier" ? clampInfl(b.inEase.influence) : 1 / 3;
+	const inInfl = b.inInterp === "bezier" ? clampInfl(b.inEase.influence) : a.outInterp === "bezier" ? oneSide.reach(a.outEase) : 1 / 3;
 	return {
 		p0: [a.t, a.v],
 		p1: [a.t + outInfl * dt, a.v + outSpeed * outInfl * dt],
@@ -437,16 +479,18 @@ function sceneLayerDef(l) {
 var layerPropIds = (l) => l.props.flatMap((p) => p.channels.length ? p.channels.map((c) => `${l.id}.${p.id}.${c}`) : [`${l.id}.${p.id}`]);
 // src/core/props.ts
 var isScene = (d) => d.kind === "scene";
+/** Nothing on top of the keys and no rows of a feature: every short way asks this (shared/base.mjs). True until the files beside the bundle are there. */
+function baseQuiet(d) { return layerKinds.base === void 0 || layerKinds.base.quiet(d); }
 /** The layers a doc shows: an animation's body layers, or one def per scene layer, in layer order. */
 var layerDefs = (d) => {
 	const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
-	return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
+	return baseQuiet(d) ? list : layerKinds.base.defs(d, list);
 };
 var ANIM_IDS = LAYERS.flatMap(layerPropIds);
 var ANIM_SET = new Set(ANIM_IDS);
 /** Every legal PropId of a doc, in layer order. */
-var propIds = (d) => isScene(d) || d.shakes !== void 0 ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
-var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
+var propIds = (d) => isScene(d) || !baseQuiet(d) ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
+var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || !baseQuiet(d) && layerKinds.base.has(d, id);
 // src/core/parse-util.ts
 var SAME_T = 1e-6;
 var Bad = class extends Error {};
@@ -489,13 +533,14 @@ var COMP_FIELDS = [
 	"loop",
 	"workArea"
 ];
-function parseEase(x, at) {
-	const o = only$1(x, at, EASE_FIELDS);
+function parseEase(x, at, fresh) {
+	const o = only$1(x, at, fresh ? layerKinds.base.easeFields(EASE_FIELDS, fresh) : EASE_FIELDS);
 	const influence = num$1(o.influence, `${at}.influence`);
 	if (influence < .1 || influence > 100) fail$1(`${at}.influence ${influence} must be 0.1 to 100`);
 	return {
 		speed: num$1(o.speed, `${at}.speed`),
-		influence
+		influence,
+		...o.across === void 0 ? {} : layerKinds.base.easeIn(o.across, at, fail$1)
 	};
 }
 function parseInterp(x, what) {
@@ -541,19 +586,20 @@ function parseComp(x, trimPastEnd) {
 	};
 }
 /** One property's keys: every field checked, times sorted and distinct. */
-function parseTrack(raw, id, time) {
+function parseTrack(raw, id, time, fresh = false) {
 	const keys = arr(raw, `tracks.${id}`).map((kr, i) => {
 		const w = `tracks.${id}[${i}]`;
-		const k = only$1(kr, w, KEY_FIELDS);
-		return {
+		const k = only$1(kr, w, fresh ? layerKinds.base.keyFields(KEY_FIELDS, fresh) : KEY_FIELDS);
+		const made = {
 			t: time(k.t, `${w}.t`),
 			v: num$1(k.v, `${w}.v`),
 			inInterp: parseInterp(k.inInterp, `${w}.inInterp`),
 			outInterp: parseInterp(k.outInterp, `${w}.outInterp`),
-			inEase: parseEase(k.inEase, `${w}.inEase`),
-			outEase: parseEase(k.outEase, `${w}.outEase`),
+			inEase: parseEase(k.inEase, `${w}.inEase`, fresh),
+			outEase: parseEase(k.outEase, `${w}.outEase`, fresh),
 			continuous: bool(k.continuous, `${w}.continuous`)
 		};
+		return fresh ? layerKinds.base.keyIn(made, k, w, fail$1) : made;
 	});
 	checkSorted(keys.map((k) => k.t), `tracks.${id}`);
 	return keys;
@@ -645,7 +691,8 @@ function valueAt(doc, id, t) {
 	return doc.statics[id] ?? 0;
 }
 function poseAt(doc, t) {
-	const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
+	const v = baseQuiet(doc) ? (id) => valueAt(doc, id, t) : (id) => layerKinds.base.shownAt(doc, id, t);
+	const hangs = baseQuiet(doc) ? null : layerKinds.base.hangs(doc, t);
 	const trio = (base, ch) => [
 		v(`${base}.${ch[0]}`),
 		v(`${base}.${ch[1]}`),
@@ -694,7 +741,8 @@ function poseAt(doc, t) {
 				"z"
 			]),
 			hand: handOf(doc, t)
-		}
+		},
+		...hangs === null ? {} : { hangs }
 	};
 }
 /** True when the property's stopwatch is on (it has keys). */
@@ -886,20 +934,23 @@ function removeMarker(doc, i) {
 	};
 }
 var sortedIds = (rec) => Object.keys(rec).sort((a, b) => (PROP_INDEX.get(a) ?? 1e9) - (PROP_INDEX.get(b) ?? 1e9) || (a < b ? -1 : a > b ? 1 : 0));
-var keyOut$1 = (k) => ({
+var keyOut$1 = (k, i, track) => ({
 	t: k.t,
 	v: k.v,
 	inInterp: k.inInterp,
 	outInterp: k.outInterp,
 	inEase: {
 		speed: k.inEase.speed,
-		influence: k.inEase.influence
+		influence: k.inEase.influence,
+		...layerKinds.base?.easeOut(track, i, "in")
 	},
 	outEase: {
 		speed: k.outEase.speed,
-		influence: k.outEase.influence
+		influence: k.outEase.influence,
+		...layerKinds.base?.easeOut(track, i, "out")
 	},
-	continuous: k.continuous
+	continuous: k.continuous,
+	...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 });
 function serialize(doc) {
 	const tracks = {};
@@ -907,9 +958,11 @@ function serialize(doc) {
 	const statics = {};
 	for (const id of sortedIds(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
-	const extra = doc.shakes !== void 0 || doc.markers.some((k) => k.note !== "" || k.length !== 0);
+	const plain = doc.markers.some((k) => k.note !== "" || k.length !== 0) ? 2 : 1;
+	const schema = layerKinds.base?.schema(doc, plain) ?? plain;
+	const extra = schema > 1;
 	const out = {
-		schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
+		schema,
 		meta: {
 			name: m.name,
 			author: m.author,
@@ -929,7 +982,7 @@ function serialize(doc) {
 		weapon: doc.weapon,
 		tracks,
 		statics,
-		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+		...layerKinds.base?.out(doc),
 		handTrack: doc.handTrack.map((k) => ({
 			t: k.t,
 			hand: k.hand
@@ -985,22 +1038,23 @@ function parseTake(meta) {
 	};
 }
 function parseDoc(j, trimPastEnd = false) {
-	const shaky = isObj(j) && j.schema === 3;
-	const root = only$1(j, "", shaky ? [...ROOT_FIELDS$1, "shakes"] : ROOT_FIELDS$1);
-	if (!shaky && root.schema !== 1 && root.schema !== 2) fail$1(`unsupported schema ${JSON.stringify(root.schema)} (this app reads schemas 1 to 3)`);
-	const schema = shaky ? 3 : root.schema === 2 ? 2 : 1;
+	const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, false) === true;
+	const more = isObj(j) ? layerKinds.base?.fields(j, false) ?? [] : [];
+	if (isObj(j) && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail$1(`unsupported schema ${JSON.stringify(j.schema)} (this app reads schemas 1 to ${layerKinds.base?.top(false) ?? 3})`);
+	const root = only$1(j, "", more.length ? [...ROOT_FIELDS$1, ...more] : ROOT_FIELDS$1);
+	const { schema } = root;
 	const meta = only$1(root.meta, "meta", META_FIELDS$1);
 	const author = meta.author;
 	if (author !== "owner" && author !== "claude") fail$1("meta.author must be owner or claude");
 	const { comp, time, length } = parseComp(root.comp, trimPastEnd);
 	const weapon = root.weapon;
 	if (weapon !== null && !WEAPON_IDS.includes(weapon)) fail$1(`unknown weapon id ${JSON.stringify(weapon)}`);
-	const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail$1) : void 0;
-	const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
+	const found = layerKinds.base?.parse(root, { doc: { comp, weapon }, list: LAYERS, fail: fail$1 }) ?? {};
+	const known = (id) => PROP_INDEX.has(id) || more.length > 0 && layerKinds.base.has({ comp, weapon, ...found }, id);
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
 		if (!known(id) || id === HAND_ID$2) fail$1(`unknown track property ${id}`);
-		tracks[id] = parseTrack(raw, id, time);
+		tracks[id] = parseTrack(raw, id, time, fresh);
 	}
 	const statics = {};
 	for (const [id, raw] of Object.entries(obj(root.statics, "statics"))) {
@@ -1018,7 +1072,7 @@ function parseDoc(j, trimPastEnd = false) {
 	});
 	checkSorted(handTrack.map((k) => k.t), "handTrack");
 	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, schema >= 2, time, length, trimPastEnd));
-	return {
+	const made = {
 		schema,
 		meta: {
 			name: str$1(meta.name, "meta.name"),
@@ -1032,11 +1086,12 @@ function parseDoc(j, trimPastEnd = false) {
 		comp,
 		weapon,
 		tracks,
-		statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
-		...shaky ? { shakes } : {},
+		statics: more.length ? layerKinds.base.filled(found, tracks, statics) : statics,
+		...found,
 		handTrack,
 		markers
 	};
+	return fresh ? layerKinds.base.checked(made, fresh, fail$1) : made;
 }
 /**
 * A .r6anim file's text as a doc, every field checked; anything off is refused with a sentence naming it.
@@ -1239,7 +1294,7 @@ function removeLayer(doc, id) {
 	if (!gone) return doc;
 	const own = ownKind(gone);
 	const mine = (key) => key.startsWith(`${id}.`) || own !== void 0 && own.owns(gone, key.split(".")[0]);
-	if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
+	if (!baseQuiet(doc)) doc = layerKinds.base.removed(doc, (row) => mine(`${row}.`));
 	const tracks = {};
 	for (const [k, v] of Object.entries(doc.tracks)) if (!mine(k)) tracks[k] = v;
 	const statics = {};
@@ -1318,20 +1373,23 @@ function linkParent(doc, id, ref) {
 		}
 	}));
 }
-var keyOut = (k) => ({
+var keyOut = (k, i, track) => ({
 	t: k.t,
 	v: k.v,
 	inInterp: k.inInterp,
 	outInterp: k.outInterp,
 	inEase: {
 		speed: k.inEase.speed,
-		influence: k.inEase.influence
+		influence: k.inEase.influence,
+		...layerKinds.base?.easeOut(track, i, "in")
 	},
 	outEase: {
 		speed: k.outEase.speed,
-		influence: k.outEase.influence
+		influence: k.outEase.influence,
+		...layerKinds.base?.easeOut(track, i, "out")
 	},
-	continuous: k.continuous
+	continuous: k.continuous,
+	...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 });
 var parentOut = (p) => p === null ? null : p.part === void 0 ? { layer: p.layer } : {
 	layer: p.layer,
@@ -1339,7 +1397,7 @@ var parentOut = (p) => p === null ? null : p.part === void 0 ? { layer: p.layer 
 };
 function layerOut(l) {
 	const own = ownKind(l);
-	if (own) return own.out(l, parentOut(l.parent));
+	if (own) return layerKinds.base.layerOut(l, own.out(l, parentOut(l.parent)));
 	switch (l.kind) {
 		case "precomp": return {
 			id: l.id,
@@ -1350,12 +1408,15 @@ function layerOut(l) {
 			look: l.look,
 			parent: parentOut(l.parent)
 		};
-		case "null": return {
-			id: l.id,
-			kind: l.kind,
-			name: l.name,
-			parent: parentOut(l.parent)
-		};
+		case "null": {
+			const plain = {
+				id: l.id,
+				kind: l.kind,
+				name: l.name,
+				parent: parentOut(l.parent)
+			};
+			return l.anchor === void 0 ? plain : layerKinds.base.layerOut(l, plain);
+		}
 		case "camera": return {
 			id: l.id,
 			kind: l.kind,
@@ -1374,7 +1435,7 @@ function serializeScene(doc) {
 	for (const id of sorted(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
 	const out = {
-		schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
+		schema: ((plain) => layerKinds.base?.schema(doc, plain) ?? plain)(doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1),
 		kind: doc.stage ? "draw" : "scene",
 		meta: {
 			name: m.name,
@@ -1394,7 +1455,7 @@ function serializeScene(doc) {
 		layers: doc.layers.map(layerOut),
 		tracks,
 		statics,
-		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+		...layerKinds.base?.out(doc),
 		markers: doc.markers.map((k) => ({
 			t: k.t,
 			name: k.name,
@@ -1446,12 +1507,12 @@ var LAYER_FIELDS = {
 		"twoNode"
 	]
 };
-function parseLayer(x, i) {
+function parseLayer(x, i, fresh = false) {
 	const at = `layers[${i}]`;
 	const kind = obj(x, at).kind;
 	const own = layerKinds.get(kind);
 	if (!own && kind !== "precomp" && kind !== "null" && kind !== "camera") return fail$1(`${at}.kind must be precomp, null or camera`);
-	const o = only$1(x, at, own ? own.fields : LAYER_FIELDS[kind]);
+	const o = only$1(x, at, own || kind === "null" && layerKinds.base ? layerKinds.base.layerFields(own ? own.fields : LAYER_FIELDS[kind], fresh, kind) : LAYER_FIELDS[kind]);
 	const id = str$1(o.id, `${at}.id`);
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) fail$1(`${at}.id ${JSON.stringify(id)} must be letters, digits, _ or - only (no dot)`);
 	const name = str$1(o.name, `${at}.name`);
@@ -1466,18 +1527,21 @@ function parseLayer(x, i) {
 		};
 		else fail$1(`${at}.parent.part must be one of ${PARENT_PARTS.join(", ")}`);
 	}
-	if (own) return own.parse({
+	if (own) return layerKinds.base.layerIn(own.parse({
 		id,
 		kind,
 		name,
 		parent
-	}, o, at, fail$1);
-	if (kind === "null") return {
-		id,
-		kind,
-		name,
-		parent
-	};
+	}, o, at, fail$1), o, at, fail$1);
+	if (kind === "null") {
+		const plain = {
+			id,
+			kind,
+			name,
+			parent
+		};
+		return o.anchor === void 0 ? plain : layerKinds.base.layerIn(plain, o, at, fail$1);
+	}
 	if (kind === "camera") return {
 		id,
 		kind,
@@ -1541,31 +1605,34 @@ function checkLayers(layers) {
 function parseSceneDoc(j, trimPastEnd) {
 	const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
 	flat?.version(j, fail$1);
-	const shaky = isObj(j) && j.schema === (flat ? 4 : 3);
-	const root = only$1(j, "", [...ROOT_FIELDS, ...flat ? ["stage"] : [], ...shaky ? ["shakes"] : []]);
+	const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, flat !== void 0) === true;
+	const more = isObj(j) ? layerKinds.base?.fields(j, flat !== void 0) ?? [] : [];
+	if (isObj(j) && !flat && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail$1(`unsupported schema ${JSON.stringify(j.schema)} (this app reads scene schemas 1 to ${layerKinds.base?.top(false) ?? 3})`);
+	const root = only$1(j, "", [...ROOT_FIELDS, ...flat ? ["stage"] : [], ...more]);
 	const stage = flat?.stage(root.stage, fail$1);
-	if (!flat && !shaky && root.schema !== 1 && root.schema !== 2) fail$1(`unsupported schema ${JSON.stringify(root.schema)} (this app reads scene schemas 1 to 3)`);
 	if (!flat && root.kind !== "scene") fail$1("kind must be \"scene\"");
 	const meta = only$1(root.meta, "meta", META_FIELDS);
 	const author = meta.author;
 	if (author !== "owner" && author !== "claude") fail$1("meta.author must be owner or claude");
 	const { comp, time, length } = parseComp(root.comp, trimPastEnd);
-	const layers = arr(flat ? flat.most(root.layers, fail$1) : root.layers, "layers").map(parseLayer);
+	const layers = arr(flat ? flat.most(root.layers, fail$1) : root.layers, "layers").map((x, i) => parseLayer(x, i, fresh));
 	layerKinds.flat?.fits(layers, flat !== void 0, fail$1);
 	checkLayers(layers);
-	const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
+	const bare = {
 		kind: "scene",
+		comp,
+		...stage ? { stage } : {},
 		layers
-	}), true, flat !== void 0, fail$1) : void 0;
+	};
+	const found = layerKinds.base?.parse(root, { doc: bare, list: layerDefs(bare), fail: fail$1 }) ?? {};
 	const legal = new Set(layerDefs({
-		kind: "scene",
-		layers,
-		shakes
+		...bare,
+		...found
 	}).flatMap(layerPropIds));
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
 		if (!legal.has(id)) fail$1(`unknown track property ${id}`);
-		tracks[id] = parseTrack(raw, id, time);
+		tracks[id] = parseTrack(raw, id, time, fresh);
 	}
 	const statics = {};
 	for (const [id, raw] of Object.entries(obj(root.statics, "statics"))) {
@@ -1573,7 +1640,7 @@ function parseSceneDoc(j, trimPastEnd) {
 		statics[id] = num$1(raw, `statics.${id}`);
 	}
 	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, true, time, length, trimPastEnd));
-	return {
+	const made = {
 		schema: 1,
 		kind: "scene",
 		meta: {
@@ -1588,10 +1655,11 @@ function parseSceneDoc(j, trimPastEnd) {
 		...stage ? { stage } : {},
 		layers,
 		tracks,
-		statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
-		...shaky ? { shakes } : {},
+		statics: ((s) => more.length ? layerKinds.base.filled(found, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+		...found,
 		markers
 	};
+	return fresh ? layerKinds.base.checked(made, fresh, fail$1) : made;
 }
 /** A .r6scene file's text as a doc, every field checked; anything off is refused with a sentence naming it. */
 function parseScene(text, o = {}) {
@@ -2063,6 +2131,12 @@ var view = (label) => ({
 	menu: "View",
 	label
 });
+/** head: the heading above this entry in its menu. */
+var effectsMenu = (label, head) => ({
+	menu: "Effect",
+	label,
+	...head ? { head } : {}
+});
 /** Each command's menu and label. A task that adds a command adds its entry here. */
 var COMMAND_MENU = {
 	new: file("New Animation"),
@@ -2129,8 +2203,11 @@ var COMMAND_MENU = {
 	easyEase: anim("Easy Ease"),
 	easyEaseIn: anim("Easy Ease In"),
 	easyEaseOut: anim("Easy Ease Out"),
+	linearKeys: anim("Linear"),
+	autoBezier: anim("Auto Bezier"),
 	toggleHold: anim("Toggle Hold Keyframe"),
 	keyVelocity: anim("Keyframe Velocity…"),
+	keyInterpolation: anim("Keyframe Interpolation…"),
 	toggleAutoKey: anim("Auto Key"),
 	keyPose: anim("Key Whole Pose"),
 	mirrorPose: anim("Mirror Pose"),
@@ -2152,7 +2229,7 @@ var COMMAND_MENU = {
 	goWorkAreaEnd: view("Go to Work Area End"),
 	toggleGraph: view("Graph Editor"),
 	toggleSplitRows: view("Separate Axis Rows"),
-	togglePresets: view("Presets"),
+	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
 	onionSettings: view("Onion Skin Settings…"),
 	zoomIn: view("Zoom In"),
@@ -2185,7 +2262,45 @@ var COMMAND_MENU = {
 	showAllParts: view("Show All Parts"),
 	selectOtherSide: layer("Select Other Side"),
 	showPath: view("Path of Selected Part"),
-	addShake: anim("Add Shake")
+	addShake: anim("Add Shake"),
+	// 1.2.0 link
+	linkSwitch: layer("Link or Unlink from Torso"),
+	unlinkHold: layer("Unlink from Here On"),
+	linkAll: layer("Link All Parts"),
+	// 1.2.0 anchor
+	anchorTool: layer("Anchor Point Handles"),
+	anchorToMiddle: layer("Center Anchor Point"),
+	anchorReset: layer("Reset Anchor Point"),
+	// 1.2.0 effects
+	effectsControls: effectsMenu("Effect Controls"),
+	effectsList: effectsMenu("Effects List"),
+	effectsLast: effectsMenu("Apply Last Effect"),
+	effectsShake: effectsMenu("Shake", "Movement"),
+	effectsSway: effectsMenu("Sway"),
+	effectsOvershoot: effectsMenu("Overshoot"),
+	effectsBounce: effectsMenu("Bounce"),
+	effectsDelay: effectsMenu("Delay", "Time"),
+	effectsSteps: effectsMenu("Stepped Time"),
+	effectsSmooth: effectsMenu("Smooth"),
+	effectsLoop: effectsMenu("Loop"),
+	effectsBlur: effectsMenu("Blur", "Look"),
+	effectsGlow: effectsMenu("Glow"),
+	effectsDropShadow: effectsMenu("Drop Shadow"),
+	effectsOutline: effectsMenu("Outline"),
+	effectsTint: effectsMenu("Tint"),
+	effectsBrightnessContrast: effectsMenu("Brightness & Contrast"),
+	effectsHueSaturation: effectsMenu("Hue & Saturation"),
+	effectsCopy: effectsMenu("Copy Effects", "Effects of the Selected Part"),
+	effectsPaste: effectsMenu("Paste Effects"),
+	effectsPasteOriginal: effectsMenu("Paste Effects at Original Times"),
+	effectsPasteSame: effectsMenu("Paste with Same Movement"),
+	effectsSave: effectsMenu("Save as Preset…"),
+	effectsImport: effectsMenu("Import Preset…"),
+	effectsKeys: effectsMenu("Turn into Keyframes"),
+	effectsClear: effectsMenu("Remove All Effects"),
+	// 1.2.0 keys
+	// 1.2.0 several
+	selectAllLayers: edit("Select All Layers or Parts"),
 };
 // src/main/files.ts
 var EXT = ".r6anim";
@@ -2463,7 +2578,8 @@ function recentTimes(file) {
 	try {
 		const t = JSON.parse(node_fs.default.readFileSync(file, "utf8")).find((x) => x && typeof x === "object" && x.times && typeof x.times === "object");
 		return Object.fromEntries(Object.entries(t?.times ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms > 0));
-	} catch {
+	} catch (e) {
+		if (e.code !== "ENOENT") console.warn("recent files:", e.message);
 		return {};
 	}
 }
@@ -2712,7 +2828,12 @@ function readAny(p) {
 		};
 	}
 	const body = text.charCodeAt(0) === 65279 ? text.slice(1) : text;
-	const r = isScenePath(p) ? parseScene(body) : parse$2(body);
+	let r;
+	try {
+		r = isScenePath(p) ? parseScene(body) : parse$2(body);
+	} catch (e) {
+		r = { ok: false, error: message$2(e) }; // one odd file must not take the whole list with it
+	}
 	const odd = r.ok && isScenePath(p) ? wrongKind(p, r.doc) : null;
 	if (odd) return {
 		ok: false,
@@ -3636,7 +3757,7 @@ function poseToWorld(pose, holds) {
 		const body = cfFromQuat(jointQuat(joint, angles), offset);
 		const turn = rotationOnly(c0);
 		const moved = cfMul(cfMul(cfInv(turn), body), turn);
-		at[part1] = cfMul(cfMul(cfMul(at[part0], c0), moved), cfInv(c1));
+		at[part1] = cfMul(cfMul(cfMul(pose.hangs?.[joint] ?? at[part0], c0), moved), cfInv(c1));
 	}
 	if (pose.weapon && holds) {
 		const { angles, offset, hand } = pose.weapon;
@@ -3895,6 +4016,14 @@ function poseFromWorld(parts, opts) {
 		};
 	}
 	return pose;
+}
+/** The torso alone, as it is seen at t, without asking what the limbs hang from: what a feature that moves the limbs may ask for. */
+function baseTorso(doc, t) {
+	const v = (id) => shownAt(doc, id, t);
+	const pose = restPose();
+	pose.joints.Root.angles = [v("Root.rotation.pitch"), v("Root.rotation.yaw"), v("Root.rotation.roll")];
+	pose.body = { Lift: v("Body.Lift"), Forward: v("Body.Forward"), Side: v("Body.Side"), Air: v("Body.Air") };
+	return poseToWorld(pose).Torso;
 }
 function restPose() {
 	const joint = () => ({
@@ -28529,7 +28658,7 @@ function text$1(x, what) {
 	return x;
 }
 function prop(x, scene) {
-	if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.shake.isShakeId(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+	if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
 	return x;
 }
 function hand(x, what) {
@@ -28559,6 +28688,13 @@ function easeIn(x, what) {
 /** Check one op's shape. `scene` is for scene docs: props are checked later against the layers, and hand/weapon ops are refused. */
 function check(raw, scene = false) {
 	if (!isObj(raw)) return refuse$2("an op must be an object");
+	const ours = layerKinds.base.opOf(raw["op"]);
+	if (ours) return ours.check(raw, {
+		refuse: refuse$2,
+		only,
+		finite: num,
+		scene
+	});
 	switch (raw["op"]) {
 		case "shake":
 		case "removeShake": return require("./shake-op.cjs").check(raw, {
@@ -28751,6 +28887,7 @@ function withSides(track, t, op) {
 		inEase: { ...k0.inEase },
 		outEase: { ...k0.outEase }
 	};
+	delete k.auto;
 	if (op.continuous !== void 0) k.continuous = op.continuous;
 	const speeds = {};
 	for (const s of touched) {
@@ -28793,18 +28930,21 @@ function withSides(track, t, op) {
 		if (op.continuous === true) refuse$2(`a continuous key needs the same in and out speed (key at t ${t})`);
 		k.continuous = false;
 	}
-	return track.map((x, i) => i === idx ? k : x);
+	return oneSide.newly(track, track.map((x, i) => i === idx ? k : x), [idx], touched);
 }
 /** The ops an animation and a scene share (their props differ, the doc functions are generic). */
 function applyShared(doc, op) {
 	if (op.prop !== void 0 && layerKinds.shake.isShakeId(op.prop)) require("./shake-op.cjs").value(doc, op, refuse$2);
+	const ours = layerKinds.base.opOf(op.op);
+	if (ours) return ours.apply(doc, op, refuse$2);
+	if (op.prop !== void 0 && layerKinds.base.wrong(op.prop, op.v, doc) !== null) refuse$2(layerKinds.base.wrong(op.prop, op.v, doc));
 	switch (op.op) {
 		case "shake":
 		case "removeShake": return require("./shake-op.cjs").apply(doc, op, refuse$2);
 		case "key": {
 			const t = keyTimeOf(doc, op.t, (doc.tracks[op.prop] ?? []).map((k) => k.t));
 			const had = (doc.tracks[op.prop]?.length ?? 0) > 0;
-			const track = withSides(setKey(doc.tracks[op.prop] ?? [], t, op.v), t, op);
+			const was = doc.tracks[op.prop] ?? [], track = withSides(oneSide.joined(was, setKey(was, t, op.v)), t, op);
 			const statics = { ...doc.statics };
 			if (!had) delete statics[op.prop];
 			return {
@@ -28819,10 +28959,10 @@ function applyShared(doc, op) {
 		case "removeKey": {
 			const t = keyTimeOf(doc, op.t, (op.prop === HAND_ID && !isScene(doc) ? doc.handTrack : doc.tracks[op.prop] ?? []).map((k) => k.t));
 			if (!(op.prop === HAND_ID && !isScene(doc) ? doc.handTrack.some((k) => Math.abs(k.t - t) <= EPS) : (doc.tracks[op.prop] ?? []).some((k) => Math.abs(k.t - t) <= EPS))) refuse$2(`${op.prop} has no key at t ${t}`);
-			return removeKeys(doc, [{
+			return oneSide.joinedDoc(doc, removeKeys(doc, [{
 				id: op.prop,
 				t
-			}]);
+			}]));
 		}
 		case "static": {
 			const tracks = { ...doc.tracks };
@@ -28954,18 +29094,20 @@ function applyPull(doc, op, scene, notes) {
 		keys: (d, all) => {
 			const tracks = { ...d.tracks }, statics = { ...d.statics };
 			for (const [prop, t, seen] of all) {
-				const v = d.shakes === void 0 ? seen : layerKinds.shake.under(d, prop, t, seen);
+				const v = baseQuiet(d) ? seen : layerKinds.base.under(d, prop, t, seen);
 				const track = tracks[prop] ?? [];
 				if (track.length === 0) delete statics[prop];
 				const at = keyTimeOf(d, t, track.map((k) => k.t)), after = track.findIndex((k) => k.t > at);
 				tracks[prop] = track.some((k) => Math.abs(k.t - at) <= SAME_TIME) ? setKey(track, at, v) : track.toSpliced(after < 0 ? track.length : after, 0, setKey([], at, v)[0]);
 			}
-			return { ...d, tracks, statics };
+			return oneSide.joinedDoc(d, { ...d, tracks, statics });
 		}
 	}, notes);
 }
 /** The parts of the doc an op can change, as text, to tell whether it did. */
 function touched(doc, op) {
+	const ours = layerKinds.base.opOf(op.op);
+	if (ours) return ours.text(doc, op);
 	switch (op.op) {
 		case "key":
 		case "removeKey":
@@ -29032,7 +29174,7 @@ function applyOps(doc, ops) {
 	}
 	return {
 		ok: true,
-		doc: cur,
+		doc: layerKinds.base.edited(doc, cur),
 		changed,
 		notes
 	};
@@ -29285,9 +29427,9 @@ var IDENTITY$1 = {
 	]
 };
 var DEFAULT_FOV = 40;
-/** A value as it is seen, with the shake of its part (shared/shake.mjs), and the way to write one that was read like that. */
-var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
-var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+/** A value as it is seen, with the shake and the effects of its part (shared/base.mjs), and the way to write one that was read like that. */
+var shownAt = (doc, id, t) => baseQuiet(doc) ? valueAt(doc, id, t) : layerKinds.base.shownAt(doc, id, t);
+var setShown = (doc, id, t, v) => baseQuiet(doc) ? setValue(doc, id, t, v) : layerKinds.base.setShown(doc, id, t, v);
 var v3 = (doc, base, t) => [
 	shownAt(doc, `${base}.x`, t),
 	shownAt(doc, `${base}.y`, t),
@@ -29383,7 +29525,7 @@ function sceneAt(doc, anims, t, holds) {
 				};
 			}
 		} else if (nullLike(l)) {
-			frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? nullLocal(doc, l.id, t));
+			frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? (l.anchor === void 0 ? nullLocal(doc, l.id, t) : layerKinds.base.lying(doc, l, t, nullLocal(doc, l.id, t))));
 			const why = ownKind(l)?.warning?.(l);
 			if (why) frame.warnings[l.id] = why;
 		}
@@ -29444,7 +29586,8 @@ function setParent(doc, id, ref, t, anims, holds) {
 	let d = linked;
 	if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 	else if (nullLike(l)) {
-		const local = into(frame.nulls[id]);
+		const own = into(frame.nulls[id]);
+		const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, t, own);
 		d = writeXyz(d, `${id}.position`, t, local.p);
 		if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
 	} else if (l.kind === "precomp") {
@@ -29536,7 +29679,7 @@ function switchTwoNode(doc, id, on, t) {
 		doc: switched,
 		keptView: false
 	};
-	const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
+	const c = camState(baseQuiet(doc) ? doc : layerKinds.base.bare(doc), id, t);
 	const own = camLocalCF(c, l.twoNode).r;
 	const rot = camLocalCF({
 		...c,
@@ -29901,14 +30044,14 @@ function applySceneOps(doc, ops, anims, holds, t0 = 0, models = () => null, pict
 				cur.layers,
 				cur.tracks,
 				cur.statics,
-				cur.shakes
+				layerKinds.base.out(cur)
 			]) : touched(cur, op));
 			cur = applyOne(cur, op, anims, holds, t0, ids, notes, models);
 			if (timed ? cur !== was : pull ? require("./pull-op.cjs").changed(was, cur) : (own ? JSON.stringify([
 				cur.layers,
 				cur.tracks,
 				cur.statics,
-				cur.shakes
+				layerKinds.base.out(cur)
 			]) : touched(cur, op)) !== before) changed++;
 		} catch (e) {
 			if (e instanceof Refuse) return {
@@ -29921,7 +30064,7 @@ function applySceneOps(doc, ops, anims, holds, t0 = 0, models = () => null, pict
 	}
 	return {
 		ok: true,
-		doc: cur,
+		doc: layerKinds.base.edited(doc, cur),
 		changed,
 		ids,
 		notes
@@ -30430,7 +30573,7 @@ async function createOrStop(deps, name, doc) {
 	if (!r.ok) stop(/^refused:/.test(r.error) ? r.error : `refused: ${r.error}`);
 	return r.path;
 }
-var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?} | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there; in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100).");
+var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?} | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there; in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100). In an animation of a character: {op:\"link\",layer,on?,t?,after?,own?} unlinks the torso from the rest of the body, so that it moves alone while the others stay where they are: layer \"Root\" is the switch of all parts, or one part (\"Neck\", \"RightShoulder\", \"LeftShoulder\", \"RightHip\", \"LeftHip\"), which then has a switch of its own; on false unlinks and true links again, from t on (a Hold key), or for the whole animation without t; after: how many frames a part takes back to its joint once it is linked again (10 unless given; 0: it stays where it is); own true: a switch of its own as the torso's is now, own false: it follows the torso's again. The rows are the props Root.linked, Neck.linked, ... (1 linked, 0 unlinked). A part stays where the torso had it at that moment, so give the torso keys at that t too before you move it later on. In a scene and in 2D: {op:\"anchor\",layer,to,keep?} moves the point a model, an object (no light), a null or a 2D layer turns and scales around, and the thing stays exactly where it is: to is [x,y,z] (2D: [x,y]) in its own measure before its scale, \"center\", \"bottom\" or \"reset\". Where its turn or scale has keys, its Position gets the keys that takes; keep true adds none, and it stays put at the keys Position has. Effects (any number on top of each other on a part, first one first, the keyframes stay as they are; layer as for shake, or layers with a list; read_animation shows each with its id, and \"shake\" is the id of a part's first shake): {op:\"addEffect\",layer|layers,effect,at?,on?,name?,...} with the effect's own numbers, all optional: shake {amount,speed,position,rotation,seed,loop}, sway {amount,speed,position,rotation,phase,loop} (even, to and fro), overshoot {amount,speed,damping,held} and bounce {amount,speed,bounciness} (after each movement), delay {time} in seconds, steps {rate} pictures a second, smooth {amount,time}, loop {mode:\"again\"|\"back\"|\"on\",after,before} (the part's keyframes go on), these from overshoot on also position and rotation true or false; only on pictures and drawings of a 2D project blur {radius}, glow {amount,radius,own,color}, dropShadow {opacity,direction,distance,softness,color,only}, outline {width,opacity,color}, tint {amount,color,shading}, brightnessContrast {brightness,contrast}, hueSaturation {hue,saturation}. amount, brightness, contrast and saturation are plain numbers, 1 is normal; opacity is 0 to 100; position and rotation of shake and sway are lists for X, Y, Z as in the op shake | {op:\"setEffect\",layer,id,...} (the same numbers; a number set this way loses its keyframes) | {op:\"moveEffect\",layer,id,to} (0 is first) | {op:\"removeEffect\",layer,id|all:true} | {op:\"copyEffects\",from,ids?,to:[layer..],sameMovement?,shift?} (added after those that are there; each shake moves in its own way unless sameMovement is true; shift moves their keyframes, in seconds) | {op:\"applyPreset\",preset,layer|layers,t?} (by name: \"Hand Tremble\", \"Camera Hit\", \"Explosion\", \"Handheld Camera\" or one of the owner's; its keyframes begin at t; a name that isn't there lists them all; sizes change between studs and pixels by themselves) | {op:\"effectsToKeys\",layer|layers} (movement effects become ordinary keyframes). Keyframes on an effect's number: the op key with the prop <layer>.<id> and the name with a capital, such as RightShoulder.fx1Amount, a plain number; for the id shake it is <layer>.shakeAmplitude in percent." + require("./keys-op.cjs").HELP);
 var pathSchema = string().min(1).describe("Full path of a file in the animations folder: <root>\\<Name>\\<file>.r6anim, a scene <root>\\<Name>\\<Name>.r6scene, or a 2D project <root>\\<Name>\\<Name>.r6draw");
 var animPathSchema = string().min(1).describe("Full path of a .r6anim in the animations folder: <root>\\<Name>\\<file>.r6anim");
 var nameSchema = string().describe("Animation name: becomes <root>\\<Name>\\<Name>.r6anim");
@@ -30510,6 +30653,7 @@ function buildServer(deps, port) {
 					...two.summary(s),
 					keyed,
 					...require("./shake-op.cjs").summary(s),
+					...layerKinds.base.summary(s),
 					statics: Object.keys(s.statics).length,
 					markers: s.markers
 				};
@@ -30541,6 +30685,7 @@ function buildServer(deps, port) {
 				uses: s.layers.flatMap((l) => l.kind === "precomp" ? [l.src] : []),
 				keyed,
 				...require("./shake-op.cjs").summary(s),
+				...layerKinds.base.summary(s),
 				statics: Object.keys(s.statics).length,
 				markers: s.markers
 			};
@@ -30570,6 +30715,7 @@ function buildServer(deps, port) {
 			note: m.note,
 			keyed,
 			...require("./shake-op.cjs").summary(doc),
+			...layerKinds.base.summary(doc),
 			statics: Object.keys(doc.statics).length,
 			markers: doc.markers
 		};
@@ -30628,6 +30774,7 @@ function buildServer(deps, port) {
 						t,
 						precomps,
 						nulls: at.nulls,
+						...require("./anchor-op.cjs").sample(s, at.nulls, t),
 						...a.world && s.layers.some((l) => l.kind === "model") ? { bones: require("./studio.cjs").forClaude.bones(s, at) } : {},
 						camera: at.camera ? {
 							cf: at.camera.cf,
@@ -30646,16 +30793,16 @@ function buildServer(deps, port) {
 			weapon: doc.weapon,
 			frames: a.frames.map((frame) => {
 				const t = frame / doc.comp.fps;
-				const pose = poseAt(doc, t);
-				return a.world ? {
+				const { hangs, ...pose } = poseAt(doc, t);
+				return {
 					frame,
 					t,
 					pose,
-					world: poseToWorld(pose, holds)
-				} : {
-					frame,
-					t,
-					pose
+					...layerKinds.base.sampled(doc, t),
+					...a.world ? { world: poseToWorld({
+						...pose,
+						...hangs ? { hangs } : {}
+					}, holds) } : {}
 				};
 			})
 		}, "ask for fewer frames, or leave out world");
@@ -31623,7 +31770,22 @@ function registerFiles() {
 			return r.canceled ? null : opts.properties.includes("multiSelections") ? r.filePaths : r.filePaths[0] ?? null;
 		}
 	});
+	const effectPresets = require("./presets.cjs").registerPresets({
+		handle,
+		folder: () => node_path.default.join(electron.app.getPath("userData"), "effect-presets"),
+		write: writeAtomic,
+		showOpen: async (opts) => {
+			const r = win ? await electron.dialog.showOpenDialog(win, opts) : await electron.dialog.showOpenDialog(opts);
+			return r.canceled ? null : r.filePaths;
+		},
+		showSave: async (opts) => {
+			const r = win ? await electron.dialog.showSaveDialog(win, opts) : await electron.dialog.showSaveDialog(opts);
+			return r.canceled ? null : r.filePath || null;
+		},
+		reveal: (p, file) => file ? electron.shell.showItemInFolder(p) : electron.shell.openPath(p)
+	});
 	require("./dropped.cjs").registerDropped({
+		preset: effectPresets.bring,
 		handle,
 		take: models.take,
 		open: (file, body) => grantForPage(file, body),
@@ -32129,4 +32291,5 @@ exports.renderForClaude = renderForClaude;
 exports.snapshotForClaude = snapshotForClaude;
 exports.writeForClaude = writeForClaude;
 exports.layerKinds = layerKinds;
-require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs });
+require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs, torsoAt: baseTorso, poseToWorld, poseFromWorld, restPose });
+require("./ops-120.cjs")(layerKinds.base);

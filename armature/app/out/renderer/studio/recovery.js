@@ -8,16 +8,16 @@ const WHEN = { quiet: 1500, most: 10000, held: 20000, perSecond: 1048576, slice:
 const kept = window.copies, S = JSON.stringify, make = (tag, cls = "", text = "") => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
 const kindOf = (doc) => app.isFlat(doc) ? "draw" : app.isScene(doc) ? "scene" : "animation";
 const text = (doc) => app.isScene(doc) ? app.serializeScene(doc) : app.serialize(doc);
-const keyOut = (k) => ({ t: k.t, v: k.v, inInterp: k.inInterp, outInterp: k.outInterp, inEase: { speed: k.inEase.speed, influence: k.inEase.influence }, outEase: { speed: k.outEase.speed, influence: k.outEase.influence }, continuous: k.continuous });
+const keyOut = (k, i, track) => ({ t: k.t, v: k.v, inInterp: k.inInterp, outInterp: k.outInterp, inEase: { speed: k.inEase.speed, influence: k.inEase.influence, ...app.layerKinds.base.easeOut(track, i, "in") }, outEase: { speed: k.outEase.speed, influence: k.outEase.influence, ...app.layerKinds.base.easeOut(track, i, "out") }, continuous: k.continuous, ...k.auto === true ? app.layerKinds.base.keyOut(k, {}) : {} });
 
 /** The doc's text piece by piece: what the app itself would write, without the line breaks, with its long parts (keys, frames of drawings) in small bits. */
 export function* pieces(doc) {
 	const thin = { ...doc, tracks: {}, ...doc.layers ? { layers: doc.layers.map((l) => l.cels ? { ...l, cels: [] } : l) } : {} }, out = JSON.parse(text(thin)); let first = true;
-	if (app.isFlat(doc)) out.schema = app.layerKinds.flat.schema(doc);
+	out.schema = app.layerKinds.base.schema(doc, app.isFlat(doc) ? app.layerKinds.flat.schema(doc) : out.schema); // the thin one has lost what its keys and drawings ask for
 	for (const [k, v] of Object.entries(out)) {
 		yield `${first ? "{" : ","}${S(k)}:`; first = false;
 		if (k === "tracks") {
-			let a = "{"; for (const [id, keys] of Object.entries(doc.tracks)) { yield `${a}${S(id)}:[`; a = ","; for (let i = 0; i < keys.length; i += ITEMS) yield (i ? "," : "") + S(keys.slice(i, i + ITEMS).map(keyOut)).slice(1, -1); yield "]"; }
+			let a = "{"; for (const [id, keys] of Object.entries(doc.tracks)) { yield `${a}${S(id)}:[`; a = ","; for (let i = 0; i < keys.length; i += ITEMS) yield (i ? "," : "") + S(keys.slice(i, i + ITEMS).map((k, j) => keyOut(k, i + j, keys))).slice(1, -1); yield "]"; }
 			yield a === "{" ? "{}" : "}";
 		} else if (k === "layers" && doc.layers.some((l) => l.cels)) {
 			for (const [i, l] of v.entries()) {
@@ -45,7 +45,7 @@ const isOpen = (id) => app.tabs.list().find((t) => t.id === id);
 
 function changed(tab) {
 	if (!started) return;
-	if (!tab.store.dirty) { if (tabs.delete(tab.id)) { off++; void kept.clear(tab.id).catch(() => { }); } return; }
+	if (!tab.store.dirty) { if (tabs.delete(tab.id)) { off++; void kept.clear(tab.id).catch((x) => console.warn("recovery:", x.message)); } return; }
 	let m = tabs.get(tab.id); if (!m) tabs.set(tab.id, m = { doc: null, since: 0, last: 0, size: 0 });
 	if (m.doc === tab.store.doc) return;
 	m.last = performance.now(); if (!m.since) m.since = m.last; plan();
@@ -99,7 +99,7 @@ kept.onHurry(hurried);
 addEventListener("blur", () => { for (const m of tabs.values()) if (m.since) m.soon = true; clearTimeout(timer); timer = 0; void go(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) void hurried(); });
 function watch() {
-	const open = app.tabs.list(); for (const id of [...tabs.keys()]) if (!open.some((t) => t.id === id)) { tabs.delete(id); off++; void kept.clear(id).catch(() => { }); }
+	const open = app.tabs.list(); for (const id of [...tabs.keys()]) if (!open.some((t) => t.id === id)) { tabs.delete(id); off++; void kept.clear(id).catch((x) => console.warn("recovery:", x.message)); }
 	for (const t of open) { if (!listening.has(t.store)) { listening.add(t.store); t.store.on("doc", () => changed(t)); t.store.on("dirty", () => changed(t)); } changed(t); }
 }
 app.tabs.on("list", watch);
@@ -136,7 +136,7 @@ function choose(all, went) {
 		const done = (v) => { back.remove(); resolve(v); };
 		go.addEventListener("click", () => done([...want, ...bad.map((l) => [l.n, false])])); later.addEventListener("click", () => done(null));
 		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") done(null); });
-		document.body.append(back); read(); go.focus(); void kept.shown().catch(() => { });
+		document.body.append(back); read(); go.focus(); void kept.shown().catch((x) => console.warn("recovery:", x.message));
 	});
 }
 

@@ -226,7 +226,7 @@ def chance():
     blend("chance"); fbx("chance", path_mode="COPY", embed_textures=True); os.remove(at("Dots.png"))
 
 
-# 11. (0.6.2) movement of a surface itself, smoke taken from another file, two skeletons that share one action with a slot for each
+# 11. movement of a surface itself, smoke taken from another file, two skeletons that share one action with a slot for each
 def surfaces():
     def grid(n): bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=8, size=2); o = bpy.context.object; o.name = n; return o
     def begin(): clean(); bpy.context.scene.frame_end = 20

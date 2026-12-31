@@ -1,4 +1,4 @@
-// Drawing in a 2D project (0.6.1): brush, eraser, fill, pen and mouse, what one step of undo is, and a pointer that is taken away. Frames: ink-frames.cjs.
+// Drawing in a 2D project: brush, eraser, fill, pen and mouse, what one step of undo is, and a pointer that is taken away. Frames: ink-frames.cjs.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), { check } = h, { seen, like, attempt, tool, set, line, click, pen, cels, last, whole } = D;

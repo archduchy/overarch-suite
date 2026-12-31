@@ -166,7 +166,8 @@ export function fromParts(t, q, s) {
 export const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 export const KINDS = { 5120: [1, "getInt8", 127], 5121: [1, "getUint8", 255], 5122: [2, "getInt16", 32767], 5123: [2, "getUint16", 65535], 5125: [4, "getUint32", 0], 5126: [4, "getFloat32", 0] };
 const KNOWN = new Set(["KHR_mesh_quantization", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength", "EXT_texture_webp"]);
-const HARMLESS = /^KHR_materials_(?!variants)|^KHR_lights_punctual$|^KHR_xmp|^KHR_node_visibility$/;
+/** What a model may ask for that Armature leaves out; `leftOut` says so. */
+const IGNORED = /^KHR_materials_(?!variants)|^KHR_lights_punctual$|^KHR_xmp|^KHR_node_visibility$/;
 
 function checkExtensions(json) {
 	const need = json.extensionsRequired ?? [], used = json.extensionsUsed ?? [];
@@ -175,8 +176,14 @@ function checkExtensions(json) {
 	if (has("KHR_draco_mesh_compression")) no("This model is compressed with Draco, which Armature can't read. Save it again without compression (in Blender: export as glTF with Compression off).");
 	if (has("EXT_meshopt_compression") || has("KHR_meshopt_compression")) no("This model is compressed with Meshopt, which Armature can't read. Save it again without compression.");
 	if (need.includes("KHR_texture_basisu")) no("This model's pictures are in the KTX2 format, which Armature can't read. Save it again with PNG or JPEG pictures.");
-	const other = need.find((x) => !KNOWN.has(x) && !HARMLESS.test(x));
+	const other = need.find((x) => !KNOWN.has(x) && !IGNORED.test(x));
 	if (other !== undefined) no(`This model needs "${String(other).slice(0, 60)}", which Armature can't read.`);
+}
+
+/** Notes for the owner on what a model needs and Armature doesn't show. */
+export function leftOut(json) {
+	const need = (Array.isArray(json.extensionsRequired) ? json.extensionsRequired : []).filter((x) => typeof x === "string" && !KNOWN.has(x) && IGNORED.test(x));
+	return [need.some((x) => x.startsWith("KHR_materials_")) && "some of its surface effects are not shown", need.includes("KHR_lights_punctual") && "its lights are left out", need.includes("KHR_node_visibility") && "parts it hides are shown"].filter(Boolean);
 }
 
 /** Everything in a .glb the app draws and poses. Throws Refused with a sentence for the owner. */

@@ -17,9 +17,13 @@ with tempfile.TemporaryDirectory() as tmp:
 # a function with a `hooks` of its own (createTimeline has one) can't reach the files beside the bundle by that name: it would silently do nothing
 for part in re.split(r"(?m)^(?=(?:async )?(?:function\*?|var|let|const|class) )", open(os.path.join(root, "app/out/renderer/assets/index-BarETlm1.js"), encoding="utf8").read()):
 	if "hooks.beside" in part and re.search(r"(?m)^\s+(?:const|let|var) hooks\b|^(?:async )?function[^\n]*\([^)\n]*\bhooks\b", part): bad = 1; print("HOOKS HIDDEN BY A LOCAL NAME", part.split("\n", 1)[0][:120])
+# what is on top of the keys, and every row of a feature, is known to shared/base.mjs alone: a bundle that looks at one of these fields itself forgets the others
+for rel in ("out/renderer/assets/index-BarETlm1.js", "out/main/index.js"):
+	for n, l in enumerate(open(os.path.join(root, "app", rel), encoding="utf8"), 1):
+		if re.search(r"\b(?:doc|d|cur|before|after|s)\.(?:shakes|effects|links)\b", l): bad = 1; print("ASK layerKinds.base", rel, n, l.strip()[:120])
 hooks = []
 for side, rel in (("page", "out/renderer/assets/index-BarETlm1.js"), ("main", "out/main/index.js")):
-	hooks += [side + " " + l.strip()[:200] for l in open(os.path.join(root, "app", rel), encoding="utf8") if re.search(r"\b(ownKind|ownOf|layerKinds|nullLike|beside|shownAt|setShown|fieldLook)\b", l) and not l.strip().startswith(("*", "/"))]
+	hooks += [side + " " + l.strip()[:200] for l in open(os.path.join(root, "app", rel), encoding="utf8") if re.search(r"\b(ownKind|ownOf|layerKinds|nullLike|beside|shownAt|setShown|fieldLook|hangs|base[A-Z]\w*)\b", l) and not l.strip().startswith(("*", "/"))]
 listed = os.path.join(root, "tools", "hooks.txt")
 if "--hooks" in sys.argv: open(listed, "w", encoding="utf8", newline="\n").write("\n".join(hooks) + "\n"); print(len(hooks), "hook lines listed")
 gone = Counter(open(listed, encoding="utf8").read().splitlines()) - Counter(hooks)

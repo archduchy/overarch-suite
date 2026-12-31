@@ -1,4 +1,4 @@
-// Pixel mode of a 2D project (0.6.2): every pixel is one of the chosen colours or see-through, whatever is drawn, brought in, turned or made larger; the bar of colours; undo.
+// Pixel mode of a 2D project: every pixel is one of the chosen colours or see-through, whatever is drawn, brought in, turned or made larger; the bar of colours; undo.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const P = require("./lib-pixel.cjs")(h), { check } = h, { attempt, tool, set, line, click, pen, shot, rows, colour, count, cels } = P;
@@ -19,7 +19,7 @@ module.exports = async (h) => {
 		await tool("eraser"); await set("size", 1); await click(12.5, 12.5); p = await shot(); check("the eraser clears whole pixels", p.ok && p.px[12 * 24 + 12] === null && count(p, B) === 4); await h.key("Ctrl+z"); check("undo gives it back", count(await shot(), B) === 5);
 	});
 	await attempt("every size, pen and mouse", async () => {
-		await h.key("Ctrl+a").catch(() => { }); await P.pixels("Sizes", 64, 48); await P.colours(L); await tool("brush"); let bad = 0, n = 0; for (const s of [1, 2, 3, 4, 5, 7, 8, 12, 20]) { await set("size", s); await colour(L[n % 5]); await line([5 + n, 6 + 3 * n], [55, 40 - 3 * n]); if (!(await shot()).ok) bad++; n++; } check("nine sizes: only chosen colours, nothing half see-through", bad === 0 && (await cels())[0][1] === 9, J([bad, await cels()]));
+		await h.key("Ctrl+a"); await P.pixels("Sizes", 64, 48); await P.colours(L); await tool("brush"); let bad = 0, n = 0; for (const s of [1, 2, 3, 4, 5, 7, 8, 12, 20]) { await set("size", s); await colour(L[n % 5]); await line([5 + n, 6 + 3 * n], [55, 40 - 3 * n]); if (!(await shot()).ok) bad++; n++; } check("nine sizes: only chosen colours, nothing half see-through", bad === 0 && (await cels())[0][1] === 9, J([bad, await cels()]));
 		await set("size", 9); await colour(W); await pen([[5, 40, .05], [30, 10, 1], [60, 40, .3]]); const p = await shot(); check("a pen's pressure too", p.ok && count(p, W) > 50, J([p.off, p.soft, count(p, W)]));
 		const z = await P.shown(L); check("in the window every pixel is a whole square of its colour", Number.isInteger(z.z) && z.z > 1 && z.uneven === 0, J([z.z, z.uneven])); for (const v of [100, 400, 800]) { await P.zoom(v); const q = await P.shown(L); check(`${v} %: the same`, q.uneven === 0 && Number.isInteger(q.z), J([q.z, q.uneven])); }
 	});
@@ -57,7 +57,7 @@ module.exports = async (h) => {
 		await h.store(`s.apply(d=>({...d,tracks:{...d.tracks,"${id}.position.x":[{t:0,v:12},{t:1,v:20}].map(k=>({...k,in:{interp:"linear",speed:0,influence:33},out:{interp:"linear",speed:0,influence:33}}))}}),"k")`); let bad = 0, seen = new Set(); for (let i = 0; i <= 12; i++) { const p = await shot(i / 12); if (!p.ok || p.px.filter(Boolean).length !== 1) bad++; seen.add(p.px.findIndex(Boolean) % 24); } check("a pixel that glides goes from pixel to pixel, always whole", bad === 0 && seen.size >= 5, J([bad, [...seen]]));
 		await h.press("[data-action=ghosts]"); await h.nap(150); check("ghosts are shown in the window and are in no picture", (await shot()).ok); await h.press("[data-action=ghosts]");
 	});
-	await attempt("a fill that finds nothing", async () => { // 0.6.2, after the review
+	await attempt("a fill that finds nothing", async () => { 
 		await P.pixels("Beside", 24, 16); await P.tool("fill"); const before = J(await h.doc()), u = (await h.st()).undo; await click(-3, 5); check("clicked beside the stage: no empty drawing is left, and nothing to undo", J(await h.doc()) === before && (await h.st()).undo === u && (await h.doc()).layers.length === 0, J([(await h.doc()).layers.length, u]));
 		await click(3, 5); check("the first fill makes the drawing and itself in one step", (await h.doc()).layers.length === 1); await h.key("Ctrl+z"); check("and one undo takes both back", J((await h.doc()).layers) === "[]"); await P.tool("select");
 	});

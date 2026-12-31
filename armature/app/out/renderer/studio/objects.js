@@ -57,7 +57,8 @@ export const objectDrawing = {
 		const mine = doc.layers.filter((l) => l.kind === "object");
 		let view = views.get(root);
 		if (!view) { if (!mine.length) return; views.set(root, view = new Map()); }
-		for (const [id, v] of [...view]) if (!mine.some((l) => l.id === id && l.shape === v.shape)) remove(root, view, id);
+		const there = new Map(mine.map((l) => [l.id, l.shape]));
+		for (const [id, v] of [...view]) if (there.get(id) !== v.shape) remove(root, view, id);
 		for (const l of mine) {
 			let v = view.get(l.id);
 			if (!v) { v = { ...drawn(l), shape: l.shape }; v.group.userData["layer"] = l.id; v.group.matrixAutoUpdate = false; view.set(l.id, v); root.add(v.group); }

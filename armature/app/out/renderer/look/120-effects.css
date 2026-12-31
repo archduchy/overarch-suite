@@ -1,0 +1,69 @@
+/* 1.2.0: Effect Controls in the right column, the Effects list over it, and what is dragged out of it. Colours come from app.css and the kit. */
+[data-panel=effects] .fields{align-items:center}
+[data-panel=effects] .fields .stopwatch{margin:0 1px 0 2px}
+[data-panel=effects] .row[hidden]{display:none}
+#app [data-panel=effects] .side-head .switch{flex:none}
+#app [data-panel=effects] .fx-add{--i:var(--i-plus);width:26px;padding:0}
+.fx-cards{position:relative;display:flex;flex-direction:column;gap:4px;margin:4px -6px 0}
+.fx-cards:empty{display:none}
+.fx-card{border-radius:10px;background:var(--soft)}
+.fx-card.on{box-shadow:inset 0 0 0 1.5px var(--blue)}
+.fx-card.moving{opacity:.5}
+.fx-head{display:flex;align-items:center;gap:5px;min-height:28px;padding:0 4px 0 3px;border-radius:10px;cursor:grab}
+.fx-head:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.fx-head .twirl{padding:0;border:0;background:none}
+.fx-head .switch{flex:none}
+.fx-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.fx-title .num-edit{width:140px;max-width:100%}
+.fx-count{flex:none;color:var(--mute);font-size:11.5px}
+.fx-kind{flex:1;text-align:right;color:var(--mute);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-card.off .fx-title{color:var(--mute)}
+.fx-remove{--i:var(--i-x);flex:none;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:none;color:var(--mute);cursor:pointer}
+.fx-remove:hover{background:var(--fill);color:var(--ink)}
+.fx-remove::before{width:9px;height:9px}
+.fx-rows{padding:0 6px 6px}
+.fx-card.shut .fx-rows{display:none}
+.fx-both{display:inline-flex;align-items:center;gap:5px}
+[data-panel=effects] .fields:has(>.fx-both){flex-wrap:wrap;row-gap:3px}
+.fx-as{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+#app [data-panel=effects] .fx-rows [data-fx=random]{flex:none}
+.fx-ends{margin-top:5px}
+.fx-line{position:absolute;left:4px;right:4px;height:2px;margin-top:-3px;border-radius:1px;background:var(--blue);pointer-events:none}
+
+.fx-list{position:absolute;grid-area:1/2/2/3;inset:0;z-index:30;box-sizing:border-box;display:flex;flex-direction:column;padding:8px 10px 10px;border-radius:var(--r);background:var(--card);box-shadow:var(--menush);font-size:12.5px;color:var(--ink)}
+.fx-list[hidden]{display:none}
+.fx-list.away{visibility:hidden}
+.fx-list-top{display:flex;align-items:center;justify-content:space-between;min-height:var(--dense);margin-bottom:6px}
+.fx-list-top h2{margin:0 0 0 2px;font-size:13px;line-height:16px;font-weight:600;letter-spacing:-.01em}
+.fx-close{--i:var(--i-x);width:24px;height:24px;padding:0;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer}
+.fx-close::before{width:10px;height:10px}
+.fx-close:hover{background:var(--fill);color:var(--ink)}
+.fx-list>.txt{flex:none;width:100%;box-sizing:border-box;margin-bottom:8px}
+.fx-items{flex:1;min-height:0;overflow-y:auto;border-radius:10px;background:var(--soft);padding-bottom:4px}
+.fx-group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:3px;height:24px;padding:3px 8px 0 5px;background:var(--card);background-image:linear-gradient(var(--soft),var(--soft));font-size:11.5px;color:var(--mute);cursor:pointer}
+.fx-group:hover{color:var(--ink)}
+.fx-item{display:flex;align-items:baseline;gap:8px;margin:0 4px;padding:3px 8px 3px 18px;border-radius:7px;line-height:18px;cursor:grab;user-select:none;touch-action:none}
+.fx-item:hover{background:var(--fill)}
+.fx-item[aria-selected=true]{background:var(--on)}
+.fx-group[aria-selected=true]{color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--blue);border-radius:7px}
+.fx-item.unfit .fx-item-name{color:var(--mute);opacity:.75}
+.fx-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-item-says{flex:1;min-width:40px;text-align:right;color:var(--mute);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-none{padding:4px 12px 6px 22px;color:var(--mute);line-height:16px}
+.fx-bad{display:block;width:100%;padding:4px 12px 6px 22px;border:0;background:none;color:var(--warnfg);font:inherit;text-align:left;cursor:pointer}
+.fx-bad:hover{text-decoration:underline}
+.fx-said{display:flex;align-items:center;gap:8px;margin-top:8px}
+.fx-said:empty{display:none}
+.fx-said>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-list .btn{height:var(--dense);min-height:0;padding:0 10px;font-size:12px}
+.fx-foot{display:flex;gap:6px;margin-top:8px}
+.fx-foot .btn{flex:1}
+
+.fx-drag{position:fixed;left:0;top:0;z-index:400;display:flex;gap:7px;max-width:min(420px,90vw);box-sizing:border-box;padding:5px 10px;border-radius:9px;background:var(--menu);color:var(--menuink);box-shadow:var(--menush);font-size:12.5px;line-height:17px;pointer-events:none}
+.fx-drag b{flex:none;font-weight:600}
+.fx-drag span:empty{display:none}
+.fx-drag.no span{color:var(--warnfg)}
+body.fx-dragging,body.fx-dragging *{cursor:grabbing!important}
+.fx-over{box-shadow:inset 0 0 0 2px var(--blue)!important}
+@media (max-width:640px){[data-panel=effects] .fields:has(>.num[data-axis]~.num[data-axis]){align-items:stretch}.fx-kind{display:none}.fx-head{padding-right:2px}}
+@media (forced-colors:active){.fx-list,.fx-card,.fx-drag{border:1px solid ButtonText}.fx-item[aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}}

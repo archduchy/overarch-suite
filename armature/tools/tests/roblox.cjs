@@ -1,4 +1,4 @@
-// 0.8.0, File > Export… for Roblox Studio: the file. Every animation goes out through the window, is read back without the app's code and played as Studio plays it; the parts have to be where the app has them.
+// File > Export… for Roblox Studio: the file. Every animation goes out through the window, is read back without the app's code and played as Studio plays it; the parts have to be where the app has them.
 // It leaves x.rbxmx and x.json (where the parts have to be) in its exports folder: tools/roblox/place.mjs makes a place of them for the proof in Studio itself.
 module.exports = async (h) => {
 	const X = require("./lib-export.cjs")(h), Q = require("./lib-roblox.cjs"), { attempt, K } = X, B = (t, v) => K(t, v, { inInterp: "bezier", outInterp: "bezier" }), { fs, path } = h, J = JSON.stringify, f = (n) => path.join(X.out, n);

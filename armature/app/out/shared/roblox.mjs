@@ -1,7 +1,7 @@
 // An R6 animation as a file Roblox Studio reads (.rbxmx with a KeyframeSequence). Pure: takes where the body parts are at a time, gives keyframes and the text.
 // Roblox moves a joint by its Motor6D: Part1 = Part0 * C0 * Transform * C1^-1, and a Pose's CFrame is that Transform. Between two poses it goes straight there
 // (place: a line, turn: the short way), so curves become as many keys as it takes to stay within LIMITS of them.
-import { isShakeId, moving } from "./shake.mjs";
+import { apart as isApart, moves } from "./base.mjs";
 export const LIMITS = { place: .002, turn: .1, jump: .0001, keys: 20000, samples: 400000 };
 /** Roblox's Enum.AnimationPriority, without Core, which is for Roblox's own. */
 export const PRIORITIES = [["Idle", 0], ["Movement", 1], ["Action", 2], ["Action2", 3], ["Action3", 4], ["Action4", 5]];
@@ -51,14 +51,14 @@ export const transforms = (parts) => JOINTS.map((j) => mul(mul(inv(j.c0), mul(in
 /** Where the parts are, from the Transforms: what Roblox does with them. */
 const assemble = (list, root) => { const at = { HumanoidRootPart: root }; JOINTS.forEach((j, i) => { at[j.part] = mul(mul(mul(at[j.from], j.c0), list[i]), inv(j.c1)); }); return at; };
 
-/** Which joints an animation (.r6anim) poses or shakes at all, when their keys are, and when a held value ends in a jump. */
-export function pick(doc) {
+/** Which joints an animation (.r6anim) poses or moves at all (a shake, an effect, an unlinked part), when their keys are, and when a held value ends in a jump. span: { from, to }, seconds. */
+export function pick(doc, span = { from: 0, to: doc.comp.length }) {
 	const moved = [], keys = {}, jumps = {};
 	for (const { layer } of JOINTS) {
-		const mine = (id) => id.startsWith(`${layer}.`) || layer === "Root" && id.startsWith("Body."), shakes = moving(doc, layer), tracks = Object.entries(doc.tracks).filter(([id, t]) => mine(id) && t.length && !isShakeId(id)).map(([, t]) => t);
-		if (!tracks.length && !shakes && !Object.entries(doc.statics).some(([id, v]) => mine(id) && v !== 0 && !isShakeId(id))) continue;
-		moved.push(layer); keys[layer] = tracks.flatMap((t) => t.map((k) => k.t));
-		jumps[layer] = tracks.flatMap((t) => t.filter((k, n) => n && t[n - 1].outInterp === "hold" && t[n - 1].v !== k.v).map((k) => k.t));
+		const mine = (id) => id.startsWith(`${layer}.`) || layer === "Root" && id.startsWith("Body."), by = moves(doc, layer, span), tracks = Object.entries(doc.tracks).filter(([id, t]) => mine(id) && t.length && !isApart(id)).map(([, t]) => t);
+		if (!tracks.length && !by && !Object.entries(doc.statics).some(([id, v]) => mine(id) && v !== 0 && !isApart(id))) continue;
+		moved.push(layer); keys[layer] = [...tracks.flatMap((t) => t.map((k) => k.t)), ...by?.keys ?? []];
+		jumps[layer] = tracks.flatMap((t) => t.filter((k, n) => n && t[n - 1].outInterp === "hold" && t[n - 1].v !== k.v).map((k) => k.t)).concat(by?.jumps ?? []);
 	}
 	return { moved, keys, jumps };
 }

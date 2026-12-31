@@ -8,7 +8,7 @@
 // - A straight limb has no bend to go by: it takes the one of the rest pose, else a knee goes to the front and an elbow to the back.
 import { restFor } from "./kinds.mjs";
 
-const EPS = 1e-9, NEAR = .2, SOFT = .03, FULL = 1 - 1e-5, FLAT = 1e-4, EDGE = .5, TRIES = 2;
+const EPS = 1e-9, NEAR = .2, SOFT = .03, FULL = 1 - 1e-5, FLAT = 1e-4, EDGE = .5, CATCH = 2;
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => Math.hypot(a[0], a[1], a[2]);
 const unit = (a) => { const n = len(a); return n > 1e-12 ? mul(a, 1 / n) : null; }, off = (a, u) => add(a, u, -dot(a, u)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -146,10 +146,10 @@ export function pulling(pts, way, prefer = null) {
 	let aim = b.toward, all = ONE, last = begun, lag = false, side = 1, fixed = b.start > 1e-6 * b.whole;
 	const result = (target) => { const d = n === 1 ? b.whole : (dist ??= distances(b))(len(sub(target, pts[0])), len(sub(target, begun))), q = b.at(d); return { turns: all === ONE ? q : q.map((x) => by(all, x)), end: add(pts[0], aim, d), ...bent(d) }; };
 	/**
-	* For `mended`: the pose with the end at another distance than d, in the same direction. In a drag at most half the way on to where the limb is straight or
-	* shut, for there a bend grows without end; `exact`: all of it.
+	* For `mender`. `bent(x)`: the pose with the end at another distance than d, in the same direction. `within(x)`: the nearest distance there is. `soft(x)`: beside d the same
+	* as x, then ever slower towards the limb's longest or shortest, for just before those a bend grows without end.
 	*/
-	const bent = (d) => { const at = b, turn = all; return { aim, bent: (x, exact) => { if (exact) return at.at(at.within(x)).map((q) => by(turn, q)); const more = x - d, room = Math.max(0, more > 0 ? at.far - d : d - at.near) / 2; return at.at(room > 0 ? d + more / (1 + Math.abs(more) / room) : d).map((q) => by(turn, q)); } }; };
+	const bent = (d) => { const at = b, turn = all; const soft = (x) => { const room = x > d ? at.far - d : d - at.near; return room > 0 ? d + Math.sign(x - d) * room * (1 - Math.exp(-Math.abs(x - d) / room)) : d; }; return { aim, within: at.within, soft, bent: (x) => at.at(at.within(x)).map((q) => by(turn, q)) }; };
 	/** The limb began with its end on the joint: the first real direction is where it points. */
 	const first = (v) => { if (!fixed) { const w = unit(v); if (w) { if (n > 1) { b = bend(pts, way, w); dist = null; } else all = swing(b.toward, w, prefer); aim = w; fixed = true; } } };
 	function stepTo(v, moved) {
@@ -330,20 +330,46 @@ export function limbOf(l, i, count, local, quat) {
 }
 const matrix = ([w, x, y, z]) => [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
 
+/** For one pose alone, where the end can't reach its place: the search for the nearest one begins on every side of it. */
+const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 /**
-* Bones whose sizes differ by direction are sheared when they turn, so the end misses a little; then the limb goes for a place a little beyond, a few times.
-* `got`: what a pull gave. The same `got` when nothing is off. In a drag only TRIES times and never "the best of them", or it would jump from one to another: a small
-* miss is better than that. `exact`: for one pose alone, as near as it gets.
+* Bones whose sizes differ by direction are sheared when they turn, so the limb goes for a place a little beside its target, such that the end is on the target, or as near
+* as it gets. Gives (got) => got, `got` being what a pull gave; the same one when nothing is off. One `mender` serves one drag: each step begins where the last one ended,
+* and what is added to the target changes at most CATCH times as fast as the target moves. So nothing jumps where the end can't get there; it catches up beyond.
+* `once`: for one pose alone, all of it at once.
 */
-export function mended(limb, got, exact = false) {
-	if (!limb.reached) return got;
-	const size = limb.pts.reduce((s, p, k) => k ? s + len(sub(p, limb.pts[k - 1])) : 0, 0), joint = limb.pts[0], most = Math.min(.25 * size, .5 * len(sub(got.end, joint))); let turns = got.turns, more = [0, 0, 0], best = turns, least = Infinity;
-	for (let k = 0; ; k++) {
-		const miss = sub(got.end, limb.reached(turns)), off = len(miss); if (!exact || off < least) { best = turns; least = off; } if (off < 1e-7 * size || k === (exact ? 40 : TRIES)) break;
-		more = add(more, miss); const far = len(more); if (far > most && !exact) more = mul(more, most / far);
-		const v = sub(add(got.end, more), joint), all = swing(got.aim, unit(v) ?? got.aim, null); turns = got.bent(len(v), exact).map((q) => by(all, q));
-	}
-	return best === got.turns ? got : { ...got, turns: best };
+export function mender(limb, once = false) {
+	if (!limb.reached) return (got) => got;
+	const size = limb.pts.reduce((s, p, k) => k ? s + len(sub(p, limb.pts[k - 1])) : 0, 0), joint = limb.pts[0]; let more = [0, 0, 0], was = limb.pts[limb.pts.length - 1];
+	return (got) => {
+		const want = sub(got.end, joint), least = 1e-7 * size, room = once ? Infinity : .5 * len(want), step = CATCH * len(sub(got.end, was)), first = limb.reached(got.turns);
+		const held = (x, most) => { const l = len(x); return l > most ? mul(x, most / l) : x; };
+		/** The pose that goes for `x` beside the target, as far as the limb can, and what its end misses. */
+		const at = (x) => { const w = add(want, held(x, room)), u = unit(w) ?? got.aim, l = len(w), v = mul(u, once ? got.within(l) : l), all = swing(got.aim, u, null), turns = got.bent(once ? l : got.soft(l)).map((q) => by(all, q)), miss = sub(limb.reached(turns), got.end); return { v, x: sub(v, want), turns, miss, off: len(miss) }; };
+		const solve = (from) => {
+			let now = at(from), damp = 1e-6;
+			for (let k = 0; k < 20 && now.off > least; k++) {
+				// how the miss changes along the limb and to both sides of it
+				const d = len(now.v), u = unit(now.v) ?? got.aim, a = square(u), b = cross(u, a), h = 1e-5 * size, inner = once && got.within(d + h) <= d ? -h : h;
+				const by3 = [mul(u, inner), mul(a, h), mul(b, h)].map((y, i) => mul(sub(at(add(now.x, y)).miss, now.miss), 1 / (i ? h : inner))), down = by3.map((c) => -dot(c, now.miss));
+				let next = null;
+				for (; damp < 1e6; damp *= 8) {
+					const s = solved(by3.map((c, i) => by3.map((e, j) => dot(c, e) + (i === j ? damp : 0))), down); if (!s) continue;
+					const x = at(add(add(add(now.x, u, s[0]), a, s[1]), b, s[2])); if (x.off < now.off) { next = x; break; }
+				}
+				if (!next) break; const far = len(sub(next.v, now.v)); now = next; damp = Math.max(1e-9, damp / 16); if (far < 1e-9 * size) break;
+			}
+			return now;
+		};
+		was = got.end; let to = null; if (len(sub(first, got.end)) >= least) { to = solve(more); if (to.off > least) { for (const from of once ? AROUND.map((x) => mul(x, .3 * size)) : [[0, 0, 0]]) { const other = solve(from); if (other.off < to.off) to = other; } } }
+		const wish = to ? to.x : [0, 0, 0], change = sub(wish, more); if (once || len(change) <= step) { more = wish; return to ? { ...got, turns: to.turns } : got; }
+		more = add(more, held(change, step)); return { ...got, turns: at(more).turns };
+	};
+}
+/** x of the three equations m x = b, or null. */
+function solved(m, b) {
+	const det = (a, b, c) => dot(a, cross(b, c)), [p, q, r] = [0, 1, 2].map((c) => m.map((row) => row[c])), d = det(p, q, r);
+	return Math.abs(d) > 1e-300 ? [det(b, q, r) / d, det(p, b, r) / d, det(p, q, b) / d] : null;
 }
 /** The same pose (what a pull gave) with the limb swung round the line from its joint to its end, so that its bend is on the side of `towards`. */
 export function facing(limb, got, towards) {
@@ -351,7 +377,7 @@ export function facing(limb, got, towards) {
 	const want = unit(off(sub(towards, p[0]), u)); let most = 1e-3 * len(sub(p[1], p[0])), out = null;
 	for (let i = 1; i < n; i++) { const o = off(sub(p[i], p[0]), u), l = len(o); if (l > most) { most = l; out = mul(o, 1 / l); } }
 	out ??= unit(off(spin(turns[0], limb.way), u)); if (!want || !out) return got;
-	const q = turn(u, Math.atan2(dot(cross(out, want), u), dot(out, want))); return { ...got, turns: turns.map((x) => by(q, x)), bent: (d, exact) => got.bent(d, exact).map((x) => by(q, x)) };
+	const q = turn(u, Math.atan2(dot(cross(out, want), u), dot(out, want))); return { ...got, turns: turns.map((x) => by(q, x)), bent: (d) => got.bent(d).map((x) => by(q, x)) };
 }
 /** The joints after a pull, were every bone as stiff as it should be. */
 export const limbPoints = (limb, turns) => { const p = [limb.pts[0]]; turns.forEach((q, k) => p.push(add(p[k], spin(q, sub(limb.pts[k + 1], limb.pts[k]))))); return p; };

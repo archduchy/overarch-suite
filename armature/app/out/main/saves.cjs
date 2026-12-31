@@ -10,24 +10,24 @@ const KIND = { ".r6anim": "animation", ".r6scene": "scene", ".r6draw": "draw" },
 const kindOf = (name) => KIND[path.extname(name).toLowerCase()] ?? null, stem = (name) => name.slice(0, name.length - path.extname(name).length);
 
 /**
-* Every file of Armature's in the save folder, newest first: { items: [{ file, name, folder, kind, take, time }], more }. more: how many there are besides, or that the
-* search ended early. Links and junctions are not followed; `assets` holds models and pictures only.
+* Every file of Armature's in the save folder, newest first: { items: [{ file, name, folder, kind, take, time }], more, unread }. more: how many there are besides, or that the
+* search ended early. unread: how many folders and files could not be read. Links and junctions are not followed; `assets` holds models and pictures only.
 */
 async function find(root) {
-	const found = [], dirs = [["", 0]]; let seen = 0, early = false;
+	const found = [], dirs = [["", 0]]; let seen = 0, early = false, unread = 0; const lost = (e, top) => { if (e.code === "ENOENT") return; if (top) throw e; unread++; console.warn("saves:", e.message); };
 	for (let d; (d = dirs.shift());) {
-		if (++seen > LIMIT.folders) { early = true; break; } const [rel, deep] = d; let list; try { list = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
+		if (++seen > LIMIT.folders) { early = true; break; } const [rel, deep] = d; let list; try { list = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true }); } catch (e) { lost(e, rel === ""); continue; }
 		for (const f of list) {
 			if (f.isDirectory()) { if (deep >= LIMIT.deep) continue; if (f.name.toLowerCase() !== "assets") dirs.push([path.join(rel, f.name), deep + 1]); }
 			else if (f.isFile() && kindOf(f.name)) { if (found.length >= LIMIT.files) { early = true; break; } found.push(path.join(rel, f.name)); }
 		}
 	}
 	const items = []; for (let i = 0; i < found.length; i += 32) items.push(...(await Promise.all(found.slice(i, i + 32).map(async (rel) => {
-		let s; try { s = await fs.promises.stat(path.join(root, rel)); } catch { return null; } const file = path.basename(rel), folder = path.dirname(rel) === "." ? "" : path.dirname(rel), name = stem(file), m = TAKE.exec(name);
+		let s; try { s = await fs.promises.stat(path.join(root, rel)); } catch (e) { lost(e); return null; } const file = path.basename(rel), folder = path.dirname(rel) === "." ? "" : path.dirname(rel), name = stem(file), m = TAKE.exec(name);
 		return { file: path.join(root, rel), name, folder, kind: kindOf(file), take: m && kindOf(file) === "animation" && name.slice(0, m.index).toLowerCase() === path.basename(folder).toLowerCase() ? Number(m[1]) : null, time: s.mtimeMs };
 	}))).filter(Boolean));
 	items.sort((a, b) => b.time - a.time || (a.file < b.file ? -1 : 1));
-	return { items: items.slice(0, LIMIT.shown), more: early ? -1 : Math.max(0, items.length - LIMIT.shown) };
+	return { items: items.slice(0, LIMIT.shown), more: early ? -1 : Math.max(0, items.length - LIMIT.shown), unread };
 }
 /** Whether the file really lies in the save folder, whatever became of the folders on the way since the search. */
 const within = async (root, file) => { const [a, b] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(file)]), r = path.relative(a, b); return r !== "" && !r.startsWith("..") && !path.isAbsolute(r); };
@@ -41,8 +41,8 @@ function registerSaves({ handle, root, recent, forget, open, most }) {
 		return { path: p, name: stem(name), kind: kindOf(name), folder: inside ? path.join(path.basename(root()), rel) : dir, time: used ?? (seen.stat ? Number(seen.stat.mtimeMs) : null), ...seen.stat ? {} : { why: seen.why } };
 	}));
 	handle("saves:forget", async () => { forget(); });
-	/** What is in the save folder, each with its number: { turn, folder, items: [{ i, name, folder, kind, take, time }], more }. */
-	handle("saves:list", async () => { const t = ++turn, got = await find(root()); if (t === turn) items = got.items; return { turn: t, folder: root(), more: got.more, items: got.items.map(({ file, ...x }, i) => ({ i, ...x })) }; });
+	/** What is in the save folder, each with its number: { turn, folder, items: [{ i, name, folder, kind, take, time }], more, unread }. */
+	handle("saves:list", async () => { const t = ++turn, got = await find(root()); if (t === turn) items = got.items; return { turn: t, folder: root(), more: got.more, unread: got.unread, items: got.items.map(({ file, ...x }, i) => ({ i, ...x })) }; });
 	/** One of them: as Open… gives it, or { why }. */
 	handle("saves:read", async (t, i) => {
 		const x = t === turn && Number.isSafeInteger(i) ? items[i] : null; if (!x) throw new Error("That list is out of date. Open it again.");

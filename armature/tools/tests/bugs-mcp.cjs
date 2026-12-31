@@ -24,7 +24,7 @@ module.exports = async (h) => {
 	await attempt("limits", async () => {
 		const r = await J("new_animation", { name: "Slow", fps: 0.0001 }); h.check("a frame rate that makes a huge comp is refused", !!r.err, r);
 		const b = path.join(root, "Huge.r6anim"), d = read(actor); d.comp.length = 1e9; d.comp.workArea = [0, 1e9]; fs.writeFileSync(b, JSON.stringify(d)); 
-		if (process.env.R6T_APP?.includes("original")) h.check("a file with a huge length is refused, not opened (the window hangs)", false, "known hang, not repeated here: files.cjs lenHuge");
+		if (process.env.R6T_APP?.includes("original")) h.check("a file with a huge length is refused, not opened (the window hangs)", false, "a huge length must not hang (files.cjs lenHuge)");
 		else { h.queue.open.push(b); await h.key("Ctrl+o"); await h.nap(300); const m = await h.modal(); h.check("a file with a huge length is refused, not opened", /at most 3600/.test(m.join()), m); }
 	});
 	await attempt("import", async () => {
