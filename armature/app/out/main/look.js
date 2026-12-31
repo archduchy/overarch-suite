@@ -46,8 +46,9 @@ const DO = {
 	close: () => win.close() // asks about unsaved work, as Windows' own X did
 };
 /** After createWindow made its window. */
-function attach(w) {
-	win = w; before = null;
+/** hidden: it has no window that shows (background.cjs), so it is never made large and its place is not kept. */
+function attach(w, hidden = false) {
+	win = w; before = null; if (hidden) { w.on("closed", () => { win = null; }); return; }
 	if (read().max) w.maximize();
 	w.on("enter-full-screen", () => { before = { window: w.getNormalBounds(), max: before?.max ?? false }; tell(); });
 	w.on("leave-full-screen", () => { before = null; tell(); });

@@ -39,10 +39,10 @@ const slim = ([l, r]) => { for (let i = 0; i < l.length; i++) if (Math.abs(l[i] 
  * What goes into the file for Studio, for the button here and for Claude's export_file (sound-claude.js): { layout, keys (null: without the animation), bare (why, in words), missing (sounds without an id) } or { why }.
  * o: part ("work" | "all"), mixed. step(0 to 1) may throw to stop it.
  */
-export async function planFile(doc, { part, mixed }, step) {
+export async function planFile(doc, { part, mixed, ends = false }, step) {
 	const layout = layoutOf(doc, { part, mixed }), why = whyNot(layout); if (why) return { why };
 	const missing = layout.sounds.filter((x) => x.roblox === null); if (app.isScene(doc)) return { layout, keys: null, bare: "A scene holds no Roblox animation, so only the sounds are in it.", missing };
-	const p = await prepare(doc, { part, parts: "used", sounds: true }, step); return { layout, keys: p.why ? null : p.result, bare: p.why ? `Only the sounds are in it. ${p.why}` : "", missing };
+	const p = await prepare(doc, { part, parts: "used", sounds: true, ends }, step); return { layout, keys: p.why ? null : p.result, bare: p.why ? `Only the sounds are in it. ${p.why}` : "", missing };
 }
 /** Writes it, in pieces of about a megabyte: send(bytes). priority: a name of PRIORITIES. */
 export async function writeFile(doc, plan, priority, send, check = () => { }) {

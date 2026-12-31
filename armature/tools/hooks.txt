@@ -308,6 +308,7 @@ page const got = await hooks.beside?.askProject(await api.root());
 page for (const l of gone) if (l.kind === "precomp") notice(`the file ${baseName(l.src)} stays in the library`, KEEP_NOTE_MS);
 page if (await showMessage(title, "The scene must be saved first: its new animation is written beside it in the library. Save the scene now?", ["Save", "Cancel"]) !== "Save" || !await firstSave(tab) || tab
 page const o = el$2("option", void 0, baseName(p));
+page if (view && typeof view === "object") return hooks.beside.viewStrip(subject, frames, view, size);
 page if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);
 page if (subject.kind === "scene") for (const k of layerKinds.values()) await k.ready?.(subject.doc);
 page const beside = hooks.beside?.dropFiles?.(type, e) ?? false;

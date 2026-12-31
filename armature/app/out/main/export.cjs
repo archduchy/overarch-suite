@@ -6,6 +6,7 @@ const fs = require("node:fs"), path = require("node:path"), crypto = require("no
 const KINDS = {
 	mp4: { ext: ".mp4", title: "Export Video", filter: "MP4 video", home: "videos" },
 	webm: { ext: ".webm", title: "Export Video", filter: "WebM video", home: "videos" },
+	gif: { ext: ".gif", title: "Export GIF", filter: "GIF picture", home: "pictures" },
 	sheet: { ext: ".png", title: "Export Sprite Sheet", filter: "PNG picture", home: "pictures" },
 	roblox: { ext: ".rbxmx", title: "Export for Roblox Studio", filter: "Roblox model", home: "documents" },
 	series: { ext: "", title: "Export PNG Series: pick where its folder goes", home: "pictures" },
