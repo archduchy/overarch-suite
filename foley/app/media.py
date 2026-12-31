@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -315,7 +316,8 @@ def wav_bars(b: bytes) -> list[int] | None:
         im = im.point(lambda v: v * 1 - 128)
     if many == 2:
         im = im.reduce((2, 1))
-    return peaks(array("f", im.resize((1, -(-n * 8000 // rate)), Image.Resampling.LANCZOS).tobytes()), unit)
+    loud = array("f", im.resize((1, -(-n * 8000 // rate)), Image.Resampling.LANCZOS).tobytes())
+    return peaks(loud, unit) if math.isfinite(sum(loud)) else None  # a sample that is no number (NaN) spoils the sum
 
 
 def peaks(a: array, unit: float = 1) -> list[int]:
