@@ -1,4 +1,4 @@
-// Claude's tools on 2D projects (0.6.1): making one, drawing, frames, what is refused, and that the owner's own files and open work stay safe.
+// Claude's tools on 2D projects: making one, drawing, frames, what is refused, and that the owner's own files and open work stay safe.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), { check, fs, path } = h, { attempt, like, seen } = D, root = D.dir, read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));

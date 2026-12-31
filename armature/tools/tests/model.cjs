@@ -50,7 +50,8 @@ module.exports = async (h) => {
 	});
 	await attempt("save and open", async () => {
 		await h.key("Ctrl+s"); await h.until("!__animator.store.dirty", 5000); await h.nap(200); const f = scenePath("Arm"), a = path.join(dir, "Arm", "assets"), was = await h.doc(); saved = f;
-		const txt = fs.readFileSync(f, "utf8"); h.check("the scene is saved as schema 2 with the model's fingerprint only", JSON.parse(txt).schema === 2 && txt.length < 20000, txt.length);
+		const txt = fs.readFileSync(f, "utf8"); // F9 above made an ease of one side only (1.2.0), which is schema 4; without it a scene with a model is schema 2 (old-models)
+		h.check("the scene is saved as schema 4 for its one-sided ease, with the model's fingerprint only", JSON.parse(txt).schema === 4 && /"across":/.test(txt) && txt.length < 20000, [JSON.parse(txt).schema, txt.length]);
 		h.check("the model is copied beside it", fs.readdirSync(a).join() === was.layers[0].asset + ".glb" && fs.readFileSync(path.join(a, fs.readdirSync(a)[0])).equals(M.chain()), fs.readdirSync(a)); fs.rmSync(path.join(src, "Robot Arm.glb"));
 		await h.key("Ctrl+w"); await h.nap(300); h.queue.open.push(f); await h.key("Ctrl+o"); await h.until(`__animator.file.path()===${JSON.stringify(f)}&&__animator.sceneObjects()===1`, 8000); const now = await h.doc();
 		h.check("closed and opened again it is the same, down to every key", JSON.stringify(now) === JSON.stringify(was), diff(was, now)); h.check("and it is drawn again", await h.js("__animator.sceneObjects()") === 1); h.check("and has nothing to save", !(await h.st()).dirty);

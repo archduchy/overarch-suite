@@ -1,9 +1,10 @@
-// Autosave (0.7.0) and a page that really crashes: its process is ended, Windows' box is answered with "Open It Again", and the unsaved work is offered. The debugger is gone after
+// Autosave and a page that really crashes: its process is ended, Windows' box is answered with "Open It Again", and the unsaved work is offered. The debugger is gone after
 // the crash, so everything is pressed by script. The finished program ended by force: tools/look/crash.cjs.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const R = require("./lib-recovery.cjs")(h), { check, fs } = h, { K, P } = R; await h.js("__animator.studio.recovery.begun");
 	const back = async () => { for (let i = 0; i < 400; i++) { await h.nap(100); const ok = await Promise.race([h.js("!!window.__animator?.ready&&window.__crashed===undefined&&!!__animator.studio?.recovery").catch(() => false), h.nap(1000)]); if (ok === true) { await Promise.race([h.js("__animator.studio.recovery.started()"), h.nap(3000)]); await h.nap(600); return true; } } return false; };
+	h.expectCrash();
 	const crash = async (answer) => { const n = h.seen.box.length; h.queue.box.push(answer); await h.js("window.__crashed=1"); h.win.webContents.forcefullyCrashRenderer(); for (let i = 0; i < 60 && h.seen.box.length === n; i++) await h.nap(100); return h.seen.box.at(-1); };
 	const rows = () => h.js(`[...document.querySelectorAll('[data-dialog="recovery"] .left-row')].map(r=>r.innerText)`), press = (b) => h.js(`document.querySelector('[data-recovery="${b}"]')?.click()`);
 	const f = await R.fresh({ [P]: [K(0, 0), K(.5, 30)] }), was = fs.readFileSync(f, "utf8"); await R.edit(3.5); await R.newScene("Room"); await h.press("[data-action=new-box]"); check("two unsaved files have copies", await R.settled() && R.copies().length >= 2); const saved = R.runs();

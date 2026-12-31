@@ -12,7 +12,7 @@ const whole = (r) => !!r && ["x", "y", "width", "height"].every((k) => Number.is
 function read() {
 	if (kept) return kept;
 	let j = null;
-	try { j = JSON.parse(fs.readFileSync(file(), "utf8")); } catch { }
+	try { j = JSON.parse(fs.readFileSync(file(), "utf8")); } catch (e) { if (e.code !== "ENOENT") console.warn("look.json:", e.message); }
 	if (!j || typeof j !== "object") j = {};
 	return kept = { theme: j.theme === "light" ? "light" : "dark", reduced: j.reduced === true, window: whole(j.window) ? j.window : null, max: j.max === true };
 }
@@ -36,7 +36,7 @@ function options() {
 function dress(theme) {
 	if (!win || win.isDestroyed()) return;
 	win.setBackgroundColor(FIRST[theme]);
-	try { win.setAccentColor?.(EDGE[theme]); } catch { }
+	try { win.setAccentColor?.(EDGE[theme]); } catch (e) { console.warn("window edge:", e.message); }
 }
 const state = () => ({ max: !!win?.isMaximized(), fullscreen: !!win?.isFullScreen(), hidden: false });
 const DO = {

@@ -7,6 +7,8 @@
 import { LIMITS } from "./glb.mjs";
 import { register as registerFlat } from "./flat.mjs";
 import { register as registerShake } from "./shake.mjs";
+import { lying, register as registerBase, use } from "./base.mjs";
+import { PARTS } from "./parts.mjs";
 
 const XYZ = ["x", "y", "z"];
 const prop = (id, label) => ({ id, label, channels: XYZ });
@@ -32,8 +34,10 @@ export function unsized(cf) {
 const rests = new Map();
 /** 16 numbers column by column -> the app's { p, r } (r row by row; it may hold a size). */
 export const cfOf = (m) => ({ p: [m[12], m[13], m[14]], r: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]] });
-export const setRest = (asset, model) => { rests.set(asset, { bones: model.bones, rest: model.rest.map(cfOf), fit: model.min && model.max ? fitScale(model) : 1 }); };
+export const setRest = (asset, model) => { rests.set(asset, { bones: model.bones, rest: model.rest.map(cfOf), fit: model.min && model.max ? fitScale(model) : 1, box: model.min && model.max ? [[...model.min], [...model.max]] : null }); };
 export const dropRest = (asset) => { rests.delete(asset); };
+/** The corners of the box round a model as it came, in its own measure; null while it is not known. */
+export const boxOfModel = (l) => rests.get(l.asset)?.box ?? null;
 export const hasRest = (asset) => rests.has(asset);
 /** Whether a layer still is the model it names (a file changed by hand may not be). */
 export const fits = (l, bones) => l.bones.length === bones.length && l.bones.every((b, i) => b.node === bones[i].node && (b.parent ?? -1) === bones[i].parent);
@@ -57,6 +61,9 @@ export function allBones(doc, l, frame) {
 	r.bones.forEach((b, i) => out.push(app.cfMul(app.cfMul(b.parent < 0 ? top : out[b.parent], r.rest[i]), app.nullLocal(doc, boneRow(l, i), frame.t))));
 	return out;
 }
+
+/** Where an object or a model is in what it hangs from: its own zero point, which its anchor moves away from its Position. */
+const local = (doc, l, t) => lying(doc, l, t, app.nullLocal(doc, l.id, t));
 
 const isId = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
 
@@ -91,6 +98,7 @@ const model = {
 	owns(l, row) { let s = sets.get(l); if (!s) sets.set(l, s = new Set([l.id, ...l.bones.map((_, i) => boneRow(l, i))])); return s.has(row); },
 	defaults: (l) => Object.fromEntries([...XYZ.map((c) => [`${l.id}.position.${c}`, 0]), ...XYZ.map((c) => [`${l.id}.rotation.${c}`, 0]), ...XYZ.map((c) => [`${l.id}.scale.${c}`, 1])]),
 	records: (l, row) => row !== l.id,
+	local,
 	can: (l, row, p) => can(model)(l, row, p),
 	/** A bone as a parent: "b3". What hangs from it goes along with its place and turn, not with the model's Scale. */
 	parts: (l) => l.bones.map((b, i) => ({ part: `b${i}`, label: b.name })),
@@ -119,6 +127,7 @@ const object = {
 	owns: (l, row) => row === l.id,
 	defaults: (l) => Object.fromEntries(objectStart(l.id, l.shape)),
 	records: () => true,
+	local,
 	can: (l, row, p) => can(object)(l, row, p),
 	parts: () => [], hasPart: () => false, partKnown: () => true, partWorld: () => null
 };
@@ -153,5 +162,6 @@ export function withModelLayer(doc, { name, asset, bones, scale }, nextNumber) {
 /** A model far larger or smaller than an R6 character (5 studs) comes in about as tall as one: its Scale. */
 export function fitScale(model) { const size = Math.max(...model.max.map((v, i) => v - model.min[i])); return size > 40 || size < .4 && size > 0 ? Number((5 / size).toPrecision(3)) : 1; }
 
+let used = false;
 /** Put every kind into a side's registry; `helpers` are that side's cfMul, nullLocal, valueAt, setValue and layerDefs. */
-export function register(kinds, helpers) { app = helpers; kinds.set("model", { ...model }); kinds.set("object", { ...object }); registerFlat(kinds, helpers); registerShake(kinds, helpers); }
+export function register(kinds, helpers) { app = helpers; kinds.set("model", { ...model }); kinds.set("object", { ...object }); registerFlat(kinds, helpers); registerShake(kinds, helpers); registerBase(kinds, helpers); if (!used) { used = true; for (const p of PARTS) use(p); } }

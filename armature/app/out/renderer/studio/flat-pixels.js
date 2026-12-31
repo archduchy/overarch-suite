@@ -1,10 +1,11 @@
-// How a 2D project in pixel mode looks (0.6.2): every layer put onto whole pixels as numbers of colours (shared/pixel.mjs), and only the finished picture made into
+// How a 2D project in pixel mode looks: every layer put onto whole pixels as numbers of colours (shared/pixel.mjs), and only the finished picture made into
 // colours. It is shown and exported larger by whole numbers without softening, so every pixel is one of the chosen colours or see-through.
 import { blank, grown, place, PIXEL, snapper, windowOf, withInk } from "../../shared/pixel.mjs";
 import { celAt, isInk } from "../../shared/curves2d.mjs";
 import { opacityOf, times } from "../../shared/flat.mjs";
 import { look, onPictures } from "./flat-pictures.js";
 import { app } from "./app.js";
+import { LOOK_PIXELS, lookGrid } from "../../shared/look-pixels.mjs";
 
 /** Pixels kept of drawings and of pictures, a byte each; reduced: a picture with more is taken in smaller. */
 const MOST = { grids: 6e7, pics: 6e7, reduced: 4e6 };
@@ -64,6 +65,13 @@ export function touchesPixels(stage, art, [x, y], r) {
 	return false;
 }
 
+// --- look effects ---
+const looked = new WeakMap(); // a grid's cells → the same with the effects it was asked for last
+/** The grid as the layer's effects make it; the same grid without any. */
+function withLooks(g, looks, l, colors, scale) {
+	const list = looks?.get(l.id); if (!list) return g; const work = LOOK_PIXELS.work / looks.size, key = `${scale}/${work}/${list.map(({ kind, v }) => kind + JSON.stringify(v)).join()}`, had = looked.get(g.d); if (had?.key === key && had.colors === colors) return had.g;
+	const n = lookGrid(g, list, { snap: snapper(colors), colors, scale, work }); looked.set(g.d, { key, colors, g: n }); return n;
+}
 // --- the finished picture ---
 let cell = null, cut = false;
 /** Whether a frame was left out in part since this was asked last. */
@@ -73,13 +81,13 @@ function cellOf(w, h) {
 	const canvas = new OffscreenCanvas(w, h), ctx = canvas.getContext("2d"), image = new ImageData(w, h); return cell = { w, h, canvas, ctx, image, rgba: new Uint32Array(image.data.buffer), d: new Uint8Array(w * h) };
 }
 /** Pixel mode's part of flat-paint.js' `paint`, with the same words. box(layer, matrix) draws what stands for a missing picture. */
-export function paintPixels(ctx, doc, t, base, { places, background, lost, live, ghosts, box }) {
+export function paintPixels(ctx, doc, t, base, { places, background, lost, live, ghosts, box, looks = null }) {
 	const { width: W, height: H, colors } = doc.stage, snap = snapper(colors), c = cellOf(W, H); let some = false;
 	ctx.imageSmoothingEnabled = base[0] < 1; ctx.imageSmoothingQuality = "high"; // smaller than it is: only in the window
 	const show = (rgba, alpha) => { for (let i = 0; i < c.d.length; i++) c.rgba[i] = rgba[c.d[i]]; c.ctx.putImageData(c.image, 0, 0); c.d.fill(0); ctx.setTransform(...base); ctx.globalAlpha = alpha; ctx.drawImage(c.canvas, 0, 0); ctx.globalAlpha = 1; some = false; };
 	const flush = () => { if (some) show(snap.rgba, 1); };
 	const still = !live && !ghosts?.list.length, of = still ? [colors, W, H, background, share()] : null;
-	if (still) for (const l of doc.layers) { const at = places.get(l.id); of.push(isInk(l) ? l.cels[celAt(l, t)]?.art : l.asset, l.w, l.h, l.visible && opacityOf(doc, l.id, t) >= .5, ...at ?? NONE); }
+	if (still) for (const l of doc.layers) { const at = places.get(l.id); of.push(isInk(l) ? l.cels[celAt(l, t)]?.art : l.asset, l.w, l.h, l.visible && opacityOf(doc, l.id, t) >= .5, ...at ?? NONE); if (looks) of.push(JSON.stringify(looks.get(l.id)?.map(({ kind, v }) => [kind, v]) ?? 0)); }
 	if (still && before && before.of.length === of.length && of.every((x, i) => x === before.of[i])) { c.d.set(before.d); if (before.cut) cut = true; show(snap.rgba, 1); return; }
 	let whole = still, left = false; // whole: every picture is there
 	c.d.fill(background === null ? 0 : snap.hex(background)); some = background !== null;
@@ -90,10 +98,11 @@ export function paintPixels(ctx, doc, t, base, { places, background, lost, live,
 			if (ghosts?.id === l.id && ghosts.list.length) { flush(); for (const g of ghosts.list) { place(c.d, W, H, gridOf(doc.stage, g.art), at); const n = parseInt(g.color.slice(1), 16), v = (255 << 24 | (n & 255) << 16 | (n >> 8 & 255) << 8 | n >> 16) >>> 0; show(new Uint32Array(256).fill(v, 1), g.alpha); } }
 			const k = celAt(l, t), now = live?.id === l.id ? live.items : null; if (k < 0 && !now) continue;
 			let g = gridOf(doc.stage, l.cels[k]?.art ?? NONE); if (now) g = withInk(g, now, { snap, win: windowOf(doc.stage), pic: () => null, work: share() });
+			if (looks) { const n = withLooks(g, looks, l, colors, 1); if (n !== g) g = { ...n, cut: g.cut || n.cut }; }
 			if (g.cut) cut = left = true; place(c.d, W, H, g, at); some = true; continue;
 		}
 		const p = picOf(l.asset, colors);
-		if (p) { place(c.d, W, H, { x: 0, y: 0, ...p }, times(at, [l.w / p.w, 0, 0, l.h / p.h, -l.w / 2, -l.h / 2])); some = true; continue; }
+		if (p) { const g = withLooks({ x: 0, y: 0, ...p }, looks, l, colors, p.w / l.w); if (g.cut) cut = left = true; place(c.d, W, H, g, times(at, [l.w / p.w, 0, 0, l.h / p.h, -l.w / 2, -l.h / 2])); some = true; continue; }
 		whole = false; if (lost && look(l.asset).state !== "loading") { flush(); box(l, times(base, at)); }
 	}
 	if (whole) before = { of, d: c.d.slice(), cut: left };

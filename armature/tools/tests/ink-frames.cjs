@@ -1,8 +1,8 @@
-// The frames of a drawing (0.6.1): new, copied, deleted, held, moved, by key, by button and in the timeline; what shows when; ghosts.
+// The frames of a drawing: new, copied, deleted, held, moved, by key, by button and in the timeline; what shows when; ghosts.
 const J = JSON.stringify;
 const rising = (cels) => cels.every((c, i) => c.t >= 0 && (!i || c.t > cels[i - 1].t + 1e-9));
 module.exports = async (h) => {
-	{ // 0.6.2: frames made at a higher rate lie closer together than one picture of the new one; whatever is done then, no two get the same time (such a project could not be saved)
+	{ // frames made at a higher rate lie closer together than one picture of the new one; whatever is done then, no two get the same time (such a project could not be saved)
 		const C = await import("file:///" + h.path.join(process.env.R6T_APP, "out/shared/curves2d.mjs").replace(/\\/g, "/")), rates = [6, 10, 12, 15, 23.976, 24, 25, 29.97, 30, 48, 60], R = Math.random; let bad = null, n = 0;
 		for (let k = 0; k < 1500 && !bad; k++) { let doc = { comp: { fps: rates[Math.floor(R() * 11)], length: 3, loop: false, workArea: [0, 3] }, stage: { width: 9, height: 9 }, layers: [{ id: "d1", kind: "drawing", cels: [] }] };
 			for (let s = 0; s < 40; s++) { const { cels } = doc.layers[0], i = Math.floor(R() * cels.length), o = R(), by = (R() - .5) * (R() < .7 ? .2 : 3); let r = doc; if (o < .1) r = { ...doc, comp: { ...doc.comp, fps: rates[Math.floor(R() * 11)] } }; else if (o < .5 || !cels.length) r = C.withCel(doc, "d1", R() * 3, false).doc ?? doc; else if (o < .6) r = C.withoutCel(doc, "d1", R() * 3); else r = o < .75 ? C.heldCel(doc, "d1", i, by) : C.movedCel(doc, "d1", i, by, cels[i].t + by); n++; if (!rising(r.layers[0].cels)) { bad = [o, doc.comp.fps, cels.map((c) => c.t), r.layers[0].cels.map((c) => c.t)]; break; } doc = r; } }
@@ -40,7 +40,7 @@ module.exports = async (h) => {
 		await h.drag(at(7), at(6), { steps: 5 }); check("dragged a little, it begins earlier", J(await starts()) === "[0,4,9]", J(await starts())); await h.key("Ctrl+z"); check("one step", J(await starts()) === "[0,5,9]");
 		const e = at(9); await h.drag([e[0] - 2, e[1]], [at(12)[0] - 2, e[1]], { steps: 6 }); check("its right edge holds it longer", J(await starts()) === "[0,5,12]", J(await starts())); await h.key("Ctrl+z");
 		await h.drag(at(2), at(15), { steps: 10 }); check("dragged past another it goes to its other side, each as long as before", J(await art()) === "[1,2,1]" && J(await starts()) === "[0,4,15]", J(await cels())); await h.key("Ctrl+z"); check("back in one step", J(await starts()) === "[0,5,9]" && J(await art()) === "[1,1,2]");
-		await h.drag(at(7), at(3), { steps: 4, during: async () => { await h.key("Escape").catch(() => { }); } }).catch(() => { }); await h.nap(80); const k = await starts(); check("Escape or the end of a drag leaves frames in order", k.every((v, i) => !i || v > k[i - 1]), J(k)); while (J(await starts()) !== "[0,5,9]" && await h.js("__animator.store.canUndo()")) await h.key("Ctrl+z");
+		await h.drag(at(7), at(3), { steps: 4, during: async () => { await h.key("Escape"); } }); await h.nap(80); const k = await starts(); check("Escape or the end of a drag leaves frames in order", k.every((v, i) => !i || v > k[i - 1]), J(k)); while (J(await starts()) !== "[0,5,9]" && await h.js("__animator.store.canUndo()")) await h.key("Ctrl+z");
 	});
 	await attempt("ghosts", async () => {
 		await go(6); await h.store("s.setSelection({keys:[],layer:null,props:[]})"); await h.nap(80); const off = await seen([40, 20], [40, 50], [40, 80]); await h.press("[data-action=ghosts]"); const on = await seen([40, 20], [40, 50], [40, 80], [150, 50]);

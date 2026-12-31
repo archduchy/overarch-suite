@@ -22,7 +22,7 @@ function lost(doc, marks) {
 /** Works out the keys. o: part ("work" or "all"), parts (of PARTS). step(0 to 1) is told how far it is, and may throw. Gives { result, says } or { why }. */
 export async function prepare(doc, o, step) {
 	if (app.isScene(doc)) return { why: "A Roblox animation holds one R6 character and nothing else. Open the character's own animation and export it from there." };
-	const { comp } = doc, [from, to] = o.part === "all" ? [0, comp.length] : comp.workArea, p = pick(doc), moved = o.parts === "all" ? JOINTS.map((j) => j.layer) : p.moved;
+	const { comp } = doc, [from, to] = o.part === "all" ? [0, comp.length] : comp.workArea, p = pick(doc, { from, to }), moved = o.parts === "all" ? JOINTS.map((j) => j.layer) : p.moved;
 	if (!moved.length) return { why: "Nothing moves in this animation yet, so there is nothing to export." };
 	let last = performance.now(); const rest = async (done) => { if (performance.now() - last < 14) return; step(done); await breath(); step(done); last = performance.now(); };
 	const inside = doc.markers.filter((m) => m.t >= from - 1e-6 && m.t <= to + 1e-6), marks = inside.map((m) => ({ t: m.t, name: m.name.trim() || "Marker", note: m.note }));
@@ -34,7 +34,7 @@ export async function prepare(doc, o, step) {
 		result.added ? `${say(result.added, "key")} put in between, because Roblox goes straight from one to the next.` : "",
 		near ? "In Roblox it moves exactly as here." : `In Roblox no part is ever more than ${tidy(Math.max(worst.place, .001), 3)} studs or ${tidy(Math.max(worst.turn, .01))}° away from where it is here.`,
 		marks.length ? `${say(marks.length, "marker")} ${marks.length === 1 ? "becomes an animation event" : "become animation events"}.` : "",
-		...lost(doc, inside),
+		...lost(doc, inside), ...app.layerKinds.base.lost(doc, { from, to }),
 		result.length > EDITOR_LENGTH ? `It is longer than ${EDITOR_LENGTH} s. Upload it as below and don't open it in Studio's own Animation Editor: that one cuts off the rest.` : ""
 	].filter(Boolean);
 	return { result, says: says.join("\n") };

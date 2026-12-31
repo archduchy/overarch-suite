@@ -1,4 +1,4 @@
-// 0.11.0: Claude's ops "shake" and "removeShake", and the keys of a shake's strength, in an animation, a scene and a 2D project.
+// Claude's ops "shake" and "removeShake", and the keys of a shake's strength, in an animation, a scene and a 2D project.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-shake.cjs")(h), { attempt } = L, { fs } = h, read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));

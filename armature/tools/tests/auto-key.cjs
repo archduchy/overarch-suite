@@ -1,4 +1,4 @@
-// Auto Key as a switch in the timeline's bar (0.7.0): on it does what 0.6.2 did, off it makes no new key, for every kind of layer; remembered; undo; what is keyed on purpose.
+// Auto Key as a switch in the timeline's bar (0.7.0): on it makes a property's first key by itself, off it makes no new key, for every kind of layer; remembered; undo; what is keyed on purpose.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-draw.cjs")(h), M = require("./lib-models.cjs"), { attempt, fresh, K, P, Y, R, track, select, autoKey, newScene, bring, near } = { ...require("./lib-studio.cjs")(h) }, check = (n, ok, got) => h.check(n, ok, got === undefined || typeof got === "string" ? got : J(got));
@@ -40,7 +40,7 @@ module.exports = async (h) => {
 		await at(1); const u = await undo(); await D.pull("X", 40); const k = await track(P); check("on a key the ring turns it, one undo step", k.length === 2 && k[1].v !== 40 && await undo() - u === 1, k.map((x) => [x.t, x.v]));
 	});
 	await attempt("number fields, off", async () => {
-		await fresh(three(0, 40)); await autoKey(false); await h.press('[data-twirl="RightShoulder"]').catch(() => 0); await select("RightShoulder"); await h.key("r"); await at(.5); await h.nap(100); const f = `[data-field^="RightShoulder.rotation"]`, text = () => h.js(`document.querySelector('${f}').textContent`), was = await text();
+		await fresh(three(0, 40)); await autoKey(false); await h.press('[data-twirl="RightShoulder"]'); await select("RightShoulder"); await h.key("r"); await at(.5); await h.nap(100); const f = `[data-field^="RightShoulder.rotation"]`, text = () => h.js(`document.querySelector('${f}').textContent`), was = await text();
 		const typed = await same(async () => { await h.press(f); await h.key("Ctrl+a"); await h.type("77"); await h.key("Enter"); }); check("a number typed between keys goes back, with the word", refused(typed) && await text() === was, [typed, was, await text()]);
 		const p = await h.at(f), pulled = await same(() => h.drag(p, [p[0] + 60, p[1]], { steps: 6 })); check("a number pulled too", refused(pulled) && await text() === was, [pulled, await text()]);
 		await at(1); await h.nap(60); await h.press(f); await h.key("Ctrl+a"); await h.type("77"); await h.key("Enter"); await h.nap(80); check("on a key it counts", Object.values((await h.doc()).tracks).some((t) => t.length === 2 && t[1].v === 77), (await track(P)).map((x) => x.v));
@@ -57,7 +57,7 @@ module.exports = async (h) => {
 	});
 
 	const put = (tracks, statics = {}) => h.store(`s.apply(d=>({...d,tracks:{...d.tracks,...${J(tracks)}},statics:{...Object.fromEntries(Object.entries(d.statics).filter(([k])=>!(k in ${J(tracks)}))),...${J(statics)}}}),"k")`);
-	/** A layer moved by `move`, whose property `id` moves with it: off without keys, on a key, between keys; then on. `records`: whether Auto Key makes the first key by itself, as in 0.6.2. */
+	/** A layer moved by `move`, whose property `id` moves with it: off without keys, on a key, between keys; then on. `records`: whether Auto Key makes the first key by itself. */
 	const kind = async (name, id, move, records, ids = [id]) => {
 		const val = (d, x) => d.tracks[x]?.map((k) => [+k.t.toFixed(3), k.v]) ?? d.statics[x], all = await h.js(`Object.fromEntries(${J(ids)}.map(i=>[i,__animator.store.doc.statics[i]??0]))`), v0 = all[id];
 		await autoKey(false); await at(.5); let u = await undo(); await move(); let d = await h.doc(); check(`${name}, off, no keys: it moves, no key`, !d.tracks[id] && d.statics[id] !== v0 && await undo() - u === 1, [val(d, id), v0, await undo() - u]); await h.key("Ctrl+z");

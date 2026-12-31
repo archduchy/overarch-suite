@@ -1,5 +1,5 @@
 // How long the page works while the timeline's rows are scrolled, scrubbed and dragged: 6 parts with 200 keys each, and a 100-bone model with 6,300 keys. Compare two app folders in one turn.
-// Counted is the work in the callbacks of a frame, not the frames themselves: a busy PC lengthens those most. The last lines are the work of one movement of a drag by itself, sent by hand.
+// Counted is the work in the callbacks of a frame, not the frames themselves, which also hold other programs' time. The last lines are the work of one movement of a drag by itself, sent by hand.
 module.exports = async (h) => {
 	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), { fresh, K } = require("../tests/lib.cjs")(h), B = { inInterp: "bezier", outInterp: "bezier" };
 	await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });

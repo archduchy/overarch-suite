@@ -11,7 +11,7 @@ function between(doc, rows, t) {
 	const wanted = new Set(rows.length ? rows.flatMap((row) => app.partIds(doc, row)) : app.propIds(doc)), split = app.editPrefs().splitRows, out = [];
 	const at = (id, x) => doc.tracks[id].find((k) => Math.abs(k.t - x) < 1e-6)?.v ?? app.valueAt(doc, id, x);
 	for (const g of split ? app.keyGroups(doc).flat().map((id) => [id]) : app.keyGroups(doc)) {
-		const ids = g.filter((id) => wanted.has(id) && doc.tracks[id]?.length && (id !== HAND || app.isScene(doc))), ends = sides(ids.flatMap((id) => app.keyTimes(doc, id)), t);
+		const ids = g.filter((id) => wanted.has(id) && doc.tracks[id]?.length && (id !== HAND || app.isScene(doc)) && !app.layerKinds.base.rule(id, doc)?.hold), ends = sides(ids.flatMap((id) => app.keyTimes(doc, id)), t);
 		if (ends) for (const id of ids) out.push({ id, a: at(id, ends[0]), b: at(id, ends[1]) });
 	}
 	return out;

@@ -5,7 +5,7 @@ import { isPixel, snapper } from "../../shared/pixel.mjs";
 const KEY = "r6anim.draw", host = document.querySelector("#viewport .vp-toolbar"), changed = new Set(), clamp = (v) => Math.min(500, Math.max(1, Math.round(v)));
 export const TOOLS = [["select", "Select", "Pick and move layers (V)"], ["brush", "Brush", "Draw (B)"], ["eraser", "Eraser", "Rub out what is drawn (E)"], ["fill", "Fill", "Colour the place you click (G)"]];
 const now = { name: "select", brush: 8, eraser: 24, dot: 1, rubber: 1, color: "#1a1a20" }; // dot and rubber: the sizes in pixel mode
-try { const o = JSON.parse(localStorage.getItem(KEY) ?? "null"); for (const k of ["brush", "eraser", "dot", "rubber"]) if (Number.isFinite(o?.[k])) now[k] = clamp(o[k]); if (/^#[0-9a-f]{6}$/.test(o?.color)) now.color = o.color; } catch { /* the usual ones */ }
+try { const o = JSON.parse(localStorage.getItem(KEY) ?? "null"); for (const k of ["brush", "eraser", "dot", "rubber"]) if (Number.isFinite(o?.[k])) now[k] = clamp(o[k]); if (/^#[0-9a-f]{6}$/.test(o?.color)) now.color = o.color; } catch (x) { console.warn("the tool sizes can't be kept:", x.message); }
 const slot = () => isPixel(app.store.doc) ? now.name === "eraser" ? "rubber" : "dot" : now.name === "eraser" ? "eraser" : "brush";
 /** In pixel mode the colour is always one of the project's: the remembered one, or what is nearest to it. */
 export const tool = () => { const { doc } = app.store; return { name: now.name, size: now[slot()], color: isPixel(doc) ? doc.stage.colors[snapper(doc.stage.colors).hex(now.color) - 1] : now.color }; };
@@ -14,20 +14,22 @@ export const onTool = (fn) => { changed.add(fn); };
 const box = document.createElement("div"); box.className = "flat-tools";
 const seg = document.createElement("div"); seg.className = "seg"; seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Tool");
 const buttons = TOOLS.map(([name, text, title]) => { const b = document.createElement("button"); b.className = "ico"; b.dataset["tool"] = name; b.textContent = text; b.title = title; b.addEventListener("click", () => { b.blur(); setTool(name); }); seg.append(b); return [name, b]; });
+// not a tool of its own: Select, with the pointer moving the point a picture turns about (anchor.js)
+const S = app.severalParts, point = document.createElement("button"); point.className = "ico"; point.dataset["flat"] = "anchor"; point.textContent = "Anchor"; point.title = "Move the point a picture turns and scales around. The picture stays where it is (Y)"; point.addEventListener("click", () => { point.blur(); if (S.handleMode() !== "anchor") app.runCommand("anchorTool", app.commandCtx); }); buttons[0][1].after(point);
 const size = document.createElement("input"); size.type = "text"; size.className = "txt"; size.spellcheck = false; size.dataset["flat"] = "size"; size.title = "Size in pixels ([ smaller, ] larger)"; size.setAttribute("aria-label", "Size in pixels");
 const color = document.createElement("input"); color.type = "color"; color.className = "colour"; color.dataset["flat"] = "ink"; color.title = "Colour";
 box.append(seg, size, color); host.prepend(box);
 
 function show() {
-	const t = tool(); for (const [name, b] of buttons) { b.classList.toggle("on", name === t.name); b.setAttribute("aria-pressed", String(name === t.name)); }
+	const t = tool(), about = t.name === "select" && S.handleMode() === "anchor"; for (const [name, b] of [...buttons, ["anchor", point]]) { const on = name === (about ? "anchor" : t.name); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
 	size.hidden = t.name === "select" || t.name === "fill"; color.hidden = t.name === "select" || t.name === "eraser" || isPixel(app.store.doc);
 	if (document.activeElement !== size) size.value = `${t.size} px`; if (color.value !== t.color) color.value = t.color;
 }
 function set(o) {
 	Object.assign(now, o); show(); for (const fn of changed) fn();
-	try { localStorage.setItem(KEY, JSON.stringify({ brush: now.brush, eraser: now.eraser, dot: now.dot, rubber: now.rubber, color: now.color })); } catch { /* not kept then */ }
+	try { localStorage.setItem(KEY, JSON.stringify({ brush: now.brush, eraser: now.eraser, dot: now.dot, rubber: now.rubber, color: now.color })); } catch (x) { console.warn("the tool sizes can't be kept:", x.message); }
 }
-export function setTool(name) { if (app.isFlat(app.store.doc)) set({ name }); }
+export function setTool(name) { if (!app.isFlat(app.store.doc)) return; if (S.handleMode() === "anchor") S.setHandleMode("rotate"); set({ name }); }
 export const setColor = (c) => set({ color: c });
 export const setSize = (v) => set({ [slot()]: clamp(v) });
 /** One step smaller or larger, in steps that suit the size. */
@@ -38,4 +40,4 @@ size.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "En
 size.addEventListener("blur", () => { if (size.value) typed(); show(); });
 color.addEventListener("input", () => set({ color: color.value.toLowerCase() })); color.addEventListener("change", () => color.blur());
 let was = null; const look = () => { const c = app.store.doc.stage?.colors ?? null; if (c !== was) { was = c; show(); } };
-app.store.on("doc", look); app.tabs.on("switch", show); show();
+S.onHandlesChange(show); app.store.on("doc", look); app.tabs.on("switch", show); show();

@@ -18,7 +18,7 @@ All the apps of the Overarch family in one place. Each folder is a full copy of 
 
 ## Install the apps
 
-The easy way: [download the installer](https://github.com/archduchy/overarch-suite/releases/latest), one `.exe` file for Windows 10 or 11 (64-bit). Open it and click Install. Everything the apps need is inside. Emboss is not in it yet.
+The easy way: [download the installer](https://github.com/archduchy/overarch-suite/releases/latest), one `.exe` file for Windows 10 or 11 (64-bit). Open it and click Install. Everything the apps need is inside.
 
 The file isn't signed, so Windows may warn you about an unknown publisher. The download page says what to do then, and gives the checksum of the file.
 

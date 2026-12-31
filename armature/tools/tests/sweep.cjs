@@ -1,0 +1,92 @@
+// Sweeping over the switches in the timeline's rows: press one, hold, move over the rows. Real presses and moves for every column.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const D = require("./lib-draw.cjs")(h), S = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { K, B, fresh, attempt, select, menu, P, Y, R } = require("./lib.cjs")(h);
+	await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.nap(300);
+	const split = async (want) => { if (await h.js(`JSON.parse(localStorage.getItem("r6anim.editPrefs")||"{}").splitRows===true`) !== want) { await menu("/Separate Axis Rows/"); await h.nap(120); } };
+	const steps = () => h.js(`(async()=>(await import("./studio/app.js")).app.tabs.active().store.past.map(p=>p.label))()`);
+	const doc = async () => J(await h.doc()), when = async (t) => { await h.store(`s.setTime(${t})`); await h.nap(40); };
+	/** The middles of a column's buttons that can be seen: [x, y, on, name]. */
+	const col = (sel) => h.js(`[...document.querySelectorAll('.tl-rows ${sel}')].filter(b=>getComputedStyle(b).visibility!=="hidden").map(b=>{const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,b.classList.contains("on"),b.dataset.solo??b.dataset.shy??b.dataset.stopwatch??b.dataset.id??b.dataset.eye??b.dataset.lock]})`);
+	const rowsNow = () => h.js(`[...document.querySelectorAll(".tl-row")].map(r=>r.dataset.row)`);
+	const on = async (sel) => (await col(sel)).filter((b) => b[2]).map((b) => b[3]), at = (list, name) => list.find((b) => b[3] === name)?.slice(0, 2);
+	const press = (p) => h.mouse("mouseMoved", ...p).then(() => h.mouse("mousePressed", ...p)), go = async (p, n = 1, from = null) => { for (let i = 1; i <= n; i++) await h.mouse("mouseMoved", from ? from[0] + (p[0] - from[0]) * i / n : p[0], from ? from[1] + (p[1] - from[1]) * i / n : p[1], { down: true }); await h.nap(60); }, drop = async (p) => { await h.mouse("mouseReleased", ...p); await h.nap(80); };
+	const SW = "[data-stopwatch]", KEY = '[data-nav="key"]', SOLO = "[data-solo]", SHY = "[data-shy]", all = (n, from = 0.2) => Array.from({ length: n }, (_, i) => K(from + i * 0.2, i * 7 % 30, i % 2 ? B : {}));
+	const ids = ["pitch", "yaw", "roll"].map((a) => "RightShoulder.rotation." + a).concat(["out", "up", "forward"].map((a) => "RightShoulder.slide." + a));
+
+	await attempt("stopwatch", async () => {
+		await split(true); await fresh({ [ids[0]]: all(5), [ids[1]]: all(4), [ids[2]]: all(6), [ids[3]]: all(8) }); await when(0.5); await h.press('[data-twirl="RightShoulder"]'); await h.nap(100);
+		const c = await col(SW), first = await doc(); h.check("six channels with a stopwatch each, four of them on", c.length === 6 && c.filter((b) => b[2]).length === 4, c);
+		const held = await h.js(`(async()=>{const {app}=await import("./studio/app.js");return ${J(ids.slice(0, 4))}.map(i=>app.valueAt(__animator.store.doc,i,0.5))})()`);
+		// off, downwards
+		await press(c[0]); await go(c[0].slice(0, 2)); h.check("held on the first one: nothing yet", await doc() === first && !(await steps()).length); await go(at(c, ids[2]), 6, c[0]);
+		h.check("while sweeping they already show it, and the animation too", J(await on(SW)) === J([ids[3]]) && Object.keys((await h.doc()).tracks).join() === ids[3], await on(SW)); const own = await rowsNow(); await go(at(c, ids[5]), 6, at(c, ids[2])); await drop(at(c, ids[5])); const l = await steps();
+		h.check("all keyed ones are off, in one undo step that says how many", !(await on(SW)).length && l.length === 1 && l[0] === "stopwatch off in 4 rows", [await on(SW), l]); h.check("the notice counts rows and keys", (await h.notice()).includes("Stopwatch off in 4 rows, 23 keys removed. Ctrl+Z brings them back"), await h.notice()); h.check("the rows stayed where they were", J(await rowsNow()) === J(own));
+		const kept = (await h.doc()).statics, st0 = (id) => kept[id]; h.check("each keeps the value it had at the playhead", ids.slice(0, 4).every((id, i) => Math.abs((held[i]) - st0(id)) < 1e-9), held);
+		await h.key("Ctrl+z"); await h.nap(60); h.check("one Ctrl+Z brings exactly all of it back", await doc() === first && (await h.notice()).trim() === "", await h.notice());
+		// the notice itself undoes
+		await h.drag(c[0], at(c, ids[3]), { steps: 1 }); await h.js(`document.querySelector("[data-notice].clickable").click()`); await h.nap(80); h.check("a click on the notice does the same", await doc() === first && !(await steps()).length);
+		// upwards, the first decides, in one jump
+		await h.drag(at(c, ids[5]), at(c, ids[0]), { steps: 1 }); const u = await h.doc(); h.check("up, from one that is off: all on in one jump, and keys that were there are untouched", (await on(SW)).length === 6 && J(ids.slice(0, 4).map((i) => u.tracks[i])) === J(JSON.parse(first).tracks ? ids.slice(0, 4).map((i) => JSON.parse(first).tracks[i]) : 0) && u.tracks[ids[4]].length === 1 && (await steps())[0] === "stopwatch on in 2 rows", [await on(SW), await steps()]);
+		h.check("nothing was lost, so no notice", !/removed/.test(await h.notice())); await h.key("Ctrl+z"); h.check("and back", await doc() === first);
+		// there and back: nothing flips back
+		await press(c[0]); await go(at(c, ids[3]), 4, c[0]); await go(c[0], 4, at(c, ids[3])); await drop(c[0]); h.check("there and back: a passed row stays switched, and the click at the end does nothing more", !(await on(SW)).length && (await steps()).length === 1, [await on(SW), await steps()]); await h.key("Ctrl+z");
+		// Escape
+		await press(c[0]); await go(at(c, ids[3]), 4, c[0]); await h.key("Escape"); await h.nap(60); const mid = await doc(); await go(at(c, ids[4])); await drop(at(c, ids[4])); h.check("Escape puts everything back, without an undo step", mid === first && await doc() === first && !(await steps()).length && (await on(SW)).length === 4, await steps());
+		// a plain click as ever
+		await h.click(...c[1]); h.check("a plain click switches that one, as before", !(await h.doc()).tracks[ids[1]] && (await steps()).length === 1 && /^stopwatch /.test((await steps())[0]), await steps()); h.check("and says it when it took several keys", (await h.notice()).includes("Stopwatch off, 4 keys removed. Ctrl+Z brings them back"), await h.notice()); await h.key("Ctrl+z"); await h.click(...at(c, ids[4])); await h.click(...at(c, ids[4])); h.check("one key alone goes without a word", !/removed/.test(await h.notice()), await h.notice()); await h.key("Ctrl+z", 2);
+		// a click with a small slip inside the row
+		await h.drag(c[1], [c[1][0] + 5, c[1][1] + 5], { steps: 3 }); h.check("a slip inside the row is a click", !(await h.doc()).tracks[ids[1]] && (await steps()).length === 1, await steps()); await h.key("Ctrl+z");
+		// sideways doesn't matter; let go outside the window
+		await press(c[0]); await go([c[0][0] + 900, at(c, ids[1])[1]], 5, c[0]); await go([c[0][0] + 300, 1400], 3, [c[0][0] + 900, at(c, ids[1])[1]]); await drop([c[0][0] + 300, 1400]); h.check("sideways the column stays the first one, and it may be let go outside the window", !(await on(SW)).length && (await steps()).length === 1, [await on(SW), await steps()]); await h.key("Ctrl+z"); h.check("back again", await doc() === first);
+	});
+	await attempt("something else changes the animation meanwhile", async () => {
+		await split(true); await fresh({ [ids[0]]: all(3), [ids[1]]: all(3), [ids[2]]: all(3) }); await h.press('[data-twirl="RightShoulder"]'); await h.nap(80); const c = await col(SW); await press(c[0]); await go(c[1]); await h.store(`s.apply(d=>({...d,meta:{...d.meta,note:"x"}}),"other")`); await go(c[2]); await drop(c[2]); const d = await h.doc();
+		h.check("the sweep stops there and doesn't undo it", d.meta.note === "x" && !d.tracks[ids[1]] && !!d.tracks[ids[2]], Object.keys(d.tracks)); h.check("the rows are true again", J(await on(SW)) === J([ids[2]]), await on(SW));
+	});
+	const ids30 = (c, a, b) => c.slice(c.findIndex((x) => x[3] === a[3]), c.findIndex((x) => x[3] === b[3]) + 1).map((x) => x[3]);
+	await attempt("many rows", async () => {
+		await split(true); const tr = {}; for (const l of ["RightShoulder", "LeftShoulder", "RightHip", "LeftHip", "Neck"]) for (const a of ["rotation.pitch", "rotation.yaw", "rotation.roll", "slide.forward", "slide.up", "slide.out"]) tr[`${l}.${a}`] = all(2); await fresh(tr); await h.press('[data-twirl="Neck"]'); await select(null); await h.key("u"); await h.nap(150);
+		let c = await col(SW); const first = await doc(), box = await h.js(`(()=>{const r=document.querySelector(".tl-outline").getBoundingClientRect();return [r.top,r.bottom]})()`); h.check("thirty keyed channels, more than fit", c.length === 30 && c.at(-1)[1] > box[1], [c.length, c.at(-1), box]);
+		await press(c[0]); await go([c[0][0], box[1] - 4]); const early = (await on(SW)).length; await h.until(`document.querySelectorAll(".tl-rows [data-stopwatch].on").length===0`, 9000); const top = await h.js(`document.querySelector(".tl-outline").scrollTop`); await drop([c[0][0], box[1] - 4]);
+		h.check("held at the lower edge the list scrolls by itself and takes the rows that come by", early > 0 && early < 30 && top > 100 && !Object.keys((await h.doc()).tracks).length && (await steps()).length === 1 && (await steps())[0] === "stopwatch off in 30 rows", [early, top, await steps()]); h.check("with the right numbers", (await h.notice()).includes("in 30 rows, 60 keys"), await h.notice());
+		await h.key("Ctrl+z"); await h.nap(80); h.check("one Ctrl+Z: all thirty back", await doc() === first); await h.js(`document.querySelector(".tl-outline").dispatchEvent(new WheelEvent("wheel",{deltaY:300,cancelable:true,bubbles:true}))`); await h.nap(100); c = await col(SW); const inn = c.filter((b) => b[1] > box[0] + 40 && b[1] < box[1] - 30), from = inn[0], to = inn.at(-1); await h.drag(from, to, { steps: 1 }); const gone = ids30(c, from, to); h.check("in a scrolled list one jump takes exactly the rows between", J(c.filter((b) => !b[2]).map((b) => b[3])) === "[]" && J((await on(SW))) === J(c.map((b) => b[3]).filter((i) => !gone.includes(i))), [gone.length, (await on(SW)).length]);
+	});
+	await attempt("keys", async () => {
+		// whole parts, one row each
+		await split(false); const L = "LeftHip.rotation.pitch"; await fresh({ [P]: [K(0.5, 10, B), K(1, 30, B)], [L]: [K(1, 5)] }); await when(0.5); const c = await col(KEY), first = await doc(), a = c.filter((b) => !b[2])[0]; h.check("a ◇ in every part's row, one of them lit", c.length >= 6 && c.filter((b) => b[2]).length === 1, c.map((b) => b[2]));
+		await h.drag(c[0], c.at(-1), { steps: 5 }); let d = await h.doc(); h.check(`the first row ${c[0][2] ? "has a key: it goes" : "has none: every row gets one"}`, c[0][2] ? !d.tracks[P].some((k) => k.t === 0.5) : (await on(KEY)).length === c.length, await on(KEY)); h.check("a key that was there is untouched, with its ease", c[0][2] || J(d.tracks[P].find((k) => k.t === 0.5)) === J(JSON.parse(first).tracks[P][0]), d.tracks[P]); h.check("one undo step", (await steps()).length === 1, await steps()); await h.key("Ctrl+z"); h.check("back", await doc() === first);
+		// away again, over rows with and without
+		const lit = c.find((b) => b[2]), i = c.indexOf(lit), other = c[i === 0 ? 1 : i - 1]; await when(1); const c1 = await col(KEY), r1 = c1.find((b) => b[3].includes(P)), r2 = c1.find((b) => b[3].includes(L)); await h.drag(r1, r2, { steps: 3 }); d = await h.doc(); h.check("from a lit one: the keys at the playhead go, the others stay", d.tracks[P].length === 1 && !d.tracks[L] && (await steps())[0] === "remove keys in 2 rows", [d.tracks, await steps()]);
+		h.check("a channel's last key gone is said", (await h.notice()).includes("Last key removed in 2 rows, so the stopwatch is off. Ctrl+Z brings it back"), await h.notice()); await h.key("Ctrl+z"); h.check("back once more", await doc() === first); await h.click(r2[0], r2[1]); h.check("the same with one click", (await h.notice()).includes("Last key removed, so the stopwatch is off. Ctrl+Z brings it back"), await h.notice()); await h.key("Ctrl+z");
+		// arrows and names never start one
+		const nav = await col('[data-nav="next"]'); await when(0); await h.drag(nav[0], nav[3], { steps: 4 }); const n0 = await h.at(".tl-row [data-name]"); await h.drag(n0, [n0[0], n0[1] + 66], { steps: 4 }); h.check("the arrows and the names never start one", await doc() === first && !(await steps()).length, await steps());
+		await split(true); await h.key("u"); await h.nap(80); await when(0.5); const k = await col(KEY); await h.drag(k[0], k.at(-1), { steps: 3 }); h.check("rows whose stopwatch is off are passed over (their ◇ isn't there)", Object.keys((await h.doc()).tracks).every((id) => [P, L].includes(id)), Object.keys((await h.doc()).tracks)); await h.key("Ctrl+z"); await split(false);
+	});
+	await attempt("solo and shy", async () => {
+		await split(false); await fresh({ [P]: all(2) }); const first = await doc(), c = await col(SOLO), n = (await rowsNow()).length; await press(c[1]); await go(c[3], 4, c[1]); h.check("Solo: three lit while sweeping, no row jumps away under the mouse", (await on(SOLO)).length === 3 && (await rowsNow()).length === n, [await on(SOLO), (await rowsNow()).length]);
+		await h.store("s.setTime(0.3)"); await h.nap(60); h.check("also when the playhead moves on meanwhile", (await on(SOLO)).length === 3); await drop(c[3]); h.check("let go: only those are left", (await col(SOLO)).length === 3 && (await on(SOLO)).length === 3 && await doc() === first && !(await steps()).length, await rowsNow());
+		const d = await col(SOLO); await h.drag(d[0], d[2], { steps: 2 }); h.check("and off again: all rows are back", (await rowsNow()).length === n && !(await on(SOLO)).length, await rowsNow());
+		await press(c[0]); await go(c[2]); await h.key("Escape"); await drop(c[2]); h.check("Escape: no solo", !(await on(SOLO)).length && (await rowsNow()).length === n); await h.click(...c[2]); h.check("a click as before", (await on(SOLO)).length === 1 && (await col(SOLO)).length === 1); await h.click(...(await col(SOLO))[0]);
+		const s = await col(SHY); await h.drag(s[4], s[2], { steps: 2 }); h.check("Shy, upwards", (await on(SHY)).length === 3 && (await rowsNow()).length === n, await on(SHY)); await h.press('[data-action="hide-shy"]'); const m = await rowsNow(); h.check("with Hide Shy they go", m.length === n - 3, m);
+		const q = await col(SHY); await press(q[0]); await go(q[2]); h.check("with Hide Shy on, rows being made shy stay until the button is let go", (await rowsNow()).length === n - 3); await drop(q[2]); h.check("then they go too", (await rowsNow()).length <= n - 6 + 1, await rowsNow()); await h.press('[data-action="hide-shy"]');
+	});
+	await attempt("hidden parts", async () => {
+		await split(false); await fresh({ [P]: all(2) }); for (const p of ["RightShoulder", "LeftShoulder", "LeftHip"]) { await select(p); await h.key("h"); } await h.nap(80); const e = await col("[data-hidden]"); await h.drag(e[0], e.at(-1), { steps: 4 }); h.check("crossed eyes: one sweep shows them all again", e.length === 3 && !(await col("[data-hidden]")).length && !(await steps()).length, [e, await col("[data-hidden]")]);
+	});
+	await attempt("layers of a 2D project", async () => {
+		await D.project("Sweep"); for (const n of ["a", "b", "c", "d"]) await D.bring(D.pic(n + ".png", D.plain(20, 20, [200, 30, 30, 255]))); await h.nap(150); const eyes = "[data-eye]", state = async () => (await h.doc()).layers.map((l) => [+l.visible, +l.locked].join("")).join(" "), first = await state(), s0 = (await steps()).length, order = J((await h.doc()).layers.map((l) => l.id)); const e = await col(eyes);
+		await press(e[0]); await go(e[2], 4, e[0]); h.check("eyes: hidden while sweeping, buttons in place", /^00 00 00 10$/.test(await state()) && (await h.js(`document.querySelectorAll(".tl-rows [data-eye].off").length`)) === 3, await state()); await drop(e[2]); h.check("in one step, the order of the layers untouched", (await steps()).length === s0 + 1 && (await steps()).at(-1) === "hide 3 layers" && J((await h.doc()).layers.map((l) => l.id)) === order && (await h.js(`document.querySelectorAll(".tl-row.unseen").length`)) === 3, await steps()); await h.key("Ctrl+z"); h.check("back", await state() === first, await state());
+		await h.click(...(await col(eyes))[1]); await h.drag((await col(eyes))[3], (await col(eyes))[0], { steps: 1 }); h.check("mixed: the first one decides for all", /^0. 0. 0. 0.$/.test(await state()), await state()); await h.key("Ctrl+z", 2); const l = await col("[data-lock]"); await h.drag(l[0], l[3], { steps: 3 }); h.check("locks", /^.1 .1 .1 .1$/.test(await state()) && (await steps()).at(-1) === "lock 4 layers", [await state(), await steps()]); await h.key("Ctrl+z");
+		await press(l[0]); await go(l[2]); await h.key("Escape"); await drop(l[2]); h.check("Escape", await state() === first && (await steps()).length === s0, await state());
+		// reordering by the name still works
+		const n = await h.at(".tl-row.layer [data-name]"); await h.drag(n, [n[0], n[1] + 60], { steps: 6 }); h.check("dragging a name still changes the order", J((await h.doc()).layers.map((x) => x.id)) !== order);
+	});
+	await attempt("a kind of switch added later", async () => {
+		await split(false); await fresh({ [P]: all(2) }); await h.js(`(async()=>{const {addSweepColumn}=await import("./studio/sweep.js");window.__got=[];addSweepColumn({name:"later",selector:"[data-later]",id:(b)=>b.dataset.later,on:(d,id)=>d.meta["x"+id]===1,set:(d,ids,on)=>({...d,meta:{...d.meta,...Object.fromEntries(ids.map(i=>["x"+i,+on]))}}),label:(n)=>"later "+n});[...document.querySelectorAll(".tl-row.layer")].slice(0,4).forEach((r,i)=>{const b=document.createElement("button");b.className="tl-switch";b.dataset.later=i;b.dataset.id=i;r.append(b)})})()`);
+		const c = await col("[data-later]"); await h.drag(c[0], c[3], { steps: 2 }); const m = (await h.doc()).meta; h.check("only needs its column: rows, undo step and Escape come with it", [0, 1, 2, 3].every((i) => m["x" + i] === 1) && (await steps()).at(-1) === "later 4", [m, await steps()]);
+	});
+	await attempt("keys on the canvas", async () => {
+		await split(false); await fresh({ [P]: [K(0.5, 0), K(1, 20)] }); const k = await h.js(`__animator.timeline.keyXY(${J(P)},1)`); await h.drag(k, [k[0] + 80, k[1] + 60], { steps: 6 }); const d = await h.doc(); h.check("dragging a real key still moves it", d.tracks[P][1].t > 1.02 && Object.keys(d.tracks).length === 1, d.tracks[P].map((x) => x.t));
+	});
+};

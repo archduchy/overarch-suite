@@ -1,4 +1,4 @@
-// The 2D project (0.6.0): making one, pictures where the numbers say, dragging them, order, show and lock, see-through, parents, keys, undo.
+// The 2D project: making one, pictures where the numbers say, dragging them, order, show and lock, see-through, parents, keys, undo.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-draw.cjs")(h), { check } = h, { R, G, Y, U, seen, like, val, attempt } = D;

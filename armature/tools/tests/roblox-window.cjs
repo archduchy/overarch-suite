@@ -1,4 +1,4 @@
-// 0.8.0, File > Export… for Roblox Studio: the window. What it asks, what it says beforehand, when it says no, stopping, a full disk.
+// File > Export… for Roblox Studio: the window. What it asks, what it says beforehand, when it says no, stopping, a full disk.
 module.exports = async (h) => {
 	const X = require("./lib-export.cjs")(h), Q = require("./lib-roblox.cjs"), { attempt, K, P } = X, B = (t, v) => K(t, v, { inInterp: "bezier", outInterp: "bezier" }), { fs, path } = h, J = JSON.stringify, f = (n) => path.join(X.out, n), ALL = ["kind", "priority", "parts", "size", "rate", "view", "back", "columns", "shadow", "part"];
 	const open = (tracks, comp = {}, more = {}) => X.fresh(tracks, { fps: 30, length: 1, loop: false, workArea: [0, 1], ...comp }, { markers: [], weapon: null, statics: {}, handTrack: [], meta: { ...base.meta, note: "" }, ...more }), base = await h.doc();

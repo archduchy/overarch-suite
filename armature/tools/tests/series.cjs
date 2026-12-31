@@ -1,4 +1,4 @@
-// File > Import Picture Series… (0.6.2): numbered pictures as frames; gaps, mixed sizes, damaged ones, very many, links, Stop, and that it is one step to undo.
+// File > Import Picture Series…: numbered pictures as frames; gaps, mixed sizes, damaged ones, very many, links, Stop, and that it is one step to undo.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const P = require("./lib-pixel.cjs")(h), { check, fs, path } = h, { attempt, shot, plain } = P, base = path.join(P.dir, "..", "series"); let n = 0;

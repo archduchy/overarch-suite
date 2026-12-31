@@ -1,10 +1,11 @@
-// Files dropped on the window: animations, scenes and 2D projects open in tabs, models, pictures and series are imported into what is shown. Main looks at them
+// Files dropped on the window: animations, scenes and 2D projects open in tabs, models, pictures and series are imported into what is shown, presets of effects (.r6fx) go to My Presets. Main looks at them
 // and reads them (main/dropped.cjs), then they go the way of File > Open… and File > Import…. What can't come in is said in one window, one sentence each.
 import { app } from "./app.js";
 import { importModel } from "./import.js";
 import { addPictures } from "./flat-edit.js";
 import { importSeries } from "./flat-series.js";
 import { session } from "./session.js";
+import { came } from "./effects-list.js";
 
 const TITLE = "Drop Files", NO_STAGE = "Pictures go into a 2D project. Open one or make one with File > New 2D Project…, then drop them on it.";
 const isScene3d = (tab) => app.isScene(tab.store.doc) && !app.isFlat(tab.store.doc), isOpen = (tab) => app.tabs.list().includes(tab);
@@ -20,6 +21,8 @@ async function bring(files) {
 		const id = await importModel(async () => { const g = await window.dropped.model(got.n, x.i); if (g?.refused) { bad.push([x.name, g.refused]); return null; } return g; }, into);
 		if (id !== null && !isScene3d(old)) into = app.tabs.active(); // it made a scene for itself: the next ones join it
 	}
+	const made = []; for (const x of of("preset")) { const r = await window.dropped.preset(got.n, x.i); if (r.file) made.push(r); else bad.push([x.name, r.why]); }
+	await came(made);
 	const pictures = of("picture");
 	if (pictures.length && !app.isFlat(tab.store.doc)) bad.push([pictures.length === 1 ? pictures[0].name : `${pictures.length} pictures`, NO_STAGE]);
 	else if (pictures.length && isOpen(tab)) try {

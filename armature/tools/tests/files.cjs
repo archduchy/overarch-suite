@@ -2,7 +2,7 @@
 module.exports = async (h) => {
 	const { fs, path } = h; const root = process.env.R6ANIM_DIR; const P = (...a) => path.join(root, ...a);
 	const olds = []; for (const d of fs.readdirSync(root)) for (const f of fs.readdirSync(P(d))) if (/\.r6anim$/.test(f)) olds.push(P(d, f));
-	// waits for what should happen instead of a fixed time: on a busy PC a file can take a second
+	// waits for what should happen, not for a fixed time
 	const opened = (f) => h.until(`!!document.querySelector(".modal")||__animator.file.path()===${JSON.stringify(f)}`, 8000), saved = () => h.until("!__animator.store.dirty", 5000);
 	const open = async (f) => { h.queue.open.push(f); await h.key("Ctrl+o"); await opened(f); await h.nap(60); };
 	const closeMsg = async () => { const m = await h.modal(); if (m.length) { await h.key("Escape"); await h.nap(60); } return m; };

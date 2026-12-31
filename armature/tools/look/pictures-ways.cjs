@@ -1,4 +1,4 @@
-// Pictures of importing through Blender and of animated models (0.5.1). Not a test. R6T_THEME=light or dark.
+// Pictures of importing through Blender and of animated models. Not a test. R6T_THEME=light or dark.
 module.exports = async (h) => {
 	const W = require("../tests/lib-ways.cjs")(h), { fs, path } = h, dir = W.use("5.2"), size = (w, ht, k) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: k, mobile: false });
 	await h.js(`Look.theme(${JSON.stringify(process.env.R6T_THEME ?? "dark")})`); await size(1600, 1000, 1); await h.nap(900);

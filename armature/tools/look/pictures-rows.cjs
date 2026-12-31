@@ -1,4 +1,4 @@
-// Pictures of the timeline's "All" row and its right-click menus (0.12.0). R6T_THEME=light or dark. Not a test.
+// Pictures of the timeline's "All" row and its right-click menus. R6T_THEME=light or dark. Not a test.
 module.exports = async (h) => {
 	const { K, B, fresh, attempt, P, Y } = require("../tests/lib.cjs")(h), S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), { fs, path } = h, J = JSON.stringify, L = "LeftShoulder.rotation.pitch", H = "RightHip.rotation.pitch";
 	await h.js(`Look.theme(${J(process.env.R6T_THEME ?? "dark")})`); const size = (w, ht) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: 1, mobile: false }); await size(1200, 760); await h.nap(500);

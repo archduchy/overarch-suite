@@ -4,9 +4,9 @@
 const fs = require("node:fs"), path = require("node:path");
 const { Refused } = require("../shared/glb.mjs"), { family, numberOf, SERIES } = require("../shared/series.mjs");
 
-const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture" };
+const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".r6fx": "preset" };
 const BESIDE = new Set([".mtl", ".bin"]), DOCS = 40, WAIT = 4000; // files that only belong to a model; documents at a time; ms for a drive to answer
-const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend) and pictures (.png, .jpg, .webp).";
+const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend), pictures (.png, .jpg, .webp) and effect presets (.r6fx).";
 const allowed = (e) => e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message;
 /** `work`, or an error with the code SLOW after so many ms: a network drive that doesn't answer holds nothing up. */
 function within(work, ms) { let t; return Promise.race([work, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error("no answer"), { code: "SLOW" })), ms); })]).finally(() => clearTimeout(t)); }
@@ -71,7 +71,7 @@ async function readSlow(p, was, most, ms) {
 const words = (b) => { const t = b.toString("utf8"); return t.charCodeAt(0) === 65279 ? t.slice(1) : t; };
 
 /** `take`: what the dialogs of Import… do with their files (studio.cjs). `open(path, text)`: what Open… does with a file's text. `most`: bytes of an animation, a scene or a 2D project. */
-function registerDropped({ handle, take, open, most }) {
+function registerDropped({ handle, take, open, most, preset }) {
 	let batch = null, count = 0;
 	const item = (n, i, kind) => { const x = batch?.n === n && Number.isSafeInteger(i) ? batch.items[i] : null; if (!x || x.kind !== kind) throw new Error("Those files are no longer waiting. Drop them again."); return x; };
 	const pictures = (n) => { if (batch?.n !== n) throw new Error("Those files are no longer waiting. Drop them again."); return batch.items.filter((x) => x.kind === "picture"); };
@@ -96,6 +96,8 @@ function registerDropped({ handle, take, open, most }) {
 		const x = item(n, i, "doc");
 		try { return open(x.file, words(await readSlow(x.file, x.stat, most, 20000))); } catch (e) { return { why: e instanceof Refused ? e.message : e.code === "ENOENT" ? "It is no longer there." : `It could not be read: ${allowed(e)}.` }; }
 	});
+	/** A preset of effects: it goes to the others. { name } or { why }. */
+	handle("drop:preset", async (n, i) => { const x = item(n, i, "preset"); return preset(x.file, x.stat); });
 	/** A model: as Import 3D Model… gives it. */
 	handle("drop:model", async (n, i) => {
 		const x = item(n, i, "model"), now = await lookAt(x.file); if (now.why || !same(now.stat, x.stat)) return { name: x.name, refused: now.why ?? CHANGED };

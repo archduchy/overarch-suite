@@ -1,4 +1,4 @@
-// Helpers for tests with models, objects and lights in scenes (0.2.1 on).
+// Helpers for tests with models, objects and lights in scenes.
 module.exports = (h) => {
 	const lib = require("./lib.cjs")(h), { fs, path } = h, dir = process.env.R6ANIM_DIR, src = path.join(dir, "..", "models"); fs.mkdirSync(src, { recursive: true });
 	const near = (a, b, e = 1e-3) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < e);

@@ -1,4 +1,4 @@
-// Pictures of the graphs (0.10.0): one part, two, six, a model with many bones, zoomed in and out, a narrow window. R6T_THEME=light or dark. Not a test.
+// Pictures of the graphs: one part, two, six, a model with many bones, zoomed in and out, a narrow window. R6T_THEME=light or dark. Not a test.
 module.exports = async (h) => {
 	const { K, B, fresh, attempt, select, P } = require("../tests/lib.cjs")(h), S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), { fs, path } = h, J = JSON.stringify;
 	await h.js(`Look.theme(${J(process.env.R6T_THEME ?? "dark")})`); const size = (w, ht) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: 1, mobile: false }); await size(1600, 1000); await h.nap(500);

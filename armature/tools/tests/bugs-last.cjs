@@ -1,4 +1,4 @@
-// The review's findings, ghosts with a weapon, a clash in the shortcuts file, and the new name.
+// Ghosts with a weapon, a clash in the shortcuts file, and the app's name.
 module.exports = async (h) => {
 	const { K, P, fresh, attempt, select } = require("./lib.cjs")(h); const { fs, path } = h; const root = process.env.R6ANIM_DIR; const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
 	const J = async (tool, a) => { const r = await h.mcp(tool, a); let v = null; try { v = JSON.parse(r.text); } catch { } return { err: r.isError ? r.text.slice(0, 2000) : null, v }; };

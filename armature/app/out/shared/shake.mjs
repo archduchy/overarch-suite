@@ -51,7 +51,7 @@ export function partOf(doc, row) { const d = app.layerDefs(doc).find((x) => x.id
 export const rowFor = (doc, row) => !isScene(doc) && row === "Body" ? "Root" : row;
 const where = new Map(), R6_IDS = new Map(Object.entries(R6).flatMap(([row, c]) => c.all.map((id, n) => [id, { row, n }])));
 /** Which row and which of its six numbers this is; null for everything that is never shaken (sizes, zoom, the point the camera looks at …). */
-function spot(id) {
+export function spot(id) {
 	let s = where.get(id); if (s !== undefined) return s;
 	s = R6_IDS.get(id) ?? null;
 	if (!s) {
@@ -257,7 +257,7 @@ export function remove(doc, rows) {
 
 const HAIR = 1e-6, key = (t, v, hold) => ({ t, v, inInterp: "linear", outInterp: hold ? "hold" : "linear", inEase: { speed: 0, influence: 33.33 }, outEase: { speed: 0, influence: 33.33 }, continuous: true });
 /** As few of these points as give the same line within `near`: places in the list. */
-function fewer(ts, vs, near) {
+export function fewer(ts, vs, near) {
 	const keep = new Set([0, ts.length - 1]);
 	for (const todo = [[0, ts.length - 1]]; todo.length;) {
 		const [a, b] = todo.pop(); let worst = near, w = -1;

@@ -2,7 +2,7 @@
 // model's bones, their keys and values. The copy hangs from what the first one hangs from; what hangs from the first stays there. A model, a picture and an
 // animation in a scene are files the layer only names, so both name the same one. A shake is copied too: same strength, same seed, but the numbers go by the
 // row, so the two don't move in step.
-import { duplicated } from "./shake.mjs";
+import { duplicated } from "./base.mjs";
 
 const PREFIX = { null: "n", precomp: "p", picture: "p", drawing: "d", model: "m", object: "o" };
 const NAME = 200;

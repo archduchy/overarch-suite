@@ -1,4 +1,4 @@
-// Autosave (0.9.1): what must never be lost without a word: copies that can't be read for a moment, copies of a later version, copies nobody was shown yet, the state after an
+// Autosave: what must never be lost without a word: copies that can't be read for a moment, copies of a later version, copies nobody was shown yet, the state after an
 // undo, and the models and pictures of a restored file. First the part in main by itself, with folders and a clock of its own, then through the window.
 const J = JSON.stringify, DAY = 864e5;
 module.exports = async (h) => {
@@ -43,7 +43,7 @@ module.exports = async (h) => {
 		check("never the older one in its place without a word", !v && /can't be read right now/.test(e), J([v, e])); check("nothing is gone, and a second try works", files(a.home).length === 2 && (await a.take(l[0].n)).text === "{\"a\":2}");
 	});
 	await attempt("a copy of a later version", async () => {
-		await crashed("later", withModel); const f = where("later", ".copy"), t = fs.readFileSync(f, "utf8"), i = t.lastIndexOf("\n"); fs.writeFileSync(f, t.slice(0, i) + "\n" + J({ armature: 2, other: "words" })); const a = app("later"), l = (await a.start()).left;
+		await crashed("later", withModel); const f = where("later", ".copy"), t = fs.readFileSync(f, "utf8"), i = t.lastIndexOf("\n"); fs.writeFileSync(f, t.slice(0, i) + "\n" + J({ armature: 3, other: "words" })); const a = app("later"), l = (await a.start()).left;
 		check("it is known as one", l.length === 1 && l[0].why === "later", J(l)); await a.drop(l[0].n); a.r.done(); check("it and its model stay", files(a.home).length === 2, J(files(a.home)));
 	});
 	await attempt("days", async () => {

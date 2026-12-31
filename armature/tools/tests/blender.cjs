@@ -11,7 +11,7 @@ module.exports = async (h) => {
 	for (const v of versions) {
 		const dir = path.join(ROOT, "test-runs", "blender", v), exe = `${home}/Blender ${v}/blender.exe`;
 		if (!fs.existsSync(path.join(dir, "odd.json"))) {
-			if (!fs.existsSync(exe)) { h.note(`Blender ${v} is not here: skipped`); continue; }
+			if (!fs.existsSync(exe)) { h.check(`Blender ${v} is on this PC`, false, exe); continue; }
 			cp.spawnSync(exe, ["-b", "--factory-startup", "--python-exit-code", "1", "--python", py, "--", dir], { windowsHide: true, timeout: 110000 });
 		}
 		await attempt("models of " + v, async () => {

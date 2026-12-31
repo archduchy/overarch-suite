@@ -1,5 +1,4 @@
-// What the second look at the pictures of 0.3.0 found (docs/findings.md): the current file's tab in a small window, half a number at the end of the ruler, the zoom slider
-// over the last row's keys; the name in the velocity dialog, and where a list stands (L6, right before too). Each other case failed on 0.3.0 before it.
+// The current file's tab in a small window, the end of the ruler, the zoom slider over the last row's keys, the name in the velocity dialog, and where a list stands (docs/findings.md).
 module.exports = async (h) => {
 	const { fresh, attempt, B, K, P } = require("./lib.cjs")(h), { fs, path } = h, tr = { [P]: [K(0, 0, B), K(.5, 30, B), K(1, -20, B)] };
 	const size = async (w, ht) => { await h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: 1, mobile: false }); await h.nap(400); };
@@ -56,10 +55,12 @@ module.exports = async (h) => {
 	await attempt("R", async () => {
 		await size(1600, 1000); const mid = (sel) => h.js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`), quick = async (p) => { await h.mouse("mousePressed", ...p); await h.mouse("mouseReleased", ...p); };
 		const look = require(path.join(process.env.R6T_APP, "out/main/look.js")), open = `document.querySelector('[data-command="compSettings"]').click()`, loop = () => h.js(`document.querySelector('[data-comp="loop"]').checked`); h.queue.page = true;
+		// a press is quick while the dialog still opens; on a busy PC that is over before the press comes, so the opening takes ten times as long here
+		const pace = async (n) => { await h.send("Animation.enable"); await h.send("Animation.setPlaybackRate", { playbackRate: n }); };
 		for (const ms of [0, 60, 150]) { await fresh(tr); let got = "open"; look.ask({ title: "Claude asks", text: "Take " + ms, buttons: ["Allow", "Don't Allow"], cancel: 1, focus: 1 }).then((v) => got = v); await h.until(`!!document.querySelector('[data-message="Allow"]')`, 3000); await h.nap(ms); await quick(await mid('[data-message="Allow"]')); await h.nap(300); const then = got; if (got === "open") await quick(await mid('[data-message="Allow"]')); await h.nap(800); h.check(`R1 a press ${ms} ms after a question began to open answers nothing, the next one does`, then === "open" && got === 0, [then, got]); }
-		const f = await fresh(tr); await h.store(`s.apply(d=>({...d,comp:{...d.comp,length:1.4}}),"x")`); await h.key("Ctrl+w", 1, { wait: 0 }); await h.until(`!!document.querySelector('[data-message="Cancel"]')`, 3000); await quick(await mid(`[data-message="Don't Save"]`)); await h.nap(600);
+		const f = await fresh(tr); await h.store(`s.apply(d=>({...d,comp:{...d.comp,length:1.4}}),"x")`); await pace(.1); await h.key("Ctrl+w", 1, { wait: 0 }); await h.until(`!!document.querySelector('[data-message="Cancel"]')`, 3000); await quick(await mid(`[data-message="Don't Save"]`)); await pace(1); await h.nap(600);
 		h.check("R1 closing a changed file: a quick press on Don't Save's place loses nothing", (await h.modal()).length === 1 && (await h.js("__animator.file.path()")) === f && (await h.st()).dirty); await h.key("Escape"); await h.nap(500); h.queue.page = false;
-		await fresh(tr); await h.js(open); await quick(await mid('[data-comp="cancel"]')); await h.nap(600); h.check("R1 the dialog stays", (await h.modal()).length === 1); await h.js(`document.querySelector('[data-comp="loop"]').focus()`); const a = await loop(); await h.key(" "); await h.nap(100); h.check("R2 the first Space after a quick press counts", await loop() !== a);
+		await fresh(tr); await pace(.1); await h.js(open); await quick(await mid('[data-comp="cancel"]')); await pace(1); await h.nap(600); h.check("R1 the dialog stays", (await h.modal()).length === 1); await h.js(`document.querySelector('[data-comp="loop"]').focus()`); const a = await loop(); await h.key(" "); await h.nap(100); h.check("R2 the first Space after a quick press counts", await loop() !== a);
 		await h.click(40, 500, { button: "right" }); await h.nap(400); h.check("R3 a right click beside a dialog leaves it alone", (await h.modal()).length === 1); await h.key("Escape"); await h.nap(500);
 	});
 };

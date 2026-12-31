@@ -5,34 +5,68 @@ page if (layerKinds.size === 0 || !isScene(doc)) return null;
 page const k = ownKind(l);
 page var nullLike = (l) => l.kind === "null" || ownKind(l) !== void 0;
 page const own = ownKind(l);
+page function baseQuiet(d) { return layerKinds.base === void 0 || layerKinds.base.quiet(d); }
 page const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
-page return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
-page var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
-page var fieldLook = (doc, id) => doc.shakes !== void 0 && layerKinds.shake.isShakeId(id) ? layerKinds.shake.fieldOf(id) : ownOf(doc, id.split(".")[0])?.k.field?.(id);
-page const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
-page schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
-page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
-page const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail) : void 0;
-page const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
-page statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
+page return baseQuiet(d) ? list : layerKinds.base.defs(d, list);
+page var propIds = (d) => isScene(d) || !baseQuiet(d) ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
+page var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || !baseQuiet(d) && layerKinds.base.has(d, id);
+page var fieldLook = (doc, id) => !baseQuiet(doc) && layerKinds.base.apart(id) ? layerKinds.base.rule(id, doc).field : ownOf(doc, id.split(".")[0])?.k.field?.(id);
+page const o = only(x, at, fresh ? layerKinds.base.easeFields(EASE_FIELDS, fresh) : EASE_FIELDS);
+page ...o.across === void 0 ? {} : layerKinds.base.easeIn(o.across, at, fail)
+page const k = only(kr, w, fresh ? layerKinds.base.keyFields(KEY_FIELDS, fresh) : KEY_FIELDS);
+page return fresh ? layerKinds.base.keyIn(made, k, w, fail) : made;
+page const v = baseQuiet(doc) ? (id) => valueAt(doc, id, t) : (id) => layerKinds.base.shownAt(doc, id, t);
+page const hangs = baseQuiet(doc) ? null : layerKinds.base.hangs(doc, t);
+page ...hangs === null ? {} : { hangs }
+page var keysEased = (doc, refs, fn) => editDocKeys(doc, refs.filter(({ id }) => !layerKinds.base?.rule(id)?.hold), fn);
+page ...layerKinds.base?.easeOut(track, i, "in")
+page ...layerKinds.base?.easeOut(track, i, "out")
+page ...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
+page const schema = layerKinds.base?.schema(doc, plain) ?? plain;
+page ...layerKinds.base?.out(doc),
+page const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, false) === true;
+page const more = isObj(j) ? layerKinds.base?.fields(j, false) ?? [] : [];
+page if (isObj(j) && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail(`unsupported schema ${JSON.stringify(j.schema)} (this app reads schemas 1 to ${layerKinds.base?.top(false) ?? 3})`);
+page const found = layerKinds.base?.parse(root, { doc: { comp, weapon }, list: LAYERS, fail: fail }) ?? {};
+page const known = (id) => PROP_INDEX.has(id) || more.length > 0 && layerKinds.base.has({ comp, weapon, ...found }, id);
+page statics: more.length ? layerKinds.base.filled(found, tracks, statics) : statics,
+page return fresh ? layerKinds.base.checked(made, fresh, fail) : made;
+page at[part1] = cfMul(cfMul(cfMul(pose.hangs?.[joint] ?? at[part0], c0), moved), cfInv(c1));
+page function baseTorso(doc, t) {
+page const v = (id) => shownAt(doc, id, t);
+page const torso = pose.hangs?.LeftShoulder ?? world.Torso;
+page iridescence_fragment: "#ifdef USE_IRIDESCENCE\n	const mat3 XYZ_TO_REC709 = mat3(\n		 3.2404542, -0.9692660,  0.0556434,\n		-1.5371385,  1.8760108, -0.2040259,\n		-0.4985314,  0.0415560,  1.0572252\n	)
+page session.updateRenderState({ baseLayer: glBaseLayer });
 page const own = ownKind(l);
 page const own = ownKind(gone);
-page if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
+page if (!baseQuiet(doc)) doc = layerKinds.base.removed(doc, (row) => mine(`${row}.`));
 page const mine = ownKind(target);
 page if (ownKind(l)?.partKnown(l)) for (const { part } of ownKind(l).parts(l)) out.push({
+page ...layerKinds.base?.easeOut(track, i, "in")
+page ...layerKinds.base?.easeOut(track, i, "out")
+page ...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 page const own = ownKind(l);
-page schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
+page if (own) return layerKinds.base.layerOut(l, own.out(l, parentOut(l.parent)));
+page return l.anchor === void 0 ? plain : layerKinds.base.layerOut(l, plain);
+page schema: ((plain) => layerKinds.base?.schema(doc, plain) ?? plain)(doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1),
 page ...doc.stage ? { stage: layerKinds.flat.stageOut(doc.stage) } : {},
-page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+page ...layerKinds.base?.out(doc),
 page const own = layerKinds.get(kind);
+page const o = only(x, at, own || kind === "null" && layerKinds.base ? layerKinds.base.layerFields(own ? own.fields : LAYER_FIELDS[kind], fresh, kind) : LAYER_FIELDS[kind]);
+page if (own) return layerKinds.base.layerIn(own.parse({
+page return o.anchor === void 0 ? plain : layerKinds.base.layerIn(plain, o, at, fail);
 page const mine = ownKind(target);
 page if (layers.some(ownKind)) {
 page const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
+page const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, flat !== void 0) === true;
+page const more = isObj(j) ? layerKinds.base?.fields(j, flat !== void 0) ?? [] : [];
+page if (isObj(j) && !flat && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail(`unsupported schema ${JSON.stringify(j.schema)} (this app reads scene schemas 1 to ${layerKinds.base?.top(fa
 page layerKinds.flat?.fits(layers, flat !== void 0, fail);
-page const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
-page statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
-page var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
-page var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+page const found = layerKinds.base?.parse(root, { doc: bare, list: layerDefs(bare), fail: fail }) ?? {};
+page statics: ((s) => more.length ? layerKinds.base.filled(found, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+page return fresh ? layerKinds.base.checked(made, fresh, fail) : made;
+page var shownAt = (doc, id, t) => baseQuiet(doc) ? valueAt(doc, id, t) : layerKinds.base.shownAt(doc, id, t);
+page var setShown = (doc, id, t, v) => baseQuiet(doc) ? setValue(doc, id, t, v) : layerKinds.base.setShown(doc, id, t, v);
 page shownAt(doc, `${base}.x`, t),
 page shownAt(doc, `${base}.y`, t),
 page shownAt(doc, `${base}.z`, t)
@@ -40,7 +74,7 @@ page shownAt(doc, `${id}.facing`, t),
 page return ownKind(l)?.partWorld(doc, l, frame, ref.part) ?? frame.nulls[ref.layer];
 page if (ref.part !== void 0 && ownKind(p) && !ownKind(p).partKnown(p)) frame.warnings[l.id] = `${p.name}: its bones are not there, so ${l.name} hangs from the model itself`;
 page } else if (nullLike(l)) {
-page frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? nullLocal(doc, l.id, t));
+page frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? (l.anchor === void 0 ? nullLocal(doc, l.id, t) : layerKinds.base.lying(doc, l, t, nullLocal(doc, l.id, t))));
 page const why = ownKind(l)?.warning?.(l);
 page if (ownKind(l)?.kept) return ownKind(l).kept(l);
 page if (ownKind(l) && !ownKind(l).can(l, l.id, "rotation")) return xyz("position");
@@ -50,31 +84,35 @@ page d = setShown(d, `${base}.y`, t, v[1]);
 page return setShown(d, `${base}.z`, t, v[2]);
 page if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 page else if (nullLike(l)) {
+page const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, t, own);
 page if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
 page const old = shownAt(doc, `${id}.facing`, t);
 page if (Math.hypot(zx, zz) > 1e-9) d = setShown(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
-page const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
+page const c = camState(baseQuiet(doc) ? doc : layerKinds.base.bare(doc), id, t);
 page shownAt(doc, `${base}.x`, t),
 page shownAt(doc, `${base}.y`, t),
 page shownAt(doc, `${base}.z`, t)
 page return Math.abs(shownAt(doc, id, t) - v) <= EPS$1 ? doc : setShown(doc, id, t, v);
 page const own = ownOf(doc, id);
 page const world = nullLike(l) ? frame.nulls[id] : l.kind === "precomp" ? frame.precomps[id]?.place : frame.camera?.id === id ? frame.camera.cf : void 0;
+page const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, frame.t, own);
 page return layerOf$3(doc, id) || ownOf(doc, id) ? put3(doc, `${id}.position`, t, p) : doc;
 page const l = layerOf$3(doc, id) ?? ownOf(doc, id)?.l;
 page if (!l || ownKind(l) && !ownKind(l).can(l, id, "rotation")) return doc;
 page if (nullLike(l)) return put3(doc, `${id}.rotation`, t, anglesNear(q, near));
 page shownAt(doc, `${id}.facing`, t),
 page for (let i = 0; i < 3; i++) d = setShown(d, ids[i], t, z(v[i]));
+page return cfMul(pose.hangs?.[j.joint] ?? world[j.part0], {
 page for (const k of layerKinds.values()) k.ghosts?.(group, own?.kind === k ? own.doc : null, own?.layer, own?.list ?? [], (side, step) => ({
 page hooks.beside?.pathRow?.(box);
-page if (doc.shakes !== void 0 && !ids.every(layerKinds.shake.isShakeId)) ids = ids.filter((id) => !layerKinds.shake.isShakeId(id));
+page if (!baseQuiet(doc) && !ids.every(layerKinds.base.apart)) ids = ids.filter((id) => !layerKinds.base.apart(id));
 page const own = ownOf(doc, row);
-page return keyGroups(after).filter((ids) => (after.shakes === void 0 || !layerKinds.shake.isShakeId(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.so
-page return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? recordKeys(before, after, t) : after);
+page return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (
+page return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? layerKinds.base.recorded(before, recordKeys(before, after, t), t) : after);
 page for (const k of layerKinds.values()) k.draw?.(root, doc, frame);
 page for (const k of layerKinds.values()) k.clear?.(root);
 page count: () => bodies.size + nulls.size + (cam ? 1 : 0) + [...layerKinds.values()].reduce((n, k) => n + (k.count?.(root) ?? 0), 0),
+page const effectsShown = () => hooks.beside?.restShown?.(store.doc) ?? store.doc;
 page for (const k of layerKinds.values()) k.overlay?.(overlay, sceneView.root, mine?.k === k ? mine.l : null, store.selection.layer, chosenRows(store.doc, store.selection));
 page return l ? ownKind(l) ? {
 page k: ownKind(l),
@@ -84,7 +122,13 @@ page return l !== void 0 ? canSceneLayerMove(l) : ownOf(store.doc, id) !== null;
 page const own = l ? ownKind(l) ? {
 page k: ownKind(l),
 page } : null : ownOf(doc, id);
-page if (layer === null || pick(u.clientX, u.clientY) !== layer || layer !== store.selection.layer && ownOf(store.doc, layer)?.l.id !== store.selection.layer) return;
+page const from = hooks.beside?.restShown?.(store.doc) ?? store.doc;
+page if (hooks.beside?.restEnd?.()) redraw();
+page d.gesture.apply(hooks.beside?.restKept?.(d.gesture.start, made) ?? made);
+page d.gesture.apply(hooks.beside?.restKept?.(d.gesture.start, made) ?? made);
+page if (hooks.beside?.restBegin?.(store.doc, showing.all ? several.dragged(showing.mode) : [showing.layer])) {
+page if (hooks.beside?.restEnd?.()) redraw();
+page if (layer === null || pick(u.clientX, u.clientY) !== layer || layer !== store.selection.layer && ownOf(store.doc, layer)?.l.id !== store.selection.layer && !several?.has(layer)) return;
 page if (!doc.layers.some((l) => l.id === layer) && !ownOf(doc, layer)) return;
 page if (!doc.layers.some((l) => l.id === layer) && !ownOf(doc, layer)) return;
 page var restValue = (store, id) => hooks.beside?.restOf?.(store.doc, id);
@@ -93,29 +137,53 @@ page return Number.isFinite(n) ? n : hooks.beside?.readSum?.(text, startValue) ?
 page } else hooks.beside?.refuse?.(el);
 page const perOf = (id) => fieldLook(doc, id)?.file ?? 1;
 page const own = fieldLook(doc, first.id);
+page function basePaint(ctx, g, doc, row, top) {
+page for (const p of layerKinds.base?.painters() ?? []) {
 page hooks.beside?.drawCels?.(ctx, g, s, {
+page basePaint(ctx, g, doc, r, yc - 11);
+page const there = (id) => doc.layers.some((l) => l.id === id) || ownOf(doc, id) !== null;
 page const part = ref.part === void 0 ? void 0 : ownKind(l)?.partLabel?.(l, ref.part);
 page const k = ref?.part === void 0 ? void 0 : ownKind(doc.layers.find((l) => l.id === ref.layer));
+page var baseEdited = (before, after) => layerKinds.base ? layerKinds.base.edited(before, after) : after;
+page const made = baseEdited(this.doc, edit(this.doc));
+page else if (ownKind(layer)?.stays) {
+page if (!ownKind(layer).stays(at(doc), at(r.doc))) deps.notice(`${layer.name} changes its shape under this parent: a slanted picture can't be kept`);
+page return hooks.beside?.severalValue?.(d, id, t, v, group) ?? anchorEdit(d, id, t, v, group);
+page return hooks.beside?.anchorValue?.(d, id, t, v, group) ?? recorded(d, setValue(d, id, t, v), t);
 page const as = fieldLook(store.doc, id);
 page ]) objectRow.appendChild(button(`new-${shape}`, text, title, () => hooks.beside?.newObject(shape)));
 page const importBtn = button("import-model", "Import 3D Model…", "Add your own model (.glb, .gltf, .obj, .fbx or .blend) to this scene, with its bones and its animation when it has them", () => hooks.besi
-page if (doc.shakes !== void 0 && layerKinds.shake.isShakeId(`${layer.id}.${p.id}`)) continue;
+page if (!baseQuiet(doc) && layerKinds.base.apart(`${layer.id}.${p.id}`)) continue;
 page besideRows = hooks.beside?.partRows?.(body, store, layer) ?? null;
 page besideRows = hooks.beside?.panelRows(body, store, layer) ?? null;
 page const part = picked === null ? void 0 : ownOf(doc, picked);
 page const now = JSON.stringify([store.selection.layer, doc.layers, doc.layers.map((l) => ownKind(l)?.partKnown(l))], (k, v) => k === "color" || k === "cels" || k === "start" ? void 0 : v);
 page ownKind(l)?.partKnown(l),
+page const other = layerKinds.base?.control(id, store);
 page const as = fieldLook(store.doc, id);
 page if (ownKind(layer)) besideRow(row, layer, store);
-page ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.carried(doc, found) } : {}
-page const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || clip.shakes !== void 0 && layerKinds.shake.isShakeId(id);
-page if (clip.shakes !== void 0) doc = layerKinds.shake.pasted(doc, clip.shakes, target);
-page if (layer !== "Weapon" && layerKinds.shake?.isShakeId(id)) return {
-page ...clip.shakes !== void 0 ? { shakes: layerKinds.shake.mirrored(clip.shakes, SWAP) } : {}
+page ...baseQuiet(doc) ? {} : layerKinds.base.carried(doc, found)
+page const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || layerKinds.base?.brings(clip, id) === true;
+page if (clip.shakes !== void 0 || clip.apart !== void 0) doc = layerKinds.base.pasted(doc, clip, target);
+page if (!hasProp(doc, id) || clip.apart !== void 0 && !layerKinds.base.suits(clip, c.id, doc, id)) {
+page const linkNote = source && !isScene(made) && !isScene(source) && !(baseQuiet(made) && baseQuiet(source));
+page doc: linkNote && keys.every((k) => k.t === at) ? layerKinds.base.posed(made, {
+page ...linkNote && keys.some((k) => k.t !== at) && (layerKinds.base.hangs(source, clip.t0) || layerKinds.base.hangs(made, at)) ? { apart: true } : {}
+page if (layer !== "Weapon" && layerKinds.base?.apart(id)) return {
+page return baseQuiet(d) ? d : layerKinds.base.posed(d, {
+page ...clip.shakes !== void 0 || clip.apart !== void 0 ? layerKinds.base.mirrored(clip, SWAP) : {}
+page get: () => hooks.beside?.layersTaken?.() ? null : clipboard,
+page hooks.beside?.forgetLayers?.();
+page var effectsFirst = (id, can) => hooks.beside?.onEffects?.(id, can);
+page if (hooks.beside?.pasteLayers?.()) return;
 page if (commandEnabled("duplicateLayer", ctx)) hooks.beside?.duplicateLayer?.();
-page if (!isScene(doc) || id !== null && !ownKind(l)?.can(l, id, "scale")) {
+page if (!deleteSceneLayer(store) && !hooks.beside?.deleteChosen?.() && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the on
+page hooks.beside?.forgetLayers?.();
+page hooks.beside?.forgetLayers?.();
+page if (!isScene(doc) || id !== null && !ownKind(l)?.can(l, id, "scale") && ![...chosenRows(doc, store.selection)].some((r) => ownKind(doc.layers.find((x) => x.id === r))?.can(doc.layers.find((x) => x.id 
 page hooks?.beside?.rowMade?.(row, layer);
 page var besideRow = (row, layer, store) => hooks.beside?.layerRow?.(row, layer, store);
+page var linkItems = (layer) => hooks.beside?.linkItems?.(layer) ?? [];
 page is: (layer) => hooks.beside?.partHidden?.(layer) ?? false,
 page set: (on) => hooks.beside?.hidePart(on)
 page under: (rows, g, x, y) => hooks.beside?.celUnder?.(rows, g, x, y, {
@@ -123,6 +191,7 @@ page press: (cel, e, timeAt) => hooks.beside.pressCel(cel, e, {
 page Object.assign(hooks, h, h.beside && hooks.beside ? { beside: {
 page ...hooks.beside,
 page ...h.beside
+page copy: ({ store }) => void (effectsFirst("copy") ?? (copySelected(store) || hooks.beside?.copyLayers?.())),
 page importModel: () => hooks.beside?.importModel(),
 page exportResult: () => hooks.beside?.exportResult(),
 page newBox: () => hooks.beside?.newObject("box"),
@@ -154,7 +223,7 @@ page insertFrames: () => void hooks.beside?.askFrames(),
 page reverseKeys: () => hooks.beside?.reverseKeys(),
 page closeLoop: () => hooks.beside?.closeLoop(),
 page mirrorLater: () => void hooks.beside?.mirrorLater(),
-page pasteEase: () => hooks.beside?.pasteEase(clipboard),
+page pasteEase: () => effectsFirst("pasteEase") ?? hooks.beside?.pasteEase(clipboard),
 page exportAgain: () => hooks.beside?.exportAgain(),
 page inBetween: () => hooks.beside?.inBetween?.(),
 page turnBack: () => hooks.beside?.backToRest?.("turn"),
@@ -167,9 +236,49 @@ page showAllParts: () => hooks.beside?.showAllParts(),
 page selectOtherSide: () => hooks.beside?.selectOtherSide(),
 page showPath: () => hooks.beside?.showPath(),
 page openSave: () => hooks.beside?.openSaves(),
-page addShake: () => hooks.beside?.addShake()
+page addShake: () => hooks.beside?.addShake(),
+page linkSwitch: () => hooks.beside?.linkSwitch(),
+page unlinkHold: () => hooks.beside?.unlinkHold(),
+page linkAll: () => hooks.beside?.linkAll(),
+page anchorTool: () => hooks.beside?.anchorTool(),
+page anchorToMiddle: () => hooks.beside?.anchorToMiddle(),
+page anchorReset: () => hooks.beside?.anchorReset(),
+page effectsControls: () => hooks.beside?.effects("effectsControls"),
+page effectsList: () => hooks.beside?.effects("effectsList"),
+page effectsLast: () => hooks.beside?.effects("effectsLast"),
+page effectsShake: () => hooks.beside?.effects("effectsShake"),
+page effectsSway: () => hooks.beside?.effects("effectsSway"),
+page effectsOvershoot: () => hooks.beside?.effects("effectsOvershoot"),
+page effectsBounce: () => hooks.beside?.effects("effectsBounce"),
+page effectsDelay: () => hooks.beside?.effects("effectsDelay"),
+page effectsSteps: () => hooks.beside?.effects("effectsSteps"),
+page effectsSmooth: () => hooks.beside?.effects("effectsSmooth"),
+page effectsLoop: () => hooks.beside?.effects("effectsLoop"),
+page effectsBlur: () => hooks.beside?.effects("effectsBlur"),
+page effectsGlow: () => hooks.beside?.effects("effectsGlow"),
+page effectsDropShadow: () => hooks.beside?.effects("effectsDropShadow"),
+page effectsOutline: () => hooks.beside?.effects("effectsOutline"),
+page effectsTint: () => hooks.beside?.effects("effectsTint"),
+page effectsBrightnessContrast: () => hooks.beside?.effects("effectsBrightnessContrast"),
+page effectsHueSaturation: () => hooks.beside?.effects("effectsHueSaturation"),
+page effectsCopy: () => hooks.beside?.effects("effectsCopy"),
+page effectsPaste: () => hooks.beside?.effects("effectsPaste"),
+page effectsPasteOriginal: () => hooks.beside?.effects("effectsPasteOriginal"),
+page effectsPasteSame: () => hooks.beside?.effects("effectsPasteSame"),
+page effectsSave: () => hooks.beside?.effects("effectsSave"),
+page effectsImport: () => hooks.beside?.effects("effectsImport"),
+page effectsKeys: () => hooks.beside?.effects("effectsKeys"),
+page effectsClear: () => hooks.beside?.effects("effectsClear"),
+page keyInterpolation: () => hooks.beside?.keyInterpolation(),
+page selectAllLayers: () => hooks.beside?.selectAllLayers(),
 page var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
+page if (id === "paste" && hooks.beside?.layersTaken?.()) return true;
+page if (id === "copy" && hooks.beside?.wholeLayers?.()) return true;
 page case "addShake": return hooks.beside?.canShake?.() ?? false;
+page case "unlinkHold": return hooks.beside?.canLink?.() ?? false;
+page case "linkAll": return hooks.beside?.anyLinks?.() ?? false;
+page case "anchorReset": return hooks.beside?.canAnchor?.() ?? false;
+page case id.startsWith("effects") && id: return hooks.beside?.effectsCan?.(id) ?? false;
 page case "showAllParts": return hooks.beside?.anyHidden() ?? false;
 page case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
 page if (id === "showPath") return hooks.beside?.pathOn() ?? false;
@@ -177,18 +286,31 @@ page if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 page if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
 page hooks.beside?.unfold?.("presets");
 page does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
+page input: "Click the link beside the torso's name",
 page input: "Click the crossed eye beside a name",
 page subRows = hooks.beside?.recentRows() ?? [];
+page const words = hooks.beside?.commandName?.(id) ?? COMMAND_MENU[id].label;
+page const tip = hooks.beside?.commandTip?.(id);
 page if (name === "File") hooks.beside?.recentFresh(freshSub);
+page const space = button("space", "Handles along the part's own axes (Local; for moving, the axes of what it hangs from) or the world's (World)", () => setHandleSpace(handleSpace() === "local" ? "world" :
 page const sizes = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => ownKind(l)?.can(l, l.id, "scale"));
+page const points = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => l.kind === "null" || ownKind(l)?.can(l, l.id, "scale"));
+page var baseName = (p) => (p.split(/[\\/]/).pop() ?? p).replace(/\.(r6anim|r6scene|r6draw)$/i, "");
 page const why = isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null;
+page return writeWith(tab, (body) => api.saveAs(baseName(current), body, current));
+page else await showMessage(`Could not open ${baseName(p)}`, `${p}\n\n${r.error}`);
+page await showMessage(`Could not reload ${baseName(p)}`, `${p}\n\n${r.error}`);
 page const got = await hooks.beside?.askProject(await api.root());
+page for (const l of gone) if (l.kind === "precomp") notice(`the file ${baseName(l.src)} stays in the library`, KEEP_NOTE_MS);
 page if (await showMessage(title, "The scene must be saved first: its new animation is written beside it in the library. Save the scene now?", ["Save", "Cancel"]) !== "Save" || !await firstSave(tab) || tab
+page const o = el$2("option", void 0, baseName(p));
 page if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);
 page if (subject.kind === "scene") for (const k of layerKinds.values()) await k.ready?.(subject.doc);
 page const beside = hooks.beside?.dropFiles?.(type, e) ?? false;
 page if (e.dataTransfer) e.dataTransfer.dropEffect = beside ? "copy" : "none";
-page export { parse, serialize, isSceneText, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, s
+page shownAt,
+page setShown,
+page export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, pa
 main var layerKinds = new Map();
 main var ownKind = (l) => l && layerKinds.get(l.kind);
 main var ownOf = (doc, id) => {
@@ -196,35 +318,130 @@ main if (layerKinds.size === 0 || !isScene(doc)) return null;
 main const k = ownKind(l);
 main var nullLike = (l) => l.kind === "null" || ownKind(l) !== void 0;
 main const own = ownKind(l);
+main function baseQuiet(d) { return layerKinds.base === void 0 || layerKinds.base.quiet(d); }
 main const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
-main return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
-main var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
-main const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
-main schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
-main ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
-main const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail$1) : void 0;
-main const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
-main statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
+main return baseQuiet(d) ? list : layerKinds.base.defs(d, list);
+main var propIds = (d) => isScene(d) || !baseQuiet(d) ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
+main var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || !baseQuiet(d) && layerKinds.base.has(d, id);
+main const o = only$1(x, at, fresh ? layerKinds.base.easeFields(EASE_FIELDS, fresh) : EASE_FIELDS);
+main ...o.across === void 0 ? {} : layerKinds.base.easeIn(o.across, at, fail$1)
+main const k = only$1(kr, w, fresh ? layerKinds.base.keyFields(KEY_FIELDS, fresh) : KEY_FIELDS);
+main return fresh ? layerKinds.base.keyIn(made, k, w, fail$1) : made;
+main const v = baseQuiet(doc) ? (id) => valueAt(doc, id, t) : (id) => layerKinds.base.shownAt(doc, id, t);
+main const hangs = baseQuiet(doc) ? null : layerKinds.base.hangs(doc, t);
+main ...hangs === null ? {} : { hangs }
+main ...layerKinds.base?.easeOut(track, i, "in")
+main ...layerKinds.base?.easeOut(track, i, "out")
+main ...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
+main const schema = layerKinds.base?.schema(doc, plain) ?? plain;
+main ...layerKinds.base?.out(doc),
+main const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, false) === true;
+main const more = isObj(j) ? layerKinds.base?.fields(j, false) ?? [] : [];
+main if (isObj(j) && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail$1(`unsupported schema ${JSON.stringify(j.schema)} (this app reads schemas 1 to ${layerKinds.base?.top(false) ?? 3})`)
+main const found = layerKinds.base?.parse(root, { doc: { comp, weapon }, list: LAYERS, fail: fail$1 }) ?? {};
+main const known = (id) => PROP_INDEX.has(id) || more.length > 0 && layerKinds.base.has({ comp, weapon, ...found }, id);
+main statics: more.length ? layerKinds.base.filled(found, tracks, statics) : statics,
+main return fresh ? layerKinds.base.checked(made, fresh, fail$1) : made;
 main const own = ownKind(gone);
-main if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
+main if (!baseQuiet(doc)) doc = layerKinds.base.removed(doc, (row) => mine(`${row}.`));
 main const mine = ownKind(target);
+main ...layerKinds.base?.easeOut(track, i, "in")
+main ...layerKinds.base?.easeOut(track, i, "out")
+main ...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 main const own = ownKind(l);
-main schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
+main if (own) return layerKinds.base.layerOut(l, own.out(l, parentOut(l.parent)));
+main return l.anchor === void 0 ? plain : layerKinds.base.layerOut(l, plain);
+main schema: ((plain) => layerKinds.base?.schema(doc, plain) ?? plain)(doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1),
 main ...doc.stage ? { stage: layerKinds.flat.stageOut(doc.stage) } : {},
-main ...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+main ...layerKinds.base?.out(doc),
 main const own = layerKinds.get(kind);
+main const o = only$1(x, at, own || kind === "null" && layerKinds.base ? layerKinds.base.layerFields(own ? own.fields : LAYER_FIELDS[kind], fresh, kind) : LAYER_FIELDS[kind]);
+main if (own) return layerKinds.base.layerIn(own.parse({
+main return o.anchor === void 0 ? plain : layerKinds.base.layerIn(plain, o, at, fail$1);
 main const mine = ownKind(target);
 main if (layers.some(ownKind)) {
 main const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
+main const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, flat !== void 0) === true;
+main const more = isObj(j) ? layerKinds.base?.fields(j, flat !== void 0) ?? [] : [];
+main if (isObj(j) && !flat && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail$1(`unsupported schema ${JSON.stringify(j.schema)} (this app reads scene schemas 1 to ${layerKinds.base?.top(
 main layerKinds.flat?.fits(layers, flat !== void 0, fail$1);
-main const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
-main statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
-main if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.shake.isShakeId(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+main const found = layerKinds.base?.parse(root, { doc: bare, list: layerDefs(bare), fail: fail$1 }) ?? {};
+main statics: ((s) => more.length ? layerKinds.base.filled(found, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+main return fresh ? layerKinds.base.checked(made, fresh, fail$1) : made;
+main at[part1] = cfMul(cfMul(cfMul(pose.hangs?.[joint] ?? at[part0], c0), moved), cfInv(c1));
+main function baseTorso(doc, t) {
+main const v = (id) => shownAt(doc, id, t);
+main basePath: ["#"],
+main ..._options.basePath,
+main ] : _options.basePath;
+main ..._options.basePath,
+main ...refs.basePath,
+main ...refs.basePath,
+main ...refs.basePath,
+main ...refs.basePath,
+main ...refs.$refStrategy === "relative" ? [] : refs.basePath,
+main const baseValue = result[k];
+main if (isPlainObject(baseValue) && isPlainObject(addValue)) result[k] = {
+main ...baseValue,
+main function resolveUrl(resolver, baseId, id) {
+main return resolver.resolve(baseId, id);
+main function getSchemaRefs(schema, baseId) {
+main const schId = normalizeId(schema[schemaId] || baseId);
+main const baseIds = { "": schId };
+main let innerBaseId = baseIds[parentJsonPtr];
+main baseIds[jsonPtr] = innerBaseId;
+main if (schId) it.baseId = (0, resolve_1.resolveUrl)(it.opts.uriResolver, it.baseId, schId);
+main const schemaPath = it.schemaEnv.baseId + it.errSchemaPath;
+main constructor(resolver, baseId, ref, msg) {
+main super(msg || `can't resolve reference ${ref} from id ${baseId}`);
+main this.missingRef = (0, resolve_1.resolveUrl)(resolver, baseId, ref);
+main this.baseId = (_a = env.baseId) !== null && _a !== void 0 ? _a : (0, resolve_1.normalizeId)(schema === null || schema === void 0 ? void 0 : schema[env.schemaId || "$id"]);
+main const rootId = (0, resolve_1.getFullPath)(this.opts.uriResolver, sch.root.baseId);
+main baseId: sch.baseId || rootId,
+main function resolveRef(root, baseId, ref) {
+main ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
+main baseId
+main return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
+main let baseId = (0, resolve_1.getFullPath)(this.opts.uriResolver, root.baseId, void 0);
+main if (Object.keys(root.schema).length > 0 && refPath === baseId) return getJsonPointer.call(this, p, root);
+main if (schId) baseId = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, schId);
+main baseId
+main function getJsonPointer(parsedRef, { baseId, schema, root }) {
+main if (!PREVENT_SCOPE_CHANGE.has(part) && schId) baseId = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, schId);
+main const $ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, schema.$ref);
+main baseId
+main function resolve(baseURI, relativeURI, options) {
+main const { parsed: baseParsed, malformedAuthorityOrPort: baseMalformed, malformedPercentEncoding: baseMalformedPercentEncoding, malformedSchemeSpecific: baseMalformedSchemeSpecific, malformedHost: baseMa
+main if (baseMalformed || relativeMalformed || baseMalformedPercentEncoding || relativeMalformedPercentEncoding || baseMalformedSchemeSpecific || relativeMalformedSchemeSpecific || baseMalformedHost || rel
+main const resolved = resolveComponent(baseParsed, relativeParsed, schemelessOptions, true);
+main const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
+main if (baseHasAuthority && !base.path) target.path = "/" + relative.path;
+main target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+main _addSchema(schema, meta, baseId, validateSchema = this.opts.validateSchema, addSchema = this.opts.addUsedSchema) {
+main baseId = (0, resolve_1.normalizeId)(id || baseId);
+main const localRefs = resolve_1.getSchemaRefs.call(this, schema, baseId);
+main baseId,
+main if (addSchema && !baseId.startsWith("#")) {
+main if (baseId) this._checkUnique(baseId);
+main this.refs[baseId] = sch;
+main const { baseId, schemaEnv: env, validateName, opts, self } = it;
+main if (($ref === "#" || $ref === "#/") && baseId === root.baseId) return callRootRef();
+main const schOrEnv = compile_1.resolveRef.call(self, root, baseId, $ref);
+main if (schOrEnv === void 0) throw new ref_error_1.default(it.opts.uriResolver, baseId, $ref);
+main const msg = `required property "${requiredKey}" is not defined at "${it.schemaEnv.baseId + it.errSchemaPath}" (strictRequired)`;
+main sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
+main if (sch === void 0) throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
+main if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+main const ours = layerKinds.base.opOf(raw["op"]);
 main if (op.prop !== void 0 && layerKinds.shake.isShakeId(op.prop)) require("./shake-op.cjs").value(doc, op, refuse$2);
+main const ours = layerKinds.base.opOf(op.op);
+main if (op.prop !== void 0 && layerKinds.base.wrong(op.prop, op.v, doc) !== null) refuse$2(layerKinds.base.wrong(op.prop, op.v, doc));
 main valueAt: shownAt,
-main const v = d.shakes === void 0 ? seen : layerKinds.shake.under(d, prop, t, seen);
-main var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
-main var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+main const v = baseQuiet(d) ? seen : layerKinds.base.under(d, prop, t, seen);
+main const ours = layerKinds.base.opOf(op.op);
+main doc: layerKinds.base.edited(doc, cur),
+main var shownAt = (doc, id, t) => baseQuiet(doc) ? valueAt(doc, id, t) : layerKinds.base.shownAt(doc, id, t);
+main var setShown = (doc, id, t, v) => baseQuiet(doc) ? setValue(doc, id, t, v) : layerKinds.base.setShown(doc, id, t, v);
 main shownAt(doc, `${base}.x`, t),
 main shownAt(doc, `${base}.y`, t),
 main shownAt(doc, `${base}.z`, t)
@@ -232,7 +449,7 @@ main shownAt(doc, `${id}.facing`, t),
 main return ownKind(l)?.partWorld(doc, l, frame, ref.part) ?? frame.nulls[ref.layer];
 main if (ref.part !== void 0 && ownKind(p) && !ownKind(p).partKnown(p)) frame.warnings[l.id] = `${p.name}: its bones are not there, so ${l.name} hangs from the model itself`;
 main } else if (nullLike(l)) {
-main frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? nullLocal(doc, l.id, t));
+main frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? (l.anchor === void 0 ? nullLocal(doc, l.id, t) : layerKinds.base.lying(doc, l, t, nullLocal(doc, l.id, t))));
 main const why = ownKind(l)?.warning?.(l);
 main if (ownKind(l)?.kept) return ownKind(l).kept(l);
 main if (ownKind(l) && !ownKind(l).can(l, l.id, "rotation")) return xyz("position");
@@ -242,11 +459,22 @@ main d = setShown(d, `${base}.y`, t, v[1]);
 main return setShown(d, `${base}.z`, t, v[2]);
 main if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 main else if (nullLike(l)) {
+main const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, t, own);
 main if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
 main const old = shownAt(doc, `${id}.facing`, t);
 main if (Math.hypot(zx, zz) > 1e-9) d = setShown(d, `${id}.facing`, t, nearestTurn(Math.atan2(zx, zz) * 180 / Math.PI, old));
-main const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
+main const c = camState(baseQuiet(doc) ? doc : layerKinds.base.bare(doc), id, t);
+main layerKinds.base.out(cur)
+main layerKinds.base.out(cur)
+main doc: layerKinds.base.edited(doc, cur),
+main ...layerKinds.base.summary(s),
+main ...layerKinds.base.summary(s),
+main ...layerKinds.base.summary(doc),
+main const { hangs, ...pose } = poseAt(doc, t);
+main ...layerKinds.base.sampled(doc, t),
+main ...hangs ? { hangs } : {}
 main tool("new_take", "A new take beside a master (<Name> take <N>.r6anim, N never reused): from 'copy' (default) starts from the master's content, 'empty' from a blank doc with the master's comp and weapo
 main if (!grants.has(file)) throw new Error(`refusing to write beside ${file}: it is not a file this window opened or saved`);
 main exports.layerKinds = layerKinds;
-main require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs });
+main require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs, torsoAt: baseTorso, poseToWorld, poseFromWorld, restPose });
+main require("./ops-120.cjs")(layerKinds.base);

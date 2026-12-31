@@ -3,7 +3,8 @@
 // They are drawn as an SVG over the 3D view, so they keep their size, take their colours from app.css, and are in no export.
 import { app, THREE } from "./app.js";
 import { allBones, boneOf, boneRow, placeOf, restFor } from "../../shared/kinds.mjs";
-import { chainOf, endAt, endsOf, limbOf, limbPoints, math, mended, pulling, reachable, rigOf, spaceOf, steering } from "../../shared/pull.mjs";
+import { chainOf, endAt, endsOf, limbOf, limbPoints, math, mender, pulling, reachable, rigOf, spaceOf, steering } from "../../shared/pull.mjs";
+import { kept as restKept, restBegin, restEnd, shown as resting } from "./effects-rest.js";
 
 const { add, sub, mul, dot, len, unit, off, by, spin, turn } = math;
 /** Sizes in points of the screen: how near a press must be, how far the diamond stands off its joint, how short a limb may look, up to where a press is a click. */
@@ -12,7 +13,7 @@ const NEAR = 9, STAND = 30, SHORT = 14, CLICK = 3, SVG = "http://www.w3.org/2000
 // --- how many bones bend: kept on this PC by model and bone, never in the file ------------------------------------------------------------------
 const KEY = "r6anim.pull", MOST = 300;
 let kept = {}, version = 0;
-try { const o = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (Number.isInteger(v) && v > 0) kept[k] = v; } catch { }
+try { const o = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (Number.isInteger(v) && v > 0) kept[k] = v; } catch (x) { console.warn("the bone counts of limbs can't be kept:", x.message); }
 const keyOf = (l, i) => `${l.asset.slice(0, 16)}:${l.bones[i].node}`;
 /** Another number after every change of how many bones bend. */
 export const countsNow = () => version;
@@ -21,7 +22,7 @@ export function setCount(l, i, n) {
 	const k = keyOf(l, i); delete kept[k];
 	if (n !== chainOf(rigOf(restFor(l)), i).guess) kept[k] = n;
 	const all = Object.entries(kept); if (all.length > MOST) kept = Object.fromEntries(all.slice(-MOST));
-	version++; try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { }
+	version++; try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch (x) { console.warn("the bone counts of limbs can't be kept:", x.message); }
 }
 /** The Layer panel's row for a selected bone. */
 export function partRows(body, store, layer) {
@@ -63,7 +64,7 @@ function chainLimb(doc, t, l, i, frame) {
 	if (!limb || !frame.nulls[l.id]) return null;
 	let near = null;
 	return {
-		...limb, space: spaceOf(placeOf(doc, l, frame)), mend: (got) => mended(limb, got),
+		...limb, space: spaceOf(placeOf(doc, l, frame)), mend: mender(limb), reached: limb.reached,
 		write(turns) {
 			near ??= limb.bones.map((b) => app.sceneAngles(doc, boneRow(l, b), t));
 			let next = doc; limb.turned(turns).forEach(({ bone, q }, k) => { if (q) next = app.setSceneRotation(next, boneRow(l, bone), t, q, near[k]); });
@@ -91,7 +92,7 @@ export function createPulls(view) {
 
 	/** What there is to pull now: the places in the world. Only when the pose, the time or the selection changed. */
 	function find() {
-		const doc = store.doc, t = store.time, layer = store.selection.layer, frame = view.frame(); items = []; chain = null;
+		const doc = resting(store.doc), t = store.time, layer = store.selection.layer, frame = view.frame(); items = []; chain = null;
 		if (!view.shown() || app.isPlaying() && !held) return;
 		if (!app.isScene(doc)) {
 			for (const [id, part] of Object.entries(LIMBS)) { const cf = view.hidden(id) ? null : view.partCF(part); if (cf) items.push({ id, row: id, part, end: at(cf, [0, -1, 0]), from: at(cf, [0, .5, 0]) }); }
@@ -135,7 +136,7 @@ export function createPulls(view) {
 		marks.forEach((m, k) => {
 			const i = live[k]; m.style.display = i ? "" : "none"; if (!i) return;
 			const on = busy?.id === i.id, r = i.bend ? on ? 8 : 6.5 : on ? 7 : 5.5, [x, y] = i.p;
-			m.setAttribute("class", `${i.bend ? "bend" : "dot"}${on ? " on" : ""}`);
+			m.setAttribute("class", `${i.bend ? "bend" : "dot"}${on ? " on" : ""}${on && held?.short ? " short" : ""}`);
 			m.setAttribute("d", i.bend ? `M${x} ${y - r}L${x + r} ${y}L${x} ${y + r}L${x - r} ${y}Z` : `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`);
 		});
 		const b = live.find((i) => i.bend); stem.style.display = b ? "" : "none"; if (b) for (const [k, val] of [["x1", b.from2[0]], ["y1", b.from2[1]], ["x2", b.p[0]], ["y2", b.p[1]]]) stem.setAttribute(k, val);
@@ -162,8 +163,13 @@ export function createPulls(view) {
 
 	/** One drag of a dot: from where the pointer is to the doc. */
 	function pullOf(limb, end) {
-		const { pts, space, mend } = limb, n = forward(), start = space.out(pts[pts.length - 1]), p = pulling(pts, limb.way, unit(space.way(n))), whole = pts.slice(1).reduce((s, x, k) => s + len(sub(x, pts[k])), 0);
-		return (ray) => { const w = onPlane(ray, start, n), got = p.to(reachable(space.in(w), space.way(ray.d), pts[0], whole)); return (mend ? mend(got) : got).turns; };
+		const { pts, space, mend, reached } = limb, n = forward(), start = space.out(pts[pts.length - 1]), p = pulling(pts, limb.way, unit(space.way(n))), whole = pts.slice(1).reduce((s, x, k) => s + len(sub(x, pts[k])), 0);
+		return (ray) => { const w = onPlane(ray, start, n), got = p.to(reachable(space.in(w), space.way(ray.d), pts[0], whole)), made = mend ? mend(got) : got; if (held && reached) told(len(sub(space.out(reached(made.turns)), space.out(got.end)))); return made.turns; };
+	}
+	/** The end of the limb in hand stays `far` studs away from where it should be: its dot shows it, and a notice says it once a drag. */
+	function told(far) {
+		held.short = far > .01; if (!held.short || held.said) return;
+		held.said = true; app.timeline.notice("The end can't get all the way there: the bones of this model are scaled unevenly.", 6000);
 	}
 	/** One drag of the diamond: seen from the side it rolls the limb like a cylinder, seen along the limb it goes round on a circle. */
 	function bendOf(limb, grip) {
@@ -179,7 +185,8 @@ export function createPulls(view) {
 	}
 
 	function begin(e, item) {
-		const t = store.time, doc = store.doc, frame = view.frame(), scene = app.isScene(doc), limb = scene ? chainLimb(doc, t, item.own.l, item.own.i, frame) : r6Limb(doc, t, item.id, view.holds()); if (!limb) return;
+		const t = store.time, scene = app.isScene(store.doc), make = () => { const doc = resting(store.doc); return scene ? chainLimb(doc, t, item.own.l, item.own.i, view.frame()) : r6Limb(doc, t, item.id, view.holds()); }; let limb = make(); if (!limb) return;
+		if (restBegin(store.doc, scene ? limb.bones.map((b) => boneRow(item.own.l, b)) : [item.id])) { app.viewport.redraw(); dirty = true; place(); item = items.find((i) => i.id === item.id && i.p) ?? item; limb = make(); }
 		const gesture = app.snapshotGesture(store, `${item.bend ? "bend" : "pull"} ${view.name(item.row)}`), r = canvas.getBoundingClientRect(), off2 = [item.p[0] + r.left - e.clientX, item.p[1] + r.top - e.clientY];
 		// the diamond stands off its joint by points of the screen: that place, at the joint's depth
 		const grip = item.bend ? onPlane(rayAt(item.p[0] + r.left, item.p[1] + r.top), item.joint, forward()) : item.end, go = item.bend ? bendOf(limb, grip) : pullOf(limb, grip);
@@ -188,17 +195,33 @@ export function createPulls(view) {
 			if (!gesture.alive()) { end(); return; }
 			if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < CLICK) return; moved = true;
 			const turns = go(rayAt(m.clientX + off2[0], m.clientY + off2[1])); if (!turns) return;
-			applying = true; try { gesture.apply(app.recorded(gesture.start, limb.write(turns), t)); } finally { applying = false; }
+			applying = true; try { gesture.apply(restKept(gesture.start, app.recorded(resting(gesture.start), limb.write(turns), t))); } finally { applying = false; }
 		};
 		const end = (u) => {
 			// a click, not a drag: on a model it takes the bone that is there, as a click on a ring does. The end of one bone is the joint of the next, which could not be clicked else.
 			const row = !moved && item.own && u?.type === "pointerup" ? view.pick(u.clientX, u.clientY) : null;
 			if (row !== null && row !== item.own.l.id && ownOf(store.doc, row)?.l.id === item.own.l.id) window.removeEventListener("click", swallow, true);
 			for (const [type, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end]]) window.removeEventListener(type, f);
-			setTimeout(() => window.removeEventListener("click", swallow, true), 0); held = null; dirty = true; cursor(); place();
+			window.removeEventListener("keydown", esc, true); const quiet = () => setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+			if (u?.type === "keydown") window.addEventListener("pointerup", quiet, { once: true }); else quiet(); // after Escape the button is still down
+			held = null; dirty = true; if (restEnd()) app.viewport.redraw(); cursor(); place();
 		};
+		/** Escape: the limb is as it was, and what is chosen stays. */
+		const esc = (k) => { if (k.key !== "Escape") return; k.preventDefault(); k.stopImmediatePropagation(); applying = true; try { gesture.back(); } finally { applying = false; } end(k); };
 		held = { id: item.id, own: item.own, check: () => { if (!applying && !gesture.alive()) end(); } };
-		window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end); dirty = true; cursor(); place();
+		window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end); window.addEventListener("keydown", esc, true); dirty = true; cursor(); place();
+	}
+	/** Takes hold of a dot. Its limb is selected, as a click on it would. */
+	function take(e, item) {
+		window.addEventListener("click", swallow, true);
+		if (store.selection.layer !== item.row) { store.setSelection({ keys: [], layer: item.row, props: [] }); place(); item = items.find((i) => i.id === item.id && i.p) ?? item; }
+		begin(e, item); if (!held) setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+	}
+	/** With Ctrl or Shift held it may be a click that chooses what is under the dot: it is taken hold of once the pointer moves. */
+	function wait(e, item) {
+		const off = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", off); window.removeEventListener("pointercancel", off); };
+		const move = (m) => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= CLICK) { off(); take(e, item); } };
+		window.addEventListener("pointermove", move); window.addEventListener("pointerup", off); window.addEventListener("pointercancel", off);
 	}
 	const swallow = (e) => { e.stopImmediatePropagation(); e.preventDefault(); window.removeEventListener("click", swallow, true); };
 	store.on("doc", () => held?.check());
@@ -210,12 +233,10 @@ export function createPulls(view) {
 		busy: () => held !== null,
 		/** The pointer moved with no button down: whether it is on a dot. */
 		hover(e) { const was = hot?.id; hot = under(e.clientX, e.clientY); if (was !== hot?.id) { dirty = true; cursor(); } return hot !== null; },
-		/** A press: whether it was on a dot, which then is dragged. Its limb is selected, as a click on it would. */
+		/** A press: whether it was on a dot, which then is dragged. */
 		press(e) {
-			if (held) return false; let item = under(e.clientX, e.clientY); if (!item) return false;
-			e.stopImmediatePropagation(); e.preventDefault(); view.stop(); window.addEventListener("click", swallow, true);
-			if (store.selection.layer !== item.row) { store.setSelection({ keys: [], layer: item.row, props: [] }); place(); item = items.find((i) => i.id === item.id && i.p) ?? item; }
-			begin(e, item); if (!held) setTimeout(() => window.removeEventListener("click", swallow, true), 0); return true;
+			if (held) return false; const item = under(e.clientX, e.clientY); if (!item) return false;
+			e.stopImmediatePropagation(); e.preventDefault(); view.stop(); (e.ctrlKey || e.shiftKey ? wait : take)(e, item); return true;
 		},
 		/** For the tests: what is there, in points of the page. */
 		dots() { place(); const r = canvas.getBoundingClientRect(); return items.filter((i) => i.p).map((i) => ({ id: i.id, x: i.p[0] + r.left, y: i.p[1] + r.top, end: i.end ?? null, bend: i.bend === true })); },

@@ -29,7 +29,7 @@ module.exports = async (h) => {
 	});
 	await attempt("close with settings open", async () => {
 		const f = await fresh({}); await h.key("Ctrl+k"); await h.nap(200); await h.js(`document.querySelector('[data-comp="length"]').select()`); await h.type("7");
-		h.electron.app.on("will-quit", (e) => e.preventDefault()); h.queue.box.push(0, 1, 1, 1, 1, 1, 1, 1); h.win.close(); await h.until?.("false", 900).catch(() => {}); await h.nap(300).catch(() => {});
+		h.electron.app.on("will-quit", (e) => e.preventDefault()); h.queue.box.push(0, 1, 1, 1, 1, 1, 1, 1); h.win.close(); await h.nap(900); await h.nap(300);
 		h.check("Save on closing keeps what was typed in Composition Settings", JSON.parse(h.fs.readFileSync(f)).comp.length === 7, JSON.parse(h.fs.readFileSync(f)).comp.length);
 	});
 };

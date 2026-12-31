@@ -1,5 +1,6 @@
 // What the menu, the Layer panel and the timeline's rows do in a 2D project: import pictures, order them, show and lock them, and the two windows with settings.
 import { app } from "./app.js";
+import { addSweepColumn } from "./sweep.js";
 import { arranged, flatDoc, isFlat, MOST, movedTo, newStage, withFlag, withPicture, withStage } from "../../shared/flat.mjs";
 import { coloursUsed, isPixel, PIXEL, STARTER } from "../../shared/pixel.mjs";
 import { Refused } from "../../shared/glb.mjs";
@@ -165,6 +166,10 @@ export function pictureRows(body, layer) {
 }
 
 // --- the timeline's rows: shown, locked, and dragged into another order ---
+for (const [name, key, words] of [["eye", "visible", ["hide", "show"]], ["lock", "locked", ["unlock", "lock"]]]) addSweepColumn({
+	name, selector: `[data-${name}]:not([data-hidden])`, id: (b) => b.dataset[name], on: (doc, id) => !!doc.layers.find((l) => l.id === id)?.[key], look: (b, on) => b.classList.toggle("off", !on),
+	set: (doc, ids, on) => ids.reduce((d, id) => withFlag(d, id, key, on), doc), label: (n, on) => `${words[+on]} ${n === 1 ? "layer" : `${n} layers`}`
+});
 export function layerRow(row, layer, store) {
 	if (layer.kind !== "picture" && !isInk(layer)) return;
 	const flag = (key, on, title) => {

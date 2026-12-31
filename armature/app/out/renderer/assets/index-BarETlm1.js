@@ -1,6 +1,11 @@
 import { graphEditor, keyIndex } from "../studio/graph.js";
+import { axisOf, axisSort, axisName, axisDress, axisSay } from "../../shared/axes.mjs";
 import { runner, stretching, nearest as stickTo, fixtures } from "../studio/stretch.js";
 import { timelineMore, shownItems } from "../studio/timeline-more.js";
+import { timelineSweep, boxTip } from "../studio/sweep.js";
+import { keysPainter, keysMiddle, keysCanvas } from "../studio/key-shapes.js";
+import { toLinear as keysLinear, toAuto as keysAuto, flipHold as keysHold, ordinary as keysPlain, setKind as keysSetKind, clicked as keysClicked, keptBeside as keysKept } from "../../shared/auto-bezier.mjs";
+import { reach as sideReach, newly as easedNow, joinedDoc, straightReach, said as saidAcross } from "../../shared/one-side.mjs";
 // src/core/curves.ts
 var SAME_TIME = 1e-6;
 var MIN_DT = 1e-9;
@@ -15,9 +20,9 @@ function segmentBezier(a, b) {
 	const dt = b.t - a.t;
 	const slope = (b.v - a.v) / dt;
 	const outSpeed = a.outInterp === "bezier" ? a.outEase.speed : slope;
-	const outInfl = a.outInterp === "bezier" ? clampInfl(a.outEase.influence) : 1 / 3;
+	const outInfl = a.outInterp === "bezier" ? clampInfl(a.outEase.influence) : b.inInterp === "bezier" ? sideReach(b.inEase) : 1 / 3;
 	const inSpeed = b.inInterp === "bezier" ? b.inEase.speed : slope;
-	const inInfl = b.inInterp === "bezier" ? clampInfl(b.inEase.influence) : 1 / 3;
+	const inInfl = b.inInterp === "bezier" ? clampInfl(b.inEase.influence) : a.outInterp === "bezier" ? sideReach(a.outEase) : 1 / 3;
 	return {
 		p0: [a.t, a.v],
 		p1: [a.t + outInfl * dt, a.v + outSpeed * outInfl * dt],
@@ -108,40 +113,37 @@ var mapKeys = (track, idx, f) => {
 	});
 };
 function easyEase$1(track, idx) {
-	return mapKeys(track, idx, (k) => ({
-		...k,
+	return easedNow(track, mapKeys(track, idx, (k) => ({
+		...keysPlain(k),
 		inInterp: "bezier",
 		outInterp: "bezier",
 		inEase: { ...EASY },
 		outEase: { ...EASY }
-	}));
+	})), idx);
 }
 function easyEaseIn$1(track, idx) {
-	return mapKeys(track, idx, (k) => ({
-		...k,
+	return easedNow(track, mapKeys(track, idx, (k) => ({
+		...keysPlain(k),
 		inInterp: "bezier",
 		inEase: { ...EASY }
-	}));
+	})), idx, ["in"]);
 }
 function easyEaseOut$1(track, idx) {
-	return mapKeys(track, idx, (k) => ({
-		...k,
+	return easedNow(track, mapKeys(track, idx, (k) => ({
+		...keysPlain(k),
 		outInterp: "bezier",
 		outEase: { ...EASY }
-	}));
+	})), idx, ["out"]);
 }
 function toggleHold$1(track, idx) {
-	return mapKeys(track, idx, (k) => ({
-		...k,
-		outInterp: k.outInterp === "hold" ? "linear" : "hold"
-	}));
+	return keysHold(track, idx);
 }
 function setLinear(track, idx) {
-	return mapKeys(track, idx, (k) => ({
+	return easedNow(track, mapKeys(track, idx, (k) => ({
 		...k,
 		inInterp: "linear",
 		outInterp: "linear"
-	}));
+	})), idx);
 }
 function setKey(track, t, v) {
 	const at = track.findIndex((k) => Math.abs(k.t - t) <= SAME_TIME);
@@ -213,9 +215,9 @@ function setHandleFromPoint(track, i, side, p, breakHandles) {
 	const influence = Math.min(100, Math.max(.1, dx / span * 100));
 	const dv = side === "in" ? k.v - p[1] : p[1] - k.v;
 	const speed = dx > MIN_DT ? dv / dx : side === "in" ? k.inEase.speed : k.outEase.speed;
-	return mapKeys(track, [i], (key) => {
+	return easedNow(track, mapKeys(track, [i], (key) => {
 		const next = {
-			...key,
+			...keysPlain(key),
 			continuous: key.continuous && !breakHandles
 		};
 		if (side === "in") {
@@ -247,11 +249,11 @@ function setHandleFromPoint(track, i, side, p, breakHandles) {
 			}
 		}
 		return next;
-	});
+	}), [i], [side]);
 }
 /**
 * The speed and influence one side of key i really has: a bezier side its ease; a linear side the segment's slope (at
-* the 1/3 influence the bezier uses for it); a held side, or the far end of a held segment, speed 0. No neighbour on
+* the influence the bezier uses for it: a third, or what the ease across from it says); a held side, or the far end of a held segment, speed 0. No neighbour on
 * that side: the stored ease for a bezier side, else speed 0.
 */
 function sideEase(track, i, side) {
@@ -260,7 +262,7 @@ function sideEase(track, i, side) {
 	const n = side === "in" ? track[i - 1] : track[i + 1];
 	const interp = side === "in" ? k.inInterp : k.outInterp;
 	const ease = side === "in" ? k.inEase : k.outEase;
-	const influence = interp === "bezier" ? ease.influence : EASY.influence;
+	const influence = interp === "bezier" ? ease.influence : straightReach(track, i, side) ?? EASY.influence;
 	if (!n) return {
 		speed: interp === "bezier" ? ease.speed : 0,
 		influence
@@ -287,9 +289,9 @@ function sideEase(track, i, side) {
 function setEaseSide(track, i, side, ease, breakHandles) {
 	const speed = finite$1(ease.speed);
 	const influence = Math.min(100, Math.max(.1, Number.isFinite(ease.influence) ? ease.influence : EASY.influence));
-	return mapKeys(track, [i], (key) => {
+	return easedNow(track, mapKeys(track, [i], (key) => {
 		const next = {
-			...key,
+			...keysPlain(key),
 			continuous: key.continuous && !breakHandles
 		};
 		if (side === "in") {
@@ -321,7 +323,7 @@ function setEaseSide(track, i, side, ease, breakHandles) {
 			}
 		}
 		return next;
-	});
+	}), [i], [side]);
 }
 // src/core/layer-defs.ts
 var jointLayer = (id, label) => ({
@@ -478,16 +480,18 @@ var withMeta = (d, patch) => ({
 	}
 });
 var isScene = (d) => d.kind === "scene";
+/** Nothing on top of the keys and no rows of a feature: every short way asks this (shared/base.mjs). True until the files beside the bundle are there. */
+function baseQuiet(d) { return layerKinds.base === void 0 || layerKinds.base.quiet(d); }
 /** The layers a doc shows: an animation's body layers, or one def per scene layer, in layer order. */
 var layerDefs = (d) => {
 	const list = isScene(d) ? d.layers.flatMap((l) => ownKind(l) ? ownKind(l).defs(l) : [sceneLayerDef(l)]) : LAYERS;
-	return d.shakes === void 0 ? list : layerKinds.shake.defs(d.shakes, list);
+	return baseQuiet(d) ? list : layerKinds.base.defs(d, list);
 };
 var ANIM_IDS = LAYERS.flatMap(layerPropIds);
 var ANIM_SET = new Set(ANIM_IDS);
 /** Every legal PropId of a doc, in layer order. */
-var propIds = (d) => isScene(d) || d.shakes !== void 0 ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
-var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || d.shakes !== void 0 && layerKinds.shake.has(d, id);
+var propIds = (d) => isScene(d) || !baseQuiet(d) ? layerDefs(d).flatMap(layerPropIds) : ANIM_IDS;
+var hasProp = (d, id) => isScene(d) ? propIds(d).includes(id) : ANIM_SET.has(id) || !baseQuiet(d) && layerKinds.base.has(d, id);
 /** "Right Arm Rotation Pitch", "Camera Point of Interest X": the layer's label, the property's label, the channel. */
 function propLabel(d, id) {
 	const [layer = "", prop = "", ...rest] = id.split(".");
@@ -515,7 +519,7 @@ function trioIds$1(d, trio) {
 	return p ? p.channels.map((c) => `${trio}.${c}`) : [];
 }
 /** How a kind beside the bundle, or a shake, wants its numbers shown and dragged. */
-var fieldLook = (doc, id) => doc.shakes !== void 0 && layerKinds.shake.isShakeId(id) ? layerKinds.shake.fieldOf(id) : ownOf(doc, id.split(".")[0])?.k.field?.(id);
+var fieldLook = (doc, id) => !baseQuiet(doc) && layerKinds.base.apart(id) ? layerKinds.base.rule(id, doc).field : ownOf(doc, id.split(".")[0])?.k.field?.(id);
 /** A channel in degrees: rotations, a camera's orientation, a precomp's facing. */
 var isAngle = (id) => /\.(rotation|orientation)(\.|$)/.test(id) || /\.facing$/.test(id);
 // src/core/parse-util.ts
@@ -560,13 +564,14 @@ var COMP_FIELDS = [
 	"loop",
 	"workArea"
 ];
-function parseEase(x, at) {
-	const o = only(x, at, EASE_FIELDS);
+function parseEase(x, at, fresh) {
+	const o = only(x, at, fresh ? layerKinds.base.easeFields(EASE_FIELDS, fresh) : EASE_FIELDS);
 	const influence = num(o.influence, `${at}.influence`);
 	if (influence < .1 || influence > 100) fail(`${at}.influence ${influence} must be 0.1 to 100`);
 	return {
 		speed: num(o.speed, `${at}.speed`),
-		influence
+		influence,
+		...o.across === void 0 ? {} : layerKinds.base.easeIn(o.across, at, fail)
 	};
 }
 function parseInterp(x, what) {
@@ -612,19 +617,20 @@ function parseComp(x, trimPastEnd) {
 	};
 }
 /** One property's keys: every field checked, times sorted and distinct. */
-function parseTrack(raw, id, time) {
+function parseTrack(raw, id, time, fresh = false) {
 	const keys = arr(raw, `tracks.${id}`).map((kr, i) => {
 		const w = `tracks.${id}[${i}]`;
-		const k = only(kr, w, KEY_FIELDS);
-		return {
+		const k = only(kr, w, fresh ? layerKinds.base.keyFields(KEY_FIELDS, fresh) : KEY_FIELDS);
+		const made = {
 			t: time(k.t, `${w}.t`),
 			v: num(k.v, `${w}.v`),
 			inInterp: parseInterp(k.inInterp, `${w}.inInterp`),
 			outInterp: parseInterp(k.outInterp, `${w}.outInterp`),
-			inEase: parseEase(k.inEase, `${w}.inEase`),
-			outEase: parseEase(k.outEase, `${w}.outEase`),
+			inEase: parseEase(k.inEase, `${w}.inEase`, fresh),
+			outEase: parseEase(k.outEase, `${w}.outEase`, fresh),
 			continuous: bool(k.continuous, `${w}.continuous`)
 		};
+		return fresh ? layerKinds.base.keyIn(made, k, w, fail) : made;
 	});
 	checkSorted(keys.map((k) => k.t), `tracks.${id}`);
 	return keys;
@@ -716,7 +722,8 @@ function valueAt(doc, id, t) {
 	return doc.statics[id] ?? 0;
 }
 function poseAt(doc, t) {
-	const v = doc.shakes === void 0 ? (id) => valueAt(doc, id, t) : (id) => layerKinds.shake.shownAt(doc, id, t);
+	const v = baseQuiet(doc) ? (id) => valueAt(doc, id, t) : (id) => layerKinds.base.shownAt(doc, id, t);
+	const hangs = baseQuiet(doc) ? null : layerKinds.base.hangs(doc, t);
 	const trio = (base, ch) => [
 		v(`${base}.${ch[0]}`),
 		v(`${base}.${ch[1]}`),
@@ -765,7 +772,8 @@ function poseAt(doc, t) {
 				"z"
 			]),
 			hand: handOf(doc, t)
-		}
+		},
+		...hangs === null ? {} : { hangs }
 	};
 }
 /** True when the property's stopwatch is on (it has keys). */
@@ -960,6 +968,8 @@ function editDocKeys(doc, refs, fn) {
 		tracks
 	} : doc;
 }
+/** The same for what changes how keys go: a row that only holds is left out. */
+var keysEased = (doc, refs, fn) => editDocKeys(doc, refs.filter(({ id }) => !layerKinds.base?.rule(id)?.hold), fn);
 /** Add dv to the values of these keys (a key drag up or down in the value graph). */
 function shiftDocKeyValues(doc, refs, dv) {
 	if (dv === 0) return doc;
@@ -978,10 +988,10 @@ function setDocKeysEase(doc, refs, patch) {
 		speed: e.speed,
 		influence: Math.min(100, Math.max(.1, e.influence))
 	});
-	return editDocKeys(doc, refs, (track, idx) => track.map((k, i) => {
+	return editDocKeys(doc, refs, (track, idx) => easedNow(track, track.map((k, i) => {
 		if (!idx.includes(i)) return k;
 		const next = {
-			...k,
+			...keysPlain(k),
 			inEase: { ...k.inEase },
 			outEase: { ...k.outEase }
 		};
@@ -996,7 +1006,7 @@ function setDocKeysEase(doc, refs, patch) {
 		}
 		if (patch.continuous !== void 0) next.continuous = patch.continuous;
 		return next;
-	}));
+	}), idx, ["in", "out"].filter((side) => patch[side])));
 }
 /** A comp length rounded to a whole number of frames n / fps, at least one frame. */
 var snapLength = (length, fps) => Math.max(1, Math.round(length * fps)) / fps;
@@ -1099,20 +1109,23 @@ function removeMarker(doc, i) {
 	};
 }
 var sortedIds = (rec) => Object.keys(rec).sort((a, b) => (PROP_INDEX.get(a) ?? 1e9) - (PROP_INDEX.get(b) ?? 1e9) || (a < b ? -1 : a > b ? 1 : 0));
-var keyOut$1 = (k) => ({
+var keyOut$1 = (k, i, track) => ({
 	t: k.t,
 	v: k.v,
 	inInterp: k.inInterp,
 	outInterp: k.outInterp,
 	inEase: {
 		speed: k.inEase.speed,
-		influence: k.inEase.influence
+		influence: k.inEase.influence,
+		...layerKinds.base?.easeOut(track, i, "in")
 	},
 	outEase: {
 		speed: k.outEase.speed,
-		influence: k.outEase.influence
+		influence: k.outEase.influence,
+		...layerKinds.base?.easeOut(track, i, "out")
 	},
-	continuous: k.continuous
+	continuous: k.continuous,
+	...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 });
 function serialize(doc) {
 	const tracks = {};
@@ -1120,9 +1133,11 @@ function serialize(doc) {
 	const statics = {};
 	for (const id of sortedIds(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
-	const extra = doc.shakes !== void 0 || doc.markers.some((k) => k.note !== "" || k.length !== 0);
+	const plain = doc.markers.some((k) => k.note !== "" || k.length !== 0) ? 2 : 1;
+	const schema = layerKinds.base?.schema(doc, plain) ?? plain;
+	const extra = schema > 1;
 	const out = {
-		schema: doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : extra ? 2 : 1,
+		schema,
 		meta: {
 			name: m.name,
 			author: m.author,
@@ -1142,7 +1157,7 @@ function serialize(doc) {
 		weapon: doc.weapon,
 		tracks,
 		statics,
-		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+		...layerKinds.base?.out(doc),
 		handTrack: doc.handTrack.map((k) => ({
 			t: k.t,
 			hand: k.hand
@@ -1198,22 +1213,23 @@ function parseTake(meta) {
 	};
 }
 function parseDoc(j, trimPastEnd = false) {
-	const shaky = isObj(j) && j.schema === 3;
-	const root = only(j, "", shaky ? [...ROOT_FIELDS$1, "shakes"] : ROOT_FIELDS$1);
-	if (!shaky && root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads schemas 1 to 3)`);
-	const schema = shaky ? 3 : root.schema === 2 ? 2 : 1;
+	const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, false) === true;
+	const more = isObj(j) ? layerKinds.base?.fields(j, false) ?? [] : [];
+	if (isObj(j) && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail(`unsupported schema ${JSON.stringify(j.schema)} (this app reads schemas 1 to ${layerKinds.base?.top(false) ?? 3})`);
+	const root = only(j, "", more.length ? [...ROOT_FIELDS$1, ...more] : ROOT_FIELDS$1);
+	const { schema } = root;
 	const meta = only(root.meta, "meta", META_FIELDS$1);
 	const author = meta.author;
 	if (author !== "owner" && author !== "claude") fail("meta.author must be owner or claude");
 	const { comp, time, length } = parseComp(root.comp, trimPastEnd);
 	const weapon = root.weapon;
 	if (weapon !== null && !WEAPON_IDS.includes(weapon)) fail(`unknown weapon id ${JSON.stringify(weapon)}`);
-	const shakes = shaky ? layerKinds.shake.parse(root.shakes, LAYERS, false, false, fail) : void 0;
-	const known = (id) => PROP_INDEX.has(id) || shaky && layerKinds.shake.has({ shakes }, id);
+	const found = layerKinds.base?.parse(root, { doc: { comp, weapon }, list: LAYERS, fail: fail }) ?? {};
+	const known = (id) => PROP_INDEX.has(id) || more.length > 0 && layerKinds.base.has({ comp, weapon, ...found }, id);
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
 		if (!known(id) || id === HAND_ID$6) fail(`unknown track property ${id}`);
-		tracks[id] = parseTrack(raw, id, time);
+		tracks[id] = parseTrack(raw, id, time, fresh);
 	}
 	const statics = {};
 	for (const [id, raw] of Object.entries(obj(root.statics, "statics"))) {
@@ -1231,7 +1247,7 @@ function parseDoc(j, trimPastEnd = false) {
 	});
 	checkSorted(handTrack.map((k) => k.t), "handTrack");
 	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, schema >= 2, time, length, trimPastEnd));
-	return {
+	const made = {
 		schema,
 		meta: {
 			name: str(meta.name, "meta.name"),
@@ -1245,11 +1261,12 @@ function parseDoc(j, trimPastEnd = false) {
 		comp,
 		weapon,
 		tracks,
-		statics: shaky ? layerKinds.shake.filled(shakes, tracks, statics) : statics,
-		...shaky ? { shakes } : {},
+		statics: more.length ? layerKinds.base.filled(found, tracks, statics) : statics,
+		...found,
 		handTrack,
 		markers
 	};
+	return fresh ? layerKinds.base.checked(made, fresh, fail) : made;
 }
 /**
 * A .r6anim file's text as a doc, every field checked; anything off is refused with a sentence naming it.
@@ -1553,7 +1570,7 @@ function poseToWorld(pose, holds) {
 		const body = cfFromQuat(jointQuat(joint, angles), offset);
 		const turn = rotationOnly(c0);
 		const moved = cfMul(cfMul(cfInv(turn), body), turn);
-		at[part1] = cfMul(cfMul(cfMul(at[part0], c0), moved), cfInv(c1));
+		at[part1] = cfMul(cfMul(cfMul(pose.hangs?.[joint] ?? at[part0], c0), moved), cfInv(c1));
 	}
 	if (pose.weapon && holds) {
 		const { angles, offset, hand } = pose.weapon;
@@ -1813,6 +1830,14 @@ function poseFromWorld(parts, opts) {
 	}
 	return pose;
 }
+/** The torso alone, as it is seen at t, without asking what the limbs hang from: what a feature that moves the limbs may ask for. */
+function baseTorso(doc, t) {
+	const v = (id) => shownAt(doc, id, t);
+	const pose = restPose();
+	pose.joints.Root.angles = [v("Root.rotation.pitch"), v("Root.rotation.yaw"), v("Root.rotation.roll")];
+	pose.body = { Lift: v("Body.Lift"), Forward: v("Body.Forward"), Side: v("Body.Side"), Air: v("Body.Air") };
+	return poseToWorld(pose).Torso;
+}
 function restPose() {
 	const joint = () => ({
 		angles: [
@@ -2049,7 +2074,7 @@ function leftHandToGrip(pose, w) {
 	const world = poseToWorld(pose, w.hold);
 	const grip = apply(world.Weapon, w.leftGrip);
 	const arm = world["Left Arm"];
-	const torso = world.Torso;
+	const torso = pose.hangs?.LeftShoulder ?? world.Torso;
 	const pivot = apply(torso, LEFT_SHOULDER.c0.p);
 	const { angles: current, slide } = pose.joints.LeftShoulder;
 	const toGrip = unturn(torso, sub$1(grip, pivot));
@@ -491535,7 +491560,7 @@ function removeLayer(doc, id) {
 	if (!gone) return doc;
 	const own = ownKind(gone);
 	const mine = (key) => key.startsWith(`${id}.`) || own !== void 0 && own.owns(gone, key.split(".")[0]);
-	if (doc.shakes !== void 0) doc = layerKinds.shake.remove(doc, Object.keys(doc.shakes).filter((row) => mine(`${row}.`)));
+	if (!baseQuiet(doc)) doc = layerKinds.base.removed(doc, (row) => mine(`${row}.`));
 	const tracks = {};
 	for (const [k, v] of Object.entries(doc.tracks)) if (!mine(k)) tracks[k] = v;
 	const statics = {};
@@ -491631,20 +491656,23 @@ function parentChoices(doc, id) {
 	}
 	return out;
 }
-var keyOut = (k) => ({
+var keyOut = (k, i, track) => ({
 	t: k.t,
 	v: k.v,
 	inInterp: k.inInterp,
 	outInterp: k.outInterp,
 	inEase: {
 		speed: k.inEase.speed,
-		influence: k.inEase.influence
+		influence: k.inEase.influence,
+		...layerKinds.base?.easeOut(track, i, "in")
 	},
 	outEase: {
 		speed: k.outEase.speed,
-		influence: k.outEase.influence
+		influence: k.outEase.influence,
+		...layerKinds.base?.easeOut(track, i, "out")
 	},
-	continuous: k.continuous
+	continuous: k.continuous,
+	...k.auto === true ? layerKinds.base?.keyOut(k, {}) : {}
 });
 var parentOut = (p) => p === null ? null : p.part === void 0 ? { layer: p.layer } : {
 	layer: p.layer,
@@ -491652,7 +491680,7 @@ var parentOut = (p) => p === null ? null : p.part === void 0 ? { layer: p.layer 
 };
 function layerOut(l) {
 	const own = ownKind(l);
-	if (own) return own.out(l, parentOut(l.parent));
+	if (own) return layerKinds.base.layerOut(l, own.out(l, parentOut(l.parent)));
 	switch (l.kind) {
 		case "precomp": return {
 			id: l.id,
@@ -491663,12 +491691,15 @@ function layerOut(l) {
 			look: l.look,
 			parent: parentOut(l.parent)
 		};
-		case "null": return {
-			id: l.id,
-			kind: l.kind,
-			name: l.name,
-			parent: parentOut(l.parent)
-		};
+		case "null": {
+			const plain = {
+				id: l.id,
+				kind: l.kind,
+				name: l.name,
+				parent: parentOut(l.parent)
+			};
+			return l.anchor === void 0 ? plain : layerKinds.base.layerOut(l, plain);
+		}
 		case "camera": return {
 			id: l.id,
 			kind: l.kind,
@@ -491687,7 +491718,7 @@ function serializeScene(doc) {
 	for (const id of sorted(doc.statics)) statics[id] = doc.statics[id] ?? 0;
 	const m = doc.meta;
 	const out = {
-		schema: doc.stage ? layerKinds.flat.schema(doc) : doc.shakes !== void 0 ? layerKinds.shake.SCHEMA : doc.layers.some(ownKind) ? 2 : 1,
+		schema: ((plain) => layerKinds.base?.schema(doc, plain) ?? plain)(doc.stage ? layerKinds.flat.schema(doc) : doc.layers.some(ownKind) ? 2 : 1),
 		kind: doc.stage ? "draw" : "scene",
 		meta: {
 			name: m.name,
@@ -491707,7 +491738,7 @@ function serializeScene(doc) {
 		layers: doc.layers.map(layerOut),
 		tracks,
 		statics,
-		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.out(doc.shakes) } : {},
+		...layerKinds.base?.out(doc),
 		markers: doc.markers.map((k) => ({
 			t: k.t,
 			name: k.name,
@@ -491759,12 +491790,12 @@ var LAYER_FIELDS = {
 		"twoNode"
 	]
 };
-function parseLayer(x, i) {
+function parseLayer(x, i, fresh = false) {
 	const at = `layers[${i}]`;
 	const kind = obj(x, at).kind;
 	const own = layerKinds.get(kind);
 	if (!own && kind !== "precomp" && kind !== "null" && kind !== "camera") return fail(`${at}.kind must be precomp, null or camera`);
-	const o = only(x, at, own ? own.fields : LAYER_FIELDS[kind]);
+	const o = only(x, at, own || kind === "null" && layerKinds.base ? layerKinds.base.layerFields(own ? own.fields : LAYER_FIELDS[kind], fresh, kind) : LAYER_FIELDS[kind]);
 	const id = str(o.id, `${at}.id`);
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) fail(`${at}.id ${JSON.stringify(id)} must be letters, digits, _ or - only (no dot)`);
 	const name = str(o.name, `${at}.name`);
@@ -491779,18 +491810,21 @@ function parseLayer(x, i) {
 		};
 		else fail(`${at}.parent.part must be one of ${PARENT_PARTS.join(", ")}`);
 	}
-	if (own) return own.parse({
+	if (own) return layerKinds.base.layerIn(own.parse({
 		id,
 		kind,
 		name,
 		parent
-	}, o, at, fail);
-	if (kind === "null") return {
-		id,
-		kind,
-		name,
-		parent
-	};
+	}, o, at, fail), o, at, fail);
+	if (kind === "null") {
+		const plain = {
+			id,
+			kind,
+			name,
+			parent
+		};
+		return o.anchor === void 0 ? plain : layerKinds.base.layerIn(plain, o, at, fail);
+	}
 	if (kind === "camera") return {
 		id,
 		kind,
@@ -491854,31 +491888,34 @@ function checkLayers(layers) {
 function parseSceneDoc(j, trimPastEnd) {
 	const flat = isObj(j) && j.kind === "draw" ? layerKinds.flat : void 0;
 	flat?.version(j, fail);
-	const shaky = isObj(j) && j.schema === (flat ? 4 : 3);
-	const root = only(j, "", [...ROOT_FIELDS, ...flat ? ["stage"] : [], ...shaky ? ["shakes"] : []]);
+	const fresh = isObj(j) && layerKinds.base?.fresh(j.schema, flat !== void 0) === true;
+	const more = isObj(j) ? layerKinds.base?.fields(j, flat !== void 0) ?? [] : [];
+	if (isObj(j) && !flat && !fresh && j.schema !== 1 && j.schema !== 2 && j.schema !== 3) fail(`unsupported schema ${JSON.stringify(j.schema)} (this app reads scene schemas 1 to ${layerKinds.base?.top(false) ?? 3})`);
+	const root = only(j, "", [...ROOT_FIELDS, ...flat ? ["stage"] : [], ...more]);
 	const stage = flat?.stage(root.stage, fail);
-	if (!flat && !shaky && root.schema !== 1 && root.schema !== 2) fail(`unsupported schema ${JSON.stringify(root.schema)} (this app reads scene schemas 1 to 3)`);
 	if (!flat && root.kind !== "scene") fail("kind must be \"scene\"");
 	const meta = only(root.meta, "meta", META_FIELDS);
 	const author = meta.author;
 	if (author !== "owner" && author !== "claude") fail("meta.author must be owner or claude");
 	const { comp, time, length } = parseComp(root.comp, trimPastEnd);
-	const layers = arr(flat ? flat.most(root.layers, fail) : root.layers, "layers").map(parseLayer);
+	const layers = arr(flat ? flat.most(root.layers, fail) : root.layers, "layers").map((x, i) => parseLayer(x, i, fresh));
 	layerKinds.flat?.fits(layers, flat !== void 0, fail);
 	checkLayers(layers);
-	const shakes = shaky ? layerKinds.shake.parse(root.shakes, layerDefs({
+	const bare = {
 		kind: "scene",
+		comp,
+		...stage ? { stage } : {},
 		layers
-	}), true, flat !== void 0, fail) : void 0;
+	};
+	const found = layerKinds.base?.parse(root, { doc: bare, list: layerDefs(bare), fail: fail }) ?? {};
 	const legal = new Set(layerDefs({
-		kind: "scene",
-		layers,
-		shakes
+		...bare,
+		...found
 	}).flatMap(layerPropIds));
 	const tracks = {};
 	for (const [id, raw] of Object.entries(obj(root.tracks, "tracks"))) {
 		if (!legal.has(id)) fail(`unknown track property ${id}`);
-		tracks[id] = parseTrack(raw, id, time);
+		tracks[id] = parseTrack(raw, id, time, fresh);
 	}
 	const statics = {};
 	for (const [id, raw] of Object.entries(obj(root.statics, "statics"))) {
@@ -491886,7 +491923,7 @@ function parseSceneDoc(j, trimPastEnd) {
 		statics[id] = num(raw, `statics.${id}`);
 	}
 	const markers = arr(root.markers, "markers").map((mr, i) => parseMarker(mr, i, true, time, length, trimPastEnd));
-	return {
+	const made = {
 		schema: 1,
 		kind: "scene",
 		meta: {
@@ -491901,10 +491938,11 @@ function parseSceneDoc(j, trimPastEnd) {
 		...stage ? { stage } : {},
 		layers,
 		tracks,
-		statics: ((s) => shaky ? layerKinds.shake.filled(shakes, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
-		...shaky ? { shakes } : {},
+		statics: ((s) => more.length ? layerKinds.base.filled(found, tracks, s) : s)(flat ? flat.filled(layers, tracks, statics) : statics),
+		...found,
 		markers
 	};
+	return fresh ? layerKinds.base.checked(made, fresh, fail) : made;
 }
 /** A .r6scene file's text as a doc, every field checked; anything off is refused with a sentence naming it. */
 function parseScene(text, o = {}) {
@@ -491964,9 +492002,9 @@ var IDENTITY$1 = {
 	]
 };
 var DEFAULT_FOV = 40;
-/** A value as it is seen, with the shake of its part (shared/shake.mjs), and the way to write one that was read like that. */
-var shownAt = (doc, id, t) => doc.shakes === void 0 ? valueAt(doc, id, t) : layerKinds.shake.shownAt(doc, id, t);
-var setShown = (doc, id, t, v) => doc.shakes === void 0 ? setValue(doc, id, t, v) : layerKinds.shake.setShown(doc, id, t, v);
+/** A value as it is seen, with the shake and the effects of its part (shared/base.mjs), and the way to write one that was read like that. */
+var shownAt = (doc, id, t) => baseQuiet(doc) ? valueAt(doc, id, t) : layerKinds.base.shownAt(doc, id, t);
+var setShown = (doc, id, t, v) => baseQuiet(doc) ? setValue(doc, id, t, v) : layerKinds.base.setShown(doc, id, t, v);
 var v3 = (doc, base, t) => [
 	shownAt(doc, `${base}.x`, t),
 	shownAt(doc, `${base}.y`, t),
@@ -492062,7 +492100,7 @@ function sceneAt(doc, anims, t, holds) {
 				};
 			}
 		} else if (nullLike(l)) {
-			frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? nullLocal(doc, l.id, t));
+			frame.nulls[l.id] = cfMul(parent, ownKind(l)?.local?.(doc, l, t) ?? (l.anchor === void 0 ? nullLocal(doc, l.id, t) : layerKinds.base.lying(doc, l, t, nullLocal(doc, l.id, t))));
 			const why = ownKind(l)?.warning?.(l);
 			if (why) frame.warnings[l.id] = why;
 		}
@@ -492123,7 +492161,8 @@ function setParent(doc, id, ref, t, anims, holds) {
 	let d = linked;
 	if (ownKind(l)?.place) d = ownKind(l).place(d, doc, l, t, into(frame.nulls[id]), setShown);
 	else if (nullLike(l)) {
-		const local = into(frame.nulls[id]);
+		const own = into(frame.nulls[id]);
+		const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, t, own);
 		d = writeXyz(d, `${id}.position`, t, local.p);
 		if (!ownKind(l) || ownKind(l).can(l, id, "rotation")) d = writeXyz(d, `${id}.rotation`, t, anglesNear(quatFromMatrix(local.r), v3(doc, `${id}.rotation`, t)));
 	} else if (l.kind === "precomp") {
@@ -492215,7 +492254,7 @@ function switchTwoNode(doc, id, on, t) {
 		doc: switched,
 		keptView: false
 	};
-	const c = camState(doc.shakes === void 0 ? doc : layerKinds.shake.bare(doc), id, t);
+	const c = camState(baseQuiet(doc) ? doc : layerKinds.base.bare(doc), id, t);
 	const own = camLocalCF(c, l.twoNode).r;
 	const rot = camLocalCF({
 		...c,
@@ -492336,7 +492375,8 @@ function sceneGizmoLocal(doc, frame, id) {
 	const parent = l.parent ? refWorld(frame, l.parent, doc) : IDENTITY;
 	const world = nullLike(l) ? frame.nulls[id] : l.kind === "precomp" ? frame.precomps[id]?.place : frame.camera?.id === id ? frame.camera.cf : void 0;
 	if (!world) return null;
-	const local = cfMul(cfInvAffine(parent), world);
+	const own = cfMul(cfInvAffine(parent), world);
+	const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, frame.t, own);
 	return {
 		parent,
 		p: local.p,
@@ -492453,7 +492493,7 @@ function layerFrame(pose, layer, holds) {
 		return cfMul(pose.weapon.hand === "left" ? world["Left Arm"] : world["Right Arm"], holds[pose.weapon.hand]);
 	}
 	const j = JOINTS.find((x) => x.joint === (layer === "Body" ? "Root" : layer));
-	return cfMul(world[j.part0], {
+	return cfMul(pose.hangs?.[j.joint] ?? world[j.part0], {
 		p: j.c0.p,
 		r: IDENTITY_R
 	});
@@ -495127,6 +495167,7 @@ function applyPreset(doc, refs, c) {
 		}
 		for (const i of written) {
 			const k = out[i];
+			delete k?.auto;
 			if (k && Math.abs(sideEase(out, i, "in").speed - sideEase(out, i, "out").speed) > 1e-9) k.continuous = false;
 		}
 		return out;
@@ -495275,7 +495316,7 @@ function startTrack(doc, id, keys) {
 /** Key these axes at t with the values they have there (an axis without keys gets its first one). */
 function keyIds(doc, ids, t) {
 	let d = doc;
-	if (doc.shakes !== void 0 && !ids.every(layerKinds.shake.isShakeId)) ids = ids.filter((id) => !layerKinds.shake.isShakeId(id));
+	if (!baseQuiet(doc) && !ids.every(layerKinds.base.apart)) ids = ids.filter((id) => !layerKinds.base.apart(id));
 	for (const id of ids) {
 		const v = valueAt(d, id, t);
 		d = stopwatchOn(d, id) ? setValue(d, id, t, v) : startTrack(d, id, [{
@@ -495298,7 +495339,7 @@ function autoKeyed(doc, id) {
 /** The groups an edit touched: an axis' keys changed, or its value without keys did. */
 function touched(before, after, t) {
 	const hand = (d) => isScene(d) ? null : d.handTrack;
-	return keyGroups(after).filter((ids) => (after.shakes === void 0 || !layerKinds.shake.isShakeId(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
+	return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
 }
 /**
 * Auto Key: `after` is `before` with an edit at t; every group the edit touched gets a keyframe at t. An axis that had
@@ -495396,9 +495437,11 @@ function axisShape(track, i) {
 	};
 	const out = sideEase(track, i, "out");
 	const inn = sideEase(track, i + 1, "in");
-	const share = (p, linear) => linear ? 1 / 3 : Math.min(1, Math.max(.001, p / 100));
-	const x1 = share(out.influence, a.outInterp === "linear");
-	const x2 = share(inn.influence, b.inInterp === "linear");
+	const share = (p, linear, across) => linear ? sideReach(across) : Math.min(1, Math.max(.001, p / 100));
+	const x1 = share(out.influence, a.outInterp === "linear", b.inEase);
+	const x2 = share(inn.influence, b.inInterp === "linear", a.outEase);
+	const straight = a.outInterp === "linear" ? "out" : b.inInterp === "linear" ? "in" : void 0;
+	const across = saidAcross(track, i, "out") ?? saidAcross(track, i + 1, "in");
 	if (Math.abs(dv) <= STILL) return {
 		kind: "curve",
 		curve: [
@@ -495409,6 +495452,8 @@ function axisShape(track, i) {
 		],
 		dv: 0,
 		tb: b.t,
+		straight,
+		across,
 		swings: Math.abs(out.speed) > 1e-6 || Math.abs(inn.speed) > 1e-6
 	};
 	const rate = dv / (b.t - a.t);
@@ -495421,7 +495466,9 @@ function axisShape(track, i) {
 			1 - inn.speed * x2 / rate
 		],
 		dv,
-		tb: b.t
+		tb: b.t,
+		straight,
+		across
 	};
 }
 /** The transition that leaves the keyframe at `ta` on these axes; null when none of them has a key there and a later one. */
@@ -495444,6 +495491,8 @@ function transitionOf(doc, ids, ta) {
 	return {
 		kind: main.kind,
 		curve: main.curve,
+		straight: main.straight,
+		across: main.across,
 		tb: main.tb,
 		mixed,
 		still
@@ -495454,7 +495503,10 @@ var copyKey = (k) => ({
 	inEase: { ...k.inEase },
 	outEase: { ...k.outEase }
 });
-/** The track with the segment from key i shaped like `s`. */
+/**
+* The track with the segment from key i shaped like `s`. With `s.across` (one-side.mjs) the side `s.straight` stays the straight line, whatever becomes of
+* the values; without it, an older ease, that side gets a handle on the line.
+*/
 function shapeSegment(track, i, s) {
 	const out = track.map(copyKey);
 	const a = out[i];
@@ -495470,10 +495522,17 @@ function shapeSegment(track, i, s) {
 		return out;
 	}
 	const e = easeFromCurve(s.curve, (b.v - a.v) / (b.t - a.t));
-	a.outInterp = "bezier";
-	a.outEase = e.out;
-	b.inInterp = "bezier";
-	b.inEase = e.in;
+	const straight = s.across === void 0 ? void 0 : s.straight;
+	a.outInterp = straight === "out" ? "linear" : "bezier";
+	b.inInterp = straight === "in" ? "linear" : "bezier";
+	if (straight !== "out") a.outEase = straight ? {
+		...e.out,
+		across: s.across
+	} : e.out;
+	if (straight !== "in") b.inEase = straight ? {
+		...e.in,
+		across: s.across
+	} : e.in;
 	for (const j of [i, i + 1]) {
 		const k = out[j];
 		if (Math.abs(sideEase(out, j, "in").speed - sideEase(out, j, "out").speed) > 1e-9) k.continuous = false;
@@ -495487,7 +495546,7 @@ function setTransition(doc, starts, shape) {
 		const track = (tracks ?? doc.tracks)[id];
 		const i = track ? track.findIndex((k) => sameT$1(k.t, t)) : -1;
 		if (!track || i < 0 || i + 1 >= track.length) continue;
-		const shaped = shapeSegment(track, i, shape);
+		const shaped = shapeSegment(track, i, shape).map((k, j) => j === i || j === i + 1 ? keysPlain(k) : k);
 		if (JSON.stringify(shaped) === JSON.stringify(track)) continue;
 		tracks ??= { ...doc.tracks };
 		tracks[id] = shaped;
@@ -495544,6 +495603,7 @@ function keepTransitions(before, after, back = (_id, t) => t, own = () => false)
 				const s = transitionOf(before, ids, ta);
 				if (s && !s.mixed && !steep(s)) out = shapeSegment(out, i, s);
 			}
+			out = keysKept(track, out);
 			if (out !== track) {
 				tracks ??= { ...after.tracks };
 				tracks[id] = out;
@@ -495607,12 +495667,12 @@ function recorded(before, after, t) {
 		sayHeld?.(before, null);
 		return keptCurves(before, r.doc);
 	}
-	return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? recordKeys(before, after, t) : after);
+	return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? layerKinds.base.recorded(before, recordKeys(before, after, t), t) : after);
 }
 /** Tells the owner that an edit was not done, and why; without ids, that one was done, so the word goes (createAutoKey). */
 var sayHeld = null;
 /** An edit of which keys there are or when: keyframes keep their curves (core/pose-keys keepTransitions), except with Separate Axis Rows. */
-var keptCurves = (before, after, back, own) => prefs.splitRows ? after : keepTransitions(before, after, back, own);
+var keptCurves = (before, after, back, own) => joinedDoc(before, prefs.splitRows ? after : keepTransitions(before, after, back, own), back, own);
 /**
 * After an edit: two neighbouring keys that came to hold the same value stand still between them (a speed left over from
 * another value would swing the part away and back). Kept: a swing that was there before, or that was pasted as a whole
@@ -496478,9 +496538,11 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		};
 		walk(isScene(store.doc) ? sceneView.root : rig.body.root);
 	};
+	/** The project as it is drawn: while something is dragged, without its effects that show other moments. */
+	const effectsShown = () => hooks.beside?.restShown?.(store.doc) ?? store.doc;
 	function redraw() {
 		unveil();
-		const doc = store.doc;
+		const doc = effectsShown();
 		const sceneTab = isScene(doc);
 		if (doc.stage) {
 			if (flatNow) return;
@@ -496631,10 +496693,23 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		const b = BODY$1.find((x) => x.layer === (layer === "Body" ? "Root" : layer));
 		return b ? [meshes.get(b.part)] : [];
 	}
+	/** What stands for all these rows, found in one walk through the scene. */
+	function severalObjects(rows) {
+		if (!isScene(store.doc)) return [...rows].flatMap((row) => objectsFor(row));
+		const out = [];
+		const walk = (o) => {
+			if (!o.visible) return;
+			const id = o.userData["layer"];
+			if (rows.has(id) && !hiddenNow(id)) out.push(o);
+			else for (const c of o.children) walk(c);
+		};
+		walk(sceneView.root);
+		return out;
+	}
 	function syncHighlight() {
 		const layer = store.selection.layer;
 		const rows = chosenRows(store.doc, store.selection);
-		const objs = rows.size > 1 ? [...rows].flatMap(objectsFor) : layer === null ? [] : objectsFor(layer);
+		const objs = rows.size > 1 ? severalObjects(rows) : layer === null ? [] : objectsFor(layer);
 		highlight.show(objs);
 		highlightedLayer = objs.length > 0 ? layer : null;
 	}
@@ -496675,6 +496750,13 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		const hit = ray.intersectObjects(targets, true).find((h) => typeof h.object.userData["layer"] === "string" && shown(h.object));
 		return hit ? hit.object.userData["layer"] : null;
 	}
+	/** Where the line through a client point first meets this layer of a scene, in the world, or null. */
+	function surface(x, y, id) {
+		const r = renderer.domElement.getBoundingClientRect();
+		ray.setFromCamera(new Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height * 2 - 1)), camera);
+		ray.near = PICK_NEAR;
+		return ray.intersectObject(sceneView.root, true).find((h) => h.object.userData["layer"] === id && h.object.isMesh && shown(h.object))?.point ?? null;
+	}
 	/** In a scene tab: `<layer>` (a null's or the camera's world, a precomp's place) or `<precomp>:<Part>`. */
 	function scenePartCF(name) {
 		const f = sceneFrame;
@@ -496710,7 +496792,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	renderer.domElement.addEventListener("click", (e) => {
 		const layer = pick(e.clientX, e.clientY);
 		if (e.ctrlKey || e.shiftKey) {
-			if (layer !== null) toggleRow(store, layer);
+			if (layer !== null) toggleRow(store, several?.whole(layer) ?? layer);
 			return;
 		}
 		store.setSelection({
@@ -496748,6 +496830,10 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	let pulling = null;
 	/** The path of the selected part (studio/path.js), once it is there. */
 	let tracing = null;
+	/** Several things chosen at once (studio/group.js), once it is there. */
+	let several = null;
+	/** The anchor point of what is chosen (studio/anchor.js), once it is there. */
+	let anchoring = null;
 	const rotationOf = (p, layer) => layer === "Weapon" ? p.weapon?.angles ?? [
 		0,
 		0,
@@ -496756,6 +496842,10 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	/** The precomp layer with this id, in a scene tab. */
 	const precompLayer = (id) => isScene(store.doc) && store.doc.layers.some((l) => l.id === id && l.kind === "precomp");
 	function wantedGizmo() {
+		const own = anchoring?.wanted();
+		if (own !== void 0) return own;
+		const group = several?.wanted();
+		if (group !== void 0) return group;
 		const layer = store.selection.layer;
 		if (layer === null || hiddenNow(layer)) return null;
 		const doc = store.doc;
@@ -496808,12 +496898,17 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			if (controls.object !== stand) controls.attach(stand);
 		}
 		if (!showing) return;
+		if (showing.all) {
+			controls.showX = controls.showZ = !showing.yaw;
+			several.place(drag !== null);
+			return;
+		}
 		const yawRing = showing.mode === "rotate" && precompLayer(showing.layer);
 		controls.showX = controls.showZ = !yawRing;
 		let p;
 		let q;
 		if (isScene(store.doc)) {
-			const g = sceneFrame ? sceneGizmoLocal(store.doc, sceneFrame, showing.layer) : null;
+			const g = sceneFrame ? sceneGizmoLocal(effectsShown(), sceneFrame, showing.layer) : null;
 			if (!g) return;
 			cfMatrix(g.parent, gizmoFrame.matrix);
 			p = g.p;
@@ -496826,9 +496921,9 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			({p, q} = gizmoLocal(pose, layer));
 		}
 		stand.position.set(p[0], p[1], p[2]);
-		if (showing.mode !== "translate") stand.quaternion.set(q[1], q[2], q[3], q[0]);
+		if (showing.mode !== "translate" || showing.anchor) stand.quaternion.set(q[1], q[2], q[3], q[0]);
 		else stand.quaternion.identity();
-		if (showing.mode === "scale") stand.scale.fromArray(sceneScale(store.doc, showing.layer, store.time).map((v) => Math.max(.01, Math.abs(v))));
+		if (showing.mode === "scale") stand.scale.fromArray(sceneScale(effectsShown(), showing.layer, store.time).map((v) => Math.max(.01, Math.abs(v))));
 		else stand.scale.set(1, 1, 1);
 		gizmoFrame.updateMatrixWorld(true);
 	}
@@ -496850,8 +496945,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	function startDrag(press) {
 		const { mode, layer } = showing;
 		const t = store.time;
-		const gesture = snapshotGesture(store, `${mode === "translate" ? "move" : mode} ${layerName(layer)}`);
-		const startPose = isScene(gesture.start) ? null : poseAt(gesture.start, t);
+		const from = hooks.beside?.restShown?.(store.doc) ?? store.doc;
+		const all = showing.anchor ? anchoring.begin(press, from, t) : showing.all ? several.begin(mode, from, t) : null;
+		const gesture = snapshotGesture(store, `${mode === "translate" ? "move" : mode} ${all ? all.what : layerName(layer)}`);
+		const startPose = all || isScene(from) ? null : poseAt(from, t);
+		/** Ctrl or Shift held at the press: it may be a click that chooses what is under the handle, so it moves nothing before 3 px. */
+		let waits = press.ctrlKey || press.shiftKey;
 		let last = null;
 		let steps = false;
 		/** Shift turns a ring in steps of 15° from where it was grabbed; pressed or let go in the middle of a drag it counts at once. */
@@ -496862,6 +496961,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		};
 		const go = () => controls.pointerMove(ndc(last.clientX, last.clientY, -1));
 		const move = (m) => {
+			if (waits && Math.hypot(m.clientX - press.clientX, m.clientY - press.clientY) < 3) return;
+			waits = false;
 			last = m;
 			snap(m.shiftKey);
 			go();
@@ -496872,24 +496973,43 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			snap(k.type === "keydown");
 			if (was !== steps && last) go();
 		};
+		/** Escape: all is as it was before the drag, and the choice stays. */
+		const onEscape = (k) => {
+			if (k.key !== "Escape") return;
+			k.preventDefault();
+			k.stopImmediatePropagation();
+			pressedAt = null;
+			applying = true;
+			try {
+				gesture.back();
+			} finally {
+				applying = false;
+			}
+			end();
+		};
 		const end = () => {
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", end);
 			window.removeEventListener("pointercancel", end);
 			window.removeEventListener("keydown", onShift, true);
 			window.removeEventListener("keyup", onShift, true);
+			window.removeEventListener("keydown", onEscape, true);
 			snap(false);
 			controls.pointerUp(ndc(0, 0, 0));
+			all?.end(gesture);
 			drag = null;
-			syncGizmo();
+			if (hooks.beside?.restEnd?.()) redraw();
+			else syncGizmo();
 		};
 		drag = {
 			mode,
 			layer,
 			t,
 			gesture,
+			from,
 			startPose,
-			near: startPose ? rotationOf(startPose, layer) : isScene(gesture.start) && mode === "rotate" ? sceneAngles(gesture.start, layer, t) : [
+			all,
+			near: startPose ? rotationOf(startPose, layer) : !all && isScene(from) && mode === "rotate" ? sceneAngles(from, layer, t) : [
 				0,
 				0,
 				0
@@ -496902,6 +497022,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		window.addEventListener("pointercancel", end);
 		window.addEventListener("keydown", onShift, true);
 		window.addEventListener("keyup", onShift, true);
+		window.addEventListener("keydown", onEscape, true);
 	}
 	const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 	controls.addEventListener("objectChange", () => {
@@ -496911,7 +497032,17 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			d.end();
 			return;
 		}
-		const start = d.gesture.start;
+		const start = d.from;
+		if (d.all) {
+			applying = true;
+			try {
+				const made = d.all.next(controls.axis);
+				d.gesture.apply(hooks.beside?.restKept?.(d.gesture.start, made) ?? made);
+			} finally {
+				applying = false;
+			}
+			return;
+		}
 		const s = stand.quaternion;
 		const p = [
 			stand.position.x,
@@ -496949,7 +497080,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		}
 		applying = true;
 		try {
-			d.gesture.apply(recorded(start, next, d.t));
+			const made = recorded(start, next, d.t);
+			d.gesture.apply(hooks.beside?.restKept?.(d.gesture.start, made) ?? made);
 		} finally {
 			applying = false;
 		}
@@ -496962,11 +497094,21 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	el.addEventListener("pointerdown", (e) => {
 		pressedAt = [e.clientX, e.clientY];
 		if (!drag && e.button === 0 && e.target === renderer.domElement && pulling?.press(e)) return;
-		if (!showing || drag || e.button !== 0 || e.target !== renderer.domElement) return;
-		if (handleAt(e.clientX, e.clientY) === null) return;
+		if (drag || e.button !== 0 || e.target !== renderer.domElement) return;
+		if (!showing || handleAt(e.clientX, e.clientY) === null) {
+			several?.press(e);
+			return;
+		}
 		stop();
+		if (hooks.beside?.restBegin?.(store.doc, showing.all ? several.dragged(showing.mode) : [showing.layer])) {
+			redraw();
+			gizmoRoot.updateMatrixWorld(true);
+		}
 		controls.pointerDown(ndc(e.clientX, e.clientY, 0));
-		if (!controls.dragging) return;
+		if (!controls.dragging) {
+			if (hooks.beside?.restEnd?.()) redraw();
+			return;
+		}
 		e.stopImmediatePropagation();
 		e.preventDefault();
 		swallowClick = true;
@@ -496982,6 +497124,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	el.addEventListener("click", (e) => {
 		if (!swallowClick) return;
 		swallowClick = false;
+		if ((e.ctrlKey || e.shiftKey) && pressedAt && Math.hypot(e.clientX - pressedAt[0], e.clientY - pressedAt[1]) < 3) return;
 		const mine = ownSelected();
 		if (mine && pressedAt && Math.hypot(e.clientX - pressedAt[0], e.clientY - pressedAt[1]) < 3) {
 			const row = pick(e.clientX, e.clientY);
@@ -497011,7 +497154,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			window.removeEventListener("pointercancel", up);
 			if (u.type !== "pointerup" || u.button !== 2 || drag || pulling?.busy()) return;
 			if (moved || Math.hypot(u.clientX - x0, u.clientY - y0) >= 3) return;
-			if (layer === null || pick(u.clientX, u.clientY) !== layer || layer !== store.selection.layer && ownOf(store.doc, layer)?.l.id !== store.selection.layer) return;
+			if (layer === null || pick(u.clientX, u.clientY) !== layer || layer !== store.selection.layer && ownOf(store.doc, layer)?.l.id !== store.selection.layer && !several?.has(layer)) return;
 			const next = handleMode() === "move" ? "rotate" : "move";
 			if (next === "move" && isScene(store.doc) && !sceneLayerMoves(layer) || next === "rotate" && isScene(store.doc) && !sceneLayerCan(store.selection.layer, "rotation")) return;
 			setHandleMode(next);
@@ -497163,6 +497306,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		if (clean) gizmoRoot.visible = false;
 		pulling?.place();
 		tracing?.place();
+		anchoring?.place();
 		if (!resting && !flatNow) highlight.render();
 		gizmoRoot.visible = handles;
 		if (first) {
@@ -497209,6 +497353,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			if (hiding?.any() && !flatNow) redraw();
 			pulling?.place();
 			tracing?.place();
+			anchoring?.place();
 			hiding?.place();
 		},
 		/** What the parts of this view that live beside the bundle need of it. */
@@ -497220,6 +497365,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			stop,
 			name: layerName,
 			pick,
+			surface,
 			partCF,
 			holds: () => def?.hold,
 			frame: () => sceneFrame,
@@ -497229,6 +497375,11 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			objects: (layer) => objectsFor(layer, true),
 			looking: () => looking,
 			clean: () => clean,
+			controls,
+			stand,
+			gizmoFrame,
+			sync: syncGizmo,
+			dragging: () => drag !== null,
 			shown: () => !clean && !resting && !flatNow
 		}),
 		/** Puts the dots at the ends of limbs into this view: `make` gets what they need of it. */
@@ -497238,6 +497389,18 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		/** The path of the selected part. */
 		traces(make) {
 			return tracing = make(this.parts());
+		},
+		/** Several things chosen at once. */
+		severals(make) {
+			several = make(this.parts());
+			syncGizmo();
+			return several;
+		},
+		/** The anchor point: its mark, and the handle that moves it. */
+		anchors(make) {
+			anchoring = make(this.parts());
+			syncGizmo();
+			return anchoring;
 		},
 		/** What is hidden while working. */
 		hides(make) {
@@ -497361,12 +497524,15 @@ function numberField(o) {
 	const el = document.createElement("span");
 	el.className = "num";
 	el.tabIndex = 0;
+	if (o.axis) axisDress(el, o.axis, o.name);
 	let value = o.value;
 	let editing = false;
 	const decimals = o.decimals ?? 2;
 	const clamp = (v) => Math.min(o.max ?? 1e400, Math.max(o.min ?? -1e400, v));
 	const show = () => {
-		if (!editing) el.textContent = value.toFixed(decimals) + (o.suffix ?? "");
+		if (editing) return;
+		el.textContent = value.toFixed(decimals) + (o.suffix ?? "");
+		if (o.axis) axisSay(el, value);
 	};
 	show();
 	const plain = () => String(Number(value.toFixed(6)));
@@ -497431,6 +497597,8 @@ function numberField(o) {
 		input.className = "num-edit";
 		input.type = "text";
 		input.defaultValue = plain();
+		// while it is typed in, the box is what has the name: a spinbutton's own parts are not read
+		if (o.axis) { el.removeAttribute("role"); input.setAttribute("aria-label", o.name); }
 		el.textContent = "";
 		el.appendChild(input);
 		input.focus();
@@ -497453,6 +497621,7 @@ function numberField(o) {
 			typedIn = null;
 			const n = read();
 			input.remove();
+			if (o.axis) axisDress(el, o.axis, o.name);
 			if (!commit && before !== null) {
 				value = before;
 				if (o.onScrubCancel) o.onScrubCancel();
@@ -497513,15 +497682,31 @@ function numberField(o) {
 			show();
 			o.onChange(value);
 		};
-		const up = () => {
+		const over = () => {
 			window.removeEventListener("mousemove", move);
 			window.removeEventListener("mouseup", up);
+			window.removeEventListener("keydown", key, true);
 			document.body.classList.remove("scrubbing");
 			if (scrubbing) o.onScrubEnd?.();
-			else edit();
+		};
+		const up = () => {
+			over();
+			if (!scrubbing) edit();
+		};
+		/** Escape ends the drag and puts the number back; the choice in the project stays. */
+		const key = (k) => {
+			if (k.key !== "Escape" || !scrubbing) return;
+			k.preventDefault();
+			k.stopImmediatePropagation();
+			value = start;
+			show();
+			if (o.onScrubCancel) o.onScrubCancel();
+			else o.onChange(start);
+			over();
 		};
 		window.addEventListener("mousemove", move);
 		window.addEventListener("mouseup", up);
+		window.addEventListener("keydown", key, true);
 	});
 	return {
 		el,
@@ -497653,6 +497838,8 @@ function createCameraPanel(host, cam) {
 		const group = el$2("div", "fields");
 		AXES$1.forEach((a, i) => {
 			const f = camField({
+				axis: a,
+				name: `Camera ${label} ${a.toUpperCase()}`,
 				value: cam.values()[key][i],
 				step,
 				suffix,
@@ -498942,7 +499129,8 @@ var C$1 = Look.colours({}, {
 	markerBar: "--tl-marker-bar",
 	key: "--tl-key",
 	keySel: "--tl-key-sel",
-	keyPart: "--tl-key-part",
+	keyDim: "--tl-key-dim",
+	keySelDim: "--tl-key-sel-dim",
 	keyLine: "--tl-key-line",
 	keySelLine: "--tl-key-sel-line",
 	cti: "--tl-cti",
@@ -498953,41 +499141,9 @@ var C$1 = Look.colours({}, {
 	boxFill: "--box-fill",
 	boxLine: "--box-line"
 });
-/** One half of a key (AE): linear = half diamond, bezier (ease) = half hourglass, hold = half square. */
-function halfKey(ctx, x, y, side, interp) {
-	const w = 5 * side;
-	const h = 7;
-	ctx.beginPath();
-	if (interp === "linear") {
-		ctx.moveTo(x, y - h);
-		ctx.lineTo(x + w, y);
-		ctx.lineTo(x, y + h);
-	} else if (interp === "bezier") {
-		ctx.moveTo(x, y - h);
-		ctx.lineTo(x + w, y - h);
-		ctx.lineTo(x, y);
-		ctx.lineTo(x + w, y + h);
-		ctx.lineTo(x, y + h);
-	} else {
-		const s = h * .8;
-		ctx.moveTo(x, y - s);
-		ctx.lineTo(x + w, y - s);
-		ctx.lineTo(x + w, y + s);
-		ctx.lineTo(x, y + s);
-	}
-	ctx.closePath();
-	ctx.fill();
-	ctx.stroke();
-}
-function drawKey(ctx, x, y, inI, outI, selected) {
-	// chosen in part: half of it is filled, so that it doesn't hang on a shade
-	ctx.fillStyle = selected === "no" ? C$1.key : C$1.keySel;
-	ctx.strokeStyle = selected === "yes" ? C$1.keySelLine : C$1.keyLine;
-	ctx.lineWidth = 1;
-	halfKey(ctx, x, y, -1, inI);
-	if (selected === "part") ctx.fillStyle = C$1.keyPart;
-	halfKey(ctx, x, y, 1, outI);
-}
+/** How keys and the playhead's line are drawn: studio/key-shapes.js. */
+var keysDraw = keysPainter(C$1);
+Look.onTheme(() => keysDraw.clear(), false);
 /** The "All" row stands still under the ruler, the other rows scroll under it. */
 var allOnTop = (rows) => rows[0]?.kind === "all";
 /** Where the rows that scroll begin. */
@@ -499021,7 +499177,7 @@ function drawRulerTicks(ctx, g, fps, length, timecode) {
 	const fLast = Math.ceil(xTime(g, g.width) * fps);
 	ctx.fillStyle = C$1.tick;
 	for (let f = fFirst; f <= fLast; f += minor) {
-		const x = Math.round(timeX(g, f / fps)) + .5;
+		const x = keysMiddle(ctx, timeX(g, f / fps));
 		const big = f % major === 0;
 		ctx.fillRect(x - .5, big ? 12 : 16, 1, big ? 8 : 4);
 	}
@@ -499038,9 +499194,8 @@ function drawRulerTicks(ctx, g, fps, length, timecode) {
 }
 /** The current-time indicator: a line from top to bottom with its head in the ruler. */
 function drawCti(ctx, g, time) {
-	const xc = Math.round(timeX(g, time)) + .5;
-	ctx.fillStyle = C$1.cti;
-	ctx.fillRect(xc - .5, 0, 1, g.height);
+	const xc = keysMiddle(ctx, timeX(g, time));
+	keysDraw.line(ctx, timeX(g, time), 0, g.height);
 	ctx.beginPath();
 	ctx.moveTo(xc - 6, 0);
 	ctx.lineTo(xc + 6, 0);
@@ -499049,6 +499204,14 @@ function drawCti(ctx, g, time) {
 	ctx.lineTo(xc - 6, 14);
 	ctx.closePath();
 	ctx.fill();
+}
+/** What features draw behind the diamonds of a row (shared/base.mjs, paintRow). */
+function basePaint(ctx, g, doc, row, top) {
+	for (const p of layerKinds.base?.painters() ?? []) {
+		ctx.save();
+		p.paintRow(ctx, { doc, row, top, height: 22, x: (t) => timeX(g, t) });
+		ctx.restore();
+	}
 }
 function drawTimeline(ctx, g, s) {
 	const { doc } = s;
@@ -499061,11 +499224,13 @@ function drawTimeline(ctx, g, s) {
 	const floor = rowsFloor(s.rows);
 	const drawKeys = (r, yc) => {
 		const keys = tlMore.keysOf(doc, r);
-		const on = tlMore.chosenOf(keys, s.isSelected);
-		keys.forEach((k, j) => {
-			const x = timeX(g, k.t);
-			if (x < -5 || x > g.width + 5) return;
-			drawKey(ctx, x, yc, k.inI, k.outI, on[j]);
+		keysDraw.row(ctx, {
+			keys,
+			on: tlMore.chosenOf(keys, s.isSelected),
+			x: (t) => timeX(g, t),
+			y: yc,
+			width: g.width,
+			over: s.over?.row === r.key ? s.over.t : null
 		});
 	};
 	ctx.save();
@@ -499103,10 +499268,13 @@ function drawTimeline(ctx, g, s) {
 	const x1 = timeX(g, length);
 	if (x0 > 0) ctx.fillRect(0, 40, x0, g.height);
 	if (x1 < g.width) ctx.fillRect(x1, 40, g.width - x1, g.height);
+	// the playhead's line goes under the keys: over them it would hide which half is which
+	keysDraw.line(ctx, timeX(g, s.time), 40, g.height);
 	s.rows.forEach((r, i) => {
 		if (!r.keys || r.kind === "all") return;
 		const yc = rowTop(g, i) + 11;
-		if (yc < floor - 7 || yc > g.height + 7) return;
+		if (yc < floor - 8 || yc > g.height + 8) return;
+		basePaint(ctx, g, doc, r, yc - 11);
 		drawKeys(r, yc);
 	});
 	ctx.restore();
@@ -499118,6 +499286,7 @@ function drawTimeline(ctx, g, s) {
 		ctx.fillStyle = C$1.outside;
 		if (x0 > 0) ctx.fillRect(0, 40, x0, 22);
 		if (x1 < g.width) ctx.fillRect(x1, 40, g.width - x1, 22);
+		keysDraw.line(ctx, timeX(g, s.time), 40, 62);
 		drawKeys(s.rows[0], 51);
 	}
 	ctx.fillStyle = C$1.ruler;
@@ -499146,7 +499315,10 @@ function drawTimeline(ctx, g, s) {
 			ctx.fillText(m.name, x + 6, 25.5);
 		}
 	});
-	drawCti(ctx, g, s.time);
+	drawCti(ctx, {
+		...g,
+		height: 40
+	}, s.time);
 	if (s.box) {
 		const bx = Math.min(s.box.x0, s.box.x1);
 		const by = Math.min(s.box.y0, s.box.y1);
@@ -499298,7 +499470,7 @@ function visibleRows(s, defs = LAYERS) {
 				depth: 1,
 				ids
 			});
-			for (const id of ids) rows.push({
+			for (const id of axisSort(ids)) rows.push({
 				kind: "channel",
 				key: id,
 				layer: l.id,
@@ -499427,11 +499599,29 @@ function rowDefs(doc, chosen) {
 * the keys at the playhead, and never a layer (deleteSceneLayer).
 */
 function chooseRows(store, rows, last) {
-	store.setSelection({
+	const sel = {
 		keys: [],
 		layer: last,
 		props: rows.length > 1 ? rowDefs(store.doc, new Set(rows)).flatMap((p) => p.ids) : []
-	});
+	};
+	if (rows.length > 1) severalWhole.add(sel);
+	store.setSelection(sel);
+}
+/** Choices of several that were made by their names or in the view, not by their properties or keys: Delete takes those layers. A changed choice isn't in here. */
+var severalWhole = /* @__PURE__ */ new WeakSet();
+/** A choice of several without the layers that are gone (an undo took them); the same object when all are there. */
+function severalThere(doc, sel) {
+	if (!isScene(doc) || !sel.props.length) return sel;
+	const row = (id) => id.split(".")[0];
+	const there = (id) => doc.layers.some((l) => l.id === id) || ownOf(doc, id) !== null;
+	const props = sel.props.filter((id) => there(row(id)));
+	const main = sel.layer !== null && there(sel.layer);
+	if (props.length === sel.props.length && main) return sel;
+	return {
+		...sel,
+		layer: main ? sel.layer : props.length ? row(props.at(-1)) : null,
+		props
+	};
 }
 /** Ctrl or Shift and a click on a part: it joins what is chosen, or leaves it. */
 function toggleRow(store, layer) {
@@ -499481,7 +499671,7 @@ var createGraph = graphEditor({
 	setDocKeysEase,
 	setHandleFromPoint,
 	setEaseSide,
-	editDocKeys,
+	editDocKeys: keysEased,
 	propName,
 	propLabel,
 	isAngle,
@@ -499578,6 +499768,8 @@ function sameContents(a, b) {
 	return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && sameContents(a[k], b[k]));
 }
 /** D is the kind of doc it holds: AnyDoc in the app; an animation-only store (tests, the e2e hook) narrows it. */
+/** After every edit the features put right what is their own (shared/base.mjs, edited). */
+var baseEdited = (before, after) => layerKinds.base ? layerKinds.base.edited(before, after) : after;
 var Store = class {
 	doc;
 	time = 0;
@@ -499616,7 +499808,7 @@ var Store = class {
 	* returns the doc unchanged adds no step.
 	*/
 	apply(edit, label, group) {
-		const made = edit(this.doc);
+		const made = baseEdited(this.doc, edit(this.doc));
 		const top = this.past[this.past.length - 1];
 		const joins = group !== void 0 && group === this.group && top !== void 0;
 		const next = joins && sameContents(made, top.doc) ? top.doc : sameContents(made, this.doc) ? this.doc : made;
@@ -499680,9 +499872,10 @@ var Store = class {
 		const timeMoved = time !== this.time;
 		this.time = time;
 		const keys = this.selection.keys.filter((k) => keyTimes(doc, k.id).some((t) => Math.abs(t - k.t) <= SAME_T$4));
-		const pruned = keys.length !== this.selection.keys.length;
+		const there = severalThere(doc, this.selection);
+		const pruned = keys.length !== this.selection.keys.length || there !== this.selection;
 		if (pruned) this.selection = {
-			...this.selection,
+			...there,
 			keys
 		};
 		this.setDirty(true);
@@ -500012,6 +500205,10 @@ function applyParent(store, deps, id, ref) {
 	}
 	store.apply((d) => d === doc ? r.doc : d, "set parent");
 	if (r.linkedOnly) deps.notice(`Linked without moving: ${layer.name} has keys`);
+	else if (ownKind(layer)?.stays) {
+		const at = (d) => sceneAt(d, deps.anims, store.time, deps.holds).nulls[id];
+		if (!ownKind(layer).stays(at(doc), at(r.doc))) deps.notice(`${layer.name} changes its shape under this parent: a slanted picture can't be kept`);
+	}
 }
 /**
 * The camera's One-node / Two-node switch at the CTI, keeping the view (core/scene-eval switchTwoNode), as one undo
@@ -500043,7 +500240,21 @@ function parentSelect(doc, layer, onPick) {
 	});
 	return select;
 }
+/** The letter and name of a number field for this id; nothing when it is no axis (shared/axes.mjs). */
+function axisField(doc, id) {
+	const axis = axisOf(id);
+	if (!axis) return {};
+	const layer = id.startsWith("Body.") ? "Root" : id.split(".")[0];
+	return { axis, name: axisName(layerDefs(doc).find((l) => l.id === layer)?.label ?? layer, propName(doc, id), id) };
+}
 /** A layer's own properties' edit: the stopwatch rule lives in setValue (a key when on, the static value when off). */
+function severalEdit(d, id, t, v, group) {
+	return hooks.beside?.severalValue?.(d, id, t, v, group) ?? anchorEdit(d, id, t, v, group);
+}
+/** An edit of one value; the Anchor Point of a 2D layer takes Position along (studio/anchor.js). */
+function anchorEdit(d, id, t, v, group) {
+	return hooks.beside?.anchorValue?.(d, id, t, v, group) ?? recorded(d, setValue(d, id, t, v), t);
+}
 function propField(store, id) {
 	const angle = isAngle(id);
 	const zoom = id.endsWith(".zoom");
@@ -500062,6 +500273,7 @@ function propField(store, id) {
 		decimals: angle ? 1 : 2,
 		suffix: angle || zoom ? "°" : "",
 		...as,
+		...axisField(store.doc, id),
 		rest: () => restValue(store, id),
 		onScrubStart: () => {
 			group = {};
@@ -500075,13 +500287,13 @@ function propField(store, id) {
 		onScrubCancel: () => undone?.back(group),
 		onChange: (v) => {
 			const s = scrubbing ?? store;
-			s.apply((d) => isScene(d) && hasProp(d, id) ? recorded(d, setValue(d, id, s.time, v), s.time) : d, label(s), group);
+			s.apply((d) => isScene(d) && hasProp(d, id) ? severalEdit(d, id, s.time, v, group) : d, label(s), group);
 			undone?.seen();
 		},
 		onEditStart: () => {
 			const s = pinStore(store);
 			const t = s.time;
-			return (v) => s.apply((d) => isScene(d) && hasProp(d, id) ? recorded(d, setValue(d, id, t, v), t) : d, label(s));
+			return (v) => s.apply((d) => isScene(d) && hasProp(d, id) ? severalEdit(d, id, t, v) : d, label(s));
 		}
 	});
 	field.el.dataset["sceneField"] = id;
@@ -500139,7 +500351,7 @@ function createScenePanel(host, store, deps) {
 		body.appendChild(el$2("div", "layer-name", layer.name)).dataset["layerName"] = layer.id;
 		const def = layerDefs(doc).find((l) => l.id === layer.id);
 		for (const p of def?.props ?? []) {
-			if (doc.shakes !== void 0 && layerKinds.shake.isShakeId(`${layer.id}.${p.id}`)) continue;
+			if (!baseQuiet(doc) && layerKinds.base.apart(`${layer.id}.${p.id}`)) continue;
 			const row = el$2("div", "row");
 			row.appendChild(el$2("label", "lbl", p.label));
 			const group = el$2("div", "fields");
@@ -500521,9 +500733,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const dpr = window.devicePixelRatio || 1;
 		const w = width();
 		const hh = height();
-		if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hh * dpr)) {
-			canvas.width = Math.round(w * dpr);
-			canvas.height = Math.round(hh * dpr);
+		const [pw, ph] = keysPixels(Math.round(w * dpr), Math.round(hh * dpr));
+		if (canvas.width !== pw || canvas.height !== ph || canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) {
+			canvas.width = pw;
+			canvas.height = ph;
 			canvas.style.width = `${w}px`;
 			canvas.style.height = `${hh}px`;
 		}
@@ -500538,7 +500751,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			selRows: chosenRows(store.doc, sel),
 			selProps: new Set(sel.props),
 			timecode,
-			box
+			box,
+			over
 		});
 	}
 	function schedule() {
@@ -500547,6 +500761,21 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		requestAnimationFrame(paint);
 	}
 	Look.onTheme(schedule, false);
+	const keysPixels = keysCanvas(canvas, schedule);
+	/** Sweeping over the switches of the rows (studio/sweep.js); while one goes on the rows stay as they are. */
+	let sweep = null;
+	let sweepHeld = false;
+	let sweepDue = false;
+	/** The key under the mouse: { row, t }. */
+	let over = null;
+	const overKey = (hit) => {
+		if (over?.row === hit?.row && over?.t === hit?.t) return;
+		over = hit ? {
+			row: hit.row,
+			t: hit.t
+		} : null;
+		schedule();
+	};
 	let channels = [];
 	let navs = [];
 	let layerRows = [];
@@ -500581,6 +500810,11 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	}
 	/** An axis' number: drag to scrub (one undo step), click to type. */
 	function valueField(id, small) {
+		const other = layerKinds.base?.control(id, store);
+		if (other) {
+			other.el.dataset["field"] = id;
+			return other;
+		}
 		const rot = isAngle(id);
 		const as = fieldLook(store.doc, id);
 		let scrub = null;
@@ -500591,6 +500825,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			suffix: rot ? "°" : "",
 			...as,
 			...as && small && !as.file ? { decimals: Math.min(as.decimals, /\.scale\./.test(id) ? 2 : 0) } : {},
+			...axisField(store.doc, id),
 			rest: () => restValue(store, id),
 			onScrubCancel: () => {
 				if (scrub?.gst.alive()) scrub.gst.apply(scrub.gst.start);
@@ -500608,18 +500843,22 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			onChange: (v) => {
 				if (!scrub || !scrub.gst.alive()) return;
 				const { gst, t } = scrub;
-				if (hasProp(gst.start, id)) gst.apply(recorded(gst.start, setValue(gst.start, id, t, v), t));
+				if (hasProp(gst.start, id)) gst.apply(anchorEdit(gst.start, id, t, v));
 			},
 			onEditStart: () => {
 				const s = pinStore(store);
 				const t = s.time;
-				return (v) => s.apply((d) => hasProp(d, id) ? recorded(d, setValue(d, id, t, v), t) : d, `set ${labelOf(s.doc, id)}`);
+				return (v) => s.apply((d) => hasProp(d, id) ? anchorEdit(d, id, t, v) : d, `set ${labelOf(s.doc, id)}`);
 			}
 		});
 		field.el.dataset["field"] = id;
 		return field;
 	}
 	function buildRows() {
+		if (sweepHeld) {
+			sweepDue = true;
+			return;
+		}
 		beforeKeyed = null;
 		rows = rowsOf(outline, store.doc);
 		builtShape = shapeOf(store.doc, rows);
@@ -500678,7 +500917,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 				row.append(h("span", "switch-space"), indent, h("span", "twirl"), name);
 				if (r.merged) {
 					const fields = h("span", "axes");
-					for (const id of r.ids) {
+					for (const id of axisSort(r.ids)) {
 						const field = valueField(id, true);
 						field.el.title = `${labelOf(store.doc, id)} (drag, or click to type)`;
 						fields.appendChild(field.el);
@@ -500762,6 +501001,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			const here = keysAt(doc, n.ids, time).length > 0;
 			n.navKey.classList.toggle("on", here);
 		}
+		sweep?.look();
 	}
 	function refreshSelection() {
 		const sel = store.selection;
@@ -500788,13 +501028,17 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	};
 	/** Where Shift+click counts from: the last row clicked without it. */
 	let anchor = null;
+	/** The main one after the last click in here: with another one now, something was clicked elsewhere (in the view), and Shift+click counts from that. */
+	let anchorMain = null;
 	/** A click on a part's name: that part; Ctrl: it too, or no longer; Shift: all from the last one clicked to it. */
 	function pressName(layer, e) {
+		if (store.selection.layer !== null && store.selection.layer !== anchorMain) anchor = rowOf(store.doc, store.selection.layer);
 		const from = rows.findIndex((r) => r.kind === "layer" && r.layer === anchor);
 		const to = rows.findIndex((r) => r.kind === "layer" && r.layer === layer);
 		if (e.shiftKey && from >= 0 && to >= 0) {
 			const span = rows.slice(Math.min(from, to), Math.max(from, to) + 1).filter((r) => r.kind === "layer").map((r) => r.layer);
 			chooseRows(store, e.ctrlKey ? [...new Set([...chosenRows(store.doc, store.selection), ...span])] : span, layer);
+			anchorMain = store.selection.layer;
 			return;
 		}
 		if (e.ctrlKey || e.shiftKey) toggleRow(store, layer);
@@ -500804,6 +501048,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			props: []
 		});
 		anchor = layer;
+		anchorMain = store.selection.layer;
 	}
 	/** A click on a property's name: its keys, and the graph shows just that. With Ctrl or Shift: it too, or no longer. */
 	function pressProps(ids, e) {
@@ -500875,14 +501120,18 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			soloed: outline.solo.has(layer),
 			doc: store.doc,
 			hidden: besideHide.is(layer),
-			hide: besideHide.set
+			hide: besideHide.set,
+			link: layer === void 0 ? [] : linkItems(layer)
 		}));
 	});
 	/** Solo or Shy of a part, on or off. */
 	function switchRow(which, layer) {
+		switchRows(which, [layer], !outline[which].has(layer));
+	}
+	function switchRows(which, layers, on) {
 		const set = new Set(outline[which]);
-		if (set.has(layer)) set.delete(layer);
-		else set.add(layer);
+		for (const layer of layers) if (on) set.add(layer);
+		else set.delete(layer);
 		outline = {
 			...outline,
 			[which]: set
@@ -500905,7 +501154,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		else if (d["props"] !== void 0) pressProps(d["props"].split(" "), e);
 		else if (d["stopwatch"] !== void 0) {
 			const id = d["stopwatch"];
-			store.apply((doc) => toggleStopwatch(doc, id, time), `stopwatch ${labelOf(store.doc, id)}`);
+			const own = pinStore(store);
+			const before = own.doc;
+			own.apply((doc) => toggleStopwatch(doc, id, time), `stopwatch ${labelOf(before, id)}`);
+			sweep.tellLost(own, before, "stopwatch", 1);
 		} else if (d["nav"] !== void 0) {
 			const ids = d["id"].split(" ");
 			const id = ids[0];
@@ -500919,14 +501171,52 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			} else {
 				const label = ids.length > 1 ? layerDefs(store.doc).find((l) => l.id === ownerOf(id))?.label ?? id : labelOf(store.doc, id);
 				const here = keysAt(store.doc, ids, time);
-				if (here.length) store.apply((doc) => keptCurves(doc, removeKeys(doc, here)), `remove key ${label}`);
-				else store.apply((doc) => keptCurves(doc, keyIds(doc, ids, time)), `add key ${label}`);
+				if (here.length) {
+					const own = pinStore(store);
+					const before = own.doc;
+					own.apply((doc) => keptCurves(doc, removeKeys(doc, here)), `remove key ${label}`);
+					sweep.tellLost(own, before, "key", 1);
+				} else store.apply((doc) => keptCurves(doc, keyIds(doc, ids, time)), `add key ${label}`);
 			}
 		} else if (d["hand"] !== void 0) {
 			const left = valueAt(store.doc, HAND_ID$1, time) >= .5;
 			store.apply((doc) => recorded(doc, setValue(doc, HAND_ID$1, time, left ? 0 : 1), time), "set hand");
 		}
 		if (t instanceof HTMLButtonElement) t.blur();
+	});
+	sweep = timelineSweep({
+		store,
+		pin: pinStore,
+		list: rowsEl,
+		scroller: outlineEl,
+		scrollBy: (d) => setScroll(scrollY + d),
+		held: (on) => {
+			sweepHeld = on;
+			if (on) return;
+			if (sweepDue) {
+				sweepDue = false;
+				buildRows();
+			} else {
+				syncRows();
+				refreshOutline();
+			}
+			schedule();
+		},
+		notice,
+		undoKey: () => {
+			const c = currentKeymap().map.undo?.[0];
+			return c ? chordLabel(c) : "Undo";
+		},
+		times: keyTimes,
+		idsOf: (doc) => isScene(doc) ? Object.keys(doc.tracks) : [...Object.keys(doc.tracks), HAND_ID$1],
+		outline: () => outline,
+		switchRows,
+		stopwatchOn,
+		toggleStopwatch,
+		keysAt,
+		keyIds,
+		removeKeys,
+		keptCurves
 	});
 	timeEl.addEventListener("click", () => {
 		timecode = !timecode;
@@ -500960,9 +501250,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			if (Math.abs(y - yc) > 8 || r.kind !== "all" && yc < rowsFloor(rows)) return;
 			for (const { t, refs } of tlMore.keysOf(store.doc, r)) {
 				const d = Math.abs(x - timeX(g, t));
-				if (d <= 6 && d < bestD) {
+				if (d <= 7 && d < bestD) {
 					bestD = d;
 					best = {
+						row: r.key,
 						t,
 						refs,
 						ids: r.ids,
@@ -500980,7 +501271,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	* by the diamond where the box's edge is drawn) and its diamond touches ta..tb. `all`: the "All" row's keys, whatever the heights.
 	*/
 	function keysInSpan(ta, tb, ya, yb, all) {
-		const slack = 5 / geo().pxPerSec;
+		const slack = 6 / geo().pxPerSec;
 		const out = /* @__PURE__ */ new Map();
 		rows.forEach((r, i) => {
 			if (!r.keys || r.kind === "all" !== all) return;
@@ -501125,7 +501416,11 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			canvas.style.cursor = "";
 			const lost = made && gst.alive() ? pasteSays(made, "copied") : null;
 			if (lost) notice(lost);
-			if (!moved && wasSelected && !e.shiftKey) selectKeys(hit.refs, hit.layer);
+			// a click with Ctrl changes the keys instead: Linear to Auto Bezier, all others to Linear, every selected one with it
+			if (!moved && e.ctrlKey && !e.shiftKey && !e.altKey) {
+				const kind = keysClicked(store.doc.tracks, hit.refs);
+				store.apply((d) => keysEased(d, startKeys, (track, idx) => keysSetKind(track, idx, kind)), kind === "auto" ? "auto bezier" : "linear");
+			} else if (!moved && wasSelected && !e.shiftKey) selectKeys(hit.refs, hit.layer);
 		}, void 0, () => {
 			made = null;
 			gst.back(chosen);
@@ -501217,7 +501512,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			cancelAnimationFrame(frame);
 			frame = 0;
 			box = null;
-			if (!moved && !e.shiftKey) selectKeys([]);
+			if (moved) boxTip.used();
+			else if (!e.shiftKey) selectKeys([]);
 			schedule();
 		}, void 0, () => store.setSelection(chosen));
 	}
@@ -501301,6 +501597,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		else hideTip();
 	});
 	canvas.addEventListener("mouseleave", hideTip);
+	canvas.addEventListener("mouseleave", () => overKey(null));
 	canvas.addEventListener("wheel", hideTip, { passive: true });
 	/** Middle-drag: what is under the pointer goes with it, in time (over the keys) and up and down. */
 	function pan(e, el, sideways) {
@@ -501392,8 +501689,12 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	canvas.addEventListener("pointermove", (e) => {
 		if (e.buttons) return;
 		const { x, y } = local(e);
-		const cel = y < rowsFloor(rows) || keyAt(x, y) ? null : besideCel.under(rows, geo(), x, y);
+		const hit = y < 40 ? null : keyAt(x, y);
+		overKey(hit);
+		const cel = y < rowsFloor(rows) || hit ? null : besideCel.under(rows, geo(), x, y);
 		canvas.style.cursor = cel ? cel.edge ? "ew-resize" : "grab" : "";
+		const empty = y >= 40 && !hit && !cel && !barAt(x, y) && Math.abs(x - timeX(geo(), store.time)) > 3;
+		canvas.title = empty && Object.keys(store.doc.tracks).length ? boxTip.text() : "";
 	});
 	canvas.addEventListener("dblclick", (e) => {
 		const { x, y } = local(e);
@@ -501743,7 +502044,48 @@ var keymap_default = {
 	showPath: [],
 	openRecent: [],
 	openSave: "Ctrl+Shift+O",
-	addShake: []
+	addShake: [],
+	// 1.2.0 link
+	linkSwitch: [],
+	unlinkHold: [],
+	linkAll: [],
+	// 1.2.0 anchor
+	anchorTool: "Y",
+	anchorToMiddle: [],
+	anchorReset: "Ctrl+Alt+Home",
+	// 1.2.0 effects
+	effectsControls: "F3",
+	effectsList: "Ctrl+5",
+	effectsLast: "Ctrl+Alt+Shift+E",
+	effectsShake: [],
+	effectsSway: [],
+	effectsOvershoot: [],
+	effectsBounce: [],
+	effectsDelay: [],
+	effectsSteps: [],
+	effectsSmooth: [],
+	effectsLoop: [],
+	effectsBlur: [],
+	effectsGlow: [],
+	effectsDropShadow: [],
+	effectsOutline: [],
+	effectsTint: [],
+	effectsBrightnessContrast: [],
+	effectsHueSaturation: [],
+	effectsCopy: [],
+	effectsPaste: [],
+	effectsPasteOriginal: [],
+	effectsPasteSame: [],
+	effectsSave: [],
+	effectsImport: [],
+	effectsKeys: [],
+	effectsClear: [],
+	// 1.2.0 keys
+	linearKeys: [],
+	keyInterpolation: "Ctrl+Alt+K",
+	autoBezier: [],
+	// 1.2.0 several
+	selectAllLayers: "Ctrl+Shift+A",
 };
 // src/core/clip.ts
 var HAND_ID = "Weapon.hand";
@@ -501804,7 +502146,7 @@ function copyKeys(doc, refs) {
 		t0,
 		layer: layers.size === 1 ? [...layers][0] : null,
 		from: doc,
-		...doc.shakes !== void 0 ? { shakes: layerKinds.shake.carried(doc, found) } : {}
+		...baseQuiet(doc) ? {} : layerKinds.base.carried(doc, found)
 	};
 }
 /**
@@ -501814,7 +502156,7 @@ function copyKeys(doc, refs) {
 function poseLayer(clip, selected, doc) {
 	const from = clip.layer;
 	if (!from || !selected || selected === from) return null;
-	const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || clip.shakes !== void 0 && layerKinds.shake.isShakeId(id);
+	const known = (id) => (doc ? hasProp(doc, id) : ANIM_KNOWN.has(id)) || layerKinds.base?.brings(clip, id) === true;
 	return clip.keys.every((k) => known(`${selected}${k.id.slice(from.length)}`)) ? selected : null;
 }
 /**
@@ -501827,7 +502169,7 @@ function pasteKeys(doc, clip, at, layer = null) {
 	const from = clip.layer;
 	const target = (id) => to && from ? `${to}${id.slice(from.length)}` : id;
 	const before = doc;
-	if (clip.shakes !== void 0) doc = layerKinds.shake.pasted(doc, clip.shakes, target);
+	if (clip.shakes !== void 0 || clip.apart !== void 0) doc = layerKinds.base.pasted(doc, clip, target);
 	const tracks = { ...doc.tracks };
 	const statics = { ...doc.statics };
 	const d = doc;
@@ -501838,7 +502180,7 @@ function pasteKeys(doc, clip, at, layer = null) {
 	let skipped = 0;
 	for (const c of clip.keys) {
 		const id = target(c.id);
-		if (!hasProp(doc, id)) {
+		if (!hasProp(doc, id) || clip.apart !== void 0 && !layerKinds.base.suits(clip, c.id, doc, id)) {
 			skipped++;
 			continue;
 		}
@@ -501875,20 +502217,33 @@ function pasteKeys(doc, clip, at, layer = null) {
 		}
 		tracks[id] = [...(tracks[id] ?? []).filter((k) => !add.some((a) => sameT(a.t, k.t))).map(cloneKey), ...add].sort((p, q) => p.t - q.t);
 	}
+	const made = isScene(d) ? {
+		...doc,
+		tracks,
+		statics
+	} : {
+		...doc,
+		tracks,
+		statics,
+		handTrack
+	};
+	const source = clip.mirrorOf ?? (to ? clip.from : void 0);
+	const linkNote = source && !isScene(made) && !isScene(source) && !(baseQuiet(made) && baseQuiet(source));
 	return {
-		doc: isScene(d) ? {
-			...doc,
-			tracks,
-			statics
-		} : {
-			...doc,
-			tracks,
-			statics,
-			handTrack
-		},
+		doc: linkNote && keys.every((k) => k.t === at) ? layerKinds.base.posed(made, {
+			from: {
+				doc: source,
+				t: clip.t0
+			},
+			t: at,
+			pairs: clip.mirrorOf ? linkPairs : [[from, to]],
+			mirror: clip.mirrorOf !== void 0,
+			ids: new Set(keys.map((k) => k.id))
+		}) : made,
 		keys,
 		dropped,
-		skipped
+		skipped,
+		...linkNote && keys.some((k) => k.t !== at) && (layerKinds.base.hangs(source, clip.t0) || layerKinds.base.hangs(made, at)) ? { apart: true } : {}
 	};
 }
 /**
@@ -501912,7 +502267,7 @@ function mirrorId(id) {
 	const [layer, group, channel] = id.split(".");
 	if (layer === void 0) return null;
 	const other = SWAP[layer];
-	if (layer !== "Weapon" && layerKinds.shake?.isShakeId(id)) return {
+	if (layer !== "Weapon" && layerKinds.base?.apart(id)) return {
 		id: `${other ?? layer}.${group}`,
 		sign: 1
 	};
@@ -501973,6 +502328,8 @@ var POSE_IDS = [...[
 	"RightHip",
 	"LeftHip"
 ].flatMap((j) => [...ROT.map((c) => `${j}.rotation.${c}`), ...j === "Root" ? [] : SLIDE.map((c) => `${j}.slide.${c}`)]), "Body.Side"];
+/** Which row's pose a mirrored one comes from. */
+var linkPairs = [...Object.entries(SWAP), ["Neck", "Neck"]];
 /** The pose at t flipped left to right: the mirrored channels keyed at t (a stopwatch that is off goes on). */
 function mirrorPose$1(doc, t) {
 	const jobs = [];
@@ -501989,7 +502346,16 @@ function mirrorPose$1(doc, t) {
 		if (!stopwatchOn(d, id)) d = toggleStopwatch(d, id, t);
 		d = setValue(d, id, t, v);
 	}
-	return d;
+	return baseQuiet(d) ? d : layerKinds.base.posed(d, {
+		from: {
+			doc,
+			t
+		},
+		t,
+		pairs: linkPairs,
+		mirror: true,
+		ids: null
+	});
 }
 /** The clip as if copied from the other side: ids mirrored, values and ease speeds times the sign; weapon keys dropped. */
 function mirrorClip(clip) {
@@ -502006,12 +502372,12 @@ function mirrorClip(clip) {
 			...c.key,
 			v: s * c.key.v + 0,
 			inEase: {
-				speed: s * c.key.inEase.speed + 0,
-				influence: c.key.inEase.influence
+				...c.key.inEase,
+				speed: s * c.key.inEase.speed + 0
 			},
 			outEase: {
-				speed: s * c.key.outEase.speed + 0,
-				influence: c.key.outEase.influence
+				...c.key.outEase,
+				speed: s * c.key.outEase.speed + 0
 			}
 		};
 		keys.push({
@@ -502026,7 +502392,8 @@ function mirrorClip(clip) {
 			keys,
 			t0: clip.t0,
 			layer: layers.size === 1 ? [...layers][0] : null,
-			...clip.shakes !== void 0 ? { shakes: layerKinds.shake.mirrored(clip.shakes, SWAP) } : {}
+			...clip.from && !isScene(clip.from) ? { mirrorOf: clip.from } : {},
+			...clip.shakes !== void 0 || clip.apart !== void 0 ? layerKinds.base.mirrored(clip, SWAP) : {}
 		},
 		skipped
 	};
@@ -502154,11 +502521,53 @@ var COMMAND_IDS = [
 	"showPath",
 	"openRecent",
 	"openSave",
-	"addShake"
+	"addShake",
+	// 1.2.0 link
+	"linkSwitch",
+	"unlinkHold",
+	"linkAll",
+	// 1.2.0 anchor
+	"anchorTool",
+	"anchorToMiddle",
+	"anchorReset",
+	// 1.2.0 effects
+	"effectsControls",
+	"effectsList",
+	"effectsLast",
+	"effectsShake",
+	"effectsSway",
+	"effectsOvershoot",
+	"effectsBounce",
+	"effectsDelay",
+	"effectsSteps",
+	"effectsSmooth",
+	"effectsLoop",
+	"effectsBlur",
+	"effectsGlow",
+	"effectsDropShadow",
+	"effectsOutline",
+	"effectsTint",
+	"effectsBrightnessContrast",
+	"effectsHueSaturation",
+	"effectsCopy",
+	"effectsPaste",
+	"effectsPasteOriginal",
+	"effectsPasteSame",
+	"effectsSave",
+	"effectsImport",
+	"effectsKeys",
+	"effectsClear",
+	// 1.2.0 keys
+	"linearKeys",
+	"keyInterpolation",
+	"autoBezier",
+	// 1.2.0 several
+	"selectAllLayers",
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
 /** The only commands that still run while a text field has focus. */
 var TEXT_SAFE = /* @__PURE__ */ new Set([
+	"effectsList",
 	"save",
 	"saveAs",
 	"saveNextTake",
@@ -502731,6 +503140,16 @@ function togglePlay(store) {
 	setPlayingState(true);
 }
 var clipboard = null;
+/** The clipboard, for what copies and pastes beside the bundle. What was copied last is what is pasted: whole layers, held in studio/several.js, or this. */
+var effectsBoard = {
+	get: () => hooks.beside?.layersTaken?.() ? null : clipboard,
+	set: (clip) => {
+		clipboard = clip;
+		hooks.beside?.forgetLayers?.();
+	}
+};
+/** Whether this command is about effects now: then studio/effects.js has done it, or with `can` has said whether it could. undefined: it isn't. */
+var effectsFirst = (id, can) => hooks.beside?.onEffects?.(id, can);
 /** Select these keys (the edit's result), with their layer when they share one. */
 function selectKeys(store, keys) {
 	const layers = new Set(keys.map((k) => editPrefs().splitRows ? layerOf(k.id) : partOf(store.doc, k.id)));
@@ -502743,7 +503162,7 @@ function selectKeys(store, keys) {
 }
 function keyEdit(store, fn, label) {
 	const keys = store.selection.keys;
-	if (keys.length) store.apply((d) => editDocKeys(d, keys, fn), label);
+	if (keys.length) store.apply((d) => keysEased(d, keys, fn), label);
 }
 /**
 * After a paste or duplicate: select what was made, and say in the timeline header how many keys did not fit, with
@@ -502752,7 +503171,7 @@ function keyEdit(store, fn, label) {
 function afterPaste(ctx, r, verb, extra = null) {
 	if (!r) return;
 	if (r.keys.length) selectKeys(ctx.store, r.keys);
-	const all = [pasteSays(r, verb), extra].filter((x) => x !== null);
+	const all = [pasteSays(r, verb), extra, r.apart ? "The keys kept their numbers, so a part that is unlinked can stand elsewhere than the one they come from" : null].filter((x) => x !== null);
 	if (all.length) ctx.timeline.notice(all.join("; "));
 }
 /** How many keys of a paste did not find a place; null when all did. */
@@ -502788,6 +503207,8 @@ function ownPart(clip, store) {
 }
 /** Ctrl+V: every copied key goes back onto the property it came from, whatever is selected. */
 function paste(ctx) {
+	if (hooks.beside?.pasteLayers?.()) return;
+	if (effectsFirst("paste") !== void 0) return;
 	const clip = clipboard;
 	if (!clip) return;
 	pasteWith(ctx, (d) => pasteKeys(d, clip, ctx.store.time), "paste keys");
@@ -502797,6 +503218,7 @@ function paste(ctx) {
 * is a plain paste (ruling F-c). A clip from several parts has no one part to move, so nothing is pasted.
 */
 function pasteToSelected(ctx) {
+	if (effectsFirst("pasteToSelected") !== void 0) return;
 	const { store } = ctx;
 	const clip = clipboard;
 	if (!clip) return;
@@ -502821,6 +503243,7 @@ function pasteToSelected(ctx) {
 }
 /** Ctrl+Alt+V: the copied keys go onto the opposite-side parts, flipped (core/mirror); the weapon is left alone. */
 function pasteMirrored(ctx) {
+	if (effectsFirst("pasteMirrored") !== void 0) return;
 	const clip = clipboard;
 	if (!clip || isScene(ctx.store.doc)) return;
 	const { clip: flipped, skipped } = mirrorClip(clip);
@@ -502840,6 +503263,7 @@ function mirrorPose(ctx) {
 	store.apply((d) => isScene(d) ? d : stillBetween(d, keptCurves(d, mirrorPose$1(d, store.time))), "mirror pose");
 }
 function duplicate(ctx) {
+	if (effectsFirst("duplicate") !== void 0) return;
 	const { store } = ctx;
 	const refs = store.selection.keys;
 	if (!refs.length) {
@@ -502873,12 +503297,13 @@ function keysToDelete(store) {
 * layer whose row is selected (keys win, as in AE). With nothing to delete it says how.
 */
 function deleteKeys(ctx) {
+	if (effectsFirst("deleteKeys") !== void 0) return;
 	const { store } = ctx;
 	const sel = store.selection;
 	const keys = keysToDelete(store);
 	if (!keys.length) {
 		if (isScene(store.doc)) {
-			if (!deleteSceneLayer(store) && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the one to delete, or select keys" : "No key is selected: click one, or click a layer's name to delete the whole layer");
+			if (!deleteSceneLayer(store) && !hooks.beside?.deleteChosen?.() && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the one to delete, or select keys" : "No key is selected: click one, or click a layer's name to delete the whole layer");
 		} else ctx.timeline.notice("Nothing to delete here: click a key, or select a part and go to its key (J / K)");
 		return;
 	}
@@ -502891,11 +503316,15 @@ function deleteKeys(ctx) {
 /** Ctrl+C: the selected keys to the clipboard; false (and the clipboard as it was) when none is selected. */
 function copySelected(store) {
 	const clip = copyKeys(store.doc, store.selection.keys);
-	if (clip) clipboard = clip;
+	if (clip) {
+		clipboard = clip;
+		hooks.beside?.forgetLayers?.();
+	}
 	return clip !== null;
 }
 /** Ctrl+X: the selected keys to the clipboard and deleted, one undo step. Only selected keys, never the ones at the playhead. */
 function cut(ctx) {
+	if (effectsFirst("cut") !== void 0) return;
 	if (copySelected(ctx.store)) deleteKeys(ctx);
 }
 /** Shift+K: every part keyed at the playhead as it stands (core/pose-keys keyWholePose), one undo step. */
@@ -502940,6 +503369,7 @@ function copyPoseOf(ctx, ids, what) {
 	const clip = tlMore.poseClip(ctx.store.doc, ids, ctx.store.time);
 	if (!clip) return;
 	clipboard = clip;
+	hooks.beside?.forgetLayers?.();
 	ctx.timeline.notice(`Copied ${what}`);
 }
 /** Alt+Left / Alt+Right (1 frame) and Alt+Shift+Left / Right (10): the selected keys move as one group, or not at all. */
@@ -502981,7 +503411,7 @@ function revealScale(ctx) {
 	const doc = store.doc;
 	const id = store.selection.layer;
 	const l = isScene(doc) ? doc.layers.find((x) => x.id === id) : void 0;
-	if (!isScene(doc) || id !== null && !ownKind(l)?.can(l, id, "scale")) {
+	if (!isScene(doc) || id !== null && !ownKind(l)?.can(l, id, "scale") && ![...chosenRows(doc, store.selection)].some((r) => ownKind(doc.layers.find((x) => x.id === r))?.can(doc.layers.find((x) => x.id === r), r, "scale"))) {
 		ctx.timeline.notice("Only models and objects have a Scale");
 		return;
 	}
@@ -503025,6 +503455,8 @@ function rowMade(row, layer) {
 }
 /** What a kind beside the bundle adds to its row in the timeline. */
 var besideRow = (row, layer, store) => hooks.beside?.layerRow?.(row, layer, store);
+/** For the same menu: linking a part to the torso and unlinking it (studio/link.js). */
+var linkItems = (layer) => hooks.beside?.linkItems?.(layer) ?? [];
 /** For the menu of a part's name: whether that part is hidden, and hiding or showing all that is chosen. (Inside createTimeline `hooks` is the timeline's own.) */
 var besideHide = {
 	is: (layer) => hooks.beside?.partHidden?.(layer) ?? false,
@@ -503091,7 +503523,7 @@ var COMMANDS = {
 	undo: ({ store }) => store.undo(),
 	redo: ({ store }) => store.redo(),
 	cut,
-	copy: ({ store }) => void copySelected(store),
+	copy: ({ store }) => void (effectsFirst("copy") ?? (copySelected(store) || hooks.beside?.copyLayers?.())),
 	paste,
 	pasteToSelected,
 	mirrorPose,
@@ -503160,7 +503592,7 @@ var COMMANDS = {
 	reverseKeys: () => hooks.beside?.reverseKeys(),
 	closeLoop: () => hooks.beside?.closeLoop(),
 	mirrorLater: () => void hooks.beside?.mirrorLater(),
-	pasteEase: () => hooks.beside?.pasteEase(clipboard),
+	pasteEase: () => effectsFirst("pasteEase") ?? hooks.beside?.pasteEase(clipboard),
 	exportAgain: () => hooks.beside?.exportAgain(),
 	saveNextTake: () => runFile("saveNextTake"),
 	back10: ({ store }) => store.setTime((Math.round(store.time * store.doc.comp.fps) - 10) / store.doc.comp.fps),
@@ -503178,7 +503610,48 @@ var COMMANDS = {
 	showPath: () => hooks.beside?.showPath(),
 	openRecent: () => hooks.menubar?.showRecent(),
 	openSave: () => hooks.beside?.openSaves(),
-	addShake: () => hooks.beside?.addShake()
+	addShake: () => hooks.beside?.addShake(),
+	// 1.2.0 link
+	linkSwitch: () => hooks.beside?.linkSwitch(),
+	unlinkHold: () => hooks.beside?.unlinkHold(),
+	linkAll: () => hooks.beside?.linkAll(),
+	// 1.2.0 anchor
+	anchorTool: () => hooks.beside?.anchorTool(),
+	anchorToMiddle: () => hooks.beside?.anchorToMiddle(),
+	anchorReset: () => hooks.beside?.anchorReset(),
+	// 1.2.0 effects
+	effectsControls: () => hooks.beside?.effects("effectsControls"),
+	effectsList: () => hooks.beside?.effects("effectsList"),
+	effectsLast: () => hooks.beside?.effects("effectsLast"),
+	effectsShake: () => hooks.beside?.effects("effectsShake"),
+	effectsSway: () => hooks.beside?.effects("effectsSway"),
+	effectsOvershoot: () => hooks.beside?.effects("effectsOvershoot"),
+	effectsBounce: () => hooks.beside?.effects("effectsBounce"),
+	effectsDelay: () => hooks.beside?.effects("effectsDelay"),
+	effectsSteps: () => hooks.beside?.effects("effectsSteps"),
+	effectsSmooth: () => hooks.beside?.effects("effectsSmooth"),
+	effectsLoop: () => hooks.beside?.effects("effectsLoop"),
+	effectsBlur: () => hooks.beside?.effects("effectsBlur"),
+	effectsGlow: () => hooks.beside?.effects("effectsGlow"),
+	effectsDropShadow: () => hooks.beside?.effects("effectsDropShadow"),
+	effectsOutline: () => hooks.beside?.effects("effectsOutline"),
+	effectsTint: () => hooks.beside?.effects("effectsTint"),
+	effectsBrightnessContrast: () => hooks.beside?.effects("effectsBrightnessContrast"),
+	effectsHueSaturation: () => hooks.beside?.effects("effectsHueSaturation"),
+	effectsCopy: () => hooks.beside?.effects("effectsCopy"),
+	effectsPaste: () => hooks.beside?.effects("effectsPaste"),
+	effectsPasteOriginal: () => hooks.beside?.effects("effectsPasteOriginal"),
+	effectsPasteSame: () => hooks.beside?.effects("effectsPasteSame"),
+	effectsSave: () => hooks.beside?.effects("effectsSave"),
+	effectsImport: () => hooks.beside?.effects("effectsImport"),
+	effectsKeys: () => hooks.beside?.effects("effectsKeys"),
+	effectsClear: () => hooks.beside?.effects("effectsClear"),
+	// 1.2.0 keys
+	linearKeys: ({ store }) => keyEdit(store, keysLinear, "linear"),
+	keyInterpolation: () => hooks.beside?.keyInterpolation(),
+	autoBezier: ({ store }) => keyEdit(store, keysAuto, "auto bezier"),
+	// 1.2.0 several
+	selectAllLayers: () => hooks.beside?.selectAllLayers(),
 };
 /** The timeline's time as a field (studio/numbers.js). */
 var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
@@ -503205,7 +503678,10 @@ var NEEDS_KEYS = /* @__PURE__ */ new Set([
 	"easyEaseOut",
 	"toggleHold",
 	"keyVelocity",
-	"reverseKeys"
+	"reverseKeys",
+	"linearKeys",
+	"keyInterpolation",
+	"autoBezier"
 ]);
 /**
 * Whether a command has something to act on now (the menu bar greys it out otherwise). A key still runs a greyed
@@ -503216,6 +503692,10 @@ function commandEnabled(id, ctx) {
 	const sel = store.selection;
 	const keys = sel.keys.length > 0;
 	const scene = isScene(store.doc);
+	if (id === "paste" && hooks.beside?.layersTaken?.()) return true;
+	const effectsSay = effectsFirst(id, true);
+	if (effectsSay !== void 0) return effectsSay;
+	if (id === "copy" && hooks.beside?.wholeLayers?.()) return true;
 	if (NEEDS_KEYS.has(id)) return keys;
 	switch (id) {
 		case "selectBefore": return sideOf(ctx, -1).length > 0;
@@ -503273,6 +503753,18 @@ function commandEnabled(id, ctx) {
 		case "lookAtPart":
 		case "showPath": return !store.doc.stage;
 		case "addShake": return hooks.beside?.canShake?.() ?? false;
+		// 1.2.0 link
+		case "linkSwitch":
+		case "unlinkHold": return hooks.beside?.canLink?.() ?? false;
+		case "linkAll": return hooks.beside?.anyLinks?.() ?? false;
+		// 1.2.0 anchor
+		case "anchorTool": return scene;
+		case "anchorToMiddle":
+		case "anchorReset": return hooks.beside?.canAnchor?.() ?? false;
+		// 1.2.0 effects
+		case id.startsWith("effects") && id: return hooks.beside?.effectsCan?.(id) ?? false;
+		// 1.2.0 keys
+		// 1.2.0 several
 		case "hidePart": return !store.doc.stage && sel.layer !== null;
 		case "showAllParts": return hooks.beside?.anyHidden() ?? false;
 		case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
@@ -503547,7 +504039,7 @@ function openNameDialog(title, start, check, done) {
 function createPresetsPanel(host, store, api, notice) {
 	const panel = el$2("section", "panel presets");
 	panel.dataset["panel"] = "presets";
-	panel.appendChild(el$2("h2", void 0, "Presets"));
+	panel.appendChild(el$2("h2", void 0, "Ease Presets"));
 	let curve = clampCurve([...BUILT_IN_PRESETS[1].curve]);
 	const customRow = el$2("div", "preset-custom");
 	const wrap = el$2("div", "preset-curve");
@@ -503846,6 +504338,7 @@ var MENUS = [
 	"Edit",
 	"Composition",
 	"Layer",
+	"Effect",
 	"Animation",
 	"View",
 	"Help"
@@ -503873,6 +504366,12 @@ var anim = (label) => ({
 var view = (label) => ({
 	menu: "View",
 	label
+});
+/** head: the heading above this entry in its menu. */
+var effectsMenu = (label, head) => ({
+	menu: "Effect",
+	label,
+	...head ? { head } : {}
 });
 /** Each command's menu and label. A task that adds a command adds its entry here. */
 var COMMAND_MENU = {
@@ -503940,8 +504439,11 @@ var COMMAND_MENU = {
 	easyEase: anim("Easy Ease"),
 	easyEaseIn: anim("Easy Ease In"),
 	easyEaseOut: anim("Easy Ease Out"),
+	linearKeys: anim("Linear"),
+	autoBezier: anim("Auto Bezier"),
 	toggleHold: anim("Toggle Hold Keyframe"),
 	keyVelocity: anim("Keyframe Velocity…"),
+	keyInterpolation: anim("Keyframe Interpolation…"),
 	toggleAutoKey: anim("Auto Key"),
 	keyPose: anim("Key Whole Pose"),
 	mirrorPose: anim("Mirror Pose"),
@@ -503963,7 +504465,7 @@ var COMMAND_MENU = {
 	goWorkAreaEnd: view("Go to Work Area End"),
 	toggleGraph: view("Graph Editor"),
 	toggleSplitRows: view("Separate Axis Rows"),
-	togglePresets: view("Presets"),
+	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
 	onionSettings: view("Onion Skin Settings…"),
 	zoomIn: view("Zoom In"),
@@ -503996,7 +504498,45 @@ var COMMAND_MENU = {
 	showAllParts: view("Show All Parts"),
 	selectOtherSide: layer("Select Other Side"),
 	showPath: view("Path of Selected Part"),
-	addShake: anim("Add Shake")
+	addShake: anim("Add Shake"),
+	// 1.2.0 link
+	linkSwitch: layer("Link or Unlink from Torso"),
+	unlinkHold: layer("Unlink from Here On"),
+	linkAll: layer("Link All Parts"),
+	// 1.2.0 anchor
+	anchorTool: layer("Anchor Point Handles"),
+	anchorToMiddle: layer("Center Anchor Point"),
+	anchorReset: layer("Reset Anchor Point"),
+	// 1.2.0 effects
+	effectsControls: effectsMenu("Effect Controls"),
+	effectsList: effectsMenu("Effects List"),
+	effectsLast: effectsMenu("Apply Last Effect"),
+	effectsShake: effectsMenu("Shake", "Movement"),
+	effectsSway: effectsMenu("Sway"),
+	effectsOvershoot: effectsMenu("Overshoot"),
+	effectsBounce: effectsMenu("Bounce"),
+	effectsDelay: effectsMenu("Delay", "Time"),
+	effectsSteps: effectsMenu("Stepped Time"),
+	effectsSmooth: effectsMenu("Smooth"),
+	effectsLoop: effectsMenu("Loop"),
+	effectsBlur: effectsMenu("Blur", "Look"),
+	effectsGlow: effectsMenu("Glow"),
+	effectsDropShadow: effectsMenu("Drop Shadow"),
+	effectsOutline: effectsMenu("Outline"),
+	effectsTint: effectsMenu("Tint"),
+	effectsBrightnessContrast: effectsMenu("Brightness & Contrast"),
+	effectsHueSaturation: effectsMenu("Hue & Saturation"),
+	effectsCopy: effectsMenu("Copy Effects", "Effects of the Selected Part"),
+	effectsPaste: effectsMenu("Paste Effects"),
+	effectsPasteOriginal: effectsMenu("Paste Effects at Original Times"),
+	effectsPasteSame: effectsMenu("Paste with Same Movement"),
+	effectsSave: effectsMenu("Save as Preset…"),
+	effectsImport: effectsMenu("Import Preset…"),
+	effectsKeys: effectsMenu("Turn into Keyframes"),
+	effectsClear: effectsMenu("Remove All Effects"),
+	// 1.2.0 keys
+	// 1.2.0 several
+	selectAllLayers: edit("Select All Layers or Parts"),
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
 var MOUSE_HELP = [
@@ -504032,6 +504572,16 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Viewport",
+		input: "Shift-drag",
+		does: "Draw a box and select what it touches too (in 2D: drag from the empty stage)"
+	},
+	{
+		area: "Viewport",
+		input: "Arrow keys",
+		does: "Move what is selected 0.1 stud (2D: 1 pixel); with Shift ten times that"
+	},
+	{
+		area: "Viewport",
 		input: "Click empty space",
 		does: "Clear the selection"
 	},
@@ -504054,6 +504604,11 @@ var MOUSE_HELP = [
 		area: "Viewport",
 		input: "Drag the dot at a hand, a foot or a bone's end",
 		does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
+	},
+	{
+		area: "Viewport",
+		input: "Drag the anchor point (Anchor Point handles)",
+		does: "Another point to turn and scale around; the object stays put. It sticks to the middle, the bottom, corners and the surface (Ctrl: freely)"
 	},
 	{
 		area: "Viewport",
@@ -504087,8 +504642,8 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "2D stage",
-		input: "Alt+drag the picture",
-		does: "Move the point it turns about"
+		input: "Alt+drag the picture (with Anchor in hand: drag)",
+		does: "Move the point it turns about; the picture stays put (Ctrl: without sticking)"
 	},
 	{
 		area: "2D stage",
@@ -504124,6 +504679,11 @@ var MOUSE_HELP = [
 		area: "Timeline",
 		input: "Click a part's name, Ctrl-click, Shift-click",
 		does: "Select it; add it or take it out; all from the last one to it"
+	},
+	{
+		area: "Timeline",
+		input: "Click the link beside the torso's name",
+		does: "Unlink the body, so that the torso moves alone, or link it again"
 	},
 	{
 		area: "Timeline",
@@ -504197,6 +504757,11 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Timeline",
+		input: "Ctrl-click a key",
+		does: "Change the selected keys to Auto Bezier (smooth) if they are linear, else to Linear"
+	},
+	{
+		area: "Timeline",
 		input: "Ctrl+drag a key",
 		does: "Move a copy of the selected keys (Shift snaps); let go of Ctrl to move the keys themselves"
 	},
@@ -504214,6 +504779,11 @@ var MOUSE_HELP = [
 		area: "Timeline",
 		input: "Drag in empty key space",
 		does: "Box-select keys (Shift adds); at an edge the rows / time scroll on"
+	},
+	{
+		area: "Timeline",
+		input: "Press a switch and drag over the rows",
+		does: "Give all of them the same: solo, shy, eye, lock, hide, stopwatch, key (Escape puts all back)"
 	},
 	{
 		area: "Timeline",
@@ -504319,6 +504889,21 @@ var MOUSE_HELP = [
 		area: "Timeline",
 		input: "Double-click the time",
 		does: "Type a frame or a time (+12 and -5 count from here)"
+	},
+	{
+		area: "Effects",
+		input: "Double-click in the list, or drag",
+		does: "Put it on the chosen parts, or on the one under the pointer"
+	},
+	{
+		area: "Effects",
+		input: "Drag an effect's name",
+		does: "Change the order; Alt+Up and Alt+Down do it too"
+	},
+	{
+		area: "Effects",
+		input: "Click its name (Ctrl or Shift: several)",
+		does: "Copy, Cut, Duplicate and Delete are about it"
 	}
 ];
 // src/renderer/menubar.ts
@@ -504362,6 +504947,7 @@ function createMenubar(host, ctx, keys) {
 		} else for (const [id, entry] of Object.entries(COMMAND_MENU).sort(([a], [b]) => (a === "keyboardShortcuts") - (b === "keyboardShortcuts"))) {
 			// Keyboard Shortcuts… stays the last line of Edit, whatever is added to the list
 			if (entry.menu !== name) continue;
+			if (entry.head) list.appendChild(el$1("div", "menu-head", entry.head));
 			const it = el$1("div", "menu-item");
 			it.dataset["command"] = id;
 			it.setAttribute("role", "menuitem");
@@ -504509,6 +505095,10 @@ function createMenubar(host, ctx, keys) {
 		const map = keys();
 		for (const [id, it] of items) {
 			it.querySelector(".menu-key").textContent = (map[id] ?? []).map(chordLabel).join(", ");
+			const words = hooks.beside?.commandName?.(id) ?? COMMAND_MENU[id].label;
+			if (it.querySelector(".menu-label").textContent !== words) it.querySelector(".menu-label").textContent = words;
+			const tip = hooks.beside?.commandTip?.(id);
+			if (tip !== void 0) it.title = tip;
 			if (commandEnabled(id, ctx)) it.removeAttribute("aria-disabled");
 			else it.setAttribute("aria-disabled", "true");
 			const checked = commandChecked(id, ctx);
@@ -504958,6 +505548,7 @@ function createViewportToolbar(host, keys, run = () => void 0, store) {
 	const rotate = button("rotate", "Rotate handles on the selected part (a right-click on it switches)", () => setHandleMode("rotate"));
 	const move = button("move", "Move handles on the selected part (a right-click on it switches)", () => setHandleMode("move"));
 	const scale = button("scale", "Scale handles on the selected model or object", () => setHandleMode("scale"));
+	const anchor = button("anchor", "Move the point that the selected model, object or null turns and scales around. The object stays where it is", () => setHandleMode("anchor"));
 	const space = button("space", "Handles along the part's own axes (Local; for moving, the axes of what it hangs from) or the world's (World)", () => setHandleSpace(handleSpace() === "local" ? "world" : "local"));
 	const keying = (kind, title, id) => {
 		const b = document.createElement("button");
@@ -504987,7 +505578,10 @@ function createViewportToolbar(host, keys, run = () => void 0, store) {
 		scale.textContent = label("Scale", "revealScale");
 		const sizes = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => ownKind(l)?.can(l, l.id, "scale"));
 		scale.style.display = sizes ? "" : "none";
-		Look.choose(modes, handleMode() === "scale" && sizes ? scale : handleMode() === "move" ? move : rotate);
+		anchor.textContent = label("Anchor Point", "anchorTool");
+		const points = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => l.kind === "null" || ownKind(l)?.can(l, l.id, "scale"));
+		anchor.style.display = points ? "" : "none";
+		Look.choose(modes, handleMode() === "anchor" && points ? anchor : handleMode() === "scale" && sizes ? scale : handleMode() === "move" ? move : rotate);
 		space.textContent = SPACE_LABEL[handleSpace()];
 		pose.replaceChildren(diamond, label("Key Pose", "keyPose"));
 		pose.style.display = store && isScene(store.doc) ? "none" : "";
@@ -506784,5 +507378,29 @@ viewport.firstFrame.then(() => {
 	window.__animator.ready = true;
 });
 var isFlat = (doc) => doc.stage !== void 0;
+/** For studio/group.js, studio/box-select.js and studio/several.js: choosing, moving, turning and sizing several things at once. */
+var severalParts = {
+	chosenWhole: (sel) => severalWhole.has(sel),
+	shownAt,
+	setShown,
+	refWorld,
+	sceneGizmoLocal,
+	setSceneTranslation,
+	setSceneScale,
+	setTranslation,
+	canRotate,
+	canMove,
+	yawOnly,
+	handleMode,
+	setHandleMode,
+	handleSpace,
+	onHandlesChange,
+	chooseRows,
+	rowDefs,
+	rowOf,
+	removeLayer,
+	JOINTS
+};
+export { severalParts };
 /** For out/renderer/studio: the registry, the app's own store, tabs and helpers, and its three.js. */
-export { parse, serialize, isSceneText, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel };
+export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose };

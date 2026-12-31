@@ -1,4 +1,4 @@
-// How quick a drag is on a model of 100 bones: a ring of one bone, and (since 0.9.0) the dot at the end, with 2, 20 and all 100 bones bending. Only frames in which the doc changed count. R6T_KEYS=1: keys on every bone. R6T_PROFILE=1: what takes the time.
+// How quick a drag is on a model of 100 bones: a ring of one bone, and the dot at the end, with 2, 20 and all 100 bones bending. Only frames in which the doc changed count. R6T_KEYS=1: keys on every bone. R6T_PROFILE=1: what takes the time.
 module.exports = async (h) => {
 	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), os = require("node:os");
 	await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });

@@ -2,8 +2,8 @@
 // What must always hold: a shake that lies later moves as it did, only at another time; there and back is the start again; a closed loop closes.
 const J = JSON.stringify, path = require("node:path"), fs = require("node:fs"), { pathToFileURL } = require("node:url");
 async function run(check, root) {
-	const at = (p) => import(pathToFileURL(path.join(root, "shared", p)).href), S = await at("shake.mjs"), T = await at("retime.mjs"), text = fs.readFileSync(path.join(root, "renderer/assets/index-BarETlm1.js"), "utf8");
-	const part = (from, to) => { const a = text.indexOf(from), b = text.indexOf(to, a); if (a < 0 || b < 0) throw new Error("not in the bundle: " + from); return text.slice(a, b); }, { evaluate } = new Function(part("var SAME_TIME = 1e-6;", "var mapKeys = ") + "return { evaluate };")();
+	const at = (p) => import(pathToFileURL(path.join(root, "shared", p)).href), S = await at("shake.mjs"), T = await at("retime.mjs"), { reach } = await at("one-side.mjs"), text = fs.readFileSync(path.join(root, "renderer/assets/index-BarETlm1.js"), "utf8");
+	const part = (from, to) => { const a = text.indexOf(from), b = text.indexOf(to, a); if (a < 0 || b < 0) throw new Error("not in the bundle: " + from); return text.slice(a, b); }, { evaluate } = new Function("sideReach", part("var SAME_TIME = 1e-6;", "var mapKeys = ") + "return { evaluate };")(reach);
 	const ROWS = ["Neck", "Root", "Body", "RightShoulder", "LeftShoulder", "RightHip", "LeftHip", "Weapon"].map((id) => ({ id, label: id, props: [] })), valueAt = (d, id, t) => d.tracks[id]?.length ? evaluate(d.tracks[id], t) : d.statics[id] ?? 0;
 	S.register(new Map(), { valueAt, setValue: () => { throw new Error("not here"); }, layerDefs: () => ROWS });
 	let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = (l) => l[int(0, l.length - 1)];

@@ -1,7 +1,7 @@
 // File > Import 3D Model…: main opens the dialog and hands over the bytes, the page reads and checks them, and the model becomes a layer. A .fbx or .blend
 // goes through Blender first (main/blender.cjs) while a window here says so. An animation in the file becomes keys of its rows (shared/moves.mjs).
 import { app } from "./app.js";
-import { Refused, splitGlb } from "../../shared/glb.mjs";
+import { Refused, leftOut, splitGlb } from "../../shared/glb.mjs";
 import { boneRow, fitScale, withModelLayer } from "../../shared/kinds.mjs";
 import { keysOf, readMoves, usable } from "../../shared/moves.mjs";
 import { takeIn } from "./models.js";
@@ -49,7 +49,7 @@ export async function addModel(got, tab = app.tabs.active()) {
 		await app.showMessage(TITLE, `${got.name}\n\n${x instanceof Refused ? x.message : "This model file is damaged and can't be read."}`);
 		return null;
 	}
-	const { model } = e, notes = [...got.notes ?? []]; let file = null, chosen = null;
+	const { model } = e, notes = [...got.notes ?? [], ...leftOut(splitGlb(got.bytes).json)]; let file = null, chosen = null;
 	if (model.animations > 0) try {
 		file = splitGlb(got.bytes); const all = readMoves(file), list = usable(file.json, all, model.bones);
 		if (list.length > 1) { const at = await chooseMove(got.name, list); if (at === null) { await leave(got); return null; } chosen = at === NONE ? null : list[at]; } else chosen = list[0] ?? null;

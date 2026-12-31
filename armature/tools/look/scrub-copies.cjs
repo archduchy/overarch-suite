@@ -1,4 +1,4 @@
-// Does autosave (0.7.0) make the window stutter? Safety copies are made one after the other, without a pause (the app itself waits at least 1.5 s), while the time moves with every
+// Does autosave make the window stutter? Safety copies are made one after the other, without a pause (the app itself waits at least 1.5 s), while the time moves with every
 // picture and a small change comes every 400 ms. The same on a version without autosave gives the numbers to compare with. ms between two pictures; 16.7 is every one of them.
 module.exports = async (h) => {
 	const S = require("../tests/lib-studio.cjs")(h), M = require("../tests/lib-models.cjs"), D = require("../tests/lib-ink.cjs")(h), J = JSON.stringify, five = Number(process.env.R6T_STROKES ?? 5000), secs = 8;

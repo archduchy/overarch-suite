@@ -3,6 +3,7 @@
 import { app } from "./app.js";
 import { startOf } from "../../shared/flat.mjs";
 import { startsAt } from "../../shared/kinds.mjs";
+import { rule } from "../../shared/base.mjs";
 import { FIRST, isShakeId, mostAt } from "../../shared/shake.mjs";
 import { readTime } from "../../shared/typed.mjs";
 
@@ -67,6 +68,7 @@ export const layerOfRow = (doc, row) => doc.layers.find((l) => l.id === row || a
 /** The value a property has when nobody has touched it: 0 for a character's joints and a model's bones, for a layer what it came in with, for a shake what a new one has. */
 export function restOf(doc, id) {
 	if (isShakeId(id)) return id.endsWith("Amplitude") ? FIRST.amplitude : Math.min(FIRST.frequency, mostAt(doc.comp.fps));
+	const own = rule(id, doc); if (own) return own.rest ?? 0;
 	if (!app.isScene(doc)) return 0;
 	const l = layerOfRow(doc, id.split(".")[0]); if (!l) return 0;
 	return (doc.stage ? startOf(doc, l)[id] : startsAt(l)?.[id] ?? app.layerDefaults(l)[id]) ?? 0;

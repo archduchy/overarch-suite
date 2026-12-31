@@ -1,6 +1,7 @@
 // Hiding a part or a layer while working (H, Alt+H). Only the 3D view knows of it: it is kept in memory for each tab, never in the file, and exports and Claude's
 // pictures have views of their own that show everything. The signs: a crossed eye in the row, and a button in the view that brings everything back.
 import { app } from "./app.js";
+import { addSweepColumn } from "./sweep.js";
 
 /** a tab's own store -> { ids: what is hidden, doc: the doc they were last checked against } */
 const kept = new WeakMap();
@@ -54,6 +55,9 @@ export function mark(row, layer) {
 	b.addEventListener("click", (e) => { e.stopPropagation(); set([whole(doc, layer)], false); });
 	row.querySelector("[data-name]").after(b);
 }
+
+// sweeping over crossed eyes shows them all again; rows that aren't hidden have none
+addSweepColumn({ name: "hidden", selector: "[data-hidden]", id: (b) => b.dataset.hidden, on: () => true, only: false, look: (b, on) => b.classList.toggle("off", on), view: (ids) => set([...new Set(ids.map((id) => whole(app.store.doc, id)))], false) });
 
 const chip = document.createElement("button"), eye = document.createElement("span"), say = document.createElement("span"); let said = "", marked = "";
 chip.id = "hidden-parts"; chip.className = "btn"; chip.hidden = true; chip.title = "Hidden only while you work: the file and every export have it all"; eye.className = "ico"; chip.append(eye, say);

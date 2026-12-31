@@ -1,7 +1,7 @@
 "use strict";
 // Claude's op "pull": the end of an R6 arm or leg, or of a chain of a model's bones, to a place in the world, as the owner does it by dragging the dots
 // (renderer/studio/pull.js). It writes ordinary rotation keys; the file knows nothing of it. shared/pull.mjs works out the turns.
-const pull = require("../shared/pull.mjs"), kinds = require("../shared/kinds.mjs");
+const pull = require("../shared/pull.mjs"), kinds = require("../shared/kinds.mjs"), base = require("../shared/base.mjs");
 const LIMBS = { RightShoulder: "Right Arm", LeftShoulder: "Left Arm", RightHip: "Right Leg", LeftHip: "Left Leg" }, { by, back, sub, len } = pull.math;
 
 const point = (x, name, finite, refuse) => Array.isArray(x) && x.length === 3 ? x.map((v, i) => { const n = finite(v, `${name}[${i}]`); return Math.abs(n) <= 1e6 ? n : refuse(`${name} must lie within 1000000 studs`); }) : refuse(`${name} must be a place in the world: [x, y, z]`);
@@ -24,7 +24,7 @@ const channels = (row, scene) => (scene ? ["x", "y", "z"] : ["pitch", "yaw", "ro
 /** An arm or leg of an animation: { row: angles }. */
 function limb(doc, op, t, app) {
 	const pose = app.poseAt(doc, t), world = app.poseToWorld(pose), j = app.JOINTS.find((x) => x.joint === op.layer), part = world[LIMBS[op.layer]], joint = at(part, j.c1.p), end = at(part, [0, -1, 0]), was = pose.joints[op.layer].angles;
-	const [turn] = pull.pulling([joint, end], null).once(op.to).turns, P = app.quatFromMatrix(world[j.part0].r);
+	const [turn] = pull.pulling([joint, end], null).once(op.to).turns, P = app.quatFromMatrix(base.from(pose, world, j).r);
 	return { [op.layer]: turn[0] === 1 ? was : app.anglesFromQuat(op.layer, by(by(by(back(P), turn), P), app.jointQuat(op.layer, was)), was) };
 }
 /**
@@ -43,7 +43,7 @@ function chain(doc, op, t, app, notes) {
 	const had = spent.get(notes) ?? 0, begun = pull.effort.done; if (had > MOST) app.refuse("the pulls in this call are too much work at once: send fewer of them in one call (those before this one fit)");
 	const p = pull.pulling(got.pts, got.way), to = space.in(op.to); let r = p.once(to);
 	if (op.bend && got.bones.length > 1) r = pull.facing(got, r, space.in(op.bend));
-	r = pull.mended(got, r, true); spent.set(notes, had + pull.effort.done - begun + 20 * got.g.bones.length + got.bones.reduce((n, b) => n + channels(kinds.boneRow(l, b), true).reduce((m, id) => m + (doc.tracks[id]?.length ?? 0), 0), 0) / 100);
+	r = pull.mender(got, true)(r); spent.set(notes, had + pull.effort.done - begun + 20 * got.g.bones.length + got.bones.reduce((n, b) => n + channels(kinds.boneRow(l, b), true).reduce((m, id) => m + (doc.tracks[id]?.length ?? 0), 0), 0) / 100);
 	const end = got.reached ? got.reached(r.turns) : r.end, miss = len(sub(space.out(end), op.to)); if (miss > .01) notes.push(`pull: the end of ${op.layer} stays ${Number(miss.toPrecision(3))} studs away from there: it can't reach it`);
 	return Object.fromEntries(got.turned(r.turns).map(({ bone, q }) => { const row = kinds.boneRow(l, bone); return [row, app.anglesNear(q, channels(row, true).map((id) => app.valueAt(doc, id, t)))]; }));
 }

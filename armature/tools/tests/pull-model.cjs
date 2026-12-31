@@ -1,4 +1,4 @@
-// 0.9.0: dragging the end of a chain of a model's bones: it comes to the pointer, bones keep their lengths, the bend can be steered and the number of bones changed.
+// dragging the end of a chain of a model's bones: it comes to the pointer, bones keep their lengths, the bend can be steered and the number of bones changed.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-pull.cjs")(h), M = require("./lib-models.cjs"), { attempt, V, dots, dot, steps, eye, drag, under, select, autoKey, newScene, bring, file, at, statics } = L, { sub, len } = V;

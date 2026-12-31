@@ -1,4 +1,4 @@
-// Claude's tools on pixel projects (0.6.2): making one, pixels as letters, pictures as frames, what reading shows, and what is refused with nothing written.
+// Claude's tools on pixel projects: making one, pixels as letters, pictures as frames, what reading shows, and what is refused with nothing written.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const P = require("./lib-pixel.cjs")(h), { check, fs, path } = h, { attempt, shot } = P, root = P.dir, read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));

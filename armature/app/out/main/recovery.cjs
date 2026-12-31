@@ -6,13 +6,13 @@
 // Nothing is thrown away because it can't be read at the moment, because a later Armature wrote it, or because of what the PC's clock says. A version that changes what a
 // copy looks like must raise `armature` in its last line: that is how older ones know to keep their hands off.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), util = require("node:util");
-const { isId, stat } = require("./shelf.cjs");
+const { isId, stat } = require("./shelf.cjs"), base = require("../shared/base.mjs");
 
 const LIMIT = { all: 1073741824, days: 30, step: 7, wait: 1500, text: 52428800, asset: 268435456, tabs: 10000, keep: 2 };
 const RUN = /^run-\d{8}-\d{6}-[0-9a-f]{8}$/, COPY = /^(\d{1,5})-(\d{1,9})\.copy$/, ASSET = /^([0-9a-f]{64})\.bin$/, HALF = /\.half$/;
 const KINDS = { animation: ".r6anim", scene: ".r6scene", draw: ".r6draw" };
 const hash = (b) => crypto.createHash("sha256").update(b).digest("hex"), rm = (p) => { try { fs.rmSync(p, { force: true, maxRetries: 3, retryDelay: 20 }); } catch (e) { console.warn("recovery:", e.message); } };
-const list = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+const list = (dir) => { try { return fs.readdirSync(dir); } catch (e) { if (e.code !== "ENOENT") console.warn("recovery:", e.message); return []; } };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A new file that is whole or not there: under another name first, flushed, then renamed, unless nobody wants it any more (`still`). */
@@ -38,8 +38,8 @@ async function look(file, until = 0) {
 		b = await patient(() => fs.promises.readFile(file), until);
 	} catch (e) { return { why: e.code === "ENOENT" ? "gone" : "now" }; }
 	try {
-		const at = b.lastIndexOf(10), body = b.subarray(0, at), j = JSON.parse(b.subarray(at + 1).toString("utf8")); if (at >= 0 && Number.isInteger(j?.armature) && j.armature > 1) return { why: "later" };
-		if (at < 0 || !j || j.armature !== 1 || !Object.hasOwn(KINDS, j.kind) || j.sha256 !== hash(body) || !Number.isFinite(j.time)) return { why: "damaged" };
+		const at = b.lastIndexOf(10), body = b.subarray(0, at), j = JSON.parse(b.subarray(at + 1).toString("utf8")); if (at >= 0 && Number.isInteger(j?.armature) && j.armature > (base.top(false) === base.SCHEMA ? 2 : 1)) return { why: "later" };
+		if (at < 0 || !j || j.armature !== 1 && j.armature !== 2 || !Object.hasOwn(KINDS, j.kind) || j.sha256 !== hash(body) || !Number.isFinite(j.time)) return { why: "damaged" };
 		return { copy: { body, about: { name: short(j.name, 200) || "Untitled", kind: j.kind, path: typeof j.path === "string" ? j.path : null, time: j.time, models: ids(j.models), pictures: ids(j.pictures) } } };
 	} catch { return { why: "damaged" }; }
 }
@@ -142,7 +142,8 @@ function registerRecovery({ handle, home, shelves, knows, grant, now = Date.now 
 				await fs.promises.mkdir(assetsDir(), { recursive: true }); await put(to, [bytes]);
 			}
 			const h = crypto.createHash("sha256"); for (const p of j.parts) h.update(p);
-			const line = { armature: 1, name: short(about.name, 200), kind: about.kind, path: typeof about.path === "string" ? about.path : null, time: now(), models, pictures, sha256: h.digest("hex") };
+			// 2: 1.1.0 can't open what is in it (docs/120-contract.md, 2.1), so it must leave the copy alone
+			const number = Number(/^\{"schema":(\d+)/.exec(j.parts[0]?.subarray(0, 40).toString("latin1"))?.[1]), line = { armature: number === (about.kind === "draw" ? base.FLAT_SCHEMA : base.SCHEMA) ? 2 : 1, name: short(about.name, 200), kind: about.kind, path: typeof about.path === "string" ? about.path : null, time: now(), models, pictures, sha256: h.digest("hex") };
 			await put(path.join(mine.dir, `${j.tab}-${j.n}.copy`), [...j.parts, "\n" + JSON.stringify(line)], () => t.off === off && !mine.over);
 			t.uses = [new Set([...models, ...pictures]), ...t.uses].slice(0, LIMIT.keep);
 			for (const [, f] of (copiesIn(mine.dir).get(String(j.tab)) ?? []).slice(LIMIT.keep)) rm(f);

@@ -1,4 +1,4 @@
-// 0.9.0: dragging a hand or foot of an R6 character. The arm or leg turns at its joint to point there; one undo step, ordinary keys, the torso stays.
+// dragging a hand or foot of an R6 character. The arm or leg turns at its joint to point there; one undo step, ordinary keys, the torso stays.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-pull.cjs")(h), { attempt, fresh, K, V, dots, dot, cf, steps, eye, drag, under, world, select, autoKey } = L, { sub, unit, between, turned } = V;
@@ -53,8 +53,8 @@ module.exports = async (h) => {
 		u = await steps(); await drag("LeftHip", [[-40, -30]]); const d = await h.doc(); h.check("a leg without keys takes the pose, without a key", !(d.tracks["LeftHip.rotation.pitch"]?.length) && Object.keys(d.statics).some((k) => k.startsWith("LeftHip.rotation")) && await steps() - u === 1, d.statics); await autoKey(true);
 	});
 	await attempt("ends early", async () => {
-		await fresh({}); let r = await drag("RightShoulder", [[60, -40]], { hold: true }); const mid = J((await h.doc()).statics) + J((await h.doc()).tracks); await h.key("Escape"); await h.mouse("mouseMoved", r.at[0] + 20, r.at[1], { down: true }); await h.nap(40); const on = J((await h.doc()).statics) + J((await h.doc()).tracks); await h.mouse("mouseReleased", r.at[0] + 20, r.at[1]); await h.nap(60);
-		h.check("Escape deselects and the drag goes on, as with the rings", on !== mid && await sel() === null && await steps() === 1, [on !== mid, await sel(), await steps()]);
+		await fresh({}); const first = J(await h.doc()); let r = await drag("RightShoulder", [[60, -40]], { hold: true }); const mid = J((await h.doc()).statics) + J((await h.doc()).tracks); await h.key("Escape"); await h.mouse("mouseMoved", r.at[0] + 20, r.at[1], { down: true }); await h.nap(40); const on = J((await h.doc()).statics) + J((await h.doc()).tracks); await h.mouse("mouseReleased", r.at[0] + 20, r.at[1]); await h.nap(60);
+		h.check("Escape puts the limb back and ends the drag, the choice stays (1.2.0; before, it deselected and the drag went on)", on !== mid && J(await h.doc()) === first && await sel() === "RightShoulder" && await steps() === 0, [on !== mid, J(await h.doc()) === first, await sel(), await steps()]);
 		await fresh({}); r = await drag("RightShoulder", [[60, -40]], { hold: true }); const kept = J(await cf("Right Arm")); await h.js(`window.dispatchEvent(new PointerEvent("pointercancel"))`); await h.mouse("mouseMoved", r.at[0] + 50, r.at[1] + 50, { down: true }); await h.nap(40); h.check("a lost pointer ends it, and what was done stays", J(await cf("Right Arm")) === kept && await steps() === 1); await h.mouse("mouseReleased", r.at[0], r.at[1]); await h.nap(40);
 		await fresh({}); const was = J(await cf("Right Arm")); r = await drag("RightShoulder", [[60, -40]], { hold: true }); await h.key("Ctrl+z"); await h.mouse("mouseMoved", r.at[0] + 50, r.at[1] + 50, { down: true }); await h.nap(40); h.check("undo in the middle ends it, and all of it is gone", J(await cf("Right Arm")) === was); await h.mouse("mouseReleased", r.at[0], r.at[1]); await h.nap(40); h.check("and a click afterwards works again", await (async () => { const p = await h.js(`__animator.screenOf("Head")`); await h.click(...p); return await sel(); })() === "Neck", await sel());
 	});

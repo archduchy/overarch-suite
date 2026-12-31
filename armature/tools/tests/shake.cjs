@@ -1,4 +1,4 @@
-// 0.11.0: Shake on an R6 character: the panel, posing under the shake, keys of its strength, undo, copy and mirror, turning it into keyframes.
+// Shake on an R6 character: the panel, posing under the shake, keys of its strength, undo, copy and mirror, turning it into keyframes.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-shake.cjs")(h), { attempt, fresh, K, V, steps, cf, near, autoKey, panel, press, type, scrub, choose, seen, shake, select } = L, { sub, len, turned } = V;
@@ -68,6 +68,6 @@ module.exports = async (h) => {
 		await fresh({}, { loop: true, workArea: [.5, 1.5] }); await choose("RightShoulder"); await press("add"); const v = await seen(arm, .5), w = await seen(arm, 1.5), a = await seen(arm, 1.499999), b = await seen(arm, .500001), most = (x, y) => Math.max(...x.map((n, i) => Math.abs(n[0] - y[i][0]))), got = { loop: (await panel()).loop, ends: most(v, w), seam: most(a, b) }; h.check("a project that loops: its shake does too, end to beginning", got.loop === true && got.ends < 1e-9 && got.seam < .001, got);
 	});
 	await attempt("the weapon", async () => {
-		await fresh({}, {}, { weapon: "sword" }); const id = (await h.doc()).weapon; if (!id) { h.note("no such weapon"); return; } await choose("Weapon"); await press("add"); const wp = (t) => h.js(`(async()=>{const {app}=await import("./studio/app.js");return JSON.stringify(app.poseAt(app.store.doc,${t}).weapon)})()`), arms = () => poses([0, .2, .4, .6]), a = await arms(), w = await wp(.3); await at(.3); await h.shot("weapon"); await press("on"); const b = await arms(), x = await wp(.3); h.check("the weapon shakes in the hand, the hand is still", w !== x && !!w && off(a, b) < 1e-12, [w, x]);
+		await fresh({}, {}, { weapon: "sword" }); const id = (await h.doc()).weapon; if (!id) { h.check("the scene has the sword", false); return; } await choose("Weapon"); await press("add"); const wp = (t) => h.js(`(async()=>{const {app}=await import("./studio/app.js");return JSON.stringify(app.poseAt(app.store.doc,${t}).weapon)})()`), arms = () => poses([0, .2, .4, .6]), a = await arms(), w = await wp(.3); await at(.3); await h.shot("weapon"); await press("on"); const b = await arms(), x = await wp(.3); h.check("the weapon shakes in the hand, the hand is still", w !== x && !!w && off(a, b) < 1e-12, [w, x]);
 	});
 };

@@ -1,4 +1,4 @@
-// Helpers for the tests of drawing in a 2D project (0.6.1 on), over lib-draw.cjs.
+// Helpers for the tests of drawing in a 2D project, over lib-draw.cjs.
 const J = JSON.stringify;
 module.exports = (h) => {
 	const D = require("./lib-draw.cjs")(h);

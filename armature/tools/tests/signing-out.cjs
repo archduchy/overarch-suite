@@ -1,4 +1,4 @@
-// Signing out of Windows, restarting or shutting down (0.3.1): Windows asks the window first (query-session-end), and unsaved work is asked about like on closing.
+// Signing out of Windows, restarting or shutting down: Windows asks the window first (query-session-end), and unsaved work is asked about like on closing.
 // The event is only played here; tools/look/ending.cjs sends the finished program Windows' own messages.
 module.exports = async (h) => {
 	const { fresh, attempt, B, K, P } = require("./lib.cjs")(h), tr = { [P]: [K(0, 0, B), K(.5, 30, B)] }, { fs } = h;
@@ -21,7 +21,7 @@ module.exports = async (h) => {
 	await attempt("two files", async () => {
 		const a = await fresh(tr); await change(3); const b = await fresh(tr); await change(4); const c = await fresh(tr); h.electron.app.on("will-quit", (e) => e.preventDefault());
 		h.check("two unsaved files behind a saved one: Windows has to wait", await ends()); const one = (await asked())[0]; await press("Save"); await h.nap(900); const two = (await asked())[0]; h.check("each file is asked about by its name", !!one && !!two && one !== two, [one, two]);
-		const mid = [len(a), len(b)]; await press("Don't Save").catch(() => { }); await h.nap(900);
+		const mid = [len(a), len(b)]; await press("Don't Save"); await h.nap(900);
 		h.check("Save wrote the first, Don't Save left the other, and then the program closes by itself, so that Windows goes on", h.win.isDestroyed() && mid.filter((x) => x > 2).length === 1 && [len(a), len(b)].join() === mid.join() && len(c) === 2, { files: [len(a), len(b), len(c)], gone: h.win.isDestroyed() });
 	});
 };

@@ -18,7 +18,7 @@ export function recentRows() {
 }
 /** Looks the files up anew; `changed` when the list is another one now. */
 export async function recentFresh(changed) {
-	const n = ++asked; let got; try { got = await api.recent(); } catch { return; }
+	const n = ++asked; let got; try { got = await api.recent(); } catch (x) { console.warn("recent files:", x.message); return; }
 	if (n !== asked || JSON.stringify(got) === JSON.stringify(recent)) return; recent = got; changed?.();
 }
 async function clear() { await app.files.clearRecent(); await recentFresh(); }
@@ -54,12 +54,12 @@ export function openSaves() {
 		if (!rows.length) out.push(el("div", "save-none", groups === null ? "Looking for saves…" : groups.length ? "Nothing here has that in its name, folder or kind." : "There are no saves yet. New and Save As put them here."));
 		list.replaceChildren(...out); list.scrollTop = 0; at = -1; if (rows.length) mark(0, false); more(hidden);
 	}
-	let left = { bad: 0 }, total = 0;
-	const more = (hidden) => { hint.textContent = [hidden ? `${hidden} more: type to find them.` : "", total < 0 ? "There are more files in the save folder than can be shown." : total > 0 ? `${total} older ones are not shown. Open… finds them.` : "", "A backup is what Armature kept of unsaved work when it closed before you saved. It opens as a copy without a file, and the backup stays.",
+	let left = { bad: 0 }, total = 0, unread = 0;
+	const more = (hidden) => { hint.textContent = [hidden ? `${hidden} more: type to find them.` : "", total < 0 ? "There are more files in the save folder than can be shown." : total > 0 ? `${total} older ones are not shown. Open… finds them.` : "", unread ? `${unread === 1 ? "One folder or file" : `${unread} folders and files`} can't be read and ${unread === 1 ? "is" : "are"} missing here.` : "", "A backup is what Armature kept of unsaved work when it closed before you saved. It opens as a copy without a file, and the backup stays.",
 		left.bad ? `${left.bad === 1 ? "One more backup" : `${left.bad} more backups`} can't be read right now and ${left.bad === 1 ? "is" : "are"} kept.` : ""].filter(Boolean).join(" "); };
 	async function look() {
 		let got, old; try { [got, old] = await Promise.all([api.list(), kept.left()]); } catch (e) { groups = []; draw(); list.replaceChildren(el("div", "save-none", `The save folder can't be read: ${e.message}`)); return; }
-		if (!back.isConnected) return; left = old; total = got.more; const folder = got.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+		if (!back.isConnected) return; left = old; total = got.more; unread = got.unread; const folder = got.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 		const item = (o, words) => ({ ...o, text: `${o.name} ${o.place} ${words}`.toLowerCase() });
 		groups = [...old.items.map((b) => item({ group: "Automatic backups", kind: "backup", name: b.name, place: `Backup · ${KIND[b.kind]} · ${b.path ? place(b.path) : "never saved"}`, tip: b.path ?? "It was never saved", time: b.time,
 			read: async () => { const c = await kept.take(b.n, true); lost = c.lost; return { copy: true, text: c.text, kind: c.kind }; },

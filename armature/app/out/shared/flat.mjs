@@ -2,11 +2,13 @@
 // as they do in a scene; in a file its kind is "draw". `layerKinds.flat` is what the bundles ask about the file, `picture` is its layer kind.
 // `drawing` is the other one: what its frames hold is in curves2d.mjs.
 // The file's schema is only as high as what is in it needs: 1 = picture layers, 2 = drawing layers too, 3 = pixel mode (pixel.mjs) or a
-// series of pictures as frames (0.6.2), 4 = something in it is shaken (shake.mjs). A newer one is refused with a plain sentence.
+// series of pictures as frames (0.6.2), 4 = something in it is shaken (shake.mjs), 5 = something of 1.2.0 (base.mjs). A newer one is refused with a plain sentence.
 import { PICTURE } from "./pictures.mjs";
 import { assetsIn, celsOut, countPictures, INK, isInk, onFrame, parseCels, weight } from "./curves2d.mjs";
 import { coloursUsed, isPixel, PIXEL, STARTER } from "./pixel.mjs";
-import { FLAT_SCHEMA, offsetAt } from "./shake.mjs";
+import { fresh, offsetAt, quiet, top } from "./base.mjs";
+import { FLAT_SCHEMA } from "./shake.mjs";
+import { nudged, placed, refit, shifted } from "./anchor-fit.mjs";
 
 export const MOST = { layers: 300, name: 200, side: 8192 };
 const isId = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x), isColor = (x) => typeof x === "string" && /^#[0-9a-f]{6}$/.test(x);
@@ -21,8 +23,8 @@ const NEWER = "it was made by a newer Armature. Open it there, or update this on
 export const flat = {
 	/** Before anything else is read. */
 	version(j, fail) {
-		if (Number.isSafeInteger(j.schema) && j.schema > FLAT_SCHEMA) fail(NEWER);
-		if (![1, 2, 3, FLAT_SCHEMA].includes(j.schema)) fail(`unsupported schema ${JSON.stringify(j.schema) ?? "(none)"} (this app reads 2D projects of schemas 1 to ${FLAT_SCHEMA})`);
+		if (Number.isSafeInteger(j.schema) && j.schema > top(true)) fail(NEWER);
+		if (![1, 2, 3, FLAT_SCHEMA].includes(j.schema) && !fresh(j.schema, true)) fail(`unsupported schema ${JSON.stringify(j.schema) ?? "(none)"} (this app reads 2D projects of schemas 1 to ${top(true)})`);
 	},
 	stage(x, fail) {
 		if (typeof x !== "object" || x === null || Array.isArray(x)) fail("stage is missing or not an object");
@@ -63,8 +65,8 @@ export const put = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] *
 export function back(m) { const k = m[0] * m[3] - m[1] * m[2]; return Math.abs(k) > 1e-12 && m.every(Number.isFinite) ? [m[3] / k, -m[1] / k, -m[2] / k, m[0] / k, (m[2] * m[5] - m[3] * m[4]) / k, (m[1] * m[4] - m[0] * m[5]) / k] : null; }
 let app = null;
 const START = { "position.x": 0, "position.y": 0, rotation: 0, "scale.x": 1, "scale.y": 1, opacity: 100, "anchor.x": 0, "anchor.y": 0 };
-/** As it is seen, with a shake. */
-export const valueOf = (doc, id, prop, t) => { const p = `${id}.${prop}`, v = p in doc.statics || doc.tracks[p]?.length ? app.valueAt(doc, p, t) : START[prop]; return doc.shakes === undefined ? v : v + offsetAt(doc, p, t); };
+/** As it is seen, with its shake and its movement effects. */
+export const valueOf = (doc, id, prop, t) => { const p = `${id}.${prop}`, v = p in doc.statics || doc.tracks[p]?.length ? app.valueAt(doc, p, t) : START[prop]; return quiet(doc) ? v : v + offsetAt(doc, p, t); };
 /** Everything about where a picture is at t, in the one it hangs from. */
 export const poseOf = (doc, id, t) => ({ p: [valueOf(doc, id, "position.x", t), valueOf(doc, id, "position.y", t)], turn: valueOf(doc, id, "rotation", t), s: [valueOf(doc, id, "scale.x", t), valueOf(doc, id, "scale.y", t)], a: [valueOf(doc, id, "anchor.x", t), valueOf(doc, id, "anchor.y", t)] });
 /** Turned and sized round its Anchor Point, which lies at Position. The middle of the picture is 0, 0. */
@@ -102,7 +104,9 @@ export const picture = {
 	local: (doc, l, t) => cfOfFlat(matrixOf(poseOf(doc, l.id, t))),
 	/** What another parent rewrites, so that the picture stays where it is. */
 	kept: (l) => ["position.x", "position.y", "rotation", "scale.x", "scale.y"].map((p) => `${l.id}.${p}`),
-	/** The doc with this layer at `cf` in its new parent. What only a slant could show is lost; a parent squeezed to nothing leaves it as it was. */
+	/** Whether a layer that was at `a` still lies like that at `b`. */
+	stays: (a, b) => { const x = flatOf(a), y = flatOf(b), size = Math.max(...x.slice(0, 4).map(Math.abs), 1e-9); return x.every((v, i) => Math.abs(v - y[i]) <= (i < 4 ? 1e-5 * size : 1e-2)); },
+	/** The doc with this layer at `cf` in its new parent. A slant can't be held, and a parent squeezed to nothing leaves it as it was: `stays` tells. */
 	place(doc, was, l, t, cf, set) {
 		const m = flatOf(cf), old = poseOf(was, l.id, t);
 		let sx = Math.hypot(m[0], m[1]), turn = Math.atan2(m[1], m[0]) / rad;
@@ -199,16 +203,21 @@ export function withSeries(doc, nextNumber, { name, pictures, hold }) {
 }
 /** The animation this many seconds long; the work area stays, except where it reached the old end or would pass the new one. */
 export const withLength = (doc, length) => { const [a, b] = doc.comp.workArea, end = b >= doc.comp.length - 1e-6 || b > length ? length : b; return Math.abs(length - doc.comp.length) < 1e-9 ? doc : { ...doc, comp: { ...doc.comp, length, workArea: [a < end ? a : 0, end] } }; };
-/** Another Anchor Point with the picture staying where it is: its Position goes along, every key of it by the same way. */
-export function withAnchor(doc, id, t, a, set) {
-	const now = poseOf(doc, id, t), m = matrixOf(now), to = put(m, a), by = [to[0] - now.p[0], to[1] - now.p[1]];
-	let d = doc;
-	XY.forEach((c, i) => {
-		d = set(d, `${id}.anchor.${c}`, t, tidy(a[i]));
-		const p = `${id}.position.${c}`, keys = doc.tracks[p];
-		d = keys?.length ? { ...d, tracks: { ...d.tracks, [p]: keys.map((k) => ({ ...k, v: tidy(k.v + by[i]) })) } } : { ...d, statics: { ...d.statics, [p]: tidy(app.valueAt(doc, p, t) + by[i]) } };
-	});
-	return d;
+/** How far off, in pixels, a turned picture may be between keys that were made for it. */
+export const NEAR = .02;
+/**
+ * Another Anchor Point with the picture staying where it is, at every moment (docs/120-anchor.md): its Position goes along, with the keys that takes when the turn, the
+ * size or the Anchor Point has keys. keep: no key is added, and it stays at the keys of Position only (without keys at t). quick: right at t only, for the middle of a drag. Gives { doc, added, off, kept }.
+ */
+export function anchorMoved(doc, id, t, a, set = app.setValue, { keep = false, quick = false } = {}) {
+	let d = doc; XY.forEach((c, i) => { d = set(d, `${id}.anchor.${c}`, t, tidy(a[i])); });
+	const num = (from, p) => ({ track: from.tracks[`${id}.${p}`], v: from.statics[`${id}.${p}`] ?? START[p] }), ids = XY.map((c) => `${id}.position.${c}`);
+	const job = {
+		place: XY.map((c) => num(doc, `position.${c}`)), from: [num(doc, "rotation"), ...XY.map((c) => num(doc, `scale.${c}`)), ...XY.map((c) => num(doc, `anchor.${c}`)), ...XY.map((c) => num(d, `anchor.${c}`))], turns: [0], near: NEAR, fps: doc.comp.fps,
+		by: ([turn, sx, sy, ax, ay, bx, by]) => { const c = Math.cos(turn * rad), n = Math.sin(turn * rad), x = (bx - ax) * sx, y = (by - ay) * sy; return [c * x - n * y, n * x + c * y]; }
+	};
+	const r = quick ? shifted(job, t) : keep ? nudged(job, t) : refit(job) ?? { ...nudged(job, t), many: true }; return { doc: placed(d, ids, r.place), added: r.added, off: r.off, kept: r.kept === true, ...r.many ? { many: true } : {} };
 }
+export const withAnchor = (doc, id, t, a, set) => anchorMoved(doc, id, t, a, set).doc;
 
 export function register(kinds, helpers) { app = helpers; kinds.set("picture", { ...picture }); kinds.set("drawing", { ...drawing }); kinds.flat = flat; }

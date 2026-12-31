@@ -1,4 +1,4 @@
-// The playhead can always be moved (0.9.1 could keep it stuck for a while after Apply or a change of the curve).
+// The playhead can always be moved (also right after Apply or a change of the curve).
 // Real presses and drags: on the ruler, with the graph open and closed, after Apply, a tile, and drags of the preset box' handles, also out of the box and over text.
 module.exports = async (h) => {
 	const steps = () => h.js(`(async()=>(await import("./assets/index-BarETlm1.js")).tabs.active().store.past.length)()`);
@@ -18,7 +18,7 @@ module.exports = async (h) => {
 	const acts = {
 		"nothing done": async () => {},
 		"Apply": () => h.press('[data-custom="apply"]'),
-		"a tile": () => h.press('[data-preset="Easy Ease"]').catch(() => h.press("[data-preset]")),
+		"a tile": () => h.press("[data-preset]"),
 		"a handle": async () => { const p = await box(1); await h.drag(p, [p[0] + 30, p[1] - 20]); },
 		"a handle far out of the box, over text": async () => { const p = await box(2), n = await h.at(".preset-name"); await h.drag(p, [n[0] + 40, n[1] + 60], { steps: 20 }); const q = await box(1), v = await h.at("[data-custom-values]"); await h.drag(q, [v[0] + 60, v[1] - 90], { steps: 20 }); await h.press('[data-custom="apply"]'); },
 		"a handle let go over the timeline": async () => { const p = await box(1), [l, t, r, b] = await area(); await h.drag(p, [(l + r) / 2, (t + b) / 2], { steps: 20 }); await h.press('[data-custom="apply"]'); },

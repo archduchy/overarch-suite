@@ -1,14 +1,17 @@
-// The Graph Editor (0.10.0): the Transition, Value and Speed graphs of every chosen part, with all its keys, over the whole animation. The bundle makes one with createGraph(el, store, opts).
+// The Graph Editor: the Transition, Value and Speed graphs of every chosen part, with all its keys, over the whole animation. The bundle makes one with createGraph(el, store, opts).
 // This file must not import the bundle, which imports it: the app's own functions come in through `core` (graphEditor(core), called once in the bundle).
+import { axisOf, axisSort, axisWords } from "../../shared/axes.mjs";
 import { drawing, RULER, KEY_R, STRIP, PART_VARS, DASHES, partColour, axisColour, axisVar } from "./graph-draw.js";
 import { fileTrack, perOf, shownTrack, toShown } from "../../shared/shake.mjs";
+import { rule } from "../../shared/base.mjs";
 import { label, runner, stretching, nearest, fixtures } from "./stretch.js";
+import { ACROSS } from "../../shared/one-side.mjs";
 
 const { Look, Suite } = window;
 const SAME = 1e-6, HAND = "Weapon.hand", PAD = 14, MOST = 400, LANE = 40;
 const near = (a, b) => Math.abs(a - b) <= SAME, r5 = (t) => Math.round(t * 1e5), clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const T1 = 1 / 3, T2 = 2 / 3;
+const T1 = 1 / 3, T2 = 2 / 3, NEAR_END = ACROSS / 100, FAR_END = 1 - NEAR_END;
 
 /** Which keys are selected, to be asked thousands of times a picture. */
 export function keyIndex(keys) {
@@ -81,7 +84,7 @@ export function graphEditor(core) {
 			const { doc, selection: sel } = store, split = core.splitRows();
 			if (seen && seen.doc === doc && seen.sel === sel && seen.split === split && seen.separate === separate) return seen;
 			const chosen = new Set(core.chosenRows(doc, sel)), only = sel.only === true && sel.props.length ? new Set(sel.props) : null, picked = new Set(sel.props);
-			const parts = chosen.size ? core.rowDefs(doc, chosen).map((p) => ({ ...p, ids: p.ids.filter((id) => id !== HAND && (!only || only.has(id))) })).filter((p) => p.ids.length) : [];
+			const parts = chosen.size ? core.rowDefs(doc, chosen).map((p) => ({ ...p, ids: p.ids.filter((id) => id !== HAND && rule(id)?.graph !== false && (!only || only.has(id))) })).filter((p) => p.ids.length) : [];
 			dye(parts);
 			const same = seen && seen.sel === sel; // the index of the selected keys outlives a change of the doc
 			let lanes = null; // the Value and Speed graphs don't show them: with 100 bones, working them out would be most of the page's work at every step of a drag
@@ -163,7 +166,7 @@ export function graphEditor(core) {
 		}
 		const noteOf = (m) => m.shape.still ? "Nothing moves between these two keyframes" : m.shape.mixed || m.main.length > 1 && m.main.some((x) => x.shape.mixed) ? "The axes are eased differently: an edit here gives them all this curve" : m.shape.kind === "hold" ? "Hold: the pose jumps at the second keyframe" : null;
 		/** Shape the picked moves, one undo step. */
-		function shapeMove(kind, curve, text) { const m = current(); if (m) store.apply((d) => setTransition(d, starts(m), { kind, curve }), text); }
+		function shapeMove(kind, curve, text, straight) { const m = current(); if (m) store.apply((d) => setTransition(d, starts(m), { kind, curve, ...straight && { straight, across: ACROSS } }), text); }
 
 		// ---- selecting from here. The keys' channels stay named in `props`, so a second Delete after the keys are gone never takes a whole layer (commands.ts deleteKeys, deleteSceneLayer)
 		const select = (keys, layer) => { const sel = store.selection; store.setSelection({ ...sel, keys, layer: layer ?? sel.layer, props: sel.props.length || !keys.length && !core.isScene(store.doc) ? sel.props : allIds() }); };
@@ -239,11 +242,11 @@ export function graphEditor(core) {
 			if (trans) { if (m) { head.append(el("b", "", title)); if (note) head.append(el("span", "note", note)); } }
 			else {
 				const chips = [], chip = (first, text) => { const c = el("span", "chip"); c.append(first, el("span", "", text)); chips.push(c); return c; };
-				if (!several) for (const c of curves()) { const i = el("i", "graph-line" + (c.track ? "" : " still")); i.style.setProperty("--part", `var(${axisVar(c.id)})`); chip(i, propLabel(s.doc, c.id)); }
+				if (!several) for (const id of axisSort(curves().map((c) => c.id))) { const c = curves().find((x) => x.id === id), i = el("i", "graph-line" + (c.track ? "" : " still")); i.style.setProperty("--part", `var(${axisVar(c.id)})`); const full = propLabel(s.doc, c.id); chip(i, axisOf(c.id) ? full.slice(0, -c.id.split(".").pop().length) + axisWords(c.id) : full); }
 				else {
 					const parts = new Set(curves().map((c) => c.part)), lines = new Map();
 					for (const p of parts) chip(swatch(p), p.label);
-					for (const c of curves()) { const text = propName(s.doc, c.id) + (c.id.split(".")[2] ? " " + c.id.split(".")[2].toUpperCase().replace(/^(.)(.+)$/, (_, a, b) => a + b.toLowerCase()) : ""); if (!lines.has(c.dash)) lines.set(c.dash, new Set()); lines.get(c.dash).add(text); }
+					for (const c of curves()) { const text = propName(s.doc, c.id) + (axisOf(c.id) ? " " + axisWords(c.id) : c.id.split(".")[2] ? " " + c.id.split(".")[2].toUpperCase().replace(/^(.)(.+)$/, (_, a, b) => a + b.toLowerCase()) : ""); if (!lines.has(c.dash)) lines.set(c.dash, new Set()); lines.get(c.dash).add(text); }
 					const names = [...lines].map(([dash, texts]) => { const g = document.createElementNS("http://www.w3.org/2000/svg", "svg"), l = document.createElementNS("http://www.w3.org/2000/svg", "line"); g.setAttribute("class", "graph-dash"); g.setAttribute("viewBox", "0 0 34 8"); for (const [k, v] of Object.entries({ x1: 1, x2: 33, y1: 4, y2: 4, "stroke-dasharray": dash.join(" ") })) l.setAttribute(k, v); g.append(l); const c = chip(g, [...texts].join(", ")); c.classList.add("axis"); return c; });
 					head.append(...chips.filter((c) => !names.includes(c)), ...names);
 					// at most two lines of names: the rest is counted, and each line says its name under the pointer
@@ -404,14 +407,15 @@ export function graphEditor(core) {
 			}, undefined, () => store.setSelection(chosen));
 		}
 		function pan(e) { let x = e.clientX, y = e.clientY; canvas.style.cursor = "grabbing"; follow(e, (m) => { alongBy(x - m.clientX); upBy(y - m.clientY); x = m.clientX; y = m.clientY; }, () => canvas.style.cursor = "", 0); }
-		/** Drag a dot of the move: one undo step. It sticks to 0 % and 100 % (a flat start or end) unless Ctrl is held. */
+		/** Drag a dot of the move: one undo step. It sticks to 0 % and 100 % (a flat start or end) unless Ctrl is held. A straight other side stays the straight line. */
 		function dragDot({ side, part }, e) {
-			const m = current(), gst = snapshotGesture(store, "shape transition"), from = part.shape.curve, list = starts(m);
+			const m = current(), gst = snapshotGesture(store, "shape transition"), { kind, straight, curve: from } = part.shape, list = starts(m), rest = kind === "linear" || straight === (side === "out" ? "in" : "out") ? { straight: side === "out" ? "in" : "out", across: ACROSS } : null;
+			const far = rest ? [FAR_END, FAR_END] : [from[2], from[3]], near = rest ? [NEAR_END, NEAR_END] : [from[0], from[1]];
 			follow(e, (p) => {
 				if (!gst.alive()) return;
 				const q = local(p), x = (xTime(geo(), q.x) - m.ta) / (m.tb - m.ta); let y = part.lane.r.pct(q.y) / 100;
 				if (!p.ctrlKey) for (const flat of [0, 1]) if (Math.abs(y - flat) < .03) y = flat;
-				const at = clampCurve([x, y, x, y]); gst.apply(setTransition(gst.start, list, { kind: "curve", curve: side === "out" ? [at[0], at[1], from[2], from[3]] : [from[0], from[1], at[2], at[3]] }));
+				const at = clampCurve([x, y, x, y]); gst.apply(setTransition(gst.start, list, { kind: "curve", curve: side === "out" ? [at[0], at[1], ...far] : [...near, at[2], at[3]], ...rest }));
 			}, () => {}, undefined, () => gst.back());
 		}
 		canvas.addEventListener("pointerdown", (e) => {
@@ -472,7 +476,7 @@ export function graphEditor(core) {
 			else if (b === sepBtn) { separate = !separate; view().vert = {}; } else if (b === snapBtn) snap = !snap; else if (b === velBtn) core.openKeyVelocity(store);
 			else if (trans) {
 				if (b === holdBtn) { if (current()?.shape.kind === "hold") shapeMove("linear", core.LINEAR_CURVE, "linear"); else shapeMove("hold", core.LINEAR_CURVE, "toggle hold"); }
-				else if (b === linBtn) shapeMove("linear", core.LINEAR_CURVE, "linear"); else if (b === easeBtn) shapeMove("curve", [T1, 0, T2, 1], "easy ease"); else if (b === outBtn) shapeMove("curve", [T1, 0, T2, T2], "slow start"); else if (b === inBtn) shapeMove("curve", [T1, T1, T2, 1], "slow end");
+				else if (b === linBtn) shapeMove("linear", core.LINEAR_CURVE, "linear"); else if (b === easeBtn) shapeMove("curve", [T1, 0, T2, 1], "easy ease"); else if (b === outBtn) shapeMove("curve", [T1, 0, FAR_END, FAR_END], "slow start", "in"); else if (b === inBtn) shapeMove("curve", [NEAR_END, NEAR_END, T2, 1], "slow end", "out");
 			}
 			else if (b === holdBtn) keyEdit(core.toggleHold, "toggle hold"); else if (b === linBtn) keyEdit(core.setLinear, "linear"); else if (b === easeBtn) keyEdit(core.easyEase, "easy ease"); else if (b === inBtn) keyEdit(core.easyEaseIn, "easy ease in"); else if (b === outBtn) keyEdit(core.easyEaseOut, "easy ease out");
 			schedule();

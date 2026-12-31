@@ -1,4 +1,4 @@
-// 0.5.1: what importing an animated model does to a scene: choosing an animation, one undo step, the scene's length, saving and opening again, and what is left out.
+// what importing an animated model does to a scene: choosing an animation, one undo step, the scene's length, saving and opening again, and what is left out.
 module.exports = async (h) => {
 	const W = require("./lib-ways.cjs")(h), M = require("./lib-models.cjs"), { path, fs } = h, { attempt } = W, J = JSON.stringify, dir = W.use("5.2"), J2 = (d) => J({ t: d.tracks, s: d.statics, l: d.layers, c: d.comp });
 	/** Adds animations to a model of lib-models: [{ name, of: [[node, path, times, values, how]] }]. */

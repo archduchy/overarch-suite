@@ -38,7 +38,7 @@ module.exports = async (h) => {
 		await sw(p);
 	});
 	await attempt("guards", async () => {
-		const n = await h.js("__animator.store.doc.layers.length"); await h.key("Ctrl+Alt+Shift+y"); await h.key("Ctrl+Alt+Shift+c"); await h.js(`__animator.commands.run?.("newBox")`).catch(() => { }); await h.nap(100); check("nulls, cameras and boxes stay out of a 2D project, also by key", await h.js("__animator.store.doc.layers.length") === n && !(await h.modal()).length);
+		const n = await h.js("__animator.store.doc.layers.length"); await h.key("Ctrl+Alt+Shift+y"); await h.key("Ctrl+Alt+Shift+c"); await h.js(`__animator.commands.run?.("newBox")`); await h.nap(100); check("nulls, cameras and boxes stay out of a 2D project, also by key", await h.js("__animator.store.doc.layers.length") === n && !(await h.modal()).length);
 	});
 	await attempt("closing", async () => {
 		const p = path.join(root, "Copy", "Copy.r6draw"); await D.statics({ "p1.position.x": 77 }); let n = box(); h.queue.box.push(2); await h.key("Ctrl+w"); await h.nap(500); let m = (await h.modal()).join(" "); check("closing with unsaved work asks", box() > n || /save/i.test(m), J([m, h.seen.box.at(-1)]));
@@ -54,7 +54,7 @@ module.exports = async (h) => {
 		const g = D.put("Found", D.text("Found", [D.layer("p1", id, 40, 20)])); check("a picture kept beside another project is found there", await D.load(g) === null); await D.statics({ "p1.position.x": 100, "p1.position.y": 50 }); await D.zoom(100); await h.key("Escape"); await h.until("__animator.studio.flat.look(__animator.store.doc.layers[0].asset).state==='ready'", 4000); const s = await D.seen([82, 42]); check("and drawn", D.like(s[0], D.R, 0), J(s)); await D.save(); check("and kept beside this one from now on", fs.existsSync(path.join(root, "Found", "assets", `${id}.png`)));
 	});
 	await attempt("claude", async () => {
-		// since 0.6.1 Claude's tools take 2D projects (claude-2d.cjs); the owner's own stay the owner's
+		// Claude's tools take 2D projects (claude-2d.cjs); the owner's own stay the owner's
 		const p = path.join(root, "Copy", "Copy.r6draw"), was = read(p), r = await h.mcp("read_animation", { path: p }), e = await h.mcp("edit_animation", { path: p, ops: [{ op: "comp", length: 1 }] });
 		check("Claude can read a 2D project", !r.isError && /"kind":"2d"/.test(r.text), r.text.slice(0, 200)); check("and may not change one of the owner's", e.isError === true && e.text.length < 400, e.text.slice(0, 200));
 		check("and the file is untouched", read(p) === was); const l = await h.mcp("list_animations", {}); check("the list has it", !l.isError && /Copy\.r6draw/.test(l.text), l.text.slice(0, 200));
@@ -71,9 +71,9 @@ module.exports = async (h) => {
 		check("changing the tab in the middle of a drag moves nothing in the other project", J(await h.doc()) === was); await h.js(`__animator.tabs.switchTo(__animator.tabs.list().find(t=>t.path===${J(me)}).id)`); await h.nap(200); const x = [await val("p1.position.x"), await val("p2.position.x"), (await h.doc()).layers.length]; check("and leaves this one whole", x.every(Number.isFinite) && x[2] === 2, J(x)); await D.save();
 	});
 	await attempt("held", async () => {
-		await h.js(`(()=>{for(const t of __animator.tabs.list())if(t.path&&t.path.endsWith(".r6draw")){__animator.tabs.close?.(t.id)}})()`).catch(() => { }); await h.nap(300); const left = await h.js(`__animator.tabs.list().filter(t=>/r6draw$/.test(t.path??"")).length`), held = await h.js("__animator.studio.flat.heldNow()"); check("closed projects let go of their pictures", left > 0 || held.count === 0 && held.room === 0, J([left, held]));
+		await h.js(`(()=>{for(const t of __animator.tabs.list())if(t.path&&t.path.endsWith(".r6draw")){__animator.tabs.close?.(t.id)}})()`); await h.nap(300); const left = await h.js(`__animator.tabs.list().filter(t=>/r6draw$/.test(t.path??"")).length`), held = await h.js("__animator.studio.flat.heldNow()"); check("closed projects let go of their pictures", left > 0 || held.count === 0 && held.room === 0, J([left, held]));
 	});
-	await attempt("a stored picture that was damaged since", async () => { // 0.6.2, after the review
+	await attempt("a stored picture that was damaged since", async () => { 
 		const { fs, path } = h, root = path.join(process.env.R6ANIM_DIR, "..", "shelf"), { shelf } = require(path.join(process.env.R6T_APP, "out/main/shelf.cjs")), S = shelf({ ends: [".bin"], endOf: () => ".bin", most: 1e6, root: () => root, allowed: () => true });
 		for (const n of ["one", "two"]) fs.mkdirSync(path.join(root, n), { recursive: true }); const one = path.join(root, "one", "one.r6draw"), two = path.join(root, "two", "two.r6draw"), b = Buffer.from("the picture"), { id } = S.take(b), at = (n) => path.join(root, n, "assets", id + ".bin");
 		const first = [S.keep(one, [id]), S.keep(one, [id])].flat().length; fs.writeFileSync(at("one"), "not"); const lost = S.keep(one, [id]); h.check("is not taken for the whole one when the project is saved again", first === 0 && lost[0] === id, [first, lost]);

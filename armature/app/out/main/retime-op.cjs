@@ -1,7 +1,7 @@
 "use strict";
 // Claude's ops for keys in time, the same calculations as the owner's commands (renderer/studio/retime.js): insertFrames, removeFrames, reverseKeys, closeLoop, mirrorLater.
 // shared/retime.mjs works them out and refuses in words. Keys are named by rows (`props`), all of a row's keys or those between `from` and `to`.
-const retime = require("../shared/retime.mjs");
+const retime = require("../shared/retime.mjs"), links = require("../shared/links.mjs");
 const FIELDS = { insertFrames: ["op", "t", "n"], removeFrames: ["op", "t", "n"], reverseKeys: ["op", "props", "from", "to"], closeLoop: ["op"], mirrorLater: ["op", "props", "from", "to", "by", "replace"] };
 const OWN = new Set(Object.keys(FIELDS)), HAND = "Weapon.hand";
 /** As `isAngle` in the window's bundle has it: these channels are in degrees. */
@@ -22,7 +22,7 @@ function check(raw, scene, { refuse, only, finite, prop }) {
 function apply(doc, op, app, notes) {
 	const { fps, length } = doc.comp, helpers = { angle: isAngle, lasts: app.lasts, shape: true }, done = (r) => r.refuse ? app.refuse(r.refuse.replaceAll("the playhead", "t")) : r.doc;
 	if (op.n) { const t = Math.round(op.t * fps) / fps; if (t > length + 1e-6) app.refuse(`t ${op.t} is past the end (${length} s)`); return done((op.op === "insertFrames" ? retime.insertFrames : retime.removeFrames)(doc, t, op.n, helpers)); }
-	if (op.op === "closeLoop") { const r = retime.closeLoop(doc, helpers), next = done(r); if (r.shakes) notes.push(`closeLoop: ${retime.many(r.shakes, "shake")} made to loop, which changes the movement a little`); return next; }
+	if (op.op === "closeLoop") { const r = retime.closeLoop(doc, helpers), next = done(r); if (r.shakes) notes.push(`closeLoop: ${retime.many(r.shakes, "shake")} made to loop, which changes the movement a little`); const gap = links.loopGap(next); if (gap.length) notes.push(`closeLoop: ${links.gapText(gap)}`); return next; }
 	const refs = op.props.flatMap((id) => (id === HAND ? doc.handTrack : doc.tracks[id] ?? []).filter((k) => k.t >= op.from - 1e-6 && k.t <= op.to + 1e-6).map((k) => ({ id, t: k.t }))); if (!refs.length) app.refuse("there are no keys in those rows at those times");
 	if (op.op === "reverseKeys") return done(retime.reverseKeys(doc, refs, helpers));
 	const { half, frames, odd } = retime.cycleOf(doc), r = retime.mirrorLater(doc, refs, { by: op.by ?? half, replace: op.replace ?? true, angle: isAngle }), next = done(r);

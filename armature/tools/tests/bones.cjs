@@ -1,4 +1,4 @@
-// 0.4.0, working with a model: a click on a bone, the bone lines, scale handles, a bone as a parent, ghosts.
+// working with a model: a click on a bone, the bone lines, scale handles, a bone as a parent, ghosts.
 module.exports = async (h) => {
 	const L = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { attempt, near, at, file, bring, newScene, autoKey, pull, statics, select } = L;
 	const B = `(await import("./assets/index-BarETlm1.js"))`;
@@ -27,7 +27,7 @@ module.exports = async (h) => {
 		await statics({ "m1_b1.rotation.z": 70, "m1_b2.rotation.x": 40 }); await h.nap(80);
 		for (const r of ["m1_b2", "m1_b3", "m1_b1"]) { await clickRow(r); h.check(`also when it is bent: ${r}`, await sel() === r, await sel()); }
 		h.check("the lines follow the bones", near((await lines()).first, await at("m1_b0"), 1e-4), [await lines(), await at("m1_b0")]);
-		const a = await screen("m1_b3"); await h.mouse("mouseMoved", a[0], a[1]).catch(() => {}); await clickRow("m1_b3"); const m0 = (await h.js("__animator.handles()")).mode; await h.click(a[0], a[1], { button: "right" }); await h.nap(60);
+		const a = await screen("m1_b3"); await h.mouse("mouseMoved", a[0], a[1]); await clickRow("m1_b3"); const m0 = (await h.js("__animator.handles()")).mode; await h.click(a[0], a[1], { button: "right" }); await h.nap(60);
 		h.check("a right-click on the selected bone switches its handles", (await h.js("__animator.handles()")).mode !== m0); await h.click(a[0], a[1], { button: "right" }); await h.nap(60);
 		await h.click(...await h.js(`(()=>{const r=document.querySelector("#viewport canvas").getBoundingClientRect();return[r.left+12,r.bottom-12]})()`)); await h.nap(60); h.check("a click beside it clears the selection and the lines", await sel() === null && await lines() === null, await sel());
 		await clickRow("m1_b2"); h.check("then a click takes the whole model again", await sel() === "m1", await sel());

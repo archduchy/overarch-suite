@@ -1,4 +1,4 @@
-// The timeline's own extras (0.12.0): the "All" row with whole poses, copies made by dragging with Ctrl, taking many keys at once, and what the right-click menus hold.
+// The timeline's own extras: the "All" row with whole poses, copies made by dragging with Ctrl, taking many keys at once, and what the right-click menus hold.
 // Imports nothing from the bundle, as graph.js: the timeline hands over what is needed (`core`).
 
 const SAME = 1e-6, HAND = "Weapon.hand", OPEN = { has: () => true };
@@ -8,29 +8,37 @@ export function timelineMore(core) {
 	const { isScene, layerDefs, layerPropIds, partDefs, liveSolo, layerVisible, splitRows, valueAt, stopwatchOn, copyKeys, pasteKeys, pasted, keyIds, rowOf } = core;
 
 	// ---- the diamonds of a row
+	const shapeOf = (k, side, hand) => hand ? "hold" : k.auto === true && k.inInterp === "bezier" && k.outInterp === "bezier" ? "auto" : side ? k.outInterp : k.inInterp;
+	/** One more key at this moment: its shape on one side, among those that something moves on or the others. */
+	const add = (c, side, shape, live) => { const l = live ? c.live : c.rest; l[side] = l[side] === null || l[side] === shape ? shape : "bezier"; };
 	const made = new WeakMap(), marked = new WeakMap();
 	/**
-	 * A row's diamonds in time order: { t, refs, inI, outI }. The sides have the shape of the keys when they agree, else the eased one. Worked out once for each state of the
-	 * document, because the "All" row of a big model holds thousands of keys and is drawn again with every step of the playhead.
+	 * A row's diamonds in time order: { t, refs, inI, outI, inDim, outDim }. The sides have the shape of the keys when they agree, else the eased one; only keys that something moves
+	 * on count, when there are any: a side is dim when nothing does (before a channel's first key, after its last, after a hold). Worked out once for each state of the document, because the "All" row of a big model holds thousands of keys and is drawn again with every step of the playhead.
 	 */
 	function keysOf(doc, row) {
 		const had = made.get(row); if (had && had.tracks === doc.tracks && had.hand === doc.handTrack) return had.list;
 		const at = new Map(), alone = row.ids.length === 1;
 		for (const id of row.ids) {
 			const track = doc.tracks[id], hand = !track && id === HAND && !isScene(doc);
-			for (const k of track ?? (hand ? doc.handTrack : [])) {
-				const r = Math.round(k.t * 1e6); let c = at.get(r); if (!c) at.set(r, c = { t: k.t, refs: [], inI: null, outI: null }); else if (k.t < c.t) c.t = k.t;
+			const keys = track ?? (hand ? doc.handTrack : []);
+			for (let j = 0; j < keys.length; j++) {
+				const k = keys[j], r = Math.round(k.t * 1e6); let c = at.get(r); if (!c) at.set(r, c = { t: k.t, refs: [], live: [null, null], rest: [null, null] }); else if (k.t < c.t) c.t = k.t;
 				c.refs.push({ id, t: k.t }); if (hand && !alone) continue; // the hand has no shape of its own beside other keys
-				const i = hand ? "hold" : k.inInterp, o = hand ? "hold" : k.outInterp; c.inI = c.inI === null || c.inI === i ? i : "bezier"; c.outI = c.outI === null || c.outI === o ? o : "bezier";
+				add(c, 0, shapeOf(k, 0, hand), !hand && j > 0 && keys[j - 1].outInterp !== "hold"); add(c, 1, shapeOf(k, 1, hand), j < keys.length - 1);
 			}
 		}
 		const list = [];
 		for (const c of [...at.values()].sort((a, b) => a.t - b.t)) {
 			const last = list.at(-1);
 			// one moment that rounding cut in two
-			if (last && c.t - last.t <= SAME) { last.refs.push(...c.refs); for (const s of ["inI", "outI"]) last[s] = last[s] === null || last[s] === c[s] ? c[s] : c[s] === null ? last[s] : "bezier"; } else list.push(c);
+			if (last && c.t - last.t <= SAME) { last.refs.push(...c.refs); for (const s of [0, 1]) for (const [w, live] of [["live", true], ["rest", false]]) if (c[w][s] !== null) add(last, s, c[w][s], live); } else list.push(c);
 		}
-		for (const c of list) { c.inI ??= "linear"; c.outI ??= "linear"; }
+		for (const c of list) {
+			// a moment with nothing but the hand's keys: they change at once, whatever the row
+			const none = c.live[0] === null && c.live[1] === null && c.rest[0] === null && c.rest[1] === null;
+			c.inI = c.live[0] ?? c.rest[0] ?? (none ? "hold" : "linear"); c.outI = c.live[1] ?? c.rest[1] ?? (none ? "hold" : "linear"); c.inDim = !none && c.live[0] === null; c.outDim = !none && c.live[1] === null; delete c.live; delete c.rest;
+		}
 		made.set(row, { tracks: doc.tracks, hand: doc.handTrack, list }); return list;
 	}
 	/** "yes", "no" or "part" for each of these diamonds: whether its keys are selected. */
@@ -78,7 +86,7 @@ export function timelineMore(core) {
 	/** On a diamond: { t, ids } are its time and its row's channels. */
 	const keyItems = (from) => [
 		{ id: "deleteKeys", label: "Delete" }, { id: "cut", label: "Cut" }, { id: "copy", label: "Copy" }, { id: "duplicate", label: "Duplicate" }, "-",
-		{ id: "easyEase", label: "Easy Ease" }, { id: "toggleHold", label: "Toggle Hold" }, { id: "pasteEase" }, { id: "reverseKeys" }, "-",
+		{ id: "easyEase", label: "Easy Ease" }, { id: "linearKeys", label: "Linear" }, { id: "autoBezier", label: "Auto Bezier" }, { id: "toggleHold", label: "Toggle Hold" }, { id: "keyInterpolation" }, { id: "pasteEase" }, { id: "reverseKeys" }, "-",
 		{ id: "selectBefore", label: "Select Previous", from, bare: true }, { id: "selectAfter", label: "Select Following", from, bare: true }, { id: "selectEqual", label: "Select Equal", from }
 	];
 	const workArea = (at) => [{ id: "workAreaStartHere", label: "Work Area Starts Here", at }, { id: "workAreaEndHere", label: "Work Area Ends Here", at }];
@@ -88,8 +96,8 @@ export function timelineMore(core) {
 	/** On the ruler; `on` = { edit, remove } when a marker was pressed. */
 	const rulerItems = (doc, at, on) => [...on ? [{ key: "editMarker", label: "Edit Marker…", run: on.edit }, { key: "deleteMarker", label: "Delete Marker", run: on.remove }] : [marker(doc, at)], "-", ...workArea(at)];
 	/** On a part's name, or on "All". */
-	const nameItems = ({ take, hasKeys, copy, solo, soloed, doc, hidden, hide }) => [
-		{ key: "partKeys", label: "Select All Keys", run: take, off: !hasKeys }, { key: "copyPose", label: "Copy Pose", run: copy }, ...solo ? ["-", { id: "turnBack" }, { id: "placeBack" }, { id: "sizeBack" }, "-", ...isScene(doc) ? [] : [{ id: "selectOtherSide" }], ...doc.stage ? [] : [{ id: "hidePart", label: hidden ? "Show Again" : "Hide", run: () => hide(!hidden) }], { key: "solo", label: soloed ? "Stop Solo" : "Solo", run: solo }] : []
+	const nameItems = ({ take, hasKeys, copy, solo, soloed, doc, hidden, hide, link = [] }) => [
+		{ key: "partKeys", label: "Select All Keys", run: take, off: !hasKeys }, { key: "copyPose", label: "Copy Pose", run: copy }, ...solo ? ["-", { id: "turnBack" }, { id: "placeBack" }, { id: "sizeBack" }, ...isScene(doc) ? ["-", { id: "anchorToMiddle" }, { id: "anchorReset" }] : [], "-", ...isScene(doc) ? [] : [{ id: "selectOtherSide" }], ...doc.stage ? [] : [{ id: "hidePart", label: hidden ? "Show Again" : "Hide", run: () => hide(!hidden) }], { key: "solo", label: soloed ? "Stop Solo" : "Solo", run: solo }] : [], ...link
 	];
 	return { keysOf, chosenOf, allRow, partIdsSeen, allKeys, copied, sideKeys, equalKeys, groupsOf, poseClip, keyItems, spaceItems, rulerItems, nameItems };
 }

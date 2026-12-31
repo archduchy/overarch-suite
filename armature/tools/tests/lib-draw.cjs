@@ -1,4 +1,4 @@
-// Helpers for the tests of the 2D project (0.6.0 on).
+// Helpers for the tests of the 2D project.
 const J = JSON.stringify;
 module.exports = (h) => {
 	const S = require("./lib-studio.cjs")(h), M = require("./lib-models.cjs"), { fs, path } = h, crypto = require("node:crypto");

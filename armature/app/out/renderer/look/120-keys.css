@@ -1,0 +1,10 @@
+/* Keyframe Interpolation: one line for each kind, with its key */
+.keys-kinds{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}
+.keys-kinds label{position:relative;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:9px;font-size:14px;line-height:1.4;cursor:pointer}
+.keys-kinds svg{flex:none;color:var(--mute);fill:currentColor}
+.keys-kinds input{position:absolute;opacity:0;width:0;height:0;margin:0}
+.keys-kinds label:hover{background:var(--soft)}
+.keys-kinds label:has(:checked){background:color-mix(in srgb,var(--blue) 16%,transparent);font-weight:600}
+.keys-kinds label:has(:checked) svg{color:var(--blue)}
+.keys-kinds label:has(:focus-visible){outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
+@media (forced-colors:active){.keys-kinds label:has(:checked){outline:2px solid Highlight;outline-offset:-2px}}

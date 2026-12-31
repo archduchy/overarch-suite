@@ -6,7 +6,7 @@ const path = require("path");
 const fs = require("fs");
 const electron = require("electron");
 const { app } = electron;
-// Chromium gives a page that is not on screen the lowest priority: on a busy PC it then never finishes loading
+// A page that is not on screen gets full priority, so that it loads and draws.
 for (const s of ["disable-renderer-backgrounding", "disable-backgrounding-occluded-windows", "disable-background-timer-throttling"]) app.commandLine.appendSwitch(s);
 const OUT = process.env.R6T_OUT;
 const results = { script: path.basename(process.env.R6T_SCRIPT || ""), app: process.env.R6T_APP, checks: [], notes: [], console: [], error: null };
@@ -17,9 +17,12 @@ const finish = (code) => {
 };
 const LIMIT = Number(process.env.R6T_LIMIT || 90000);
 let stage = "no window yet";
+// What a test provokes on purpose, named by the test: h.allow(/the whole message/), h.expectCrash()
+const allowed = []; let mayCrash = false;
+const failure = (name, got) => results.checks.push({ name, ok: false, got });
 setTimeout(() => { results.error = `time limit ${LIMIT} ms (${stage})`; finish(3); }, LIMIT);
 process.on("uncaughtException", (e) => { results.error = "main: " + (e.stack || e); finish(4); });
-process.on("unhandledRejection", (e) => { results.notes.push("main unhandled rejection: " + (e && e.stack || e)); });
+process.on("unhandledRejection", (e) => { results.error = "main unhandled rejection: " + (e && e.stack || e); finish(4); });
 
 const queue = { open: [], save: [], box: [] };
 const seen = { open: [], save: [], box: [], gone: [] };
@@ -39,8 +42,8 @@ class HiddenWindow extends electron.BrowserWindow {
 	constructor(o) {
 		super({ ...o, x: -32000, y: -32000, show: false, focusable: false, skipTaskbar: true, enableLargerThanScreen: true, webPreferences: { ...o.webPreferences, backgroundThrottling: false } });
 		win = this;
-		this.webContents.on("console-message", (e) => { if (results.console.length < 60) results.console.push(`${e.level ?? ""}: ${String(e.message ?? "").slice(0, 400)}`); });
-		this.webContents.on("render-process-gone", (_e, d) => results.notes.push("page process gone: " + d.reason));
+		this.webContents.on("console-message", (e) => { const said = String(e.message ?? ""); if (results.console.length < 60) results.console.push(`${e.level ?? ""}: ${said.slice(0, 400)}`); if (e.level === "error" && !allowed.some((x) => x.test(said))) failure("no errors in the window", said.slice(0, 400)); });
+		this.webContents.on("render-process-gone", (_e, d) => { if (!mayCrash) failure("the page's process stays", `${d.reason}, exit code ${d.exitCode}, ${stage}`); });
 		const post = this.webContents.send.bind(this.webContents);
 		this.webContents.send = (ch, ...a) => { post(ch, ...a); if (ch === "look:ask") answerInPage(a[0]); };
 		this.showInactive();
@@ -63,7 +66,7 @@ class HiddenWindow extends electron.BrowserWindow {
 async function answerInPage(q) {
 	seen.box.push({ message: q.text, buttons: q.buttons, title: q.title }); if (queue.page) return;
 	const v = queue.box.shift(), at = (typeof v === "function" ? await v() : v) ?? q.cancel ?? 0, sel = `[data-dialog="message"] [data-message=${JSON.stringify(q.buttons[at])}]`;
-	try { if (!await live.until(`!!document.querySelector(${JSON.stringify(sel)})`)) throw new Error("the question never came: " + q.text); await live.press(sel); } catch (e) { results.notes.push("question: " + e.message); }
+	try { if (!await live.until(`!!document.querySelector(${JSON.stringify(sel)})`)) throw new Error("the question never came: " + q.text); await live.press(sel); } catch (e) { failure("a question of the app is answered", e.message); }
 }
 let live = null;
 const fake = new Proxy(electron, { get(t, k) { return k === "BrowserWindow" ? HiddenWindow : k === "dialog" ? dialog : k === "clipboard" ? clipboard : t[k]; } });
@@ -144,6 +147,7 @@ function helper() {
 			return { status: r.status, isError: j.result?.isError ?? !!j.error, text: c.filter((x) => x.type === "text").map((x) => x.text).join("\n") || JSON.stringify(j.error ?? null), images: c.filter((x) => x.type === "image").length, imageData: c.find((x) => x.type === "image")?.data };
 		},
 		check(name, ok, got) { results.checks.push({ name, ok: !!ok, got }); },
+		allow: (message) => allowed.push(message), expectCrash: () => { mayCrash = true; },
 		note: (x) => results.notes.push(x),
 	};
 	return h;
@@ -160,6 +164,7 @@ app.on("browser-window-created", (_e, made) => {
 				if (!await h.until("window.__animator && window.__animator.ready", 120000)) throw new Error("the page never became ready");
 				stage = "in the test";
 				await require(process.env.R6T_SCRIPT)(h);
+				if (!results.checks.length && path.basename(path.dirname(process.env.R6T_SCRIPT)) === "tests") failure("the test checks something");
 				finish(results.checks.every((c) => c.ok) ? 0 : 1);
 			} catch (e) { results.error = String(e && e.stack || e); finish(2); }
 		});

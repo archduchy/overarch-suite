@@ -1,4 +1,4 @@
-// Alt+drag on the first or last selected key stretches all selected keys, as in After Effects (0.10.0). Also what Shift sticks to while keys or the playhead are dragged.
+// Alt+drag on the first or last selected key stretches all selected keys, as in After Effects. Also what Shift sticks to while keys or the playhead are dragged.
 module.exports = async (h) => {
 	const steps = () => h.js(`(async()=>(await import("./assets/index-BarETlm1.js")).tabs.active().store.past.length)()`);
 	const { K, B, fresh, attempt, track, select, P, Y, R } = require("./lib.cjs")(h), J = JSON.stringify, F = (n) => n / 60, L = "LeftShoulder.rotation.pitch", H = "RightHip.rotation.pitch";

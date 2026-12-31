@@ -1,7 +1,8 @@
 // Alt+drag on the first or last selected key, in the timeline and in the graphs: all selected keys are pulled apart or pushed together evenly (the sums: shared/stretch.mjs).
 // Also what both of them need while something is dragged: the view that runs on at an edge, and the little label by the pointer. Imports nothing from the bundle, as graph.js.
 import { distinct, stretched, movedTrack } from "../../shared/stretch.mjs";
-import { ampOf, settle } from "../../shared/shake.mjs";
+import { settle } from "../../shared/base.mjs";
+import { ampOf } from "../../shared/shake.mjs";
 
 const SAME = 1e-6, EDGE = 12, LONGEST = 3600;
 /** A drag sticks to things this close, in pixels. */

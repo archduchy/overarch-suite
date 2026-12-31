@@ -36,13 +36,14 @@ function eachLine(bytes, fn) {
 	}
 }
 
-/** The file a line of an .obj or .mtl names, or null: at that place under the model's folder, else by its bare name right beside the model (such files often name a folder of another PC). */
-function sideFile(name, readBeside, room) {
+/** The file a line of an .obj or .mtl names, or null: at that place under the model's folder, else by its bare name right beside the model (such files often name a folder of another PC). `why(text)` hears why not. */
+function sideFile(name, readBeside, room, why) {
 	const plain = name.replace(/^"(.*)"$/, "$1").replace(/\\/g, "/"), tries = [plain, plain.split("/").pop()];
+	let said = "";
 	for (const t of new Set(tries)) {
-		try { return readBeside(besidePath(t.split("/").map(encodeURIComponent).join("/")), room); } catch { /* not there, or not allowed: the next place */ }
+		try { return readBeside(besidePath(t.split("/").map(encodeURIComponent).join("/")), room); } catch (e) { if (!(e instanceof Refused)) throw e; said = e.message; }
 	}
-	return null;
+	why?.(said); return null;
 }
 
 /** The file name in a "map_…" line, behind its options. */
@@ -79,8 +80,8 @@ function readMaterials(bytes, into) {
 	});
 }
 
-/** How much looking for a good cut one file may cost; past it faces are cut plainly, so a made-up file can't keep the app busy. */
-const budget = { left: 0 };
+/** How much looking for a good cut one file may cost; past it, and past FAN_OVER corners, a face is cut as a fan, so a made-up file can't keep the app busy. `dents`: a face with a dent was. */
+const budget = { left: 0, dents: false };
 /** Cuts a face with many corners into triangles, also one with a dent. `P(k)` gives corner k's place; calls `cut(a, b, c)`. */
 function triangulate(n, P, normal, cut) {
 	if (n === 3) return cut(0, 1, 2);
@@ -97,13 +98,13 @@ function triangulate(n, P, normal, cut) {
 		if (ear) { cut(a, b, c); left.splice(i % m, 1); tries = 0; } else { i = (i + 1) % m; tries++; }
 		i %= left.length;
 	}
-	for (let k = 1; k + 1 < left.length; k++) cut(left[0], left[k], left[k + 1]);
+	for (let k = 1; k + 1 < left.length; k++) { if (left.length > 3 && side(left[0], left[k], left[k + 1]) < 0) budget.dents = true; cut(left[0], left[k], left[k + 1]); }
 }
 
 /** One .glb with everything in it, and what is missing, from an .obj. `readBeside(parts, room)` gives the bytes of a file in the model's folder or refuses. */
 export function packObj(bytes, readBeside) {
 	if (bytes.length > LIMITS.file) no(`This model is larger than ${Math.round(LIMITS.file / 1048576)} MB, which is too big.`);
-	budget.left = 3e8;
+	budget.left = 3e8; budget.dents = false;
 	if (bytes.subarray(0, 4096).includes(0)) no("This is not a 3D model: an .obj model is a text file, and this one is not.");
 	const V = new Grow(Float32Array), T = new Grow(Float32Array), N = new Grow(Float32Array), C = new Grow(Float32Array);
 	const libs = [], groups = new Map(), smooth = new Map(); let group = null, material = "", soft = 0, triangles = 0, points = 0, faces = 0, uvs = false;
@@ -169,13 +170,14 @@ export function packObj(bytes, readBeside) {
 
 	// colours and pictures, from the files beside it
 	// what is looked for and read there has an end too: a made-up file could name thousands, or the same large one again and again
-	const notes = [], materials = new Map(), lost = []; let names = LIBS, toRead = LIMITS.file * 2;
+	const notes = [], materials = new Map(), lost = []; let reason = "", names = LIBS, toRead = LIMITS.file * 2;
 	for (const l of new Set(libs)) {
 		const whole = sideFile(l, readBeside, MTL);
 		if (whole) { readMaterials(whole, materials); continue; }
-		for (const one of l.split(/\s+/)) { if (names-- <= 0) break; const b = l === one ? null : sideFile(one, readBeside, MTL); if (b) readMaterials(b, materials); else lost.push(one); }
+		for (const one of l.split(/\s+/)) { if (names-- <= 0) break; const b = l === one ? null : sideFile(one, readBeside, MTL, (x) => { reason = x; }); if (b) readMaterials(b, materials); else lost.push(one); }
 	}
-	if (lost.length) notes.push(`its colours are missing, because ${lost.length === 1 ? `the file "${lost[0].slice(0, 80)}" is` : `${lost.length} files are`} not next to it`);
+	if (lost.length) notes.push(`its colours are missing, because ${lost.length === 1 ? `the file "${lost[0].slice(0, 80)}" is` : `${lost.length} files are`} ${reason ? `refused: ${reason.replace(/\.$/, "")}` : "not next to it"}`);
+	if (budget.dents) notes.push("some faces with dents may be drawn wrong");
 	let size = 0, room = LIMITS.file; const parts = [], json = { asset: { version: "2.0", generator: "Armature" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [] }], materials: [], accessors: [], bufferViews: [], images: [], textures: [], samplers: [{}] };
 	const view = (b) => { json.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: b.length }); parts.push({ bytes: b, at: size }); size += b.length + (4 - b.length % 4) % 4; return json.bufferViews.length - 1; };
 	const list = (g, type, componentType, per) => { json.accessors.push({ bufferView: view(g.bytes()), componentType, count: g.n / per, type }); return json.accessors.length - 1; };

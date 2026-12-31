@@ -1,4 +1,4 @@
-// Drawings in a file (0.6.1): saved and opened again, projects of 0.6.0, a save that fails or is broken off, Save As, and that scenes stay what they were.
+// Drawings in a file: saved and opened again, projects of 0.6.0, a save that fails or is broken off, Save As, and that scenes stay what they were.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), { check, fs, path } = h, { seen, like, attempt, tool, set, line, click, pen, cels, whole } = D, root = D.dir, read = (f) => fs.readFileSync(f, "utf8");

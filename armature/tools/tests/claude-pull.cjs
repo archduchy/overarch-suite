@@ -1,4 +1,4 @@
-// 0.9.0: Claude's op "pull": an R6 arm or leg points at a place, the end of a model's bone goes there. Ordinary keys, all or nothing, refusals in words.
+// Claude's op "pull": an R6 arm or leg points at a place, the end of a model's bone goes there. Ordinary keys, all or nothing, refusals in words.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-pull.cjs")(h), M = require("./lib-models.cjs"), { attempt, V, world, newScene } = L, { sub, len, between } = V, { fs, path } = h;

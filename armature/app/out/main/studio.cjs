@@ -69,7 +69,7 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	handle("assets:stop", async () => { picked = null; blender.stop(); });
 	/** The page looked at a picked model and refused it, or left it out: forget it. */
 	handle("assets:drop", async (id) => models.drop(id));
-	handle("assets:read", async (scene, id) => { if (!isId(id)) throw new Error("not a model's fingerprint"); return find(id, scene); });
+	handle("assets:read", async (scene, id) => { if (!isId(id)) throw new Error("not a model's fingerprint"); return models.read(id, scene); });
 	/** After a scene was saved by the page. */
 	const kept = (on) => async (scene, ids) => {
 		if (!allowed(scene)) throw new Error("that scene is not a file this window opened or saved");
@@ -106,7 +106,7 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 		if (!files?.length) return null; run = null;
 		const folder = path.dirname(files[0]); let names = files.filter((f) => path.dirname(f) === folder).map((f) => path.basename(f));
 		// links and folders that are named like a picture stay out
-		if (names.length === 1) try { names = [...new Set([names[0], ...family(names[0], fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name))])]; } catch { /* only the one that was picked */ }
+		if (names.length === 1) try { names = [...new Set([names[0], ...family(names[0], fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name))])]; } catch (e) { return { refused: `The other pictures of this series can't be listed: ${e.message}` }; }
 		return takeSeries(folder, names);
 	});
 	const takeSeries = (folder, names, read = plainRead) => {
@@ -126,7 +126,7 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 		} catch (e) { return { file, at, refused: e instanceof Refused ? e.message : `It could not be read: ${e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message}` }; }
 	});
 	handle("pictures:drop", async (id) => pictures.drop(id));
-	handle("pictures:read", async (project, id) => { if (!isId(id)) throw new Error("not a picture's fingerprint"); return pictures.find(id, project); });
+	handle("pictures:read", async (project, id) => { if (!isId(id)) throw new Error("not a picture's fingerprint"); return pictures.read(id, project); });
 	handle("pictures:keep", kept(pictures));
 
 	// Claude's tools: only models that are in the animations folder already (or picked by the owner), named by their fingerprint

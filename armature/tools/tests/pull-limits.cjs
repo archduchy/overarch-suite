@@ -1,4 +1,4 @@
-// 0.9.1: Claude's op "pull" on bones that all lie on one spot, and how much work one call may ask for.
+// Claude's op "pull" on bones that all lie on one spot, and how much work one call may ask for.
 const J = JSON.stringify;
 module.exports = async (h) => {
 	const L = require("./lib-pull.cjs")(h), M = require("./lib-models.cjs"), { attempt, newScene } = L, { fs, path } = h, { pathToFileURL } = require("node:url");

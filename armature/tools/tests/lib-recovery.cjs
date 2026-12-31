@@ -1,4 +1,4 @@
-// Helpers for the tests of autosave (0.7.0): the copies on disk, and a new start of the page in the same program.
+// Helpers for the tests of autosave: the copies on disk, and a new start of the page in the same program.
 const J = JSON.stringify;
 module.exports = (h) => {
 	const D = require("./lib-draw.cjs")(h), { fs, path } = h, crypto = require("node:crypto"), home = path.join(process.env.R6T_OUT, "profile", "recovery");
