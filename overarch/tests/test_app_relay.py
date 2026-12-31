@@ -390,7 +390,7 @@ class Processes(unittest.TestCase):
 
     def test_programs_that_cannot_be_read_are_said(self):
         from hub import winapi
-        with mock.patch.object(winapi, "_k", None), mock.patch.object(relay, "PROCESSES", None), mock.patch.object(relay, "log") as log:
+        with mock.patch.object(winapi, "programs", side_effect=OSError("no list")), mock.patch.object(relay, "PROCESSES", None), mock.patch.object(relay, "log") as log:
             self.assertEqual(relay._processes(), [])
         self.assertIn("can't be read", log.call_args[0][0])
 

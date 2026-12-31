@@ -15,13 +15,21 @@ from bench import LINK, PYW, World, put
 sys.path.insert(0, str(LINK.parent))
 
 KEY = secrets.token_hex(32)
-READS = {"status", "list_animations", "read_animation", "sample_pose", "list_game_moves", "render_frames", "open_in_app", "snapshot"}
-CHANGES = {"new_animation", "new_scene", "new_2d_project", "new_take", "import_frames", "import_game_move", "edit_animation", "promote_take"}
+READS = {"status", "list_animations", "read_animation", "sample_pose", "list_game_moves", "render_frames", "open_in_app", "snapshot",
+         "find_sounds", "take_sound", "sound_layout", "export_status", "check_movement", "describe_rig", "studio_places", "layout", "read_from_studio"}
+CHANGES = {"new_animation", "new_scene", "new_2d_project", "new_take", "import_frames", "import_game_move", "edit_animation", "promote_take",
+           "export_file", "add_model", "import_roblox", "send_to_studio"}
 FAKE = r'''
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-port, key, tools, log = int(sys.argv[1]) if len(sys.argv) > 1 else PORT_, "KEY_", TOOLS_, Path(__file__).with_name("log.txt")
+port, key, tools, log = int(sys.argv[1]) if sys.argv[1:] and sys.argv[1].isdigit() else PORT_, "KEY_", TOOLS_, Path(__file__).with_name("log.txt")
+if "--background" in sys.argv:
+    import os
+    with Path(__file__).with_name("quiet.txt").open("a") as f: f.write(f"{os.getpid()} {sys.argv[1:]}\n")
+    how = Path(__file__).with_name("how.txt").read_text()
+    if how == "breaks": sys.exit(3)
+    time.sleep(1)
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
@@ -58,7 +66,7 @@ class ArmatureTest(unittest.TestCase):
     def setUpClass(cls):
         w = cls.w = World()
         cls.port, cls.d = port(), w.root / "armature"
-        w.app("armature", run=[PYW, "app.pyw"])
+        w.app("armature", run=[PYW, "app.pyw"], version={"file": "version.json", "key": "version"})
         put(cls.d / "app.pyw", FAKE.replace("PORT_", str(cls.port)).replace("KEY_", KEY).replace("TOOLS_", repr(sorted(READS | CHANGES) + ["wipe_everything"])))
         cls.key = w.root / "home/Roaming/R6 Animator/mcp-token"
         put(cls.key, KEY + "\n")
@@ -74,11 +82,23 @@ class ArmatureTest(unittest.TestCase):
 
     def setUp(self):
         put(self.key, KEY + "\n")
+        put(self.d / "version.json", {"version": "1.3.0"})
         self.p = None
         self.start([PYW, str(self.d / "app.pyw")])
 
     def tearDown(self):
         self.stop()
+        for pid, _ in self.quiet():
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass  # it has ended already
+        (self.d / "quiet.txt").unlink(missing_ok=True)
+
+    def quiet(self):
+        """What was started without a window: (process, its arguments)."""
+        f = self.d / "quiet.txt"
+        return [(int(x.split(" ", 1)[0]), x.split(" ", 1)[1]) for x in f.read_text().splitlines()] if f.exists() else []
 
     def start(self, cmd):
         self.stop()
@@ -140,8 +160,56 @@ class ArmatureTest(unittest.TestCase):
             self.assertIn("on this PC", self.run_(True, "read_app", "open_in_app", path=p))
         for deep in ({"precomps": [{"path": "\\\\other-pc\\x.r6anim"}]}, {"ops": [{"op": "addLayer", "src": "//other-pc/x"}]}):
             self.assertIn("two slashes", self.run_(True, "change_app", "new_scene", name="S", **deep))
+        for n in ("take_sound", "add_model"):
+            for p in ("\\\\other-pc\\x.wav", "//other-pc/x.wav", "x.wav", "file:x", 5):
+                self.assertIn("on this PC", self.run_(True, "change_app", n, file=p))
+        self.assertIn("two slashes", self.run_(True, "change_app", "edit_animation", path="C:\\a.r6anim", ops=[
+            {"op": "sound", "do": "addFile", "file": {"name": "x", "path": "\\\\other-pc\\x.wav"}}]))
         self.assertEqual(self.asked(), [])
         self.assertNotIn("two slashes", self.run_(False, "change_app", "new_scene", name="S", precomps=[{"path": "A/a.r6anim"}]))
+
+    def test_what_only_reads_until_it_is_told_to_change(self):
+        for n, args in (("layout", {"hide": "graph"}), ("layout", {"reset": True}), ("export_status", {"stop": True}),
+                        ("read_from_studio", {"place": "p1", "where": "ServerStorage", "name": "Walk"}), ("read_from_studio", {"place": "p1", "name": "Walk"})):
+            self.assertIn("Use change_app", self.run_(True, "read_app", n, **args))
+        self.assertEqual(self.asked(), [])
+        for how in ("read_app", "change_app"):
+            for n, args in (("layout", {}), ("export_status", {}), ("read_from_studio", {"place": "p1"})):
+                self.run_(False, how, n, **args)
+        self.run_(False, "change_app", "layout", hide="graph")
+        self.run_(False, "read_app", "take_sound", file="C:\\sounds\\hit.wav")
+        got = {x["name"]: x["description"] for x in map(json.loads, self.c.tool("app_tools", app="armature")[1].splitlines())}
+        self.assertIn("Use change_app when stop is given", got["export_status"])
+        self.assertIn("belongs to your task", got["send_to_studio"])
+
+    def test_closed_it_starts_without_a_window(self):
+        self.stop()
+        put(self.d / "how.txt", "")
+        for old in ("1.3.9", "0.9.0", "", "new"):  # it would open its window
+            put(self.d / "version.json", {"version": old})
+            self.assertIn("Open it with open_app", self.run_(True, "read_app", "status"))
+        self.assertEqual(self.quiet(), [])
+        put(self.d / "version.json", {"version": "1.4.0"})
+        self.run_(False, "read_app", "status")
+        self.run_(False, "change_app", "new_animation", name="Slash")
+        self.assertEqual([a for _, a in self.quiet()], ["['--background']"])  # started once, and used again
+        self.assertTrue(all(x[0] for x in self.asked()))
+
+    def test_no_start_for_what_is_refused(self):
+        self.stop()
+        put(self.d / "how.txt", "")
+        put(self.d / "version.json", {"version": "1.4.0"})
+        self.run_(True, "read_app", "export_file", path="C:\\a.r6anim", what="gif")
+        self.run_(True, "read_app", "layout", hide="graph")
+        self.run_(True, "read_app", "read_animation", path="a.r6anim")
+        self.assertEqual(self.quiet(), [])
+
+    def test_it_cannot_start_without_a_window(self):
+        self.stop()
+        put(self.d / "how.txt", "breaks")
+        put(self.d / "version.json", {"version": "1.4.0"})
+        self.assertIn("could not run without its window", self.run_(True, "read_app", "status"))
+        self.assertEqual(self.asked(), [])
 
     def test_the_key_goes_only_to_armature(self):
         self.start([sys.executable, str(self.d / "app.pyw"), str(self.port)])  # same file, other arguments: not the app

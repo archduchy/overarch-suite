@@ -137,9 +137,10 @@ class RealTest(unittest.TestCase):
         self.assertIn(DRAFT, t)
         self.assertIn(DRAFT, self.read("airtime", "video", id=DRAFT))
 
+    # even_over_studio: a real Studio may be open on this PC, and the stand-in apps show nothing (the refusal itself: test_base_link)
     def test_open_and_close(self):
-        self.assertIn("is open", self.ok("open_app", app="easel"))
-        self.assertIn("already", self.ok("open_app", app="easel"))
+        self.assertIn("is open", self.ok("open_app", app="easel", even_over_studio=True))
+        self.assertIn("already", self.ok("open_app", app="easel", even_over_studio=True))
         self.assertIn("easel: Easel, open", self.ok("apps"))
         env = json.loads((self.w.root / "easel/env.json").read_text())
         self.assertEqual(Path(env["cwd"]), self.w.root / "easel")
@@ -148,7 +149,7 @@ class RealTest(unittest.TestCase):
         self.assertIn("closed already", self.ok("close_app", app="easel"))
 
     def test_close_never_forces(self):
-        self.ok("open_app", app="tether")
+        self.ok("open_app", app="tether", even_over_studio=True)
         self.assertIn("still open", self.no("close_app", app="tether"))
         self.assertIn("tether: Tether, open", self.ok("apps"))
         put(self.w.root / "tether/answer", "yes")

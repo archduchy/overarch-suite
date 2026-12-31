@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import folders
 from .safe import NO_CONSOLE, Refused, inside, line, log
 from .small import _node
 
@@ -25,7 +26,7 @@ get_current_page get_deck get_document_info get_font_status get_jsx get_node get
 get_selection get_settings get_spec get_variable get_variable_modes get_viewport lint list_annotations list_available_fonts
 list_collections list_comments list_components list_documents list_libraries list_pages list_recent_documents list_statuses
 list_styles list_variables open_document present preview_patch query_nodes set_selection set_view set_viewport switch_page
-zoom_to_fit
+zoom_to_fit export_roblox_changes export_roblox_script preview_roblox_screen read_pixels select_pixels
 """.split())
 CHANGES = frozenset("""
 add_annotation add_comment adjust_path align_nodes apply_patch apply_style arrange batch_update bind_variable boolean
@@ -40,7 +41,9 @@ set_behaviour set_blend_mode set_color_profile set_constraints set_effects set_f
 set_layout set_layout_child set_listing_role set_path set_properties set_prototype_frames set_radius set_size_limits
 set_slides set_spec set_status set_stroke set_text set_text_properties set_text_range set_thumbnail set_variable
 set_variable_mode show_window transform_nodes transform_path undo ungroup_nodes update_annotation update_node
-update_settings version_history wrap_nodes
+update_settings version_history wrap_nodes allow_overhang draw_ink draw_inside edit_picture edit_pixels export_set
+fill_template import_roblox_screen map_colors mirror_layers outline_group paint pattern_fill perspective_blocks
+set_roblox_options shade_shape trace_picture warp_layers
 """.split())
 ONLINE = frozenset("generate_image generate_vector get_icons import_web_page insert_icon place_stock_photos search_icons search_stock_photos search_web".split())
 PERSONS = {"board": "Sharing and publishing are done by the person, in Emboss's window.",
@@ -49,6 +52,8 @@ PERSONS = {"board": "Sharing and publishing are done by the person, in Emboss's 
 DESIGN = (".fig", ".jam", ".deck")
 FILES = {"export_svg": (".svg",), "export_pdf": (".pdf",), "export_image": (".png", ".jpg", ".jpeg", ".webp"), "get_jsx": (".jsx", ".tsx"),
          "export_file": (".pptx", ".json", ".lottie", ".drawio", ".xml", ".zip", ".md"),
+         "diff_pixels": (".png",), "preview_roblox_screen": (".png",), "export_roblox_script": (".luau", ".lua", ".txt"),
+         "export_roblox_changes": (".luau", ".lua", ".txt", ".rbxmx", ".rbxlx"),
          "save_document": DESIGN, "create_document": DESIGN, "close_document": DESIGN}  # their path is a file they write
 SECONDS = 300
 
@@ -73,11 +78,12 @@ def far(x, key="") -> bool:
         return any(far(v, str(k)) for k, v in x.items())
     if isinstance(x, list):
         return any(far(v, key) for v in x)
-    return isinstance(x, str) and (key == "files" or key.endswith("path")) and re.match(r"\s*([\\/]{2}|file:)", x, re.I) is not None
+    return isinstance(x, str) and (key in ("files", "folder") or key.endswith("path")) and re.match(r"\s*([\\/]{2}|file:)", x, re.I) is not None
 
 
 def new_file(app, name: str, path) -> None:
-    """Emboss empties a file that is there without asking. So only a new file, with an ending that fits the tool."""
+    """Older versions of Emboss empty a file that is there without asking, and no version keeps the replaced one.
+    So only a new file, with an ending that fits the tool."""
     if not isinstance(path, str) or not path.lower().endswith(FILES[name]) or ":" in os.path.splitdrive(path)[1]:
         raise Refused(f"The path for “{name}” has to end in {' or '.join(FILES[name])}.")
     p = Path(path)
@@ -114,7 +120,9 @@ class Emboss:
                 raise Refused("This copy of Emboss came without the part that connects it to Claude.")
             app_dir = script.parent
             own = app_dir / "runtime" / "node.exe"
-            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("NODE_")}
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("NODE_") and k.upper() != "CLAUDE_PROJECT_DIR"}
+            if at := folders.project():
+                env["CLAUDE_PROJECT_DIR"] = str(at)  # since 1.8.0 Emboss's tools reach files there, by its own rules
             try:
                 self.p = subprocess.Popen([str(own) if own.is_file() else _node(app), str(script)], cwd=str(app_dir), env=env,
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -225,6 +233,8 @@ class Emboss:
             raise Refused("Throwing unsaved work away is left to the person. Save it, or leave the document open.")
         if far(args):
             raise Refused("Only files on this PC: a path cannot begin with two slashes or “file:”.")
+        if name == "export_set" and args.get("overwrite"):
+            raise Refused("Writing over files can't be undone, so it is left to the person. Leave overwrite out and take a new folder or other names.")
         if name in FILES and "path" in args:
             new_file(app, name, args["path"])
         named = name in NAMES_IT or bool(args.get("document_id"))

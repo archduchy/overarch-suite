@@ -1,8 +1,8 @@
 # Emboss: designing screens, icons and vector art
 
-Screens, menus, HUDs, icons, logos and vector art, built as editable layers. This is about Emboss 1.6.0.
+Screens, menus, HUDs, icons, logos and vector art, built as editable layers. This is about Emboss 1.8.0.
 
-**Not for:** painting or retouching pictures, pixel art and sprite sheets (Easel), animating characters (Armature). It can't
+**Not for:** retouching photos, pixel art and sprite sheets (Easel), animating characters (Armature). It can't
 publish, upload or share. Stock photos, web search and picture generation go online and aren't available over the link.
 
 ## How to call
@@ -15,7 +15,9 @@ publish, upload or share. Stock photos, web search and picture generation go onl
 - The link starts a helper for Emboss at the first call. It ends after 30 minutes without one, and the next call starts it
   again by itself; that call takes longer. The new one doesn't know which document you
   worked on, so name it with `document_id` in the first change.
-- Files must be inside `{folder:emboss}/designs` or `{folder:emboss}/open-pencil/designs.local`. A relative path starts in `designs`.
+- Files: Emboss reads and writes in its `designs` folder, in the folder your session works in, and in folders the owner chose
+  in its config. A relative path starts in `designs`; give whole paths for your own folder. A refusal names the folders.
+- Long text from a file: `render` {"jsx_path"}, `import_svg` {"svg_path"}, `import_mermaid` {"mermaid_path"}, `fill_template` {"csv_path"}.
 
 ## Five examples (connector; the values in <...> come from the step before)
 1. New document: `create_document` {"path": "coin.fig", "kind": "design"}. First make sure no `coin.fig` exists.
@@ -28,22 +30,31 @@ publish, upload or share. Stock photos, web search and picture generation go onl
 
 To change a layer later: `get_jsx` {"id": "<id>"}, edit the text, `render` {"jsx": "...", "replace_id": "<id>"}.
 
-## Watch out (1.6.0)
-- **An export through the connector replaces a file of the same name.** Take a new name every time.
-  The link refuses instead: "There is a file with that name already".
-- An outline on `Text` made by script may be drawn around the text's box, not the letters (found in the code, not tried).
-  Look at the export; if it is a box, drop the stroke and use `shadow="0 3 0 #000"` or similar.
-- `import_svg` drops SVG filters such as blur without saying so, and has no switch for a see-through frame. Look after importing.
-- `export_svg` turns a mesh gradient into a picture without a warning.
-- Roblox export: gradient outlines and slanted shapes become pictures, and text gets no `UITextSizeConstraint`. Read the
-  warnings in the zip.
-- `analyze_overlaps` calls a layer that sticks more than 25 % out of its parent "critical", also when you meant it.
-- "Unsupported node type" from `flatten_nodes` doesn't name the layer: try smaller groups of ids.
+## Which tool for what (new in 1.7.0 and 1.8.0)
+- **Lines and shading:** `draw_ink` (curves through points, width follows the light, pressure, wobble), `shade_shape` (shadow, bounce
+  light, rim), `outline_group` (one outline round a group), `draw_inside` (keeps drawing inside a shape), `map_colors` (hard steps, recolour).
+- **Shapes:** `mirror_layers` (draw one half), `perspective_blocks` (under-drawing in perspective), `warp_layers` (bend, pinch, wave),
+  `pattern_fill` (halftone, hatching, speed lines, silk, metal, paper), `trace_picture` (a picture to vectors, on this PC).
+- **Painting on a picture layer:** `edit_picture` {"action": "new"}, then `paint` (stroke with hairs, own tip, smudge, fill, gradient),
+  `select_pixels`, `edit_pixels`, `read_pixels`.
+- **Many at once:** `export_set` (each layer to its own file, several sizes, into one folder), `fill_template` (one card per table row).
+- **Colours that follow another:** `create_variable` with a `formula` such as `darken({piece}, 40)`.
+- **Roblox screens:** `import_roblox_screen` opens a ScreenGui; `export_roblox_changes` writes only the changed look back;
+  `export_roblox_script` makes a test screen in Studio; `set_roblox_options`; `preview_roblox_screen` shows it on phones and tablets
+  and names what lies under the thumbstick or is too small. Nothing is uploaded: a published game still needs the pictures uploaded.
+
+## Watch out
+- An export never replaces a file by itself. The connector takes `overwrite: true`; the link refuses, so take a new name there.
+- Exports and imports say what they lost (`dropped`, `not_shown`, `not_written`, warnings in the zip): read it.
+- `analyze_overlaps` calls a layer that sticks far out of its parent "critical". If you meant it: `allow_overhang`.
+- `outline_group`, `shade_shape` and `warp_layers` don't follow later changes: run them again. `mirror_layers` does follow.
+- A line that touches the mirror line shows as a seam: close the shape a little past it.
+- `warp_layers` doesn't bend frames, instances and pictures, and turns text into vectors.
+- On a shared board, colour formulas need 1.8.0 on both sides.
 
 ## Limits
-- One export of several ids is one picture. For separate icon files, call `export_image` once per icon and size.
-- No tracing of pictures, no perspective or mirror drawing.
-- "Path is outside the allowed roots": use the two folders above, then copy the file yourself.
+- One `export_image` of several ids is one picture. For separate files use `export_set`.
+- `trace_picture` is for flat art of few colours, not photos. `shade_shape` knows only the outline, not the volume.
 
 ## Only in the window
 - Zipping several exports at once, sharing and joining boards, publishing libraries.

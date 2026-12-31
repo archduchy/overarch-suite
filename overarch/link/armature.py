@@ -1,6 +1,9 @@
-"""Armature's own tools, passed through its own server on this PC (127.0.0.1, only while Armature is open). Nothing is
+"""Armature's own tools, passed through its own server on this PC (127.0.0.1, only while Armature runs). Nothing is
 copied from it: descriptions, inputs, checks and its question to the person are Armature's. Only the tools named here can be
 used, so a new one waits until somebody has sorted it.
+
+When it is closed, 1.4.0 and newer are started here without a window. That one ends by itself after ten minutes without a
+question, and at once when the person opens Armature: then theirs answers.
 
 The server wants a key that Armature keeps in its settings folder. It is read here at
 the moment of a call, goes only to the program that is Armature itself, and is never kept, logged or shown."""
@@ -10,17 +13,27 @@ import json
 import os
 import re
 import socket
+import subprocess
 import threading
+import time
 from pathlib import Path
 
 from hub import winapi
 
 from .safe import HIDDEN, OUT_CAP, Refused, line, log
 
-READS = frozenset("status list_animations read_animation sample_pose list_game_moves render_frames open_in_app snapshot".split())
-CHANGES = frozenset("new_animation new_scene new_2d_project new_take import_frames import_game_move edit_animation promote_take".split())
+READS = frozenset("status list_animations read_animation sample_pose list_game_moves render_frames open_in_app snapshot "
+                  "find_sounds take_sound sound_layout export_status check_movement describe_rig studio_places layout read_from_studio".split())
+CHANGES = frozenset("new_animation new_scene new_2d_project new_take import_frames import_game_move edit_animation promote_take "
+                    "export_file add_model import_roblox send_to_studio".split())
+PARTLY = {"layout": ("anything is given: it changes the person's window", bool), "export_status": ("stop is given", lambda a: "stop" in a),
+          "read_from_studio": ("where or name is given: it makes a new animation", lambda a: "where" in a or "name" in a)}  # these only read, unless
 MORE = {"open_in_app": " It changes what the person sees in Armature.",
-        "snapshot": " This is a picture of Armature's window as the person has it open: take one only when they ask for it or agree."}
+        "snapshot": " This is a picture of Armature's window as the person has it open: take one only when they ask for it or agree.",
+        "send_to_studio": " Only into a place that belongs to your task: another session or the person may be working in one that is open.",
+        **{n: f" Use change_app when {when}." for n, (when, _) in PARTLY.items()}}
+QUIET, SINCE = "--background", (1, 4, 0)
+FILES = ("path", "source", "file")  # what the tools call a file
 PORT, KEY = 47615, re.compile(r"[0-9a-f]{64}")
 SECONDS = 300  # promote_take waits for the person's answer
 
@@ -40,12 +53,37 @@ def _key() -> str:
     return k
 
 
-def _is_it(app, port: int) -> None:
-    """The key goes to Armature and to nobody else who happens to listen there."""
-    pid = winapi.port_owner(port)
-    if not pid:
+def _start(app, port: int, cancel=None) -> int:
+    """Starts Armature without a window and waits until its tools answer. While it is open already, or two sessions do this
+    at once, the second start does nothing and ends. Gives the process on the port."""
+    number = re.match(r"(\d+)\.(\d+)\.(\d+)", str(app.version.read() or ""))
+    if app.missing() or not number or tuple(map(int, number.groups())) < SINCE:  # an older one would open its window
         raise Refused("Armature has to be open for its tools. Open it with open_app; right after its start they need a moment.")
-    p = winapi.process(pid)
+    from hub.control import BREAKAWAY
+    kw = dict(cwd=str(app.start_in), env=winapi.user_environment(), close_fds=True)
+    try:
+        try:
+            p = subprocess.Popen([*app.command, QUIET], creationflags=BREAKAWAY, **kw)
+        except PermissionError:  # no breakaway allowed here
+            p = subprocess.Popen([*app.command, QUIET], creationflags=0x200, **kw)
+    except OSError as e:
+        raise Refused(f"Armature could not be started ({e.strerror or type(e).__name__}).") from None
+    end = time.monotonic() + app.start_seconds
+    while time.monotonic() < end and not (cancel is not None and cancel.is_set()):
+        if pid := winapi.port_owner(port):
+            return pid
+        if p.poll():
+            log(f"Armature without a window ended with {p.returncode}")
+            raise Refused("Armature could not run without its window. Open it with open_app.")
+        time.sleep(0.1)
+    raise Refused("Armature was started without a window, but its tools don't answer yet. Try again in a moment.")
+
+
+def _is_it(app, port: int, cancel=None) -> None:
+    """The key goes to Armature and to nobody else who happens to listen there."""
+    p = winapi.process(winapi.port_owner(port) or _start(app, port, cancel))
+    if p and p["argv"][-1:] == [QUIET]:
+        p = {**p, "argv": p["argv"][:-1]}
     same = p and (app.is_mine(p) or app.script is None and os.path.normcase(os.path.normpath(p["exe"])) == os.path.normcase(str(app.exe)))
     if not same:
         raise Refused("Another program uses the address of Armature's tools, so nothing was sent. The person can close that program and open Armature again.")
@@ -57,15 +95,15 @@ def _far(x, key="") -> bool:
         return any(_far(v, str(k)) for k, v in x.items())
     if isinstance(x, list):
         return any(_far(v, key) for v in x)
-    return key in ("path", "src", "source") and isinstance(x, str) and re.match(r"\s*[\\/]{2}", x) is not None
+    return key in FILES + ("src",) and isinstance(x, str) and re.match(r"\s*[\\/]{2}", x) is not None
 
 
 class Armature:
     def _ask(self, app, method: str, params: dict, seconds: float, cancel=None) -> dict:
         port = _port()
-        _is_it(app, port)
+        _is_it(app, port, cancel)
         key, got = _key(), {}
-        import http.client  # here: it takes long to load, and only an open Armature needs it
+        import http.client  # here: it takes long to load, and only a running Armature needs it
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=seconds)  # straight there: no proxy, no redirect
 
         def work():
@@ -121,7 +159,9 @@ class Armature:
             raise Refused(f"Armature has no tool “{line(name, 60)}” here. app_tools lists them.")
         if name in CHANGES and not may_change:
             raise Refused(f"“{name}” changes something. Use change_app for it.")
-        for k in ("path", "source"):
+        if name in PARTLY and PARTLY[name][1](args) and not may_change:
+            raise Refused(f"“{name}” changes something when {PARTLY[name][0]}. Use change_app for it.")
+        for k in FILES:
             if k in args and not (isinstance(args[k], str) and re.match(r"[A-Za-z]:[\\/]", args[k])):  # a network path would sign in there
                 raise Refused(f"“{k}” has to be the whole path of a file on this PC, such as C:\\…")
         if _far(args):

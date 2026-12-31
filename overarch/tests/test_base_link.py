@@ -339,10 +339,12 @@ class Studio(unittest.TestCase):
         w = World()
         self.addCleanup(w.clean)
         t = Tools(w.over)
-        with mock.patch.object(winapi._k, "CreateToolhelp32Snapshot", side_effect=winapi._k.CreateToolhelp32Snapshot) as lists:
+        with mock.patch.object(winapi, "programs", side_effect=winapi.programs) as lists, \
+                mock.patch.object(winapi._k, "CreateToolhelp32Snapshot", side_effect=winapi._k.CreateToolhelp32Snapshot) as slow:
             for n in (1, 2):
                 t.call("apps", {}, None)
                 self.assertEqual(lists.call_count, n)
+                self.assertIn(slow.call_count, (0, n))  # only from in there, on an older Windows
                 time.sleep(0.4)
 
     def test_memory(self):

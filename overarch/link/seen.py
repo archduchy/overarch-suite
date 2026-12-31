@@ -2,14 +2,12 @@
 Overarch's window. One small file per Claude app in data/link/seen, with the time and nothing about the chat."""
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import os
 import re
 import sys
 import time
-from ctypes import wintypes as W
 from pathlib import Path
 
 from hub import winapi
@@ -19,30 +17,8 @@ CODE = "code"
 DIR = "--user-data-dir="
 
 
-class ENTRY(ctypes.Structure):
-    _fields_ = [("dwSize", W.DWORD), ("cntUsage", W.DWORD), ("pid", W.DWORD), ("heap", ctypes.c_size_t), ("module", W.DWORD),
-                ("threads", W.DWORD), ("parent", W.DWORD), ("base", W.LONG), ("flags", W.DWORD), ("exe", W.WCHAR * 260)]
-
-
 def parents() -> dict[int, int]:
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.CreateToolhelp32Snapshot.restype = W.HANDLE
-    k.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
-    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [W.HANDLE, ctypes.POINTER(ENTRY)]
-    k.CloseHandle.argtypes = [W.HANDLE]
-    snap = k.CreateToolhelp32Snapshot(2, 0)
-    if snap == W.HANDLE(-1).value:
-        raise OSError("the process list could not be read")
-    out, e = {}, ENTRY()
-    e.dwSize = ctypes.sizeof(e)
-    try:
-        ok = k.Process32FirstW(snap, ctypes.byref(e))
-        while ok:
-            out[e.pid] = e.parent
-            ok = k.Process32NextW(snap, ctypes.byref(e))
-    finally:
-        k.CloseHandle(snap)
-    return out
+    return {pid: by for pid, (_, by) in winapi.processes().items()}
 
 
 def data_dir(argv: list[str]) -> str:

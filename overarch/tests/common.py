@@ -48,6 +48,8 @@ class Bench:
 
     def write(self):
         p = self.root / "apps.json"
+        (self.root / "icon").mkdir(exist_ok=True)  # as beside the real apps.json: the window's icon
+        shutil.copy(HERE.parent / "icon" / "overarch-hub-1.ico", self.root / "icon")
         p.write_text(json.dumps({"hub": {"name": "Overarch", "window_title": "Overarch hub test",
                                          "app_id": "OverarchHub.SelfTest",
                                          **self.hub_extra}, "apps": self.entries}))

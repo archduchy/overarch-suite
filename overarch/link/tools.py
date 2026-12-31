@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from hub.registry import Registry, Version
 
-from . import folders, jobs, study
+from . import folders, jobs
 from .safe import ANSWER_CAP, Refused, Tool, check, cut, flag, hide, line, log, obj, text
 from .shared import HISTORY_CAP, ME, PLAIN, USE, add, make
 
@@ -192,6 +192,7 @@ class Tools:
         t = next((t for t in self.own(app.id) if t.name == name), None)
         if t is None and app.id in self.PASSED:
             if may_change:
+                from . import study  # here: it takes long to load, and only a call that changes something needs it
                 study.refuse_in(args)
             content, bad = self.through(app.id).call(app, name, args, may_change, cancel)
             content = [c for c in content if c.get("type") == "image" or c.get("type") == "text" and isinstance(c.get("text"), str)]
@@ -212,8 +213,10 @@ class Tools:
             return self._later(app, t, args)
         if not t.changes:
             folders.new_only()
-        elif t.name not in study.MAY:
-            folders.no_study()
+        else:
+            from . import study
+            if t.name not in study.MAY:
+                folders.no_study()
         try:
             r = t.fn(app, args, cancel)
         except Refused:
@@ -331,9 +334,9 @@ class Tools:
         from hub import winapi
 
         from . import system
-        up, procs, out = snap["parents"], snap["procs"], {}
+        up, out = snap["parents"], {}
         for a in self.reg.apps:
-            tops = {p["pid"] for p in procs if a.is_mine(p)}
+            tops = {p["pid"] for p in self.control.own(a, snap)}
             if tops and a.server and (pid := winapi.port_owner(a.server["port"])):
                 tops.add(pid)
             if tops:

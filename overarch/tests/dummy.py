@@ -62,7 +62,10 @@ def proc(h, m, wp, lp):
         if mode.get("refuse") and not (HERE / "answer").exists():
             return 0
     elif m == 0x0113:  # WM_TIMER
-        if (HERE / "answer").exists() and closes or time.time() - T0 > mode.get("life", 90):
+        old = time.time() - T0 > mode.get("life", 90)
+        if old:  # nobody closed it: it ended by its own clock
+            (HERE / "aged").touch()
+        if (HERE / "answer").exists() and closes or old:
             u.DestroyWindow(W.HWND(h))
             return 0
     elif m == 0x0002 and int(h) == win:

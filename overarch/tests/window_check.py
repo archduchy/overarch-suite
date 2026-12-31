@@ -132,8 +132,8 @@ def main():
     (one / "l.svg").write_text(svg.replace("#4b76ff", "#111115"))
     b.hub_extra = {"version": {"file": "hub.json", "key": "version"}}
     (b.root / "hub.json").write_text('{"version": "1.0.0"}')
-    b.app("two", linger=1)
-    three = b.app("three", refuse=True)
+    b.app("two", linger=1, life=240)
+    three = b.app("three", refuse=True, life=240)
     b.beta("three")
     hub = hw.Hub(b.write(), b.root / "_data", hidden=True, control_kw=b.seams())
     hub.control.ask_after = 1.5
@@ -426,7 +426,9 @@ def main():
         check("ends cleanly", hub.run(drive) == 0)
         focus.done.set()
         time.sleep(1)
-        check("open apps stay open when the hub closes", len(b.alive("two")) == 1 and len(b.alive("three")) == 1)
+        check("open apps stay open when the hub closes", len(b.alive("two")) == 1 and len(b.alive("three")) == 1,
+              f"ended by their own clock: {[i for i in ('two', 'three') if (b.root / i / 'aged').exists()]}, "
+              f"started: {b.pids('two')} {b.pids('three')}, alive: {b.alive('two')} {b.alive('three')}")
         rest = log_of(b.root / "_data")
         check("the crash is in the log, nothing else", len(rest) == 1 and "page-gone" in rest[0] and not hub.lost, "\n".join(rest[-12:]))
         check("no WebView2 profile, the shared window's own", not (b.root / "_data" / ".webview").exists() and (b.root / "_data" / ".window").is_dir())

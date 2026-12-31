@@ -35,8 +35,7 @@ class Server:
         self.has_roots, self.asked, self.open = False, 0, ""  # Claude can name the session's folders; our questions so far, and the one still open
         self.rooted = threading.Event()
         self.rooted.set()
-        from concurrent.futures import ThreadPoolExecutor  # here, because the command line needs this file without it
-        self.pool = ThreadPoolExecutor(6, thread_name_prefix="call")
+        self.pool = None  # made at the first call: loading it takes long, and the hello to Claude and the command line need none
         self.client, self.noted = "", None  # who is on the other side, and the data folder where that is noted
 
     def send(self, m: dict) -> None:
@@ -97,6 +96,9 @@ class Server:
             return self.fail(i, -32602, "A call needs a name and arguments.")
         if i in self.calls or len(self.calls) >= TOO_MANY:
             return self.fail(i, -32600, "Too many calls at once, or an id used twice.")
+        if self.pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self.pool = ThreadPoolExecutor(6, thread_name_prefix="call")
         flag = self.calls[i] = threading.Event()
         self.pool.submit(self.call, i, name, dict(args), flag)
 

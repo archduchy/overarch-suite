@@ -18,7 +18,7 @@ from bench import LINK, SKIP, World, put
 sys.path.insert(0, str(LINK.parent))
 from link import emboss  # noqa: E402
 
-REAL = json.loads((Path(__file__).parent / "emboss_tools.json").read_text(encoding="utf-8"))  # Emboss 1.5.1 and 1.6.0: name -> its own mark "only reads"
+REAL = json.loads((Path(__file__).parent / "emboss_tools.json").read_text(encoding="utf-8"))  # Emboss 1.8.0: name -> its own mark "only reads"
 OUT = {"generate_image", "generate_vector", "search_web", "import_web_page", "search_stock_photos", "place_stock_photos", "search_icons",
        "get_icons", "insert_icon", "board", "manage_libraries", "delete_comment"}
 APP = Path(r"D:\claude\design app\app")
@@ -117,7 +117,7 @@ class EmbossTest(unittest.TestCase):
 
     def test_every_real_tool_is_sorted(self):
         tools = [{"name": n, "annotations": {"readOnlyHint": r}} for n, r in REAL.items()]
-        self.assertEqual(len(tools), 175)
+        self.assertEqual(len(tools), 198)
         self.assertEqual({t["name"] for t in tools if emboss.left_out(t)}, OUT)
         self.assertEqual({t["name"] for t in tools if t["name"] not in OUT and emboss.changes(t)}, {n for n, r in REAL.items() if not r} - OUT)
         self.assertTrue(emboss.left_out({"name": "a_tool_of_tomorrow", "annotations": {"readOnlyHint": True}}))
@@ -127,9 +127,12 @@ class EmbossTest(unittest.TestCase):
         designs = self.w.root / "designs"
         for tool, path in (("export_svg", "logo.fig"), ("export_svg", str(designs / "logo.fig")), ("export_svg", "old.svg"), ("export_svg", "OLD.SVG"),
                            ("export_svg", "x/../old.svg"), ("export_svg", "logo.fig:x.svg"), ("export_file", "a.fig"), ("get_jsx", "a.svg"),
-                           ("save_document", "logo.fig"), ("create_document", str(designs / "logo.fig")), ("export_pdf", 5)):
+                           ("save_document", "logo.fig"), ("create_document", str(designs / "logo.fig")), ("export_pdf", 5),
+                           ("preview_roblox_screen", "old.svg"), ("export_roblox_script", "a.rbxmx"), ("diff_pixels", "logo.fig")):
             with self.subTest(tool=tool, path=path):
                 self.assertRegex(self.run_(True, "change_app", tool, path=path), "with that name already|has to end in")
+        self.assertIn("Leave overwrite out", self.run_(True, "change_app", "export_set", folder="icons", overwrite=True))
+        self.assertIn('{"folder":"icons"}', self.run_(False, "change_app", "export_set", folder="icons"))
         with mock.patch.dict(os.environ, self.env):
             for tool, path in (("export_svg", "new.svg"), ("create_document", str(designs / "new.fig")), ("export_image", "sub/a.PNG")):
                 emboss.new_file(SimpleNamespace(folder=self.w.root / "emboss"), tool, path)
@@ -141,11 +144,24 @@ class EmbossTest(unittest.TestCase):
             for name, args in (("export_image", {"path": there + ".png"}), ("export_svg", {"path": "//server/share/x.svg"}),
                                ("open_document", {"path": there + ".fig"}), ("save_document", {"path": " \\\\?\\UNC\\server\\x.fig"}),
                                ("set_image_fill", {"image_path": "file://server/share/x.png"}),
+                               ("export_set", {"folder": there}), ("fill_template", {"csv_path": there + ".csv"}),
                                ("import_design_tokens", {"files": ["a.json", there + ".json"]})):
                 with self.subTest(name), mock.patch.object(emboss.Emboss, "list", lambda s, app, n=name: [{"name": n}]):
                     with self.assertRaisesRegex(emboss.Refused, "Only files on this PC"):
                         emboss.Emboss().call(None, name, args, True, None)
         self.assertFalse(emboss.far({"path": "M0 0L10 10Z", "text": "//no path", "files": ["C:/a.json"]}))
+
+    def test_emboss_is_told_the_folder_the_session_works_in(self):
+        """Its own rules decide what may be read and written there; without a folder nothing of another session is passed on."""
+        folder = self.w.root / "told"
+        put(folder / "app/mcp.mjs", "// stands in")
+        for at in (self.w.root / "game", None):
+            with self.subTest(at), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "C:\\somebody"}), \
+                    mock.patch.object(emboss.folders, "project", return_value=at), mock.patch.object(emboss, "_node", return_value=NODE), \
+                    mock.patch.object(emboss.subprocess, "Popen", side_effect=OSError(2, "no")) as started:
+                with self.assertRaises(emboss.Refused):
+                    emboss.Emboss()._start(SimpleNamespace(folder=folder))
+                self.assertEqual(started.call_args.kwargs["env"].get("CLAUDE_PROJECT_DIR"), str(at) if at else None)
 
     def test_the_helper_ends_when_nobody_uses_it(self):
         app = SimpleNamespace(folder=self.w.root / "emboss")

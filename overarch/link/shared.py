@@ -20,7 +20,7 @@ USE = {  # the one list "use this app for ...": apps, the guides, use_for and Cl
         "asking the owner's taste, a blind look by a fresh helper, guides, long jobs",
     "emboss": "designing screens, menus, icons, logos and vector art",
     "easel": "pixel art, animations and sprite sheets, and the owner's review notes on them",
-    "armature": "animating Roblox R6 characters and 3D models (its own tools need it open)",
+    "armature": "animating Roblox R6 characters and 3D models, with sounds, into and out of Roblox Studio",
     "foley": "finding sounds, music, icons, textures and models on this PC, with their licence",
     "marquee": "where every Roblox game stands: status, next steps, problems, places",
     "airtime": "video posts: drafts, calendar, results (approving and posting stay with the owner)",
@@ -327,7 +327,7 @@ def _search(t, x, words: str, cancel) -> list:
             out += [f"{g}: {r}" for r in hits] or ([s] if words.lower() in s.lower() else [])
         return out
     if not able:
-        raise Refused({"emboss": "it searches one open document: its find_nodes", "armature": "its list_animations, while it is open",
+        raise Refused({"emboss": "it searches one open document: its find_nodes", "armature": "its list_animations",
                        "relay": "its sessions and messages are read one by one"}.get(x.id, "it has no search"))
     return out
 
@@ -350,7 +350,7 @@ def _look(t, x) -> dict:
     d["missing"] += t.broken_of(x.id)
     d["tools"] = f"{len(own)} tools" if own else "opens and closes"
     if x.id in t.PASSED:
-        d["tools"] = "its own tools" + (", while it is open" if x.id == "armature" else "") + (f", and {len(own)} here" if own else "")
+        d["tools"] = "its own tools" + (f", and {len(own)} here" if own else "")
     if x.id == ME:
         d["missing"] += folders.wrong()
     for name, ask in t.asks(x.id, "health"):

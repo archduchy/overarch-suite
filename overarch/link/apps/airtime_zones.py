@@ -20,9 +20,3 @@ def covered(box, platform: str) -> list[tuple[str, float]]:
     if x0 < EDGE or x1 > 100 - EDGE:
         out.append(("the very edge of the picture", 0))
     return out
-
-
-def safe_band() -> tuple[float, float, float, float]:
-    """The part that is free on all of them."""
-    p = [z["parts"] for z in ZONES.values()]
-    return EDGE, max(x[0][4] for x in p), min(x[1][1] for x in p), min(x[2][2] for x in p)

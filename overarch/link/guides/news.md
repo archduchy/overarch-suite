@@ -1,3 +1,8 @@
+## Overarch 2.2.0, 2026-12-31
+- Emboss 1.8.0's new tools: ink lines and shading, warping, patterns, painting on picture layers, `export_set` (many layers, each to its own file), Roblox screens in and out with a preview on phones. Guide: `emboss`, "Which tool for what".
+- Armature needn't be open any more: the first call starts it without a window. New there: `add_model`, `describe_rig`, `check_movement`, `render_frames`, sounds, `export_file`, and the way into and out of Roblox Studio (`send_to_studio`, `read_from_studio`).
+- `apps` answers faster when it is asked again.
+
 ## Overarch 2.1.0, 2026-12-30
 - Roblox effects from files, without Studio: read, change, see from several sides, cost, checks, timing (`effect_read` and its neighbours), and 2D effects for guis (`gui_effect_sheet`).
 - 3D models without Blender or Studio: `model_look` draws them, `model_measure` counts, `model_check` holds them against Roblox's limits.

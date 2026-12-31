@@ -1,7 +1,6 @@
 "Relay's tools for sessions:"
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import re
@@ -49,20 +48,9 @@ def _processes() -> list[dict]:
         return PROCESSES
     try:
         from hub import winapi as w
-        snap = w._k.CreateToolhelp32Snapshot(2, 0)
-        up, e = {}, w.PROCESSENTRY32W()
-        e.dwSize = ctypes.sizeof(e)
-        try:
-            ok = w._k.Process32FirstW(snap, ctypes.byref(e))
-            while ok:
-                if e.szExeFile.lower() == "claude.exe":
-                    up[e.th32ProcessID] = e.th32ParentProcessID
-                ok = w._k.Process32NextW(snap, ctypes.byref(e))
-        finally:
-            w._k.CloseHandle(snap)
         out = []
-        for pid, ppid in up.items():
-            if p := w.process(pid):
+        for pid, (name, ppid) in w.processes().items():
+            if name == "claude.exe" and (p := w.process(pid)):
                 said = " ".join(p["argv"][1:])
                 got = {k: m[1] for k, x in ARGS.items() if (m := re.search(x, said, re.I))}
                 out.append({"pid": pid, "ppid": ppid, "exe": p["exe"], "started": int(p["born"] * 1000), **got})

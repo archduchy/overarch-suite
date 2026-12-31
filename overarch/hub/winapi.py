@@ -31,6 +31,9 @@ class PROCESSENTRY32W(ctypes.Structure):
                 ("szExeFile", W.WCHAR * 260)]
 
 
+BASIC = struct.Struct("@IPPQHHP")  # SYSTEM_BASICPROCESS_INFORMATION: to the next one, pid, its parent's, number, name (UNICODE_STRING)
+
+
 def _sig(dll, name, args, res):
     f = getattr(dll, name)
     f.argtypes, f.restype = args, res
@@ -42,7 +45,7 @@ for _n, _a, _r in (
         ("GetClassNameW", [W.HWND, W.LPWSTR, ctypes.c_int], ctypes.c_int),
         ("InternalGetWindowText", [W.HWND, W.LPWSTR, ctypes.c_int], ctypes.c_int),
         ("IsWindowVisible", [W.HWND], W.BOOL), ("IsWindowEnabled", [W.HWND], W.BOOL),
-        ("IsWindow", [W.HWND], W.BOOL), ("IsIconic", [W.HWND], W.BOOL), ("IsHungAppWindow", [W.HWND], W.BOOL),
+        ("IsIconic", [W.HWND], W.BOOL), ("IsHungAppWindow", [W.HWND], W.BOOL),
         ("GetWindow", [W.HWND, W.UINT], W.HWND), ("GetLastActivePopup", [W.HWND], W.HWND),
         ("FindWindowExW", [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR], W.HWND),
         ("PostMessageW", [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL),
@@ -60,6 +63,7 @@ for _n, _a, _r in (
         ("QueryFullProcessImageNameW", [W.HANDLE, W.DWORD, W.LPWSTR, ctypes.POINTER(W.DWORD)], W.BOOL),
         ("GetCurrentProcess", [], W.HANDLE), ("LocalFree", [ctypes.c_void_p], ctypes.c_void_p)):
     _sig(_k, _n, _a, _r)
+_sig(_nt, "NtQuerySystemInformation", [ctypes.c_int, ctypes.c_void_p, W.ULONG, ctypes.POINTER(W.ULONG)], W.ULONG)
 _sig(_nt, "NtQueryInformationProcess", [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.ULONG, ctypes.POINTER(W.ULONG)],
      ctypes.c_long)
 _sig(_sh, "CommandLineToArgvW", [W.LPCWSTR, ctypes.POINTER(ctypes.c_int)], ctypes.POINTER(W.LPWSTR))
@@ -73,11 +77,37 @@ _sig(_adv, "OpenProcessToken", [W.HANDLE, W.DWORD, ctypes.POINTER(W.HANDLE)], W.
 # ---- processes -------------------------------------------------------------------------------------------------------
 def process_names() -> dict[int, str]:
     """{pid: exe file name in lower case} of every process."""
-    return {pid: name for pid, (name, _) in processes().items()}
+    return {pid: name for pid, (name, _, _) in programs().items()}
 
 
 def processes() -> dict[int, tuple[str, int]]:
     """{pid: (exe file name in lower case, the pid of what started it)} of every process. That one may be gone and its number used again."""
+    return {pid: (name, by) for pid, (name, by, _) in programs().items()}
+
+
+def programs() -> dict[int, tuple[str, int, int]]:
+    """The same with a third thing, the process's own number: Windows gives it once and never again until the next start of
+    the PC, so a reused pid has another one. 0 on an older Windows, which doesn't tell it."""
+    size, need = 1 << 18, W.ULONG()
+    while True:
+        buf = ctypes.create_string_buffer(size)
+        r = _nt.NtQuerySystemInformation(252, buf, size, ctypes.byref(need))  # SystemBasicProcessInformation
+        if r != 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
+            break
+        size = need.value + (1 << 16)  # some more may start before the next try
+    if r:
+        return _toolhelp()
+    out, at = {}, 0
+    while True:
+        step, pid, by, number, length, _, name = BASIC.unpack_from(buf, at)
+        out[pid] = ctypes.wstring_at(name, length // 2).lower() if name else "", by, number
+        if not step:
+            return out
+        at += step
+
+
+def _toolhelp() -> dict[int, tuple[str, int, int]]:
+    """programs() for an older Windows: the same list, for about thirty times the work."""
     snap = _k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
     if not snap or snap == W.HANDLE(-1).value:
         raise OSError("the process list could not be read")
@@ -87,7 +117,7 @@ def processes() -> dict[int, tuple[str, int]]:
         e.dwSize = ctypes.sizeof(e)
         ok = _k.Process32FirstW(snap, ctypes.byref(e))
         while ok:
-            out[e.th32ProcessID] = e.szExeFile.lower(), e.th32ParentProcessID
+            out[e.th32ProcessID] = e.szExeFile.lower(), e.th32ParentProcessID, 0
             ok = _k.Process32NextW(snap, ctypes.byref(e))
     finally:
         _k.CloseHandle(snap)
@@ -121,6 +151,17 @@ def _command_line(h) -> str:
 
 
 _seen: dict[tuple[int, int], tuple[str, list[str]]] = {}
+_room = 600
+
+
+def _forget() -> None:
+    """Out of _seen with those that are gone; more room when that many really run."""
+    global _room
+    here = programs()
+    for key in list(_seen):
+        if key[0] not in here:
+            _seen.pop(key, None)
+    _room = max(600, 2 * len(_seen))
 
 
 def process(pid: int) -> dict | None:
@@ -136,17 +177,18 @@ def process(pid: int) -> dict | None:
             return None
         raw = (t[0].dwHighDateTime << 32) | t[0].dwLowDateTime
         key = (pid, raw)  # a reused pid has another birth time
-        if key not in _seen:
+        got = _seen.get(key)
+        if not got:
             size = W.DWORD(32768)
             buf = ctypes.create_unicode_buffer(size.value)
             exe = buf.value if _k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
             argv = split_command_line(_command_line(h))
             if not exe or not argv:
                 return None  # still being built; the next look has it
-            if len(_seen) > 600:
-                _seen.clear()
-            _seen[key] = (exe, argv)
-        exe, argv = _seen[key]
+            if len(_seen) >= _room:
+                _forget()
+            got = _seen[key] = (exe, argv)
+        exe, argv = got
         return {"pid": pid, "key": key, "born": raw / 1e7 - 11644473600, "exe": exe, "argv": argv}
     finally:
         _k.CloseHandle(h)
@@ -196,10 +238,6 @@ def profile_owner(folder: str) -> int:
         return not pid.value
     _u.EnumWindows(ENUMPROC(each), 0)
     return pid.value
-
-
-def is_window(h: int) -> bool:
-    return bool(_u.IsWindow(h))
 
 
 def is_hung(h: int) -> bool:

@@ -65,7 +65,7 @@ class LinkControl(Control):
         if why := app.missing():
             self.say(app, "error", why)
             return
-        by_hand = next((p for p in self.snapshot(True)["procs"] if app.may_be_mine(p)), None)
+        by_hand = next((p for p in self.among(app, self.snapshot(True)) if app.may_be_mine(p)), None)
         if by_hand:
             self.say(app, "warn", f"{app.name} may already be running, started by hand. A second copy was not started.")
             return

@@ -53,6 +53,8 @@ class Control:
         self.started: dict = {}      # app id -> (Popen, when)
         self.called_off: set = set()
         self._snap, self._snap_at = None, 0.0
+        self._strangers: dict = {}   # (pid, its number) -> process(), of those in the last picture that are no app's
+        self._apps: list = []        # the apps they were compared with
         self._updates: dict = {}
         self.all_running = False
         self.quit = threading.Event()
@@ -64,19 +66,46 @@ class Control:
             if not fresh and self._snap and now - self._snap_at < 0.25:
                 return self._snap
             at, busy = time.time(), dict(self.busy)  # what was true when this picture was begun
-            wanted = {"python.exe", "pythonw.exe"} | {
-                a.exe.name.lower() for app in self.reg.apps for a in (app, app.beta_build) if a}
-            every = winapi.processes()
-            procs = [p for p in (winapi.process(pid) for pid, (name, _) in every.items() if name in wanted) if p]
-            self._snap = {"procs": procs, "wins": winapi.top_windows(), "parents": {pid: by for pid, (_, by) in every.items()}, "at": at, "busy": busy}
+            apps = [a for app in self.reg.apps for a in (app, app.beta_build) if a]
+            wanted = {"python.exe", "pythonw.exe"} | {a.exe.name.lower() for a in apps}
+            # What a process is never changes, so a stranger is asked and compared once. All others are asked every time: one
+            # that has ended stays on Windows' list as long as somebody holds its handle, and only process() tells.
+            known = self._strangers if apps == self._apps else {}
+            every, procs, strangers = winapi.programs(), [], {}
+            for pid, (name, _, number) in every.items():
+                if name not in wanted:
+                    continue
+                p = known.get((pid, number)) if number else None
+                if p is None:
+                    p = winapi.process(pid)
+                    if p is None:
+                        continue
+                    if any(a.is_mine(p) or a.may_be_mine(p) for a in apps):
+                        procs.append(p)
+                        continue
+                strangers[pid, number] = p
+            self._strangers, self._apps = strangers, apps
+            self._snap = {"procs": procs, "apps": apps, "strangers": list(strangers.values()), "wins": winapi.top_windows(),
+                          "parents": {pid: by for pid, (_, by, _) in every.items()}, "at": at, "busy": busy}
             self._snap_at = time.monotonic()  # after the work: that alone can take longer than 0.25 s
             return self._snap
+
+    @staticmethod
+    def among(app: App, snap: dict) -> list:
+        """Where the app's processes are in this picture. One that is no longer in the list of apps (work on it goes on while
+        the list is read anew) may have its own among the strangers; those are asked again, because they may have ended."""
+        if app in snap["apps"]:
+            return snap["procs"]
+        return snap["procs"] + [p for s in snap["strangers"] if (p := winapi.process(s["pid"])) and p["key"] == s["key"]]
+
+    def own(self, app: App, snap: dict) -> list:
+        return [p for p in self.among(app, snap) if app.is_mine(p)]
 
     def look(self, app: App, fresh=False, snap=None) -> dict:
         """{state, wins, keys, dialog}. state: open, hung, starting, closing, background (runs without a window), closed."""
         with self.lock:
             snap, now = snap or self.snapshot(fresh), time.time()
-            procs = [p for p in snap["procs"] if app.is_mine(p)]
+            procs = self.own(app, snap)
             keys = [p["key"] for p in procs]
             pids = {p["pid"] for p in procs}
             # An app in a browser: only the process that has the app's own profile folder open counts, so the same
@@ -350,7 +379,7 @@ class Control:
         if why:
             self.say(app, "error", why)
             return
-        by_hand = next((p for p in self.snapshot(True)["procs"] if app.may_be_mine(p)), None)
+        by_hand = next((p for p in self.among(app, self.snapshot(True)) if app.may_be_mine(p)), None)
         if by_hand:
             self.say(app, "warn", f"{app.name} may already be running: it seems to have been started by hand (process "
                      f"{by_hand['pid']}). A second copy was not started; use its own window or close it first.",

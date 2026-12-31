@@ -1,6 +1,7 @@
 """Opening, closing and restarting, on hidden dummy apps only. Run: python -m unittest discover tests (about a minute),
 or one class at a time side by side."""
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from unittest import mock
 
 from common import HERE, PYW, Bench, wait
 from hub import control, winapi  # noqa: F401
+from link.start import LinkControl
 
 
 class Base(unittest.TestCase):
@@ -107,6 +109,173 @@ class Opening(Base):
         self.assertEqual((one["state"], two["state"]), ("closed", "open"))
         self.assertIn("One could not be opened", one["message"]["text"])
         self.assertIn("made up", "".join(self.b.logs))
+
+
+class Picture(Base):
+    """What one look at the running programs costs and remembers."""
+    def told(self, c, rows, runs):
+        """The next picture sees these programs: rows {pid: (name, parent, number)}, runs {pid: process() or None}. Gives the pids asked."""
+        asked = []
+        with mock.patch.object(winapi, "programs", lambda: rows), \
+                mock.patch.object(winapi, "process", lambda pid: (asked.append(pid), runs[pid])[1]):
+            c.pic = c.snapshot(True)
+        return asked
+
+    def one(self, c, script, pid=7, born=1):
+        return {"pid": pid, "key": (pid, born), "born": float(born), "exe": PYW, "argv": [PYW, str(script)]}
+
+    def test_the_quick_list_is_windows_own_list(self):
+        for _ in range(5):
+            before, quick, after = winapi._toolhelp(), winapi.programs(), winapi._toolhelp()
+            both = {pid for pid in before if pid and before[pid] == after.get(pid)}
+            self.assertGreater(len(both), 20)
+            self.assertEqual({p: before[p][:2] for p in both}, {p: quick[p][:2] for p in both & quick.keys()})
+            self.assertEqual(both - quick.keys(), set())
+        with mock.patch.object(winapi, "programs", lambda: quick):
+            self.assertEqual(winapi.processes(), {pid: (name, by) for pid, (name, by, _) in quick.items()})
+            self.assertEqual(winapi.process_names(), {pid: name for pid, (name, _, _) in quick.items()})
+        numbers = [n for _, _, n in quick.values() if n]
+        self.assertEqual(len(numbers), len(set(numbers)))
+
+    def test_an_older_windows(self):
+        """It knows no quick list: then nothing is remembered from one picture to the next, and all works the same."""
+        self.b.app("one")
+        c = self.b.control()
+        with mock.patch.object(winapi._nt, "NtQuerySystemInformation", return_value=0xC0000003):
+            self.assertEqual(self.go(c, "open", "one"), "")
+            self.assertEqual(self.st(c, "one"), "open")
+            self.assertEqual({n for _, _, n in winapi.programs().values()}, {0})
+            n = len(c._strangers)
+            with mock.patch.object(winapi, "process", side_effect=winapi.process) as asked:
+                c.snapshot(True)
+            self.assertGreaterEqual(asked.call_count, min(n, 1))
+            self.assertEqual({number for _, number in c._strangers} - {0}, set())
+            self.assertEqual(self.go(c, "close", "one"), "")
+            self.assertTrue(wait(lambda: self.st(c, "one") == "closed", 6))
+
+    def test_a_long_list_is_read_whole(self):
+        real, sizes = winapi._nt.NtQuerySystemInformation, []
+
+        def ask(what, buf, size, need):
+            sizes.append(size)
+            if len(sizes) == 1:  # as if more programs ran than fit
+                need._obj.value = size + 1000
+                return 0xC0000004
+            return real(what, buf, size, need)
+        with mock.patch.object(winapi._nt, "NtQuerySystemInformation", ask):
+            self.assertIn(os.getpid(), winapi.programs())
+        self.assertGreater(sizes[1], sizes[0] + 1000)
+
+    def test_a_used_again_pid_is_another_program(self):
+        d = self.b.app("one")
+        c = self.b.control()
+        a, other, mine = c.reg.get("one"), self.one(c, d / "other.pyw"), self.one(c, d / "app.pyw", born=2)
+        self.assertEqual(self.told(c, {7: ("pythonw.exe", 1, 50)}, {7: other}), [7])
+        self.assertEqual(c.look(a, snap=c.pic)["keys"], [])
+        self.assertEqual(self.told(c, {7: ("pythonw.exe", 1, 50)}, {7: other}), [])       # the same one: known
+        self.assertEqual(self.told(c, {7: ("pythonw.exe", 1, 51)}, {7: mine}), [7])       # its number is another: asked
+        self.assertEqual(c.look(a, snap=c.pic)["keys"], [(7, 2)])
+        self.assertEqual(self.told(c, {7: ("pythonw.exe", 1, 52)}, {7: other}), [7])
+        self.assertEqual(c.look(a, snap=c.pic)["keys"], [])
+        for _ in range(2):                                                                # no numbers: asked every time
+            self.assertEqual(self.told(c, {7: ("pythonw.exe", 1, 0)}, {7: mine}), [7])
+        self.assertEqual(c.look(a, snap=c.pic)["keys"], [(7, 2)])
+
+    def test_an_apps_own_program_is_asked_at_every_look(self):
+        """Ended, and only a handle keeps it on the list: that is closed."""
+        d = self.b.app("one")
+        c = self.b.control()
+        a, row = c.reg.get("one"), {7: ("pythonw.exe", 1, 50)}
+        for _ in range(3):
+            self.assertEqual(self.told(c, row, {7: self.one(c, d / "app.pyw")}), [7])
+            self.assertEqual(c.look(a, snap=c.pic)["keys"], [(7, 1)])
+        self.assertEqual(self.told(c, row, {7: None}), [7])
+        self.assertEqual((c.look(a, snap=c.pic)["state"], c.pic["procs"]), ("closed", []))
+
+    def test_seen_first_while_another_app_was_looked_at(self):
+        """The same for one that nobody had looked at yet while it ran."""
+        self.b.app("one")
+        d = self.b.app("two")
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        self.told(c, row, {7: self.one(c, d / "app.pyw")})
+        self.assertEqual(c.look(c.reg.get("one"), snap=c.pic)["state"], "closed")
+        self.assertEqual(self.told(c, row, {7: None}), [7])
+        self.assertEqual(c.look(c.reg.get("two"), snap=c.pic)["state"], "closed")
+
+    def test_started_by_hand_and_ended(self):
+        """Its path doesn't tell which app it is. While it runs no second copy is started; ended, but held, it is in nobody's way."""
+        self.b.app("one")
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        runs = {7: self.one(c, "app.pyw")}
+        for _ in range(2):
+            self.assertEqual(self.told(c, row, runs), [7])
+            self.assertTrue(any(c.reg.get("one").may_be_mine(p) for p in c.pic["procs"]))
+        self.assertEqual(self.told(c, row, {7: None}), [7])
+        self.assertEqual(c.pic["procs"] + c.pic["strangers"], [])
+
+    def test_an_app_taken_off_the_list_while_it_closes(self):
+        d = self.b.app("one")
+        self.b.app("two")
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        old, runs = c.reg.get("one"), {7: self.one(c, d / "app.pyw")}
+        self.told(c, row, runs)
+        self.assertEqual(c.look(old, snap=c.pic)["keys"], [(7, 1)])
+        del self.b.entries[0]
+        self.b.write()
+        c.do("refresh")
+        self.told(c, row, runs)
+        for now, keys, state in ((runs[7], [(7, 1)], "background"), (None, [], "closed"), (self.one(c, d / "app.pyw", born=2), [], "closed")):
+            with mock.patch.object(winapi, "process", lambda pid: now):  # runs, has ended but is held, and its pid used again
+                l = c.look(old, snap=c.pic)
+            self.assertEqual((l["keys"], l["state"]), (keys, state))
+
+    def test_started_by_hand_while_its_app_is_taken_off_the_list(self):
+        self.b.app("one")
+        self.b.app("two")
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        old, runs = c.reg.get("one"), {7: self.one(c, "app.pyw")}
+        for e in self.b.entries:
+            e["run"][-1] = "other.pyw"
+        self.b.write()
+        c.do("refresh")
+        self.told(c, row, runs)
+        self.assertEqual((c.pic["procs"], c.pic["strangers"]), ([], [runs[7]]))
+        link = LinkControl(c.reg, self.b.root, start=self.fail)
+        link._strangers, link._apps = c._strangers, c._apps
+        for who in (c, link):
+            with mock.patch.object(winapi, "programs", lambda: row), mock.patch.object(winapi, "process", runs.get), \
+                    mock.patch.object(control.subprocess, "Popen", side_effect=AssertionError("a second copy was started")), mock.patch.object(who, "say") as say:
+                who._launch(old)
+            self.assertIn("A second copy was not started", say.call_args.args[2])
+
+    def test_a_program_still_being_built_is_asked_again(self):
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        self.assertEqual([self.told(c, row, {7: None}) for _ in range(2)], [[7], [7]])
+
+    def test_a_new_list_of_apps_judges_anew(self):
+        d = self.b.app("one")
+        c, row = self.b.control(), {7: ("pythonw.exe", 1, 50)}
+        runs = {7: self.one(c, d / "second.pyw")}
+        self.told(c, row, runs)
+        self.assertEqual(c.look(c.reg.get("one"), snap=c.pic)["keys"], [])
+        self.b.entries[0]["run"] = [PYW, "second.pyw"]
+        self.b.write()
+        c.do("refresh")
+        self.told(c, row, runs)
+        self.assertEqual(c.look(c.reg.get("one"), snap=c.pic)["keys"], [(7, 1)])
+
+    def test_what_is_forgotten_is_gone(self):
+        mine = winapi.process(os.getpid())["key"]
+        gone = {(2**32 - 1 - n, 1): ("x", ["x"]) for n in range(20)}  # no pid is that high
+        with mock.patch.dict(winapi._seen, gone), mock.patch.object(winapi, "_room", 600):
+            winapi._forget()
+            self.assertIn(mine, winapi._seen)
+            self.assertFalse(gone.keys() & winapi._seen.keys())
+            held = {(os.getpid(), n): ("x", ["x"]) for n in range(1000)}
+            winapi._seen.update(held)
+            winapi._forget()
+            self.assertGreaterEqual(winapi._room, 2000)  # they all run: the next look has room and does not start over
+            self.assertTrue(held.keys() <= winapi._seen.keys())
 
 
 class Failing(Base):

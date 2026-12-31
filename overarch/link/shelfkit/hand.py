@@ -49,11 +49,16 @@ ROWS = {
         (("model",), (".fbx", ".obj", ".glb", ".gltf", ".stl", ".blend"), "blender", "execute_blender_code", True, {"code": "<import the file by its path>"}, "Blender's own connector; it has to be open"),
         (("picture", "sheet"), None, "blender", "execute_blender_code", True, {"code": "bpy.data.images.load(r'{path}')"}, "Blender's own connector; it has to be open"),
     ],
-    "armature": [(("model", "effect"), (".json",), "armature", "import_frames", True, {"source": P, "name": "<a name>"}, "only for a world-frames .json (an animation), under 50 MB, while Armature is open")],
+    "armature": [
+        (("model",), (".glb", ".gltf", ".obj", ".fbx", ".blend"), "armature", "add_model", True, {"file": P}, "its answer names the asset for edit_animation's addLayer in a scene"),
+        (("sound",), SOUND, "armature", "take_sound", False, {"file": P}, "its answer is the file for edit_animation's op sound, do addFile"),
+        (("model", "effect"), (".json",), "armature", "import_frames", True, {"source": P, "name": "<a name>"}, "only for a world-frames .json (an animation), under 50 MB"),
+        (("model", "effect"), (".rbxmx",), "armature", "import_roblox", True, {"source": P, "name": "<a name>"}, "only for R6 animations (KeyframeSequence)"),
+    ],
 }
 NO = {
     "emboss": "Emboss has no tool that takes this. Fonts: it uses the ones installed on this PC, and installing one is the owner's step.",
-    "armature": "Armature has no tool that takes this: import_frames takes only a world-frames .json. The owner can add a model in its window.",
+    "armature": "Armature has no tool that takes this: it takes models (.glb, .gltf, .obj, .fbx, .blend), sounds, and animations as a world-frames .json or .rbxmx.",
     "keystone": "Keystone works on text; it has no tool that takes files like this.",
     "marquee": "Checkpoint has no tool that takes a file: it keeps notes about uploaded assets by their Roblox id (asset_note).",
     "easel": "Easel has no tool that takes this: it works on pictures.",
