@@ -600,6 +600,48 @@ class Window(Project):
         self.assertTrue(any("not saved" in s for s in said), said)
 
 
+class OldVersions(Project):
+    """fingerprint() reads the folders of old versions again only every 5 to 14 seconds; everything else each time."""
+    def test_what_is_seen_at_once_and_what_a_little_later(self):
+        d = self.root / "output" / "wave"
+        old = d / "prev1"
+        (old / "parts").mkdir(parents=True)
+        (d / "parts").mkdir()
+        now = [1000.0]
+
+        def sig():
+            return hub.fingerprint(self.root, [])
+
+        def changed(file, data=b"x"):
+            before = sig()
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(data)
+            return sig() != before
+        with mock.patch.object(hub.time, "monotonic", lambda: now[0]), mock.patch.dict(hub._OLD, clear=True):
+            for f in (d / "wave.gif", old / "wave.gif", old / "parts" / "arm.webp"):
+                f.write_bytes(b"first")
+            first = sig()
+            self.assertEqual([sig(), sig()], [first, first])
+            self.assertTrue(changed(d / "wave.gif", b"a new render"))
+            self.assertTrue(changed(d / "parts" / "arm.webp"))
+            self.assertTrue(changed(d / "prev2" / "wave.gif"), "a new old version")
+            for f in (old / "wave.gif", old / "parts" / "arm.webp"):
+                was = sig()
+                self.assertFalse(changed(f, b"changed by hand"))
+                now[0] += 15
+                seen = sig()
+                self.assertNotEqual(seen, was, "seen within 14 seconds")
+                f.write_bytes(b"and once more")
+                self.assertNotEqual(sig(), seen, "until a look finds nothing new it is read each time")
+                self.assertEqual(sig(), sig())
+            was = sig()
+            for f in (old / "parts" / "arm.webp", old / "wave.gif"):
+                f.unlink()
+            (old / "parts").rmdir()
+            old.rmdir()
+            self.assertNotEqual(sig(), was, "a removed old version")
+
+
 class SelfTest(Project):
     def test_its_copy_of_the_project_goes_also_when_no_window_opens(self):
         tmp = self.root / "temp"

@@ -1033,6 +1033,7 @@ def scan_requests(root, files, prompts, images, watch=None):
     return groups
 
 
+_OLD = {}                                            # folder of an old version -> (read again from then on, its part of the fingerprint)
 _WATCH = threading.local()                           # .list: other attachments than those of the state on screen
 
 
@@ -1051,8 +1052,9 @@ def fingerprint(root, ignore):
     every second and re-scans when it has changed and then stayed the same for one more second (a file still being
     written keeps changing), so nobody presses Refresh."""
     h = hashlib.sha1()
+    now = time.monotonic()
 
-    def add(e, name_only=False):                     # a path, or a folder listing's entry (its stat came with it)
+    def add(e, name_only=False, h=h):                # a path, or a folder listing's entry (its stat came with it)
         p = getattr(e, "path", e)
         try:
             st = e.stat()
@@ -1064,7 +1066,21 @@ def fingerprint(root, ignore):
     def ext(e):
         return os.path.splitext(e.name)[1].lower()
 
-    def folder(d, deep):                             # an animation's folder, its old versions and solo parts (and theirs)
+    def old(d):
+        """An old version's folder. Six of seven folders are these and they hardly ever change, so each is read again
+        only every 5 to 14 seconds (not all at once), or every time while it changes. Not by the folder's date: a
+        listing shows that late, and asking for it costs as much as reading the folder."""
+        until, was = _OLD.get(d, (0, None))
+        if now >= until:
+            own = hashlib.sha1()
+            folder(d, False, own)
+            folder(os.path.join(d, "parts"), False, own)
+            is_now = own.digest()
+            _OLD[d] = (now + 5 + hash(d) % 10 if is_now == was else 0, is_now)
+            was = is_now
+        h.update(was)
+
+    def folder(d, deep, h):                          # an animation's folder, its old versions and solo parts (and theirs)
         subs = []
         for e in _ls(d):
             low = e.name.lower()
@@ -1072,14 +1088,15 @@ def fingerprint(root, ignore):
                 if deep and (low.startswith("prev") or e.name == "parts"):
                     subs.append(e)
             elif ext(e) in (".gif", ".webp") or ext(e) in VIDEO_EXT or e.name.endswith("_sheet.json") or e.name == "PART_OF":
-                add(e)
+                add(e, h=h)
         for e in subs:
-            folder(e.path, False)
-            if e.name != "parts":
-                folder(os.path.join(e.path, "parts"), False)
+            if e.name == "parts":
+                folder(e.path, False, h)
+            else:
+                old(e.path)
     for d in _ls(root / "output"):
         if d.is_dir() and not d.name.startswith("prev") and not any(fnmatch.fnmatch(d.name, g) for g in ignore):
-            folder(d.path, True)
+            folder(d.path, True, h)
     for e in _ls(root / "prompts"):
         if e.is_file() and ext(e) == ".md":
             add(e)
@@ -1916,7 +1933,6 @@ function pillFrames(x0,w0,x1,w1,y){y=y||0;const f=(x,w)=>({transform:`translate(
  const lm=right?l0+(l1-l0)*.38:l0+(l1-l0)*.72,rm=right?r0+(r1-r0)*.72:r0+(r1-r0)*.38;
  return[f(x0,w0),Object.assign(f(lm,Math.max(4,rm-lm)),{offset:.45}),f(x1,w1)]}
 /* Easel's side: a whole shape's move capped at TRAVEL (pull caps each axis; this caps the diagonal too) */
-function capTo(F,G){const{dx,dy}=exOf(F,G),d=Math.hypot(dx,dy);if(d<=TRAVEL)return F;const k=1-TRAVEL/d;return{left:F.left-dx*k,top:F.top-dy*k,width:F.width,height:F.height}}
 /* an old shape a new one can come from: its move (not its change of size) is at most TRAVEL; a longer trip is a
    morph at the destination (Overarch's rule 1): the new spot buds, the old spot merges away. Never a jump */
 const near=(F,G)=>{const{dx,dy}=exOf(F,G);return Math.hypot(dx,dy)<=TRAVEL+.5?F:null};
