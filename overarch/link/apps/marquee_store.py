@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ..safe import Refused, hide, inside, line, read_json, when
+from ..safe import Refused, clean, hide, inside, line, read_json, when
 
 FILE_CAP = 20_000_000
 SPARE = re.compile(r"\b(backup|old\b|closed|prototype|for effect drafts|don't edit)", re.I)  # places that don't go out with a publish
@@ -116,7 +116,7 @@ def words(v, most=1000) -> str:
 
 def listed(rows: list[str], a: dict, size=12) -> str:
     n, last = a.get("page", 1), max(1, -(-len(rows) // size))
-    return "\n".join(rows[(n - 1) * size:n * size]) + (f"\nPage {n} of {last}, {len(rows)} in all." if last > 1 else "")
+    return "\n".join(clean(r).replace("\r", " ").replace("\n", " ") for r in rows[(n - 1) * size:n * size]) + (f"\nPage {n} of {last}, {len(rows)} in all." if last > 1 else "")
 
 
 # ---- games and places --------------------------------------------------------------------------------------------------------

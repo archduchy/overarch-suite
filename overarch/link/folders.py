@@ -34,6 +34,8 @@ class Call:
     def __init__(self):
         self.given: dict[str, tuple] = {}  # path: (what was there before, where the old one is kept)
         self.new_only = False              # a tool that only reads may make a new file, never replace one
+        self.no_study = False              # a tool that hands files on gets none that is only for study (study.py)
+        self.libraries = None              # the reference lists study.py found for this call
 
     def files(self) -> list[dict]:
         out = []
@@ -241,6 +243,8 @@ def _find(p, writes: bool) -> str:
         raise NotHere(f"“{shown}”{led} is outside the folders I may use. {_where()}")
     if x := _closed(real, max(tops, key=len)) or (_closed(plain, "") if not os.path.isabs(plain) else ""):
         raise NotHere(f"“{shown}”: “{x}” is a name for keys, sign-ins or settings, so it is never {'written' if writes else 'read'} here.")
+    if writes and re.search(r"[\\/]project-shelf[\\/]commands\.json$", real, re.I):
+        raise NotHere(f"“{shown}” names the commands table_whatif may run, so no tool writes it. It is written by hand.")
     o = _real(out())
     if _under(real, str(_Now.root)) and not _under(real, o):
         first = real[len(str(_Now.root)):].strip("\\/").split(os.sep)[0].lower()
@@ -264,6 +268,7 @@ def read_path(p, endings=None) -> Path:
         raise NotHere(f"There is no file “{line(p, 300)}”. Looked at {Path(real).as_posix()}.") from None
     if not stat.S_ISREG(st.st_mode):
         raise NotHere(f"“{line(p, 300)}” is a folder. Name a file in it.")
+    _study(real)
     return Path(real)
 
 
@@ -272,6 +277,7 @@ def read_folder(p) -> Path:
     real = _find(p, False)
     if not os.path.isdir(real):
         raise NotHere(f"There is no folder “{line(p, 300)}”. Looked at {Path(real).as_posix()}.")
+    _study(real, True)
     return Path(real)
 
 
@@ -313,6 +319,18 @@ def _keep(real: str) -> str:
             except OSError as e:
                 log(f"an old kept copy was not removed: {e}")
     return to.as_posix()
+
+
+def no_study() -> None:
+    """From here on this call gets no reference that is only for study."""
+    if call := _call.get():
+        call.no_study = True
+
+
+def _study(real: str, whole=False) -> None:
+    if (call := _call.get()) is not None and call.no_study:
+        from . import study
+        (study.refuse_folder if whole else study.refuse)(real)
 
 
 def new_only() -> None:

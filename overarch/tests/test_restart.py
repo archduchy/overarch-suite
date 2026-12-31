@@ -253,12 +253,18 @@ class Slow(Restart):
         self.assertIn("could not be opened again", r["text"])
 
     def test_two_helpers_wait_for_each_other(self):
-        code = "import sys,time;sys.path.insert(0,sys.argv[1]);from pathlib import Path;from link import restart;h=restart.alone(Path(sys.argv[2]),float(sys.argv[3]));print('in',flush=True);time.sleep(4)"
+        # The first keeps its place until its input closes, so a busy PC can't end it before the second has asked.
+        code = "import sys;sys.path.insert(0,sys.argv[1]);from pathlib import Path;from link import restart;h=restart.alone(Path(sys.argv[2]),float(sys.argv[3]));print('in',flush=True);sys.stdin.read()"
         line = lambda limit: [sys.executable, "-B", "-c", code, str(CODE), str(self.data), limit]
-        with subprocess.Popen(line("9"), stdout=subprocess.PIPE, text=True) as one:
+        second = lambda: subprocess.run(line("0.5"), capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        with subprocess.Popen(line("9"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as one:
             self.assertEqual(one.stdout.readline().strip(), "in")
-            self.assertNotEqual(subprocess.run(line("0.5"), capture_output=True).returncode, 0)
-        self.assertEqual(subprocess.run(line("0.5"), capture_output=True).returncode, 0)
+            late = second()
+            self.assertIsNone(one.poll())
+            self.assertNotEqual(late.returncode, 0)
+            self.assertNotIn("in", late.stdout.split())
+        r = second()
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "in"), r.stderr)
 
 
 class Files(Restart):

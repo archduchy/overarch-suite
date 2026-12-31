@@ -1,9 +1,26 @@
 # Overarch: the shared tools
 
 **For:** what belongs to no single app: finding the right app, guides, one search over everything, pictures (compare, check,
-measure, pack), the owner's taste, long jobs, and telling what is broken.
+measure, pack), effects and 3D models from files, a game's numbers and texts, references, the owner's taste, long jobs, and telling what is broken.
 
 **Not for:** drawing (Emboss), animating (Easel, Armature), or anything inside one app's own files.
+
+## Which tool
+| You want | Tools |
+|---|---|
+| see pictures, compare, find faults | `compare` `icon_check` `difference` `measure` `palette` |
+| sheets, frames, clips | `sheet_make` `sheet_split` `sheet_check` `filmstrip` `frames_to_video` `anim_compare` `video_check` |
+| a particle texture | `texture_search` `texture_similar` `texture_used`, one emitter: `particles` |
+| a Roblox effect out of a file (guide `effects`) | `effect_read` `effect_sheet` `effect_check` `effect_cost` `effect_align` `effect_write`; 2D: `gui_effect_sheet` `gui_effect_write`; a clip: `clip_motion` |
+| a 3D model (guide `models`) | `model_look` `model_measure` `model_check` |
+| a game's numbers | `table_read` `table_change` `table_whatif` |
+| a game's texts and translations | `texts_list` `texts_check` |
+| references | `ref_find` `ref_put` `ref_set` |
+| the owner's taste, or a fresh eye | `taste_search` first, then `taste_ask`; `blind_make` `blind_answers` |
+| things and settings all sessions share | `shelf_look` `shelf_put` `shelf_take`, `shelf_colours`, `project_look` `project_set` |
+| an open Studio place, a copy of a game's scripts, a scripted match | app `marquee`: its guide |
+
+All names with one line each: `app_tools` for `overarch`. The inputs of some: the same with `find`, a name or a word.
 
 ## How to call
 - In a session: `read_app` or `change_app` with app `overarch`, a tool, and its `arguments`. `app_tools` shows the inputs.
@@ -36,6 +53,47 @@ One shelf per project, `project-shelf/` in its folder: pictures, sheets, sounds,
   version. Leave out what you don't know. After an upload: `{"thing": "Gold coin", "roblox_id": "123456789"}`.
 - `shelf_take` `{"thing": "Gold coin", "app": "easel"}` gives the path and the tool that takes it. `shelf_used` finds outdated versions in use.
 - `shelf_colour_set` `{"colours": [{"name": "rarity.rare", "value": "#3a7bd5"}]}`; `shelf_colours` `{"form": "luau"}` (or list, css, emboss).
+
+## Effects and 3D models
+`effect_sheet` `{"file": "fx/Slash.rbxm", "texture_folders": ["art/vfx"]}` draws an effect from several sides over time. `model_look`
+`{"model": "art/crate.glb"}` draws a sheet of sides with a player beside it (.glb, .gltf, .obj, .fbx, .rbxm, .rbxmx). Nothing is opened or
+uploaded, and it is drawn here, not by Roblox. More: `guide` `{"app": "effects"}` and `{"app": "models"}`.
+
+## Numbers
+- `table_read` `{"file": "Config/Towers.luau"}` lists the tables in it, with `"table": "Towers"` the rows. Luau, JSON, CSV. Nothing is run;
+  a value with `=` is code.
+- `table_change` `{"file": ..., "changes": [{"at": "Towers.*.damage", "times": 1.1}]}` gives a changed copy, `"patch": true` a patch,
+  `"overwrite": true` the file itself (the old one is kept). `value`, `times`, `plus`, `add` (a row, with `key`), `remove`.
+- `table_whatif` `{"file": ..., "what_ifs": [{"name": "bow +15%", "changes": [...]}]}` plays the numbers as they are and each what-if with the
+  project's own simulator, on throwaway copies, and shows all stages side by side. `~` means: within what the runs swing by themselves.
+  It takes one simulator run for each and one more: use `"background": true`.
+- The simulator is named by hand in `project-shelf/commands.json`. No tool writes that file:
+  `{"simulators": {"stages": {"about": "all stages", "copy": "tools/sim", "skip": ["out"], "run": ["node", "measure.js", "all"], "seconds": 600,
+  "result": {"file": "out/*.json", "rows": "r.*", "name": ["map"], "values": {"margin": {"at": "m", "better": "more"}}}}}}`
+
+## Texts
+- `texts_list` `{"files": ["place.rbxlx", "Config", "loc.csv"], "to": "texts.csv"}`: every text with its place and translations.
+- `texts_check` with the same files: too long for its label, misspelled, missing or broken per language, doubled, broken letters.
+  Texts in code have no label: `"limits": [{"texts": "*Towers.*.name*", "width": 120, "font": "Fredoka One", "size": 20}]`.
+  The game's own words go into `project_set` `{"add_words": [...]}`.
+- A place is read from a file saved in Studio (.rbxlx, .rbxmx), not from Studio.
+
+## References
+- `ref_put` `{"items": [{"path": ..., "about": "why it is good", "source": ..., "licence": ...}]}` or `{"folder": ".../_boards/model/tower"}`. A reference
+  board (refs.json, ref.json, index.json) brings its own sources along and stays where it lies.
+- `ref_find` `{"words": "tower wood"}`, `{"like": "my.png"}` (also a clip), `{"sheet": true}` for a picture of them.
+- A reference is only for study unless it is said otherwise with a known source and licence. No changing tool takes such a file, under
+  any name. Look at it with `compare` or `measure`, then make an own one. Only the owner lifts it.
+
+## Somebody who has never seen it
+1. `blind_make` `{"pictures": [{"path": "icon.png", "meant": "treasure chest", "also": ["loot box"]}]}`
+2. Give the text it returns to one fresh helper that only reads (Explore), word for word. Add nothing.
+3. `blind_answers` `{"answers": "<its whole answer>"}`. Two or three helpers say more than one. `blind_look` shows earlier ones.
+You know what the picture is meant to be, so don't answer yourself. Only words are compared: read "partly" and "not seen" yourself.
+
+## Settings all sessions share
+- `project_look` at the start: folders by name, languages, own words, styles, colours, simulators. `project_set` changes them
+  (colours: `shelf_colour_set`). Only folders the owner has allowed can be named.
 
 ## Good to know
 - `health` says in a second what works and what is missing. It starts no app.

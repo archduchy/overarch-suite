@@ -33,7 +33,7 @@ yy, xx = np.mgrid[0:128, 0:128] / 127.0
 far = np.hypot(xx - 0.5, yy - 0.5) * 2   # 0 in the middle, 1 at the sides
 
 
-def here(argv, cwd, seconds, feed, cancel=None, env=None):
+def here(argv, cwd, seconds, feed, cancel=None, env=None, memory=None):
     """The worker without a new Python for every call; test_child uses the real one."""
     return json.dumps(json.loads(json.dumps(worker.answer(json.loads(feed)), default=worker.plain)))
 

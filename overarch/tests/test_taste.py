@@ -318,6 +318,12 @@ class ToolTest(Base):
         taste.taste_wait(None, {"seconds": 30}, stop)
         self.assertLess(time.monotonic() - t, 5)
 
+    def test_a_file_of_one_byte(self):
+        for b in (b"", b"\xff", b"\xff\xfb"):
+            p = self.work / "one.bin"
+            p.write_bytes(b)
+            self.assertIn(taste._type(p), ("", "mp3"))
+
     def test_film(self):
         if not taste.shutil.which("ffmpeg"):
             self.skipTest("no ffmpeg")
@@ -326,6 +332,44 @@ class ToolTest(Base):
         i = self.st.board(self.ask(film)["data"]["board"])["items"][0]
         self.assertEqual((i["film"], i["sound"], i["width"], i["height"], i["small"]), (True, False, 320, 180, "1.small.webp"))
         self.assertTrue(i["look"])
+
+    def test_sounds(self):
+        def sound(name, hz=440, loud=0.5, seconds=1.0, *more):
+            p = self.work / name
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={hz}:duration={seconds}:sample_rate=22050", "-af", f"volume={loud}", *more, str(p)], check=True)
+            return p
+        if not taste.shutil.which("ffmpeg"):
+            self.skipTest("no ffmpeg")
+        three = [sound("a.wav"), sound("b.mp3", 600), sound("c.ogg", 900, 0.05)]
+        r = self.ask(*three)
+        self.assertRegex(r["text"], r"up with 3 sounds,[\s\S]*LUFS apart")
+        b = self.st.board(r["data"]["board"])
+        self.assertEqual((b["kind"], [i["file"] for i in b["items"]], [i["small"] for i in b["items"]]),
+                         ("sounds", ["1.wav", "2.mp3", "3.ogg"], ["1.small.webp", "2.small.webp", "3.small.webp"]))
+        self.assertTrue(all(900 < i["ms"] < 1200 and i["facts"] and not i["film"] for i in b["items"]), b["items"])
+        with Image.open(self.st.picture(f"{b['id']}/1", small=True)) as im:
+            self.assertEqual((im.size, im.mode, im.getpixel((480, 2))[3]), ((960, 200), "RGBA", 0))
+        with self.assertRaisesRegex(Refused, "no spots to mark"):
+            self.st.add_verdict(b["id"], "1", "note", marks=[{"x": 0, "y": 0, "w": 0.1, "h": 0.1, "words": ""}])
+        self.st.add_verdict(b["id"], "1", "no", "too shrill")
+        said = taste.taste_answers(None, {"board": b["id"], "since": r["data"]["since"], "pictures": True}, None)
+        self.assertIn("too shrill", said["text"])
+        self.assertTrue(said["images"][0].endswith("1.small.webp"))
+        self.st.add_verdict(b["id"], "", "done")
+        with self.assertRaisesRegex(Refused, "already judged"):
+            self.ask(three[0])
+        fake, flac = self.work / "fake.wav", sound("d.flac")
+        fake.write_bytes(b"no sound at all")
+        for files, why in (((three[1], self.file("p.png")), "one board, one kind"), ((fake,), "it is no PNG"), ((flac,), "sound_edit"),
+                           ((sound("long.mp3", 300, 0.5, 200, "-b:a", "32k"),), "200 seconds long"), ((sound("still.wav", 300, 0),), "silent")):
+            with self.subTest(why), self.assertRaisesRegex(Refused, why):
+                self.ask(*files)
+        with self.assertRaisesRegex(Refused, "sounds_like"):
+            taste.taste_similar(None, {"picture": str(three[1])}, None)
+        self.assertFalse([e.name for e in self.root.iterdir() if e.name.startswith(".new-")])
+        page = Taste(self.root)
+        self.assertEqual((page.do("boards", {})["boards"][0]["kind"], page.do("board", {"id": b["id"]})["board"]["items"][0]["small"]), ("sounds", f"media://taste/{b['id']}/1.small.webp"))
+        self.assertIn("no spots", page.do("mark", {"id": b["id"], "item": "2", "x": 0, "y": 0, "w": .1, "h": .1, "words": ""})["text"])
 
     def test_import_from_easel(self):
         easel = self.dir / "easel"
@@ -436,7 +480,8 @@ a.equal(k('y', {...b, field:true}), ''); a.equal(k('Escape', {...b, field:true})
 a.equal(k('y', {}), 'search'); a.equal(k('y', b, {isComposing:true}), ''); a.equal(k('n', b, {ctrlKey:true}), '');
 a.deepEqual([L.step(-1,'right',4,2), L.step(0,'down',4,2), L.step(3,'right',4,2), L.step(1,'up',4,2), L.step(0,'right',0,1)], [0,2,3,1,-1]);
 a.ok(L.match({title:'Gold <Frame>',question:'q',project:'RPG',find:'too dark'}, 'frame dark')); a.ok(!L.match({title:'a',question:'b',project:'c',find:''}, 'z'));
-a.equal(L.shape([]), 1.2); a.equal(L.shape([{width:100,height:900}]), .85);
+a.equal(L.shape([]), 1.2); a.deepEqual([L.time(400), L.time(9970), L.time(59400), L.time(125000)], ['0.4 s', '10 s', '59 s', '2:05']);
+a.deepEqual([k(' ', b), k(' ', {...b, sounds:true}), k(' ', {...b, sounds:true, field:true}), k(' ', {})], ['', 'play', '', '']); a.equal(L.shape([{width:100,height:900}]), .85);
 """
         r = subprocess.run(["node", "-e", script, str(HERE.parent / "hub" / "page" / "taste.js")], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)

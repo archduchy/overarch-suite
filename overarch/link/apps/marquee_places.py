@@ -23,10 +23,6 @@ DOES = {"write": "writing", "play": "playtesting", "read": "reading"}
 
 
 # ---- the shared lock ---------------------------------------------------------------------------------------------------------
-def _short(who: str) -> str:
-    return who.split("(")[0].strip().lower()  # "maps (local_ session, light)" is maps
-
-
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()[:32]
 
@@ -89,7 +85,7 @@ def place_lock(app, a, cancel) -> dict:
     while True:
         own = own_locks(app, g, p["id"]) if g else []
         there = [x for x in own if x["state"] == "held" and x["place"] == p["id"] and _clash(x["mode"], mode)]
-        theirs = [x for x in there if not a.get("own_lock_is_mine") and _short(x["who"]) != _short(who)]
+        theirs = [x for x in there if not a.get("own_lock_is_mine") and x["who"].strip() != who]
         with Turn(store("places")):
             now = time.time()
             d = _tidy(load(f), now)
@@ -410,7 +406,7 @@ TOOLS = [
          obj(("place", "who", "for", "mode"), place=PLACE, game=GAME, who=text("your session's name", 80), **{"for": text("what you do there, short", 200)},
              mode=choice("write (alone), play (a playtest: with readers, no writer or second player) or read (with others)", "write", "play", "read"), minutes=MINUTES,
              token=text("your token, when you ask again from the queue", 16, pattern=r"[0-9a-f]{16}"), wait=number("wait up to this many seconds for it", 0, 50),
-             own_lock_is_mine=flag("true when the game's own lock there is held by you, under another name")), place_lock, changes=True),
+             own_lock_is_mine=flag("true when the game's own lock there is held by you, under a name that isn't letter for letter `who`")), place_lock, changes=True),
     Tool("place_refresh", "You still work there: the lock runs on from now.", obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, minutes=MINUTES), place_refresh, changes=True),
     Tool("place_release", "Give a place back, or leave its queue. With `saved`, the version you saved is noted for the game.",
          obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, saved=number("the version number your save made", 1, 10_000_000)), place_release, changes=True),

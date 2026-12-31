@@ -455,12 +455,13 @@ def versions(s: Shelf, a: dict) -> dict:
     from novelkit.features.reading import _version_text, _versions
     n = a["chapter"]
     vs = _versions(s.book, n)
+    vs, left = vs if isinstance(vs, tuple) else (vs, "")  # since Keystone 1.3.2 it also says what could not be read
     if not vs:
-        raise Bad(f"There is no version of chapter {n}. Written: {spans(s.numbers) or 'none'}.")
+        raise Bad(f"There is no version of chapter {n}. Written: {spans(s.numbers) or 'none'}." + (f" {left}" if left else ""))
     ids = [v["id"] for v in vs]
     if not a.get("a") and not a.get("b") and not a.get("compare"):
         return {"text": f"{len(vs)} version{'s' * (len(vs) != 1)} of chapter {n}:\n" + "\n".join(f"- {v['id']}: {v['label']}, {when(v['at'])}" for v in vs[:60])
-                + ('\nTwo side by side: {"a": "<older id>", "b": "cur"}.' if len(vs) > 1 else ""), "data": {"versions": vs}}
+                + ('\nTwo side by side: {"a": "<older id>", "b": "cur"}.' if len(vs) > 1 else "") + (f"\n{left}" if left else ""), "data": {"versions": vs}}
     b = a.get("b") or "cur"
     one = a.get("a") or next((i for i in ids if i != b), None)
     for v in (one, b):
@@ -474,6 +475,8 @@ def versions(s: Shelf, a: dict) -> dict:
             rows += _pairs(A[i1:i2], B[j1:j2])
     here, more = pages(rows, a.get("page", 1), 12)
     name = {v["id"]: v["label"] for v in vs}
+    if left:
+        more = f"{more}\n{left}" if more else left
     out = [f"Chapter {n}: A = {one} ({name[one]}), B = {b} ({name[b]}). {count(old)} → {count(new)} words; {len(rows)} paragraph{'s' * (len(rows) != 1)} differ, "
            f"{len(B) - sum(1 for x in rows if x['b'])} are the same."]
     for x in here:

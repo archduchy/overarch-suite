@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 from . import folders, pics
-from .safe import Refused, Tool, choice, flag, line, log, many, number, obj, path, text, when
+from .safe import MEDIA_MEMORY, Refused, Tool, choice, flag, line, log, many, number, obj, path, text, when
+from . import study
 from .shelfkit import forms, hand
 from .shelfkit import store as st
 
@@ -26,7 +27,7 @@ def _child(app, tool: str, args: dict, cancel, seconds: int, place=lambda files:
     try:
         exe, libs = pics._exe(app)
         r = json.loads(pics.run([exe, "-I", "-B", str(WORKER), libs], staging, seconds, json.dumps({"tool": tool, "args": args, "staging": str(staging)}), cancel,
-                                {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}))
+                                {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}, memory=MEDIA_MEMORY))
         shown = []
         for f, to in zip(r.get("files", []), place(r.get("files", []))):
             pics._move(f["staged"], to, args.get("overwrite", False))
@@ -321,6 +322,7 @@ def shelf_take(app, a, cancel):
     p, why = s.look(v)
     if p is None:
         raise Refused(f"“{t['name']}”, version {v['version']}: {_state(s, t, v)}." + (" shelf_used looks for it in the project." if why == "missing" and s.top else ""))
+    study.refuse(p)
     problems, notes, files = [], [], []
     if why:
         problems.append(f"{_state(s, t, v)}. What you get is not the version on the shelf.")

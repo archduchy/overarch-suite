@@ -2,6 +2,7 @@
 and the pages the results are drawn on. Needs Pillow and numpy."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -314,3 +315,31 @@ def listed(rows: list[str], detail: bool, most=14, chars=1500) -> list[str]:
 
 def log(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
+
+
+# ---- the child process -----------------------------------------------------------------------------------------------------
+def answer(req: dict, parts: dict, less: str) -> dict:
+    """One request of a worker. parts: {tool: its file}; less: what to take less of when the memory runs out."""
+    out = Out(req["staging"], not req["args"].get("to"))
+    try:
+        if req["tool"] not in parts:
+            raise Bad("There is no such tool.")
+        r = getattr(__import__(parts[req["tool"]]), req["tool"])(req["args"], out)
+    except Bad as e:
+        return {"refused": str(e)}
+    except MemoryError:
+        return {"refused": less}
+    return {**r, "files": out.files}
+
+
+def plain(v):
+    """numpy's numbers as plain ones."""
+    return v.tolist() if hasattr(v, "tolist") else str(v)
+
+
+def serve(answer, problem: str = "") -> None:
+    """problem: something the caller has to be told with the answer."""
+    done = answer(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+    if problem and "text" in done:
+        done["problems"].append(problem)
+    sys.stdout.buffer.write(json.dumps(done, ensure_ascii=False, default=plain).encode("utf-8"))

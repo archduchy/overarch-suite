@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import Refused, Tool, choice, flag, inside, line, many, number, obj, path, read_json, run, text, when
+from ..safe import MEDIA_MEMORY, Refused, Tool, choice, flag, inside, line, many, number, obj, path, read_json, run, text, when
 from ..small import _d, _l
 
 HERE = Path(__file__).resolve().parent
@@ -63,7 +63,8 @@ def _draw(app, tool: str, a: dict, args: dict, cancel, seconds: int, name: str, 
 def _child(app, tool, args, want, staging, seconds, cancel) -> dict:
     exe, libs = pics._exe(app)
     said = run([exe, "-I", "-B", str(HERE / "easel_worker.py"), libs], staging, seconds,
-               json.dumps({"tool": tool, "args": args, "want": want, "staging": str(staging)}), cancel, {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
+               json.dumps({"tool": tool, "args": args, "want": want, "staging": str(staging)}), cancel, {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
+               memory=MEDIA_MEMORY)
     r = json.loads(said)
     if r.get("refused"):
         raise Refused(r["refused"])

@@ -28,6 +28,7 @@ from ..safe import Refused, inside, line
 from ..tastekit.store import _patient
 
 NAME = "project-shelf"
+LISTS = ("shelf.jsonl", "colours.jsonl", "references.jsonl", "project.json", "commands.json")
 STILL = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".tif", ".tiff")
 KINDS = {  # kind: (its folder, the endings it may have)
     "picture": ("pictures", (*STILL, ".svg")),
@@ -52,6 +53,9 @@ README = """The shared shelf of this project, for people and for Claude's sessio
 shelf.jsonl    one line for each version of a picture, sound, model ...: name, source, licence, author, file, checksum
 colours.jsonl  one line for each value of a colour or style. The last line of a name counts.
 The folders    copies of files that came from outside the project. Files that lie in the project are not copied.
+references.jsonl, references/  pictures and clips to look at. study_only: true means that nothing gives them to an app or a game.
+project.json   what every session should know: named folders, languages, the game's own words, styles.
+commands.json  the simulators table_whatif may run. Written by hand only; no tool changes it.
 
 Lines are only added, never changed. Nothing here is uploaded.
 """
@@ -176,7 +180,7 @@ class Shelf:
         return Path(folders._find(str(self.root / rel), True))
 
     def there(self) -> bool:
-        return (self.root / "shelf.jsonl").is_file() or (self.root / "colours.jsonl").is_file()
+        return any((self.root / f).is_file() for f in LISTS)
 
     def place(self, v: dict) -> Path:
         """Where a version's file should be. Refused when it may not be read."""
@@ -413,7 +417,7 @@ def which(project: str | None = None) -> Shelf:
     for p in (top, *top.parents):   # a session that works in a part of the project uses the project's shelf
         if not any(folders._under(str(p), str(t)) for t in _tops()):
             break
-        if (p / NAME / "shelf.jsonl").is_file() or (p / NAME / "colours.jsonl").is_file():
+        if any((p / NAME / f).is_file() for f in LISTS):
             top = p
             break
     root = top / NAME

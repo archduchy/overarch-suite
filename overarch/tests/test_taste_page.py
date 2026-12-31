@@ -4,6 +4,7 @@ import base64
 import html
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -62,10 +63,28 @@ BOARDS = [
     board("t261229-aaaaa4", "Relay", "Start button", "Which one?", [item(1, "Flat", "#58a6ff", "no", ["looks cheap"]), item(2, "Soft", "#7a6aff", "yes")], True, made=NOW - 9e7),
     board("t261228-aaaaa5", "My Game", "Boss portrait", "Which mood?", [item(k, f"Mood {k}", c, v) for k, c, v in ((1, "#aa3322", "no"), (2, "#cc7722", "maybe"), (3, "#eedd55", "yes"), (4, "#446688", "no"), (5, "#999999", "no"))], True, made=NOW - 2e8),
 ]
+
+
+def wave(id, label, hz, **k):
+    im = Image.new("RGBA", (960, 200), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for x in range(960):
+        h = 95 * math.exp(-x / hz) * (0.6 + 0.4 * math.sin(x / 7))
+        d.line((x, 100 - h, x, 100 + h), (47, 129, 247, 120))
+        d.line((x, 100 - h * .5, x, 100 + h * .5), (47, 129, 247, 255))
+    f = io.BytesIO()
+    im.save(f, "WEBP")
+    return {**item(id, label, "#58a6ff", **k), "url": "data:,", "ms": 400 + hz * 9, "small": "data:image/webp;base64," + base64.b64encode(f.getvalue()).decode()}
+
+
+SOUNDS = {**board("t261230-aaaaa9", "My Game", "Hit on a wooden shield", "Which one sounds most like wood?",
+                  [wave(1, "Wood", 90, notes=["Too long at the end."]), wave(2, "Stone", 240, about="Two layers, the lower one 6 dB down"), wave(3, "Glass", 500)]), "kind": "sounds"}
+HEARD = {**board("t261229-aaaaa8", "Second game", "Door that closes", "Which door is heavy enough?",
+                 [wave(1, "Oak", 150, verdict="yes"), wave(2, "Iron", 420, verdict="no", notes=["Rings too long."])], True, made=NOW - 5e7), "kind": "sounds"}
 MOCK = """
 window.said=[];const B=%s,copy=(x)=>JSON.parse(JSON.stringify(x));let rev=1;
 const short=(b)=>({...b,changed:b.made,count:b.items.length,items:undefined,votes:Object.fromEntries(['yes','no','maybe'].map(v=>[v,b.items.filter(i=>i.verdict===v).length])),
- pictures:b.items.slice(0,4).map(i=>({small:i.url,verdict:i.verdict})),said:(b.items.flatMap(i=>i.notes)[0]||{}).words||'',find:b.items.map(i=>i.label).join(' ')});
+ pictures:b.items.slice(0,4).map(i=>({small:i.small||i.url,verdict:i.verdict})),said:(b.items.flatMap(i=>i.notes)[0]||{}).words||'',find:b.items.map(i=>i.label).join(' ')});
 const fix=(b)=>{b.judged=b.items.filter(i=>i.verdict).length;b.last=window.said.length;if(b.judged===b.items.length)b.done=true;rev++;return{ok:true,rev,board:copy(b)}};
 const taste=async(word,a)=>{if(word==='state')return{ok:true,rev,open:B.filter(b=>!b.done).length};if(word==='boards')return{ok:true,rev,boards:copy(B.map(short))};
  const b=B.find(b=>b.id===a.id),i=b.items.find(i=>i.id===a.item);if(word==='board')return{ok:true,rev,board:copy(b)};window.said.push([word,a]);const n=100+window.said.length;
@@ -98,13 +117,13 @@ document.querySelector('[data-v=apps]').click();await wait(500);out.apps=[$('#ap
 REST = "<script>setInterval(()=>{for(const a of document.getAnimations())try{a.finish()}catch(e){}},50)</script></body>"
 
 
-def page(look, then="", act=""):
+def page(look, then="", act="", boards=BOARDS):
     info = Control(Registry(HERE.parent / "apps.json")).info()
     info["rev"] = 1
     rows = [{"id": a["id"], "state": "closed", "windows": 0, "busy": "", "message": None, "server": "", "missing": "", "version": a["version"]} for a in info["apps"]]
     s = {"rev": 1, "error": "", "version": info["version"], "apps": rows, "opening_all": False}
     ok = "async()=>({ok:true})"
-    js = MOCK % json.dumps(BOARDS).replace("</", "<\\/")
+    js = MOCK % json.dumps(boards).replace("</", "<\\/")
     js += (f"window.pywebview={{api:{{hub_taste:taste,hub_state:async()=>({json.dumps(s)}),win_state:async()=>({{max:false,fullscreen:false,hidden:false}}),"
            f"win_theme:{ok},win_motion:{ok},hub_do:{ok}}}}};{act}")
     if then:
@@ -140,6 +159,27 @@ class PageTest(unittest.TestCase):
 
 
     @unittest.skipUnless(Path(CHROME).is_file(), "no Chrome")
+    def test_sounds(self):
+        act = r"""window.Audio=class extends EventTarget{constructor(){super();this.log=[];this.currentTime=0;this.duration=2;this.readyState=1;this.on=false;(window.made=window.made||[]).push(this)}
+play(){this.on=true;this.log.push(this.currentTime);return this.fail?Promise.reject(new Error('x')):Promise.resolve()}pause(){this.on=false}removeAttribute(){this.gone=true}load(){}};
+addEventListener('load',async()=>{const out={},wait=(ms)=>new Promise(r=>setTimeout(r,ms)),all=(s)=>[...document.querySelectorAll(s)],on=()=>made.map(a=>a.on);
+const key=async(k)=>{(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));await wait(200)};
+try{localStorage.clear();await wait(300);document.querySelector('[data-v=taste]').click();await wait(500);await Taste.open('t261230-aaaaa9');await wait(500);
+out.start=[made.length,made.some(a=>a.on),made[0].volume,made[0].preload];const go=all('.go');go[0].click();await wait(100);out.first=on();go[1].click();await wait(100);out.second=on();out.label=go.map(b=>b.getAttribute('aria-label'));
+await key('3');await key(' ');out.space=on();await key(' ');out.stopped=on();const w=all('.wave')[0],r=w.getBoundingClientRect();w.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+r.width/2}));await wait(100);out.jump=[on(),Math.round(made[0].currentTime*10)/10];
+made[0].onended();out.ended=[made[0].on,made[0].currentTime];const v=document.querySelector('.bhead input[type=range]');v.value=20;v.dispatchEvent(new Event('input'));document.querySelector('[title=Repeat]').click();out.all=made.map(a=>[a.volume,a.loop]);
+made[2].fail=true;go[2].click();await wait(200);out.failed=[on()[2],document.body.textContent.includes('Could not play')];
+out.none=[all('.spot,.stage[data-bg],.turn:not([hidden])').length,all('.one').length];go[1].click();await wait(100);all('.shot')[1].querySelector('[data-v=yes]').click();await wait(200);out.judged=window.said.slice(-1)[0];out.still=on();
+await key('Escape');await key('Escape');await wait(700);out.left=[on(),made.every(a=>a.gone),all('.bcard').length,all('.go').length];
+}catch(e){out.error=String(e&&e.stack||e)}const p=document.createElement('pre');p.id='result';p.textContent=JSON.stringify(out);document.body.append(p)});"""
+        dom = chrome(page("dark", act=act, boards=[*BOARDS, SOUNDS]), 1060, 760, "--dump-dom", budget=20000)
+        r = json.loads(html.unescape(re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)[1]))
+        no = [False] * 3
+        self.assertEqual(r, {"start": [3, False, .7, "none"], "first": [True, False, False], "second": [False, True, False], "label": ["Play, Wood", "Stop, Stone", "Play, Glass"], "space": [False, False, True],
+                             "stopped": no, "jump": [[True, False, False], 1], "ended": [False, 0], "all": [[.2, True]] * 3, "failed": [False, True], "none": [0, 0],
+                             "judged": ["judge", {"id": SOUNDS["id"], "item": "2", "verdict": "yes"}], "still": [False, True, False], "left": [no, True, 6, 0]})
+
+    @unittest.skipUnless(Path(CHROME).is_file(), "no Chrome")
     def test_nothing_covers_the_answers(self):
         """At 1060 x 760 and in the smallest window: where things lie, on the board and with one picture."""
         look = f"""addEventListener('load',async()=>{{const wait=(ms)=>new Promise(r=>setTimeout(r,ms)),all=(s)=>[...document.querySelectorAll(s)].filter(n=>n.offsetWidth),out={{}};
@@ -173,9 +213,13 @@ def shots(out, only):
     jobs = [("1-list-dark", "dark", go, 1060, 760), ("2-board-dark", "dark", first + "document.dispatchEvent(new KeyboardEvent('keydown',{key:'3'}))", 1060, 760),
             ("3-board-light", "light", first, 1060, 760), ("4-one-dark", "dark", first + "Taste.full('2')", 1060, 760), ("5-list-small", "light", go, 800, 500),
             ("6-board-small", "dark", first, 800, 500), ("7-one-small", "light", first + "Taste.full('2')", 800, 500),
-            ("8-pixels", "dark", go + f"await Taste.open('{BOARDS[2]['id']}')", 1060, 760)]
+            ("8-pixels", "dark", go + f"await Taste.open('{BOARDS[2]['id']}')", 1060, 760),
+            ("9-sounds-dark", "dark", go + f"await Taste.open('{SOUNDS['id']}');document.dispatchEvent(new KeyboardEvent('keydown',{{key:'2'}}))", 1060, 760),
+            ("0-sounds-small", "light", go + f"await Taste.open('{SOUNDS['id']}')", 800, 500),
+            ("a-sounds-light", "light", go + f"await Taste.open('{SOUNDS['id']}')", 1060, 760), ("b-heard-dark", "dark", go + f"await Taste.open('{HEARD['id']}')", 1060, 760),
+            ("c-heard-light", "light", go + f"await Taste.open('{HEARD['id']}')", 1060, 760), ("d-list-tall", "light", go, 1060, 1400), ("e-list-tall-dark", "dark", go, 1060, 1400)]
     with ThreadPoolExecutor(2) as ex:
-        list(ex.map(lambda j: chrome(page(j[1], j[2]), j[3], j[4], f"--screenshot={out / (j[0] + '.png')}"), [j for j in jobs if not only or j[0][0] in only]))
+        list(ex.map(lambda j: chrome(page(j[1], j[2], boards=[SOUNDS, *BOARDS, HEARD]), j[3], j[4], f"--screenshot={out / (j[0] + '.png')}"), [j for j in jobs if not only or j[0][0] in only]))
 
 
 if __name__ == "__main__":

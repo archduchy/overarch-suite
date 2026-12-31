@@ -165,7 +165,7 @@ class Emitter:
         im = open_rgba(path)
         c, r = self.grid
         if im.width % c or im.height % r:
-            notes.append(f"{self.name}: {name_of(path)} is {im.width} x {im.height} px and does not divide by {c}x{r}; Roblox would not play it as a flipbook.")
+            notes.append(f"{self.name}: {name_of(path)} is {im.width} x {im.height} px and does not divide by {c}x{r}, so its cells differ by a pixel; whether Roblox minds is not documented.")
         if max(im.size) > 1024:
             notes.append(f"{self.name}: {name_of(path)} is {im.width} x {im.height} px; Roblox scales it to 1024.")
         if solid(im):
@@ -175,8 +175,8 @@ class Emitter:
         for i in range(c * r):
             x, y = i % c, i // c
             f = im.crop((W * x // c, H * y // r, W * (x + 1) // c, H * (y + 1) // r)).convert("RGBa")
-            if f.size != (f.width, f.width) or f.width > 256:
-                n = min(256, max(f.size))
+            n = min(256, max(W // c, H // r))
+            if f.size != (n, n):
                 f = f.resize((n, n), Image.LANCZOS)
             self.levels[0].append(Image.frombytes("RGBX", f.size, f.tobytes()))  # weighted colour, so turning and scaling stays clean
         while self.levels[-1][0].width > 8:
@@ -190,7 +190,7 @@ class Emitter:
         if self.rate > 0:
             a = self.delay if self.duration is not None else start
             b = min(end, self.delay + self.duration) if self.duration is not None else end
-            t += list(np.arange(a, b, 1 / self.rate))
+            t += list(a + np.arange(1, max(0, math.floor((b - a) * self.rate + 1e-9)) + 1) / self.rate)
         return np.array(t[:BORN_CAP], dtype=np.float64)
 
     def seed(self, rng, start: float, end: float) -> None:
@@ -256,7 +256,7 @@ class Emitter:
             f0, f1 = fold(g), fold(g + 1)
         else:
             f0, f1 = g % n, (np.minimum(g + 1, n - 1) if self.mode == "OneShot" else (g + 1) % n)
-        return {"p": p, "v": v, "size": np.maximum(0, self.curve(self.size, x, self.es[i])), "alpha": 1 - np.clip(self.curve(self.trans, x, self.et[i]), 0, 1),
+        return {"p": p, "v": v, "size": 2 * np.maximum(0, self.curve(self.size, x, self.es[i])), "alpha": 1 - np.clip(self.curve(self.trans, x, self.et[i]), 0, 1),
                 "colour": c * self.bright, "rot": self.r0[i] + self.rv[i] * a, "f0": f0, "f1": f1, "mix": part}
 
 
@@ -346,7 +346,7 @@ class Painter:
             v = s["v"][i]
             vx, vy = float(v @ self.cam.right), float(v @ self.cam.up)
             if abs(vx) + abs(vy) > 1e-6:
-                turn += math.atan2(vx, vy)
+                turn += math.atan2(vx, vy) + math.pi / 2
         co, si = math.cos(turn), math.sin(turn)
         r = px / 2 * (abs(co) + abs(si)) + 1
         x, y = float(s["x"][i]), float(s["y"][i])

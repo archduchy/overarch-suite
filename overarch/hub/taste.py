@@ -6,7 +6,7 @@ import traceback
 from pathlib import Path
 
 from link.safe import Refused
-from link.tastekit.store import BOARD, ITEM, MOST_WORDS, VERDICTS, Store
+from link.tastekit.store import BOARD, ITEM, KINDS, MOST_WORDS, VERDICTS, Store
 
 SHOWN = 300  # boards in the list
 _id = lambda v: type(v) is str and BOARD.fullmatch(v) is not None
@@ -63,7 +63,7 @@ class Taste:
 
     def _boards(self) -> dict:
         rev = self.store.rev()
-        return {"rev": rev, "boards": [self._short(b) for b in self.store.boards() if b["kind"] == "pictures"][:SHOWN]}
+        return {"rev": rev, "boards": [self._short(b) for b in self.store.boards() if b["kind"] in KINDS][:SHOWN]}
 
     def _board(self, id) -> dict:
         return {"rev": self.store.rev(), "board": self._full(self._asked(id))}
@@ -71,23 +71,23 @@ class Taste:
     def _asked(self, id) -> dict:
         """A board the page shows. Earlier verdicts from another app have no pictures: only a search finds them."""
         b = self.store.board(id)
-        if b["kind"] != "pictures":
+        if b["kind"] not in KINDS:
             raise Refused("That board only holds earlier verdicts.")
         return b
 
     @staticmethod
     def _short(b: dict) -> dict:
         said = [n["words"] for n in b["notes"]] + [n["words"] for i in b["items"] for n in i["notes"] + i["marks"] if n["words"]]
-        return {**{k: b[k] for k in ("id", "project", "title", "question", "made", "changed", "judged", "done")}, "count": len(b["items"]),
+        return {**{k: b[k] for k in ("id", "kind", "project", "title", "question", "made", "changed", "judged", "done")}, "count": len(b["items"]),
                 "votes": {v: sum(i["verdict"] == v for i in b["items"]) for v in VERDICTS},
-                "pictures": [{"small": url(b["id"], i["small"] or ("" if i["film"] else i["file"])), "verdict": i["verdict"]} for i in b["items"][:4]],
+                "pictures": [{"small": url(b["id"], i["small"] or ("" if i["film"] or b["kind"] == "sounds" else i["file"])), "verdict": i["verdict"]} for i in b["items"][:4]],
                 "said": said[0][:200] if said else "", "find": " ".join([*(i["label"] for i in b["items"]), *said])[:4000]}
 
     @staticmethod
     def _full(b: dict) -> dict:
-        items = [{**{k: i[k] for k in ("id", "label", "about", "film", "sound", "width", "height", "verdict", "notes", "marks")}, "url": url(b["id"], i["file"])}
+        items = [{**{k: i[k] for k in ("id", "label", "about", "film", "sound", "width", "height", "ms", "verdict", "notes", "marks")}, "url": url(b["id"], i["file"]), "small": url(b["id"], i["small"])}
                  for i in b["items"]]
-        return {**{k: b[k] for k in ("id", "project", "title", "question", "made", "judged", "done", "last", "notes")}, "items": items}
+        return {**{k: b[k] for k in ("id", "kind", "project", "title", "question", "made", "judged", "done", "last", "notes")}, "items": items}
 
     # ---- what he clicks --------------------------------------------------------------------------------------------------
     def _judge(self, id, item, verdict) -> dict:

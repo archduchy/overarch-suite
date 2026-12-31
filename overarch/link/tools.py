@@ -2,7 +2,7 @@
 background use the same Tools.
 
 An app's tools come from three places: small.py or the app's own connection (emboss.py, armature.py), then link/apps/<app>.py.
-The shared ones (app id `overarch`) come from shared.py, link/pics/, link/taste.py and link/shelf.py. Such a module gives TOOLS, a list of
+The shared ones (app id `overarch`) come from shared.py and the modules in GROUPS. Such a module gives TOOLS, a list of
 safe.Tool, and if it wants health(app) -> [what is missing] and
 search(app, words, cancel) -> [lines]. One that is broken is left out and named by `health`."""
 from __future__ import annotations
@@ -20,11 +20,14 @@ from types import SimpleNamespace
 
 from hub.registry import Registry, Version
 
-from . import folders, jobs
+from . import folders, jobs, study
 from .safe import ANSWER_CAP, Refused, Tool, check, cut, flag, hide, line, log, obj, text
 from .shared import HISTORY_CAP, ME, PLAIN, USE, add, make
 
 SMALL = {"easel": "EASEL", "keystone": "KEYSTONE", "marquee": "CHECKPOINT", "foley": "FOLEY", "airtime": "AIRTIME", "commons": "COMMONS", "relay": "RELAY"}
+GROUPS = {"pics": "Pictures, film strips, videos, textures", "taste": "The owner's taste", "shelf": "The project's shelf and colours",
+          "fx": "Effects from files", "models": "3D models", "desk": "A game's numbers, texts, references, blind look, settings"}  # link/<name>: Overarch's own tools
+FULL = 12_000  # characters: up to here `app_tools` gives the tools with their inputs, above it one line each
 WORKS = ("keystone", "emboss", "armature")  # books, designs and animations: what stands in them comes back as it is, but for real keys
 SHOWN, SHOWN_ALL = 1_000_000, 3_000_000  # bytes of one picture, and of all of one answer, that go out as pictures
 PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
@@ -107,8 +110,9 @@ class Tools:
             here = self.root / "link"
             if id == ME:
                 every = make(self)
-                for name, there in (("link.pics", here / "pics" / "__init__.py"), ("link.taste", here / "taste.py"), ("link.shelf", here / "shelf.py")):
-                    every += self._module(id, name) if there.is_file() else []
+                for name in GROUPS:
+                    if (here / f"{name}.py").is_file() or (here / name / "__init__.py").is_file():
+                        every += self._module(id, f"link.{name}")
             else:
                 every = list(getattr(importlib.import_module("link.small"), SMALL[id])) if id in SMALL else []
                 if re.fullmatch(r"[a-z][a-z0-9_]*", id) and (here / "apps" / f"{id}.py").is_file():
@@ -187,6 +191,8 @@ class Tools:
     def _do(self, app, name: str, args: dict, may_change: bool, cancel) -> dict:
         t = next((t for t in self.own(app.id) if t.name == name), None)
         if t is None and app.id in self.PASSED:
+            if may_change:
+                study.refuse_in(args)
             content, bad = self.through(app.id).call(app, name, args, may_change, cancel)
             content = [c for c in content if c.get("type") == "image" or c.get("type") == "text" and isinstance(c.get("text"), str)]
             return {"ok": not bad, "text": "\n".join(c["text"] for c in content if c["type"] == "text"), "data": {}, "files": [], "images": [],
@@ -197,7 +203,8 @@ class Tools:
         if t.changes and not may_change:
             raise Refused(f"“{name}” changes something. Use change_app for it.")
         args = dict(args)
-        later = args.pop("background", False) if t.long else False
+        own = "background" in t.schema["properties"] and isinstance(args.get("background"), str)
+        later = args.pop("background", False) if t.long and not own else False
         if type(later) is not bool:
             raise Refused("background has to be true or false.")
         check(t.schema, args)
@@ -205,6 +212,8 @@ class Tools:
             return self._later(app, t, args)
         if not t.changes:
             folders.new_only()
+        elif t.name not in study.MAY:
+            folders.no_study()
         try:
             r = t.fn(app, args, cancel)
         except Refused:
@@ -356,7 +365,7 @@ class Tools:
             return f"{app.name} is closed already."
         if not self.control.do(action, app.id).get("ok"):
             raise Refused(f"{app.name} is busy opening or closing right now. Try again in a moment.")
-        end = time.monotonic() + app.start_seconds + 30
+        end = time.monotonic() + app.start_seconds + self.control.end_wait  # an old copy may still be ending first
         while self.control.busy.get(app.id) and time.monotonic() < end and not cancel.is_set():
             time.sleep(0.1)
         m = self.control.messages.get(app.id)
@@ -374,14 +383,19 @@ class Tools:
             return f"{app.name} has no tools of its own here yet. It can be opened and closed.{note}"
         f = find.lower().strip()
         exact = [t for t in every if t["name"] == f]
-        some = exact or [t for t in every if f in t["name"].lower() or f in t["description"].lower()]
+        some = exact or [t for t in every if all(w in f"{t['name']} {t['description']}".lower() for w in f.split())]
         if not some:
             return f"No tool of {app.name} matches “{line(find, 60)}”. Its tools: {', '.join(t['name'] for t in every)}{note}"
         full = "\n".join(json.dumps({**t, "runs_with": "change_app" if t["changes"] else "read_app"}, ensure_ascii=False) for t in some)
-        if len(full) <= ANSWER_CAP * 3 // 4:
+        if exact or len(full) <= FULL:
             return full + note
-        short = [f"- {t['name']} ({'change_app' if t['changes'] else 'read_app'}): {line(t['description'].split('. ')[0], 110)}" for t in some]
-        return f"{len(some)} tools. For the inputs, ask again with `find` set to a name.\n" + "\n".join(short) + note
+        of = {t.name: name.rpartition(".")[2] for name, m in self._asks.get(app.id, []) for t in m.TOOLS} if app.id == ME else {}
+        rows, last = [], "" if of else None
+        for t in some:
+            if last is not None and (group := GROUPS.get(of.get(t["name"]), "Everywhere")) != last:
+                rows.append(f"\n{(last := group)}")
+            rows.append(f"- {t['name']}{' (change_app)' if t['changes'] else ' (read_app)'}: {shorten(t['description'])}")
+        return f"{len(some)} tools. For the inputs, ask again with `find` set to a name or a word.\n" + "\n".join(rows) + note
 
     def _run(self, app, name: str, inner: dict, may_change: bool, cancel) -> tuple[list, bool]:
         r = self.do(app.id, name, inner, may_change, cancel)
@@ -409,6 +423,17 @@ class Tools:
             self._control.quit.set()
         if "emboss" in self._through:
             self._through["emboss"].close()
+
+
+def shorten(about: str, most=90) -> str:
+    """The beginning of a tool's description: at least 35 characters if there are, and never cut inside a word."""
+    s = ""
+    for part in re.findall(r".+?(?:[.:;](?= |$)|$)", line(about, 500)):
+        s += part
+        if len(s) >= 35:
+            break
+    s = s.rstrip(".:;")
+    return s if len(s) <= most else s[:most].rpartition(" ")[0].rstrip(",(") + " …"
 
 
 def _what(e: BaseException) -> str:

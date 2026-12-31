@@ -14,6 +14,7 @@
 .strip img{display:block;width:100%;height:132px;padding:8px;object-fit:contain}
 .strip .ic{width:22px;height:22px;color:var(--mute)}
 .done .strip,.done .strip img{height:84px}
+.waves .strip div img{height:56px;object-fit:fill}
 .done .strip [data-v]:not([data-v=yes]) img{opacity:.45}
 .more{margin-top:18px}
 
@@ -64,6 +65,19 @@
 .saybar label{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 4px;border-radius:20px;background-color:var(--card);box-shadow:var(--shadow)}
 .saybar label:focus-within{outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
 .saybar textarea{flex:1;min-width:0;field-sizing:content;min-height:31px;max-height:120px;resize:none;background:none;box-shadow:none;outline:0!important;font-size:14px}
+
+/* a sound: its button, its wave with a line where it is now, its length */
+.sounds .stage{display:flex;align-items:center;gap:14px;aspect-ratio:auto;max-height:none;padding:18px 18px 4px}
+.sounds .go{width:44px;height:44px;flex:none}
+.sounds .go .ic{width:20px;height:20px}
+.wave{position:relative;flex:1;min-width:0;height:84px;display:grid;place-items:center;cursor:pointer}
+.wave img{display:block;width:100%;height:100%;object-fit:fill;-webkit-user-drag:none}
+.wave .ic{width:28px;height:28px;color:var(--mute)}
+.wave .now{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;border-radius:2px;background:var(--ink);pointer-events:none}
+.sounds .time{flex:none;color:var(--mute);font-size:12.5px;font-variant-numeric:tabular-nums}
+.volume{display:flex;align-items:center;gap:8px;align-self:center;color:var(--mute)}
+.volume .ic{width:18px;height:18px}
+.volume input[type=range]{width:110px}
 
 /* one picture over the whole view: the stage takes what the rest leaves, never less than 240 px (220 in a low window); then the page scrolls */
 #tasteview.one{min-height:100%;display:flex;flex-direction:column}

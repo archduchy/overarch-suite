@@ -1,6 +1,6 @@
 """A flat shape (leaf, petal, feather, paper, scale, coin) bent, turned and lit into a sheet of up to 8 x 8 frames, and
 new colours for it from the saved light map without rendering again. Runs only in the child process. Knows nothing of
-Easel or Armature: numpy, Pillow, scipy (one distance map) and easel_base.py are all it needs.
+Easel or Armature: numpy, Pillow, easel_near.py and easel_base.py are all it needs.
 
 How it works: the shape lies flat, `u` across and `v` from its root (bottom) to its tip (top). Every frame it is bent as a
 real sheet would be (rolled and curled on circles, so it never stretches), turned, and laid point by point into a grid
@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from easel_base import TAU, Bad, Out, grid, hexa, items, keys, loop_words, mix, num, page, post, rgb, rgba, seam, shrink, smooth, spec, whole
+from easel_near import distance, nearest
 
 SUN = np.array([-.46, .70, .55], np.float32) / math.sqrt(.46 ** 2 + .70 ** 2 + .55 ** 2)
 TEX = 512
@@ -167,9 +168,8 @@ class Shape:
 
     def flat(self) -> np.ndarray:
         """[TEX, TEX, 4] uint8: own colours (white for a path) and the distance to the edge, 255 = 25 % of the width inside."""
-        from scipy.ndimage import distance_transform_edt
         m = np.pad(self.mask(TEX, TEX), 1)
-        far = distance_transform_edt(m, sampling=(self.h / TEX, self.w / TEX))[1:-1, 1:-1] / min(self.w, self.h)
+        far = distance(m, self.h / TEX, self.w / TEX)[1:-1, 1:-1] / min(self.w, self.h)
         out = np.full((TEX, TEX, 4), 255, np.uint8)
         if self.pic is not None:
             a = np.asarray(self.pic.resize((TEX, TEX), Image.LANCZOS))[::-1]
@@ -181,10 +181,9 @@ class Shape:
 
 def _nearest(known: np.ndarray):
     """For every texel the nearest one that has a colour, so edges don't pick up the see-through part's."""
-    from scipy.ndimage import distance_transform_edt
     if not known.any():
         return tuple(np.indices(known.shape))
-    return tuple(distance_transform_edt(~known, return_distances=False, return_indices=True))
+    return nearest(~known)
 
 
 # ---- movement ------------------------------------------------------------------------------------------------------------

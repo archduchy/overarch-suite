@@ -23,7 +23,7 @@ TOOLS = {t.name: t for t in easel.TOOLS}
 PETAL = "M50 100 C30 92 8 62 6 38 C4 14 22 0 38 4 C44 6 48 10 50 16 C52 10 58 5 66 4 C84 2 98 18 94 42 C90 66 70 92 50 100 Z"
 
 
-def here(argv, cwd, seconds, feed, cancel=None, env=None):
+def here(argv, cwd, seconds, feed, cancel=None, env=None, memory=None):
     """The worker without a new Python for every call. test_paint uses the real child."""
     return json.dumps(json.loads(json.dumps(easel_worker.answer(json.loads(feed)), default=easel_worker.plain)))
 

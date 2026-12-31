@@ -9,6 +9,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -232,6 +233,21 @@ class Keystone(unittest.TestCase):
         self.assertIn("Chapter 1:", self.use("style", chapter=1)["text"])
         self.no("style", chapter=1, text="x")
         self.assertIn("under 20 words", self.no("style", text="Too short."))
+
+    def test_versions_of_both_keystones(self):
+        """Up to 1.3.1 Keystone gives a list, since 1.3.2 a list and a sentence about what it could not read."""
+        from link.apps import keystone_child
+        from novelkit.features import reading
+        rows = [{"id": "cur", "label": "Current chapter file", "kind": "current", "at": "2026-12-30 10:00"}]
+        s = mock.Mock(numbers=[2])
+        for answer, more in ((rows, ""), ((rows, ""), ""), ((rows, "Not read: the backup folders."), "Not read: the backup folders.")):
+            with mock.patch.object(reading, "_versions", lambda *_: answer):
+                r = keystone_child.versions(s, {"chapter": 2})
+                self.assertEqual(r["data"]["versions"], rows)
+                self.assertEqual("Not read" in r["text"], bool(more), r["text"])
+        with mock.patch.object(reading, "_versions", lambda *_: ([], "Not read: the backup folders.")):
+            with self.assertRaisesRegex(keystone_child.Bad, "no version of chapter 2.*Not read"):
+                keystone_child.versions(s, {"chapter": 2})
 
     def test_versions(self):
         self.assertEqual([v["id"] for v in self.use("versions", chapter=2)["data"]["versions"]], ["cur", "d:draft-0002.md"])

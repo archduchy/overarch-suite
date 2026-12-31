@@ -67,6 +67,37 @@ def facts(a, staging):
     return {"rows": rows, "files": files}
 
 
+def waves(a, staging):
+    """For the taste board: length, loudness and words of each sound, and its wave without a background, for a dark and a light page."""
+    import foley_draw
+    import foley_measure as fm
+    import foley_words as fw
+    from PIL import Image, ImageDraw
+    rows, files = [], []
+    for s in a["sounds"]:
+        try:
+            parts, rate, seconds = fm.parts(s["path"])
+            if seconds > s["most"]:
+                raise fm.Bad(f"it is {seconds:.0f} seconds long, {s['most']} is the most")
+            m = fm.measure(parts, rate, seconds)
+            if m["sampled"]:
+                parts = fm.parts(s["path"], whole=True)[0]
+        except (fm.Bad, OSError) as e:
+            rows.append({"error": str(e) if isinstance(e, fm.Bad) else f"it can't be read ({type(e).__name__})"})
+            continue
+        if m.get("silent"):
+            rows.append({"error": "it is silent"})
+            continue
+        rows.append({"seconds": seconds, "loud": m["lufs_max"], "words": fw.words(m)})
+        im = Image.new("RGBA", (960, 200), (0, 0, 0, 0))
+        foley_draw._wave(ImageDraw.Draw(im), parts[0][:, :2].mean(axis=1), rate, 0, 0, 960, 200, (47, 129, 247, 120), (47, 129, 247, 255), (128, 128, 128, 90))
+        p = os.path.join(staging, f"{s['key']}.webp")
+        im.save(p, "WEBP", quality=90)
+        files.append({"staged": p, "key": s["key"]})
+        del parts
+    return {"rows": rows, "files": files}
+
+
 def _made(x, rate, name, ext, staging):
     import foley_make as mk
     import foley_measure as fm
@@ -252,7 +283,7 @@ def answer(req: dict) -> str:
     import foley_measure as fm
     from w_base import Bad
     try:
-        said = {"measure": measure, "facts": facts, "edit": edit, "match": match, "vary": vary, "lay": lay, "pictures": pictures}[req["op"]](req["args"], req["staging"])
+        said = {"measure": measure, "facts": facts, "waves": waves, "edit": edit, "match": match, "vary": vary, "lay": lay, "pictures": pictures}[req["op"]](req["args"], req["staging"])
     except (fm.Bad, Bad) as e:
         said = {"refused": str(e)}
     except MemoryError:

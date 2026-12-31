@@ -36,7 +36,7 @@ class Control:
     # how long each step may take, in seconds (the tests shorten them)
     ask_after = 6.0       # a window still there this long after a close request is probably asking something
     restart_wait = 90.0   # a restart keeps waiting this long for the answer to that question
-    end_wait = 40.0       # from the window's end to the program's end
+    end_wait = 115.0      # from the window's end to the program's end: longer than the suite's shared window may take (shellwin, 111 s)
     settle = 5.0          # a program that ended without a window may have handed over to another copy of itself
     tick = 0.2
     fade = 60.0           # a hint that may no longer be true goes after this long
@@ -63,11 +63,12 @@ class Control:
             now = time.monotonic()
             if not fresh and self._snap and now - self._snap_at < 0.25:
                 return self._snap
+            at, busy = time.time(), dict(self.busy)  # what was true when this picture was begun
             wanted = {"python.exe", "pythonw.exe"} | {
                 a.exe.name.lower() for app in self.reg.apps for a in (app, app.beta_build) if a}
             every = winapi.processes()
             procs = [p for p in (winapi.process(pid) for pid, (name, _) in every.items() if name in wanted) if p]
-            self._snap = {"procs": procs, "wins": winapi.top_windows(), "parents": {pid: by for pid, (_, by) in every.items()}}
+            self._snap = {"procs": procs, "wins": winapi.top_windows(), "parents": {pid: by for pid, (_, by) in every.items()}, "at": at, "busy": busy}
             self._snap_at = time.monotonic()  # after the work: that alone can take longer than 0.25 s
             return self._snap
 
@@ -91,10 +92,11 @@ class Control:
                 shown = {w["pid"] for w in wins}
                 for k in keys:
                     if k[1] in shown or k[0] in shown:
-                        self.had_window[k] = now
+                        self.had_window[k] = max(snap["at"], self.had_window.get(k, 0))
                 state = "hung" if any(winapi.is_hung(w["hwnd"]) for w in wins) else "open"
             elif keys:
-                lost = [self.had_window[k] for k in keys if k in self.had_window]
+                # a window seen only after this picture was taken is not lost: the page may still hold an older picture
+                lost = [t for t in map(self.had_window.get, keys) if t and t <= snap["at"]]
                 if lost:
                     state = "closing" if now - max(lost) < self.end_wait else "background"
                 elif now - max(self._births(procs, owner)) < app.start_seconds:
@@ -179,7 +181,8 @@ class Control:
 
     def _row(self, a: App, snap: dict) -> dict:
         """What the page is told about one program, an app or its beta: {state, windows, busy, message[, server]}."""
-        row = {"state": "unknown", "windows": 0, "busy": self.busy.get(a.id, ""), "message": None}
+        row = {"state": "unknown", "windows": 0, "message": None,
+               "busy": self.busy.get(a.id) or snap["busy"].get(a.id, "")}  # work that ended after the picture was taken: the next one shows its result
         try:
             l = self.look(a, snap=snap)
             st = l["state"]
@@ -274,7 +277,7 @@ class Control:
         t.start()
         return t
 
-    def finish(self, seconds: float = 45.0) -> None:
+    def finish(self, seconds: float = end_wait + 5) -> None:
         """The hub's window has closed: a restart under way still gets its second half, everything else just stops."""
         end = time.monotonic() + seconds
         while time.monotonic() < end and "restart" in self.busy.values():

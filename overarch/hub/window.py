@@ -20,7 +20,7 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import suitewin, winapi
+from . import shellwin, suitewin, winapi
 from .control import BREAKAWAY, Control
 from .linking import WORDS, Linking
 from .registry import Registry
@@ -31,6 +31,9 @@ PAGE = Path(__file__).resolve().parent / "page"
 ORIGIN = "app://overarch"  # the page's own address; the window shows nothing else
 LOG_CAP = 200_000
 ACTIONS = ("open", "close", "restart", "folder", "dismiss", "open_all", "settings", "refresh", "beta")
+# A hub that closes keeps its lock until its window's program is gone. The kit waits at most this long for that (111 s), so a
+# second start waits a little longer; only then is the way free.
+FREE_WAIT = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 4
 PROFILES = (".window", ".window-2")  # the window program's own files; the second one while a newer hub takes over
 
 _u = ctypes.WinDLL("user32", use_last_error=True)
@@ -210,7 +213,7 @@ class Hub(suitewin.Window):
     # ---- one hub at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first hub. A second start brings the first one's window forward and returns False."""
-        end = time.time() + 45  # longer than the kit's 30 + 10 s for the window's program to end; only then is the way free
+        end = time.time() + FREE_WAIT
         while True:
             ctypes.set_last_error(0)
             m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)

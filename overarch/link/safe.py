@@ -89,16 +89,25 @@ def python_exe(app) -> str:
     return str(app.exe.with_name("python.exe")) if app.python else sys.executable
 
 
+class TooLong(Refused):
+    pass
+
+
+FILE_MEMORY, MEDIA_MEMORY = 1_400_000_000, 3_000_000_000  # for a helper that reads game files, and one that works on pictures and sound
+
+
 class Job:
     """A Windows job around a helper: ending it also ends what the helper started itself (Relay's reading asks Windows through
     a program of its own). Closing it does the same, so nothing of a call outlives the call."""
 
-    def __init__(self, p):
+    def __init__(self, p, memory=None):
         k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateJobObjectW.restype = ctypes.c_void_p
         self.h = ctypes.c_void_p(k.CreateJobObjectW(None, None))
         info = (ctypes.c_uint64 * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes; the flags are its third field
         info[2] = 0x2000                 # KILL_ON_JOB_CLOSE
+        if memory:                       # Windows gives no program in it more than that
+            info[2], info[14] = 0x2100, memory
         ok = (self.h and k.SetInformationJobObject(self.h, 9, ctypes.byref(info), ctypes.sizeof(info))
               and k.AssignProcessToJobObject(self.h, ctypes.c_void_p(int(p._handle))))
         self.loose = "" if ok else ctypes.WinError(ctypes.get_last_error()).strerror  # why what it starts would outlive it
@@ -110,8 +119,9 @@ class Job:
 
 
 def run(cmd: list[str], cwd: Path, seconds: float, feed: str | None = None, cancel: threading.Event | None = None,
-        env: dict | None = None, codes=(0,)) -> str:
-    """Its output. No shell, no window, a time limit, ended with everything it is still doing when the call is cancelled."""
+        env: dict | None = None, codes=(0,), memory: int | None = None) -> str:
+    """Its output. No shell, no window, a time limit, ended with everything it is still doing when the call is cancelled.
+    memory: the most bytes it may take, for helpers that read files nobody has checked."""
     e = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "NODE_"))}
     e.update({"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1", **(env or {})})
     try:
@@ -119,7 +129,7 @@ def run(cmd: list[str], cwd: Path, seconds: float, feed: str | None = None, canc
                              creationflags=NO_CONSOLE, env=e)
     except OSError as x:
         raise Refused(f"A part of the app could not be started ({x.strerror or type(x).__name__}).") from None
-    job = Job(p)
+    job = Job(p, memory)
     if job.loose and p.poll() is None:
         log(f"a helper's own programs are not tied to it: {job.loose}")
     done, late = threading.Event(), []
@@ -170,9 +180,11 @@ def run(cmd: list[str], cwd: Path, seconds: float, feed: str | None = None, canc
         t.join()
         job.close()
     if late:
-        raise Refused("That took too long, so it was stopped.")
+        raise TooLong("That took too long, so it was stopped.")
     if big:
         raise Refused("The answer is too large.")
+    if p.returncode not in codes and memory and b"MemoryError" in err:
+        raise Refused(f"That needs more memory than a helper may take ({memory / 1e9:.1f} GB). The file is damaged, or too much for one call.")
     if p.returncode not in codes:
         said = err.decode("utf-8", "replace").strip()
         log(said[-2000:])
@@ -316,5 +328,6 @@ class Tool:
     def listed(self) -> dict:
         s = self.schema
         if self.long:
-            s = {**s, "properties": {**s.get("properties", {}), "background": flag("true: start it, answer a job number at once; see overarch's job_status")}}
+            job, own = "true: start it, answer a job number at once; see overarch's job_status", s.get("properties", {}).get("background")
+            s = {**s, "properties": {**s.get("properties", {}), "background": {"type": ["string", "boolean"], "description": f"{own.get('description', '')}. Or {job}"} if own else flag(job)}}
         return {"name": self.name, "changes": self.changes, "description": self.about, "inputSchema": s}

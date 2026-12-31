@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
+from ..safe import FILE_MEMORY, MEDIA_MEMORY, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
 
 HERE = Path(__file__).resolve().parent
 STILL = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".tif", ".tiff")
@@ -67,13 +67,14 @@ def health(app) -> list[str]:
     return out
 
 
-def _work(app, tool: str, args: dict, cancel, seconds: int, place) -> dict:
-    """Runs the worker and moves its files. place(files) -> one checked path for each."""
+def _work(app, tool: str, args: dict, cancel, seconds: int, place, here=HERE, start=None) -> dict:
+    """Runs the worker of the folder `here` and moves its files. place(files) -> one checked path for each."""
     staging = Path(tempfile.mkdtemp(prefix="ovpics-"))
     try:
         exe, libs = _exe(app)
-        said = run([exe, "-I", "-B", str(HERE / "worker.py"), libs], staging, seconds, json.dumps({"tool": tool, "args": args, "staging": str(staging)}), cancel,
-                   {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
+        said = (start or run)([exe, "-I", "-B", str(here / "worker.py"), libs], staging, seconds, json.dumps({"tool": tool, "args": args, "staging": str(staging)}), cancel,
+                   {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
+                   memory=FILE_MEMORY if here.name == "fx" else MEDIA_MEMORY)
         r = json.loads(said)
         if r.get("refused"):
             raise Refused(r["refused"])

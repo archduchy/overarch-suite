@@ -35,10 +35,10 @@ def tone(p: Path, x):
         w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
 
 
-def here(cmd, cwd, seconds, feed="", cancel=None, env=None):
+def here(cmd, cwd, seconds, feed="", cancel=None, env=None, memory=None):
     """The child's work in this process; the reader runs for real."""
     if not str(cmd[3] if len(cmd) > 3 else "").endswith("_worker.py"):
-        return safe.run(cmd, cwd, seconds, feed, cancel=cancel, env=env)
+        return safe.run(cmd, cwd, seconds, feed, cancel=cancel, env=env, memory=memory)
     sys.path.insert(0, str(Path(fs.__file__).parent))
     import airtime_worker
     return {"airtime_worker.py": airtime_worker, "foley_worker.py": foley_worker}[Path(cmd[3]).name].answer(json.loads(feed))

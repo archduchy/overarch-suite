@@ -556,13 +556,14 @@ hub.run(drive)
             check("the button is ready again", wait(calm, 20))  # a click while it still reads does nothing
             (b.root / "hub.json").write_text('{"version": "1.1.0"}')
             hub.shell.js(press)
-            check("a new one that fails: this one stays, as the only hub", wait(lambda: (b.root / "_data" / "app.log").exists(), 20)
+            log = b.root / "_data" / "app.log"  # a line about the job can stand there before the one that says how it went
+            check("a new one that fails: this one stays, as the only hub", wait(lambda: log.exists() and "did not open" in log.read_text("utf-8"), 20)
                   and wait(lambda: not hub.again and hub.mutex, 5) and u.IsWindow(W.HWND(hub.hwnd)) and hw.find_window(hub.app_id) == hub.hwnd)
-            (b.root / "_data" / "app.log").unlink()
+            log.unlink()
             hub.again_command = [sys.executable, "-c", code]
             wait(calm, 20)
             hub.shell.js(press)
-            check("newer version: this one closes", wait(lambda: not u.IsWindow(W.HWND(hub.hwnd)), 45))
+            check("newer version: this one closes", wait(lambda: not u.IsWindow(W.HWND(hub.hwnd)), 40 + hw.FREE_WAIT))
             hub_closed()
         finally:
             if u.IsWindow(W.HWND(hub.hwnd)):

@@ -17,11 +17,12 @@ from ..safe import CONTROL, Refused, log
 
 BOARD = re.compile(r"t[0-9]{6}-[a-z0-9]{6}")
 ITEM = re.compile(r"[1-9][0-9]{0,3}")
-FILE = re.compile(r"[1-9][0-9]{0,3}(?:\.small)?\.(?:png|jpg|gif|webp|mp4|webm)")
+FILE = re.compile(r"[1-9][0-9]{0,3}(?:\.small)?\.(?:png|jpg|gif|webp|mp4|webm|wav|mp3|ogg)")
 VERDICTS = ("yes", "no", "maybe")
-WORDS = {"project": 60, "title": 100, "question": 400, "session": 80, "label": 80, "about": 400, "source": 400}
+WORDS = {"project": 60, "title": 100, "question": 400, "session": 80, "label": 80, "about": 400, "source": 400, "facts": 200}
+KINDS = ("pictures", "sounds")  # what a board he judges can hold; one kind each. "import" holds earlier verdicts only
 MOST_ITEMS, MOST_WORDS, MOST_MARKS = 24, 2000, 20
-PICTURE_CAP, FILM_CAP, BOARD_CAP, STORE_CAP = 40_000_000, 80_000_000, 300_000_000, 6_000_000_000
+PICTURE_CAP, SOUND_CAP, FILM_CAP, BOARD_CAP, STORE_CAP = 40_000_000, 40_000_000, 80_000_000, 300_000_000, 6_000_000_000
 LINES_CAP = 4_000_000       # one board's verdicts.jsonl
 SPARE = 1_000_000_000       # this much of the disk stays free
 OLD = 60 * 86_400_000       # a done board nobody touched for so long is archived
@@ -90,14 +91,14 @@ def mark(m) -> dict:
 def _item(d, kind) -> dict:
     if not isinstance(d, dict) or not ITEM.fullmatch(str(d.get("id"))):
         raise Damaged("an item")
-    out = {"id": str(d["id"]), **{k: tidy(d.get(k), WORDS[k]) for k in ("label", "about", "source")}}
+    out = {"id": str(d["id"]), **{k: tidy(d.get(k), WORDS[k]) for k in ("label", "about", "source", "facts")}}
     for k in ("file", "small"):
         f = d.get(k) or ""
         if f and not (isinstance(f, str) and FILE.fullmatch(f)):
             raise Damaged("a file name")
         out[k] = f
-    if kind == "pictures" and not out["file"]:
-        raise Damaged("an item without its picture")
+    if kind in KINDS and not out["file"]:
+        raise Damaged("an item without its file")
     for k in ("width", "height", "bytes", "ms"):
         out[k] = _int(d.get(k, 0))
     out["sha256"] = d["sha256"] if re.fullmatch(r"[0-9a-f]{64}", str(d.get("sha256"))) else ""
@@ -114,7 +115,7 @@ def _shape(d, id: str) -> dict:
     """What board.json may hold, whoever wrote it. Damaged: it can't be used."""
     if not isinstance(d, dict) or d.get("id") != id or not isinstance(d.get("items"), list):
         raise Damaged("board.json")
-    kind = "import" if d.get("kind") == "import" else "pictures"
+    kind = d.get("kind") if d.get("kind") in ("import", *KINDS) else "pictures"
     items = [_item(x, kind) for x in d["items"][:2000]]
     if not items or len({i["id"] for i in items}) != len(items):
         raise Damaged("the items")
@@ -347,11 +348,12 @@ class Store:
 
     def picture(self, id: str, small=False) -> Path:
         """The judged picture itself, by "board/item". small: a picture of at most 420 px, also of a film; a picture that has none is
-        given as it is, a film that has none is refused."""
+        given as it is, a film or a sound that has none is refused."""
         board, _, item = str(id).partition("/")
-        for i in self._load(board)["items"] if ITEM.fullmatch(item) else []:
-            if i["id"] == item and small and i["film"] and not i["small"]:
-                raise Refused(f"The film “{tidy(id, 40)}” has no small picture.")
+        d = self._load(board) if ITEM.fullmatch(item) else {"items": [], "kind": ""}
+        for i in d["items"]:
+            if i["id"] == item and small and not i["small"] and (i["film"] or d["kind"] == "sounds"):
+                raise Refused(f"“{tidy(id, 40)}” has no small picture.")
             if i["id"] == item and (name := small and i["small"] or i["file"]):
                 p = self._dir(board) / name
                 if p.is_file() and not p.is_symlink():
@@ -373,8 +375,10 @@ class Store:
         self._dir(board)
         with self.locked():
             b = self._load(board, True)
-            if b["kind"] != "pictures":
+            if b["kind"] not in KINDS:
                 raise Refused("That board only holds earlier verdicts.")
+            if marks and b["kind"] == "sounds":
+                raise Refused("A sound has no spots to mark. Write it as a sentence.")
             if item != "" and item not in {i["id"] for i in b["items"]}:
                 raise Refused(f"Board {board} has no picture {tidy(item, 10)}.")
             events, _ = self._events(board)
@@ -516,7 +520,7 @@ class Store:
         for b, i, s in self.judged(project):
             if verdict and s["verdict"] != verdict:
                 continue
-            parts = [(3, " ".join(s["words"])), (2, i["label"]), (2, b["title"]), (1, i["about"]), (1, b["question"]), (1, b["project"]),
+            parts = [(3, " ".join(s["words"])), (2, i["label"]), (2, b["title"]), (1, i["about"]), (1, i["facts"]), (1, b["question"]), (1, b["project"]),
                      (1, " ".join(n["words"] for n in b["notes"]))]
             parts = [(k, words_of(t)) for k, t in parts]
             each = [max(k * hit(w, have) for k, have in parts) for w in want]
