@@ -5,7 +5,8 @@
 const fs = require("node:fs"), path = require("node:path"), { pathToFileURL } = require("node:url");
 const { linkable } = require("./sounds.cjs");
 
-/** Where Foley keeps its index on this PC. */
+/** Where Foley keeps its index: beside this program when both came with the suite, else in the owner's own folder. */
+const beside = (exe) => path.join(path.dirname(exe), "..", "Foley", "data", "index.db"), firstOf = (list) => list.find((f) => fs.existsSync(f)) ?? list.at(-1);
 const HOME = "D:\\claude\\foley\\data\\index.db", TYPES = ["wav", "mp3", "ogg", "flac", "m4a", "aac", "opus"], MOST = 500;
 /** Foley's groups of licences by what they ask for: nothing; the author's name; else anything, also "unknown". */
 const GROUPS = ["cc0", "free", "own", "credit", "other", "limited", "unknown"], ONLY = { free: ["cc0", "free", "own"], credit: ["cc0", "free", "own", "credit"] };
@@ -98,8 +99,8 @@ function foleyIndex(where) {
 }
 
 /** `sounds`: what registerSounds gave. `showOpen`: Windows' dialog. `home`: Foley's own place, for tests. */
-function registerFoley({ handle, sounds, showOpen, home = HOME }) {
-	const index = foleyIndex(() => sounds.notes.get().foley ?? home);
+function registerFoley({ handle, sounds, showOpen, home = HOME, exe = process.execPath }) {
+	const usual = () => firstOf([beside(exe), home]), index = foleyIndex(() => sounds.notes.get().foley ?? usual());
 	/** A sound of the index as `pick` gives one, with where it is from. */
 	const take = async (id) => {
 		const s = index.one(id); if (!s) return { name: "Sound", refused: "Foley has no such sound any more. Search again." };
@@ -112,7 +113,7 @@ function registerFoley({ handle, sounds, showOpen, home = HOME }) {
 	/** The owner shows where Foley's index lies, when it isn't at its usual place. Gives the state then, or null. */
 	handle("foley:choose", async () => {
 		const file = await showOpen({ title: "Where is Foley's list of sounds? Pick index.db in Foley's data folder", properties: ["openFile"], filters: [{ name: "Foley's list", extensions: ["db"] }] }); if (!file) return null;
-		const other = foleyIndex(() => file), s = other.state(); other.close(); if (!s.found) return s; await sounds.notes.put({ foley: path.resolve(file).toLowerCase() === home.toLowerCase() ? null : path.resolve(file) }); return index.state();
+		const other = foleyIndex(() => file), s = other.state(); other.close(); if (!s.found) return s; await sounds.notes.put({ foley: path.resolve(file).toLowerCase() === path.resolve(usual()).toLowerCase() ? null : path.resolve(file) }); return index.state();
 	});
 	return { search: (o) => index.search(o), state: () => index.state(), take, stop: () => index.close() };
 }

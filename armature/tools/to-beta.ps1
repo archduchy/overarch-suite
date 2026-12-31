@@ -8,5 +8,7 @@ $keep = "$root\backups\beta-$old"
 if (-not (Test-Path $keep)) { New-Item -ItemType Directory -Force "$keep\resources" | Out-Null; Copy-Item "$to\Armature.exe", "$to\version.json" $keep; Copy-Item "$to\resources\app.asar" "$keep\resources" }
 Copy-Item "$from\Armature.exe", "$from\READ ME FIRST.txt" $to -Force; Copy-Item "$from\resources\app.asar" "$to\resources" -Force
 Copy-Item "$from\version.json" $to -Force
-if ((Get-FileHash "$from\resources\app.asar").Hash -ne (Get-FileHash "$to\resources\app.asar").Hash) { throw "the copy differs" }
+# .NET, not Get-FileHash: that one is missing when PowerShell 7's modules come first in PSModulePath
+function Get-Sum($file) { $s = [IO.File]::OpenRead($file); $h = [Security.Cryptography.SHA256]::Create(); try { [BitConverter]::ToString($h.ComputeHash($s)) } finally { $s.Dispose(); $h.Dispose() } }
+foreach ($f in 'Armature.exe', 'resources\app.asar', 'version.json', 'READ ME FIRST.txt') { if ((Get-Sum "$from\$f") -ne (Get-Sum "$to\$f")) { throw "the copy differs: $f" } }
 Write-Output "beta is now $new (was $old, kept in backups\beta-$old)"

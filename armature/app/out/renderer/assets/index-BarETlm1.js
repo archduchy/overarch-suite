@@ -47522,6 +47522,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		if (graphApart || askDock("graphGone")) return askDock("turn");
 		const on = !graphOn;
 		graphOn = on;
+		lane.turned?.();
 		canvas.style.display = on ? "none" : "";
 		graphBtn.classList.toggle("on", on);
 		graph.show(on);
@@ -47530,8 +47531,19 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		if (!on) schedule();
 		askDock("turned");
 	};
+	/** The strip with the sounds (studio/sound-lane.js) stands at the lower end of `right` and has the zoom of what is shown there; the bars end above it. */
+	const lane = {
+		left,
+		right,
+		canvas,
+		height: () => 0,
+		painted: null,
+		turned: null,
+		view: () => graphOn ? graph.hooks.view() : geo(),
+		changed: () => setScroll(scrollY)
+	};
 	const width = () => right.clientWidth;
-	const height = () => right.clientHeight;
+	const height = () => Math.max(0, right.clientHeight - lane.height());
 	const span = () => Math.max(store.doc.comp.length, 1 / store.doc.comp.fps);
 	let held = null;
 	/** While keys are stretched the scale stays, also when the animation gets longer; afterwards the zoom is what shows the same. */
@@ -47587,7 +47599,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		} else zoomCti(kind === "in" ? zoom * 1.5 : zoom / 1.5);
 	};
 	/** The layer list may stand in a panel of its own, lower than the bars: the last row can be reached in both. */
-	const rowsHigh = () => Math.min(height() || Infinity, left.clientHeight || Infinity);
+	const rowsHigh = () => Math.min(height() || Infinity, outlineEl.clientHeight + 40 || Infinity);
 	const maxScroll = () => Math.max(0, rows.length * 22 + SLACK_H - ((rowsHigh() === Infinity ? 0 : rowsHigh()) - 40));
 	const setScroll = (y) => {
 		scrollY = Math.min(Math.max(0, y), maxScroll());
@@ -47640,6 +47652,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			box,
 			over
 		});
+		lane.painted?.();
 	}
 	function schedule() {
 		if (pending) return;
@@ -48797,6 +48810,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		graphOn: inGraph,
 		setGraphApart,
 		graphInside: () => graphOn,
+		lane,
 		timecode: () => timecode,
 		flipTimecode,
 		zoom: zoomKind,
@@ -48850,6 +48864,8 @@ var keymap_default = {
 	keyVelocity: "Ctrl+Shift+K",
 	toggleGraph: "Shift+F3",
 	toggleSound: "Shift+F4",
+	toggleWaveforms: [],
+	toggleTimelineSounds: [],
 	importSounds: [],
 	soundsToRoblox: [],
 	toggleSplitRows: [],
@@ -49337,6 +49353,8 @@ var COMMAND_IDS = [
 	"keyVelocity",
 	"toggleGraph",
 	"toggleSound",
+	"toggleWaveforms",
+	"toggleTimelineSounds",
 	"importSounds",
 	"soundsToRoblox",
 	"toggleSplitRows",
@@ -50451,6 +50469,8 @@ var COMMANDS = {
 	keyVelocity: ({ store }) => openKeyVelocity(store),
 	toggleGraph: ({ timeline }) => soundActive() || layoutDock("behind") ? layoutDock("show", "graph") : timeline.toggleGraph(),
 	toggleSound: () => besideSound("turn"),
+	toggleWaveforms: () => besideSound("flip", "waves"),
+	toggleTimelineSounds: () => besideSound("flip", "lane"),
 	importSounds: () => besideSound("import"),
 	soundsToRoblox: () => besideSound("toRoblox"),
 	zoomIn: ({ timeline }) => timeline.zoom("in"),
@@ -50732,6 +50752,8 @@ function commandEnabled(id, ctx) {
 function commandChecked(id, ctx) {
 	if (id === "toggleGraph") return ctx.timeline.graphOn() && layoutDock("shows", "graph") !== false;
 	if (id === "toggleSound") return layoutDock("shows", "sound") ?? false;
+	if (id === "toggleWaveforms") return besideSound("shows", "waves") ?? false;
+	if (id === "toggleTimelineSounds") return besideSound("shows", "lane") ?? false;
 	if (id === "maximizePanel") return layoutDock("maximized") ?? false;
 	if (id === "panelTabs") return layoutDock("tabsShown") ?? false;
 	if (id === "togglePresets") return layoutDock("shows", "presets") ?? hooks.presets?.shown() ?? false;
@@ -51436,6 +51458,8 @@ var COMMAND_MENU = {
 	goWorkAreaEnd: view("Go to Work Area End"),
 	toggleGraph: view("Graph Editor"),
 	toggleSound: view("Sound"),
+	toggleWaveforms: view("Waveforms"),
+	toggleTimelineSounds: view("Sounds on Timeline"),
 	toggleSplitRows: view("Separate Axis Rows"),
 	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),

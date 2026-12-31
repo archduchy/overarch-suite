@@ -30,5 +30,9 @@ module.exports = (h) => {
 	const read = (f) => { const r = run("ffmpeg", ["-v", "error", "-i", f, "-vn", "-af", "aresample=async=1:min_hard_comp=0.0001:first_pts=0", "-f", "f32le", "-ar", String(RATE), "-ac", "1", "-"]); return new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length)); };
 	/** The times of all pictures of a video, in seconds, as its own stamps say. */
 	const stamps = (f) => JSON.parse(run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-of", "json", f]).stdout).frames.map((x) => Number(x.pts_time)).sort((a, b) => a - b);
-	return { S, V, RATE, dir, has, run, get, wait, wav, coded, place, drop, ev, sound, past, centre, press, button, typeIn, panel, at, box, open, faults, read, stamps };
+	/** How many points of the words beside a snap line are painted, `y` down from the top of the tracks' canvas. */
+	const pill = (y) => h.js(`(()=>{const c=document.querySelector(".sv-main canvas:nth-of-type(2)"),k=c.width/c.getBoundingClientRect().width,s=document.createElement("canvas").getContext("2d");s.fillStyle=getComputedStyle(document.documentElement).getPropertyValue("--sv-snap");s.fillRect(0,0,1,1);const w=s.getImageData(0,0,1,1).data,d=c.getContext("2d").getImageData(0,Math.round(${y}*k),c.width,Math.round(16*k)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i+3]>250&&Math.abs(d[i]-w[0])+Math.abs(d[i+1]-w[1])+Math.abs(d[i+2]-w[2])<12)n++;return n})()`);
+	/** So many empty, locked tracks at the end. */
+	const more = (n) => h.js(`${S}.edit((d)=>{let x=d;for(let i=0;i<${n};i++){const r=${S}.edits.addTrack(x,{});x=${S}.edits.setTrack(r.doc,r.track,{lock:true}).doc}return {doc:x}},"tracks")`);
+	return { pill, more, S, V, RATE, dir, has, run, get, wait, wav, coded, place, drop, ev, sound, past, centre, press, button, typeIn, panel, at, box, open, faults, read, stamps };
 };

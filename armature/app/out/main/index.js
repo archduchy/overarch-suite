@@ -85,6 +85,8 @@ var keymap_default = {
 	keyVelocity: "Ctrl+Shift+K",
 	toggleGraph: "Shift+F3",
 	toggleSound: "Shift+F4",
+	toggleWaveforms: [],
+	toggleTimelineSounds: [],
 	importSounds: [],
 	soundsToRoblox: [],
 	toggleSplitRows: [],
@@ -2250,6 +2252,8 @@ var COMMAND_MENU = {
 	goWorkAreaEnd: view("Go to Work Area End"),
 	toggleGraph: view("Graph Editor"),
 	toggleSound: view("Sound"),
+	toggleWaveforms: view("Waveforms"),
+	toggleTimelineSounds: view("Sounds on Timeline"),
 	toggleSplitRows: view("Separate Axis Rows"),
 	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
@@ -32367,6 +32371,7 @@ function createWindow() {
 	w.on("close", (e) => {
 		askFirst(e);
 		if (!e.defaultPrevented) {
+			background.closing();
 			copiesKept?.done();
 			session?.done();
 		}

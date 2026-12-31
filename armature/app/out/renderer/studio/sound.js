@@ -11,13 +11,14 @@ import { createMixer } from "./sound-mixer.js";
 import { createPattern } from "./sound-pattern.js";
 import { createLibrary } from "./sound-library.js";
 import { createClipPanel } from "./sound-clip.js";
+import { createComing, placeAll } from "./sound-coming.js";
 import { exportTrack, exportClips } from "./export.js";
 import { openToRoblox } from "./sound-to-roblox.js";
 import { mayBeLate, lateText } from "../../shared/sound-late.mjs";
 import { hearing, onlySound, passOf, timeOf } from "./sound-clock.js";
 
 const { store, tabs } = app, own = () => window.sounds;
-const PREFS = { snap: true, scrub: true, overlap: "layer", keep: true, panel: "library", strip: 260, delay: 0, guides: true, heads: 380 };
+const PREFS = { snap: true, scrub: true, overlap: "layer", keep: true, panel: "library", strip: 260, delay: 0, guides: true, heads: 380, waves: true, lane: true };
 const says = (text, ms) => app.timeline.notice(text, ms);
 const told = new Set();
 /** A fault that would come again and again is said once for each file or cause. */
@@ -107,8 +108,8 @@ export function createSound(host) {
 
 	// ---- bringing sounds in
 	let busy = false;
-	/** Sounds that were picked, dropped or taken from Foley: into memory, into the document, and one after another onto a track from `at` (a sample) on. `place: false`: only into the document. */
-	const importFiles = async (list, { track = null, at = null, place = true, hit = false } = {}) => {
+	/** Sounds that were picked, dropped or taken from Foley: into memory, into the document, and one after another onto a track from `at` (a sample) on, with `fresh` onto a new one. `place: false`: only into the document. */
+	const importFiles = async (list, { track = null, at = null, place = true, hit = false, fresh = false } = {}) => {
 		const tab = tabs.active(), good = [], bad = [];
 		for (const f of list ?? []) {
 			if (f.refused) { bad.push(`${f.name}: ${f.refused}`); continue; }
@@ -117,14 +118,9 @@ export function createSound(host) {
 		if (tabs.active() !== tab) { says("The sounds were not put in, because another file was opened meanwhile."); return []; }
 		let made = [];
 		const done = good.length && edit((doc) => {
-			let d = doc; const ids = [], notes = []; let t = track, x = at ?? frameSample(Math.round(store.time * doc.comp.fps), doc.comp.fps);
-			for (const { f, audio } of good) {
-				const r = edits.addFile(d, { sha: f.id, name: f.name, ext: f.ext, frames: audio.frames, channels: audio.channels.length, hits: audio.hits, path: prefs.keep || !f.path ? null : f.path, source: f.source ?? null, roblox: f.roblox ?? null }); d = r.doc; made.push(r.file);
-				if (!place) continue;
-				const c = edits.addClip(d, { file: r.file, track: t, at: x, atHit: hit, mode: prefs.overlap === "overwrite" ? "overwrite" : "layer" }); d = c.doc; ids.push(...c.ids); if (c.note) notes.push(c.note);
-				const clip = soundOf(d).clips.find((k) => k.id === c.ids[0]); if (clip) { t = clip.track; x = clip.at + clip.length; }
-			}
-			return { doc: d, ids: place ? ids : undefined, note: notes[0] };
+			const parts = good.map(({ f, audio }) => ({ record: { sha: f.id, name: f.name, ext: f.ext, frames: audio.frames, channels: audio.channels.length, hits: audio.hits, path: prefs.keep || !f.path ? null : f.path, source: f.source ?? null, roblox: f.roblox ?? null } }));
+			const r = placeAll(doc, parts, { track, fresh, hit, place, at: at ?? frameSample(Math.round(store.time * doc.comp.fps), doc.comp.fps), mode: prefs.overlap === "overwrite" ? "overwrite" : "layer" }); made = r.files;
+			return { doc: r.doc, ids: place ? r.ids : undefined, note: r.note };
 		}, good.length > 1 ? "import sounds" : "import sound");
 		// an MP3 or AAC that doesn't say how late its sound begins: said once for each file, never guessed
 		const late = good.filter(({ f }) => !told.has(`late ${f.id}`) && mayBeLate(f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes))); for (const { f } of late) told.add(`late ${f.id}`);
@@ -192,6 +188,7 @@ export function createSound(host) {
 		chosen.set(tabs.list().find((t) => t.id === tabNow) ?? {}, selection); tabNow = tabs.active().id; filesNow = null; keepNote(); last = { doc: store.doc, time: store.time };
 		player?.endPreview(); selection = new Set(); select([...chosen.get(tabs.active()) ?? []]); if (shown) loadAll(); sounding = !!store.doc.sound; prepare(); emit("tab"); emit("selection");
 	};
+	hub.coming = createComing(hub);
 	keepNote(); tabs.on("list", closed); store.on("doc", () => { turned(); keepNote(); select([...selection]); soundCame(); emit("doc"); }); store.on("time", () => { turned(); moved(); }); tabs.on("switch", turned);
 	window.addEventListener("focus", prepare); wake(); soundCame();
 
@@ -203,7 +200,9 @@ export function createSound(host) {
 			turn: () => dock.active() === "sound" && dock.shows("sound") ? dock.show(!dock.isOpen("timeline") ? "view" : app.timeline.graphInside() ? "graph" : "timeline") : dock.show("sound"),
 			/** Go to Time… while the timeline's own time is out of sight. */
 			typeTime: () => shown && view.typeTime(),
-			 import: () => void pick(), toRoblox: () => void hub.toRoblox(), zoom: (kind) => view?.zoom(kind), format: () => emit("view"),
+			/** Waveforms on the clips ("waves") and the sounds under the keyframes ("lane"): whether they are shown, and the other way round. */
+			shows: (name) => prefs[name], flip: (name) => setPref(name, !prefs[name]),
+			import: () => void pick(), toRoblox: () => void hub.toRoblox(), zoom: (kind) => view?.zoom(kind), format: () => emit("view"),
 			key: (e) => { const p = panels?.[prefs.panel]; return p?.key?.(e) === true || view.key(e) === true; }, command: (id) => view.command(id) === true
 		}
 	});

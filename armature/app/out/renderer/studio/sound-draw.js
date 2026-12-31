@@ -237,7 +237,7 @@ function paintClip(ctx, v, row, c, b) {
 	ctx.save(); ctx.beginPath(); if (w >= 10) ctx.roundRect(x, b.y, w, b.h, 3); else ctx.rect(x, b.y, w, b.h); ctx.fillStyle = off ? col.off : col[`fill${t}`]; ctx.fill(); ctx.clip();
 	if (b.strip) { ctx.fillStyle = off ? col.off : col[`head${t}`]; ctx.fillRect(x, b.y, w, b.strip); }
 	if (c.pattern !== null) { const p = lay.patterns.get(c.pattern); if (p) paintSteps(ctx, v, c, b, p, wave); }
-	else if (audio.state === "ready" && audio.peaks) paintWave(ctx, v, c, b, audio, wave);
+	else if (audio.state === "ready" && audio.peaks) { if (v.waves !== false) paintWave(ctx, v, c, b, audio, wave); }
 	else if (audio.state !== "loading") { ctx.fillStyle = col.bad; ctx.globalAlpha *= .35; for (let k = Math.max(x, 0) - (Math.max(x, 0) - x) % 9 - b.h; k < Math.min(x + w, v.g.w); k += 9) { ctx.beginPath(); ctx.moveTo(k, b.y + b.h); ctx.lineTo(k + b.h, b.y); ctx.lineTo(k + b.h + 3, b.y); ctx.lineTo(k + 3, b.y + b.h); ctx.fill(); } ctx.globalAlpha = off ? .5 : 1; }
 	if (w >= 8) for (const [long, curve, end] of [[c.fadeIn, c.fadeInCurve, 0], [c.fadeOut, c.fadeOutCurve, 1]]) {
 		if (long <= 0) continue; const X = (u) => end ? xOf(v.g, c.at + c.length - u * long) : xOf(v.g, c.at + u * long), Y = (u) => b.top + b.body * (1 - fadeAt(curve, u)), n = clamp(Math.ceil(long * v.g.px / 3), 2, 60);
@@ -259,7 +259,7 @@ function paintClip(ctx, v, row, c, b) {
 
 /**
  * All that changes only with the document, the zoom or the scrolling. `v`: { lay, g, fps, dpr, col, font, timecode, length (samples of the animation), workArea [a, b], markers [{ at, name, length }], keys { all, chosen, marks: the markers } (samples, in order), guides: whether they run down through the tracks,
- * selection, silent: Set of tracks that aren't heard, focus: a track's id, lanes: Map(track -> key), line, hover, dot, audioFor(file) }.
+ * waves: false hides the waveforms, selection, silent: Set of tracks that aren't heard, focus: a track's id, lanes: Map(track -> key), line, hover, dot, audioFor(file) }.
  */
 export function paint(ctx, v) {
 	const { g, col, lay, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = col.bg; ctx.fillRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`;
@@ -295,15 +295,49 @@ export function nearest(list, s, within = Infinity) { const i = firstFrom(list, 
 export function guidesOf(g, list, least = 4) { const out = []; let last = -Infinity; for (let i = firstFrom(list, sOf(g, -1)); i < list.length; i++) { const x = xOf(g, list[i]); if (x > g.w) break; if (x - last >= least) { out.push(x); last = x; } } return out; }
 function firstFrom(list, s) { let lo = 0, hi = list.length; while (lo < hi) { const m = lo + hi >> 1; if (list[m] < s) lo = m + 1; else hi = m; } return lo; }
 
+/** The strip under the keyframes (sound-lane.js): the tracks and their clips, nothing else; `v` as for paint. */
+export function paintStrip(ctx, v) {
+	const { g, col, lay, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = col.bg; ctx.fillRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`; const a = sOf(g, 0), z = sOf(g, g.w), zero = xOf(g, 0), end = xOf(g, v.length);
+	for (const row of lay.rows) {
+		const y = rowTop(g, row); if (y > g.h || y + row.height < 0) continue; ctx.fillStyle = col.row; ctx.fillRect(0, y, g.w, row.height - 1); ctx.fillStyle = col.line; ctx.fillRect(0, y + row.height - 1, g.w, 1);
+		const seen = clipsIn(row, a, z); for (const on of [false, true]) for (const c of seen) if (v.selection.has(c.id) === on) paintClip(ctx, v, row, c, boxOf(g, row, c));
+	}
+	ctx.fillStyle = col.outside; if (zero > 0) ctx.fillRect(0, 0, zero, g.h); if (end < g.w) ctx.fillRect(Math.max(0, end), 0, g.w, g.h);
+}
+/** On top of it: the playhead (`time`, null for none), and what is dragged. */
+export function paintStripOver(ctx, v) {
+	const { g, col, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`; if (v.coming) paintComing(ctx, v, v.coming, 0);
+	if (v.time !== null) { const x = xOf(g, v.time); if (x >= 0 && x <= g.w) { ctx.fillStyle = col.cti; ctx.fillRect(crisp(x, dpr), 0, 1, g.h); } }
+}
+const NONE = new Set();
+/**
+ * What is about to be put down (sound-coming.js), below the height `floor`: the clips as they will be, in a dashed frame, a new track with its row. A sound that can't be looked into yet has no length and no waveform here, only the line of its hit and
+ * a band that fades out, so that nobody takes it for a clip; `whole`: over all tracks, because the track is chosen when the length is known.
+ */
+function paintComing(ctx, v, t, floor) {
+	const { g, col, dpr } = v; ctx.save(); ctx.beginPath(); ctx.rect(0, floor, g.w, g.h - floor); ctx.clip();
+	if (t.open) {
+		const row = t.track ? v.lay?.byTrack.get(t.track) : null, x = xOf(g, t.at), y = t.whole ? floor : row ? rowTop(g, row) + 1 : t.y, h = t.whole ? g.h - floor : row ? row.height - 3 : 40, said = t.text ? ctx.measureText(t.text).width : 0, w = Math.max(160, said + 60), tx = clamp(x + 8, 8, Math.max(8, g.w - said - 8)), band = ctx.createLinearGradient(x, 0, x + w, 0);
+		if (t.fresh && !t.whole) { ctx.fillStyle = col.focus; ctx.fillRect(0, y, g.w, h); }
+		band.addColorStop(0, col.ghost); band.addColorStop(1, "transparent"); ctx.globalAlpha = .45; ctx.fillStyle = band; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.fillStyle = col.hit; ctx.fillRect(crisp(x, dpr), y, 1, h);
+		if (said) { ctx.fillStyle = col.bg; ctx.beginPath(); ctx.roundRect(tx - 5, y + h / 2 - 9, said + 10, 18, 5); ctx.fill(); ctx.fillStyle = col.name; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(t.text, tx, y + h / 2 + .5); }
+	} else {
+		const lay = layoutOf(t.sound), row = lay.byTrack.get(t.track), y = row ? rowTop(g, row) : 0;
+		if (row && t.fresh) { ctx.fillStyle = col.focus; ctx.fillRect(0, y, g.w, row.height - 1); ctx.fillStyle = col.line; ctx.fillRect(0, y + row.height - 1, g.w, 1); }
+		for (const c of t.clips) { const b = boxOf(g, row, c); paintClip(ctx, { ...v, lay, selection: NONE, silent: NONE, hover: null, dot: null, audioFor: t.audioFor }, row, c, b); ctx.strokeStyle = col.ghost; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(b.x + .75, b.y + .75, Math.max(1, b.right - b.x - 1.5), b.h - 1.5); ctx.setLineDash([]); }
+	}
+	ctx.restore();
+}
+
 /** What moves without the document: the playhead, the frame of a selection, the line something snapped to, and what is about to be dropped. */
 export function paintOver(ctx, v) {
 	const { g, col, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`;
-	if (v.ghosts) for (const h of v.ghosts) { const x = xOf(g, h.at), w = Math.max(2, h.length * g.px), y = Math.max(h.y, FLOOR); ctx.globalAlpha = .35; ctx.fillStyle = col.ghost; ctx.fillRect(x, y, w, h.h); ctx.globalAlpha = 1; ctx.strokeStyle = col.ghost; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h.h - 1); ctx.setLineDash([]); if (h.hit > 0) ctx.fillRect(x + h.hit * g.px, y, 1, h.h); if (h.text) { ctx.fillStyle = col.label; ctx.textBaseline = "middle"; ctx.fillText(h.text, Math.max(x, 0) + 5, y + 8); } }
+	if (v.ghosts) for (const h of v.ghosts) if (h.coming) paintComing(ctx, v, h.coming, FLOOR); else { const x = xOf(g, h.at), w = Math.max(2, h.length * g.px), y = Math.max(h.y, FLOOR); ctx.globalAlpha = .35; ctx.fillStyle = col.ghost; ctx.fillRect(x, y, w, h.h); ctx.globalAlpha = 1; ctx.strokeStyle = col.ghost; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h.h - 1); ctx.setLineDash([]); if (h.hit > 0) ctx.fillRect(x + h.hit * g.px, y, 1, h.h); if (h.text) { ctx.fillStyle = col.label; ctx.textBaseline = "middle"; ctx.fillText(h.text, Math.max(x, 0) + 5, y + 8); } }
 	if (v.guide !== null && v.guide !== undefined) { ctx.fillStyle = col.keyOn; ctx.globalAlpha = .8; ctx.fillRect(crisp(xOf(g, v.guide), dpr), RULER, 1, g.h); ctx.globalAlpha = 1; }
 	if (v.box) { const x = xOf(g, Math.min(v.box.a, v.box.b)), w = Math.abs(v.box.b - v.box.a) * g.px, y = Math.max(FLOOR, FLOOR + Math.min(v.box.ya, v.box.yb) - g.y), h = FLOOR + Math.max(v.box.ya, v.box.yb) - g.y - y; ctx.globalAlpha = .14; ctx.fillStyle = col.sel; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.strokeStyle = col.sel; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w, h); }
 	const px = xOf(g, v.time); if (px >= -8 && px <= g.w + 8) { const x = crisp(px, dpr); ctx.fillStyle = col.cti; ctx.fillRect(x, 18, 1, g.h); ctx.beginPath(); ctx.moveTo(px - 5, 9); ctx.lineTo(px + 6, 9); ctx.lineTo(px + 6, 15); ctx.lineTo(px + .5, 21); ctx.lineTo(px - 5, 15); ctx.fill(); }
 	if (v.cut !== null && v.cut !== undefined) { ctx.fillStyle = col.bad; const x = crisp(xOf(g, v.cut.at), dpr); ctx.fillRect(x, v.cut.y ?? FLOOR, 1, v.cut.h ?? g.h); }
-	if (v.snap) {
-		const x = crisp(xOf(g, v.snap.at), dpr); ctx.fillStyle = col.snap; ctx.fillRect(x, FLOOR - KEYS, 1, g.h); const w = ctx.measureText(v.snap.text).width + 10, tx = x + 4 + w > g.w ? x - 4 - w : x + 4; ctx.beginPath(); ctx.roundRect(tx, FLOOR + 3, w, 16, 4); ctx.fill(); ctx.fillStyle = col.snapText; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(v.snap.text, tx + 5, FLOOR + 11.5);
+	if (v.snap) { // its words are in the ruler while a sound is dragged in: the first track shows its name there
+		const x = crisp(xOf(g, v.snap.at), dpr); ctx.fillStyle = col.snap; ctx.fillRect(x, FLOOR - KEYS, 1, g.h); const w = ctx.measureText(v.snap.text).width + 10, tx = x + 4 + w > g.w ? x - 4 - w : x + 4, y = v.ghosts?.some((h) => h.coming) ? RULER - 18 : FLOOR + 3; ctx.beginPath(); ctx.roundRect(tx, y, w, 16, 4); ctx.fill(); ctx.fillStyle = col.snapText; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(v.snap.text, tx + 5, y + 8.5);
 	}
 }

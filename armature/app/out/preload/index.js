@@ -141,7 +141,8 @@ electron.contextBridge.exposeInMainWorld("sounds", {
 	foley: {
 		state: () => call("foley:state"),
 		search: (o) => call("foley:search", o),
-		take: (id) => call("foley:take", id),
+		/** One sound of the library, as a list: like `pick`, for the same way in. */
+		take: async (id) => [await call("foley:take", id)],
 		choose: () => call("foley:choose")
 	}
 });

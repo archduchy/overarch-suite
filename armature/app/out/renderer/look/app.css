@@ -77,11 +77,11 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .menu-list,.key-menu{position:fixed;z-index:310;min-width:260px;padding:5px;border-radius:13px;overflow-y:auto;overflow-x:hidden;font:13px/1.35 var(--sans);background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
 .menu-list.tall,.key-menu.tall{scroll-padding-block:24px;scrollbar-width:none}
 .menu-list .more,.key-menu .more{position:sticky;z-index:3;display:block;height:0;pointer-events:none}
-.more.up{top:-5px}.more.down{bottom:-5px}
-.more::before{content:"";position:absolute;left:-5px;right:-5px;height:26px;pointer-events:auto;background:linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu))}
-.more.up::before{top:0;box-shadow:0 .5px 0 var(--tl-line)}.more.down::before{bottom:0;box-shadow:0 -.5px 0 var(--tl-line)}
-.more::after{content:"";position:absolute;left:calc(50% - 6px);width:12px;height:12px;background:var(--mute);-webkit-mask:var(--i-open) center/contain no-repeat;mask:var(--i-open) center/contain no-repeat}
-.more.up::after{top:7px;transform:scaleY(-1)}.more.down::after{bottom:7px}
+:is(.menu-list,.key-menu) .more.up{top:-5px}:is(.menu-list,.key-menu) .more.down{bottom:-5px}
+:is(.menu-list,.key-menu) .more::before{content:"";position:absolute;left:-5px;right:-5px;height:26px;pointer-events:auto;background:linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu)),linear-gradient(var(--menu),var(--menu))}
+:is(.menu-list,.key-menu) .more.up::before{top:0;box-shadow:0 .5px 0 var(--tl-line)}:is(.menu-list,.key-menu) .more.down::before{bottom:0;box-shadow:0 -.5px 0 var(--tl-line)}
+:is(.menu-list,.key-menu) .more::after{content:"";position:absolute;left:calc(50% - 6px);width:12px;height:12px;background:var(--mute);-webkit-mask:var(--i-open) center/contain no-repeat;mask:var(--i-open) center/contain no-repeat}
+:is(.menu-list,.key-menu) .more.up::after{top:7px;transform:scaleY(-1)}:is(.menu-list,.key-menu) .more.down::after{bottom:7px}
 .menu-item{position:relative;z-index:1;display:flex;align-items:center;gap:8px;padding:6px 10px 6px 8px;border-radius:8px;white-space:nowrap}
 .menu-item[aria-disabled=true]{opacity:.45}
 .menu-list .hl{position:absolute;z-index:0;left:0;top:0;border-radius:8px;pointer-events:none;background:var(--menuh);transition:transform var(--oa-t-warp) var(--oa-ease)}
@@ -379,11 +379,11 @@ input[type=range]{width:120px}
 .tl-row .tl-rename{position:static;flex:1;width:auto;min-width:0}
 .tl-right{flex:1;position:relative;min-width:0;overflow:hidden}
 .tl-right canvas{position:absolute;left:0;top:0;display:block}
-.tl-zoom{position:absolute;right:12px;bottom:10px;z-index:2;display:flex}
+.tl-zoom{position:absolute;right:12px;bottom:calc(10px + var(--tl-lane,0px));z-index:2;display:flex}
 .tl-zoom input{margin:0;background:linear-gradient(90deg,var(--blue) var(--p,0%),var(--tl-label) var(--p,0%))}
 /* a low window has no free row at the end for it: smaller there, its line below the last row's keys */
-@media (max-height:600px){.tl-zoom{right:8px;bottom:5px}.tl-zoom input{width:72px}.tl-zoom input::-webkit-slider-thumb{width:10px;height:10px}}
-.graph{position:absolute;inset:0;display:flex;flex-direction:column}
+@media (max-height:600px){.tl-zoom{right:8px;bottom:calc(5px + var(--tl-lane,0px))}.tl-zoom input{width:72px}.tl-zoom input::-webkit-slider-thumb{width:10px;height:10px}}
+.graph{position:absolute;inset:0 0 var(--tl-lane,0px);display:flex;flex-direction:column}
 .graph-plot{flex:1;position:relative;min-height:0;overflow:hidden}
 .graph-plot canvas{position:absolute;left:0;top:0;display:block}
 /* the line over the plot: which move is shaped, or whose line is which. It breaks into more lines, so nothing is cut off */

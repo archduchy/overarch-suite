@@ -4,6 +4,7 @@ import { addBytes } from "./sound-audio.js";
 import { RATE, soundOf } from "../../shared/sound.mjs";
 import { button, choice, el, iconButton, nameField, select, setIcon } from "./sound-fx-panel.js";
 
+/** What a row of the library is dragged as. The page can't read it before the drop; `hub.dragging` says what it is. */
 export const DRAG = "application/x-armature-sound";
 const ROW = 30, PAGE = 200, LENGTHS = [["0", "Any length"], [".5", "Up to 0.5 s"], ["1", "Up to 1 s"], ["3", "Up to 3 s"], ["10", "Up to 10 s"], ["60", "Up to 1 min"]];
 
@@ -114,9 +115,12 @@ export function createLibrary(host, hub) {
 
 	/** A row dragged out. The timeline can't read the data before the drop, so it sees what is coming in `hub.dragging`. A row that scrolled away still gets its dragend. */
 	function dragOut(row, what) {
-		row.addEventListener("dragstart", (e) => { hub.dragging = what; e.dataTransfer.setData(DRAG, JSON.stringify({ from: what.from, id: what.id })); e.dataTransfer.effectAllowed = "copy"; });
+		row.addEventListener("dragstart", (e) => { hub.dragging = what; if (what.from === "foley") void hear(what); e.dataTransfer.setData(DRAG, JSON.stringify({ from: what.from, id: what.id })); e.dataTransfer.effectAllowed = "copy"; });
 		row.addEventListener("dragend", () => { hub.dragging = null; });
 	}
+
+	/** Its sound is fetched as the drag begins, so that the timeline can show its waveform and its hit; until then it shows its length. When that fails, the drop says why. */
+	const hear = async (what) => { try { const audio = await audioOf(what); if (hub.dragging === what) { Object.assign(what, { audio, sha: heard.get(what.id).sha }); hub.emit("coming"); } } catch (e) { console.warn(`${what.name} can't be shown while it is dragged: ${e.message}`); } };
 
 	// ---- the tabs
 	const tabs = choice("Library", [["find", "Find", "The sounds of your library"], ["project", "In Project", "The sounds of this file"], ["presets", "Presets", "Saved clips"]], (v) => { tab = v; refresh(); });

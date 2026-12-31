@@ -26,7 +26,7 @@ function createBackground({ argv, app, busy, stop, now = Date.now, idle = IDLE }
 			const path = require("node:path"), files = other.slice(1).filter((a) => typeof a === "string" && !a.startsWith("-")).map((a) => path.resolve(typeof cwd === "string" ? cwd : ".", a));
 			try { stop(); } catch (e) { console.warn("background:", e.message); } app.relaunch({ args: [...argv.slice(1).filter((a) => a.startsWith("-") && a !== FLAG), ...files] }); if (on) app.exit(0); return true;
 		},
-		/** The last window is closed: a start that comes in from now on gets a program of its own, once this one has gone. */
+		/** The window is going (its close was accepted; until it is gone takes up to half a second), or gone: a start that comes in from now on gets a program of its own, once this one has gone. */
 		closing() { closing = true; },
 		/** The server could not start, or the page broke: nobody can ask anything here. */
 		useless() { if (on && !gone) { gone = true; clearInterval(timer); app.quit(); } }

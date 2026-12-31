@@ -43,6 +43,7 @@
 .sv-head{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 8px 0 13px;overflow:hidden;contain:strict;background:var(--sv-row);border-bottom:1px solid var(--sv-line)}
 .sv-head.bus{background:var(--sv-row-bus)}
 .sv-head.focus{background:var(--sv-row-focus)}
+.sv-fresh{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;align-items:center;padding:0 8px 0 13px;overflow:hidden;color:var(--mute);background:var(--sv-row);border-bottom:1px solid var(--sv-line);font-size:12px;font-style:italic}.sv-fresh[hidden]{display:none}
 .sv-head.held{z-index:2;box-shadow:0 0 0 1px var(--blue)}
 .sv-tint{position:absolute;left:0;top:0;bottom:1px;width:5px;background:var(--sv-wave-1)}
 .sv-head[data-tint="2"]>.sv-tint{background:var(--sv-wave-2)}.sv-head[data-tint="3"]>.sv-tint{background:var(--sv-wave-3)}.sv-head[data-tint="4"]>.sv-tint{background:var(--sv-wave-4)}.sv-head[data-tint="5"]>.sv-tint{background:var(--sv-wave-5)}
@@ -70,3 +71,18 @@
 .sv-empty-row{display:flex;gap:8px}
 .sv-empty .btn{pointer-events:auto}
 .sv-tip{position:absolute;left:0;top:0;z-index:4;max-width:min(320px,90%);box-sizing:border-box;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;pointer-events:none}
+
+/* the sounds under the keyframes (studio/sound-lane.js): a strip at the lower end of the timeline, its names beside it, and the line of what is dragged over it */
+.tl-lane,.tl-lane-names{box-sizing:border-box;overflow:hidden;box-shadow:0 -1px 0 var(--line)}
+.tl-lane{position:absolute;left:0;right:0;bottom:0;z-index:3;background:var(--sv-bg)}
+.tl-lane-names{position:relative;z-index:3;flex:none;background:var(--sv-row)}
+.bottom-host>.tl-left>.tl-lane-names{display:none}
+.tl-lane-name{box-sizing:border-box;padding:0 8px 0 13px;display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--ink2);background:var(--sv-row);border-bottom:1px solid var(--sv-line);box-shadow:inset 5px 0 0 var(--sv-wave-1)}
+.tl-lane-name[data-tint="2"]{box-shadow:inset 5px 0 0 var(--sv-wave-2)}.tl-lane-name[data-tint="3"]{box-shadow:inset 5px 0 0 var(--sv-wave-3)}.tl-lane-name[data-tint="4"]{box-shadow:inset 5px 0 0 var(--sv-wave-4)}.tl-lane-name[data-tint="5"]{box-shadow:inset 5px 0 0 var(--sv-wave-5)}
+.tl-lane-name[data-tint="6"]{box-shadow:inset 5px 0 0 var(--sv-wave-6)}.tl-lane-name[data-tint="7"]{box-shadow:inset 5px 0 0 var(--sv-wave-7)}.tl-lane-name[data-tint="8"]{box-shadow:inset 5px 0 0 var(--sv-wave-8)}
+.tl-lane-name.off{color:var(--mute)}.tl-lane-name.free{box-shadow:none;font-style:italic}
+.tl-lane-line{position:absolute;left:0;top:0;bottom:0;z-index:4;width:1px;background:var(--sv-ghost);pointer-events:none}
+.tl-lane-line span{position:absolute;left:5px;top:46px;padding:2px 8px;border-radius:99px;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim)}
+.tl-lane-line.left span{left:auto;right:5px}
+:is(.tl-lane,.tl-lane-names,.tl-lane-line)[hidden]{display:none}
+.tl-lane canvas{pointer-events:none}

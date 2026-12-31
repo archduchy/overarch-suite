@@ -7,10 +7,9 @@ import { createActions, keyAction } from "./sound-keys.js";
 import { onlySound } from "./sound-clock.js";
 import { button, el, gesture, iconButton, numberBox, press } from "./sound-fx-panel.js";
 import { RATE, heard, hitIn, longOf, soundOf, toSample } from "../../shared/sound.mjs";
-import { takeSounds } from "./dropped.js";
 import { typeTime } from "./numbers.js";
 
-const DRAG = "application/x-armature-sound", OVERLAP = [["layer", "Layer"], ["overwrite", "Overwrite"], ["crossfade", "Crossfade"]];
+const OVERLAP = [["layer", "Layer"], ["overwrite", "Overwrite"], ["crossfade", "Crossfade"]];
 
 export function createSoundView(host, hub) {
 	const { edits } = hub, root = el("div", "sound-view"), top = el("div", "sv-top"), corner = el("div", "sv-corner"), bar = el("div", "sv-bar"), body = el("div", "sv-body"), left = el("div", "sv-left"), sub = el("div", "sv-sub"), window_ = el("div", "sv-window"), heads = el("div", "sv-heads"), main = el("div", "sv-main"), canvas = el("canvas", "sv-canvas"), above = el("canvas", "sv-over"), tipEl = el("div", "sv-tip"), empty = el("div", "sv-empty"), strip = el("div", "sv-strip"), gripL = el("div", "sv-grip sv-grip-heads"), gripR = el("div", "sv-grip sv-grip-strip");
@@ -36,16 +35,18 @@ export function createSoundView(host, hub) {
 
 	// ---- drawing: at most once for each picture of the screen, and only what changed
 	let turn = 0, again = false;
+	/** The note of an empty view goes while something is held over it. */
+	const emptyNow = () => { empty.hidden = !!S.ghosts || hub.sound().clips.length > 0 || hub.sound().tracks.length > 0; };
 	const queue = () => { turn ||= requestAnimationFrame(flush); }, draw = () => { again = true; queue(); }, drawOver = queue;
 	const shared = () => ({ g: S.g, col, dpr, font: window.Look.font });
 	function flush() {
 		turn = 0; if (!shown || S.g.w <= 0 || S.g.h <= 0) return; if ((window.devicePixelRatio || 1) !== dpr) sized();
 		if (again) {
 			again = false; S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp;
-			paint(ctx, { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, audioFor: hub.audioFor });
-			drawHeads(); empty.hidden = hub.sound().clips.length > 0 || hub.sound().tracks.length > 0;
+			paint(ctx, { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, waves: hub.prefs.waves, audioFor: hub.audioFor });
+			drawHeads();
 		}
-		paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide });
+		emptyNow(); freshNow(); paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide, lay: lay(), fps: fps(), line: S.line, waves: hub.prefs.waves });
 	}
 	function sized() {
 		dpr = window.devicePixelRatio || 1; const { width: w, height: h } = main.getBoundingClientRect(); S.g.w = w; S.g.h = h;
@@ -54,7 +55,7 @@ export function createSoundView(host, hub) {
 	function relayout() {
 		const { width: w, height: h } = host.getBoundingClientRect(); size = { w, h }; if (w <= 0 || h <= 0) return;
 		const open = Boolean(hub.prefs.panel), at = widths(w, own.heads, open ? own.strip ?? hub.prefs.strip : 0); root.style.setProperty("--sv-heads", `${at.heads}px`); strip.style.width = `${at.strip}px`; strip.hidden = gripR.hidden = !open;
-		sized(); const room = bar.clientWidth; bar.dataset.room = room < 120 ? "tiny" : room < 330 ? "least" : room < 760 ? "less" : "all"; draw(); queue();
+		sized(); const room = bar.clientWidth; bar.dataset.room = room < 120 ? "tiny" : room < 330 ? "least" : room < 850 ? "less" : "all"; draw(); queue();
 	}
 	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n);
 	window.Look.onTheme(draw, false);
@@ -94,10 +95,10 @@ export function createSoundView(host, hub) {
 	const toolSeg = el("div", "seg sv-tools"), toolOf = new Map(), panelSeg = el("div", "seg sv-panels"), panelOf = new Map(); toolSeg.setAttribute("role", "group"); toolSeg.setAttribute("aria-label", "Tool"); panelSeg.setAttribute("role", "group"); panelSeg.setAttribute("aria-label", "Panel");
 	for (const [k, text, title] of TOOLS) { const b = button("", text, title, () => hub.setTool(k)); b.dataset.tool = k; toolOf.set(k, b); toolSeg.append(b); }
 	for (const [k, text, title] of PANELS) { const b = button("", text, `${title}. Click again to close`, () => hub.panel(hub.prefs.panel === k ? "" : k)); b.dataset.panelButton = k; panelOf.set(k, b); panelSeg.append(b); }
-	const flip = (name) => () => hub.setPref(name, !hub.prefs[name]), snapB = button("btn sv-b", "Snap", "Hits, starts and ends snap to frames, keys, markers and other clips (S). Hold Alt while dragging for once without", flip("snap")), scrubB = button("btn sv-b", "Scrub", "Hear the sound while you move the playhead", flip("scrub")), guidesB = button("btn sv-b", "Guides", "Thin lines through all tracks where the animation has keys and markers", () => see.setGuides(!S.guides)), robloxB = button("btn sv-b", "To Roblox Studio…", "Bring the sounds of this animation into Roblox Studio", () => hub.toRoblox());
+	const flip = (name) => () => hub.setPref(name, !hub.prefs[name]), snapB = button("btn sv-b", "Snap", "Hits, starts and ends snap to frames, keys, markers and other clips (S). Hold Alt while dragging for once without", flip("snap")), scrubB = button("btn sv-b", "Scrub", "Hear the sound while you move the playhead", flip("scrub")), guidesB = button("btn sv-b", "Guides", "Thin lines through all tracks where the animation has keys and markers", () => see.setGuides(!S.guides)), wavesB = button("btn sv-b", "Waveforms", "Show or hide the waveforms on the clips, here and under the keyframes", flip("waves")), robloxB = button("btn sv-b", "To Roblox Studio…", "Bring the sounds of this animation into Roblox Studio", () => hub.toRoblox());
 	const toolB = button("btn sv-b sv-tool-now", "Select", "Choose the tool", () => window.Suite.menu(toolB, TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), { label: "Tool" }));
-	const moreB = iconButton("more", "More", () => window.Suite.menu(moreB, [...bar.dataset.room === "tiny" ? [...TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), "-"] : [], { text: "Snap", on: hub.prefs.snap, count: "S", run: flip("snap") }, { text: "Scrub Sound", on: hub.prefs.scrub, run: flip("scrub") }, { text: "Guide Lines", on: S.guides, run: () => see.setGuides(!S.guides) }, "-", ...PANELS.map(([k, text]) => ({ text, on: hub.prefs.panel === k, run: () => hub.panel(hub.prefs.panel === k ? "" : k) })), "-", { text: "To Roblox Studio…", run: () => hub.toRoblox() }], { label: "More" }), "sv-more");
-	bar.append(toolSeg, toolB, snapB, scrubB, guidesB, el("span", "sv-gap"), panelSeg, robloxB, moreB);
+	const moreB = iconButton("more", "More", () => window.Suite.menu(moreB, [...bar.dataset.room === "tiny" ? [...TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), "-"] : [], { text: "Snap", on: hub.prefs.snap, count: "S", run: flip("snap") }, { text: "Scrub Sound", on: hub.prefs.scrub, run: flip("scrub") }, { text: "Guide Lines", on: S.guides, run: () => see.setGuides(!S.guides) }, { text: "Waveforms", on: hub.prefs.waves, run: flip("waves") }, "-", ...PANELS.map(([k, text]) => ({ text, on: hub.prefs.panel === k, run: () => hub.panel(hub.prefs.panel === k ? "" : k) })), "-", { text: "To Roblox Studio…", run: () => hub.toRoblox() }], { label: "More" }), "sv-more");
+	bar.append(toolSeg, toolB, snapB, scrubB, guidesB, wavesB, el("span", "sv-gap"), panelSeg, robloxB, moreB);
 	// over the heads: tracks, import, and how clips lie on each other
 	const addB = iconButton("plus", "Add a track", () => act.addTrack(), "sv-add"), importB = button("btn sv-b", "Import…", "Bring sounds in from your files, at the playhead", () => void hub.pick({ at: hub.sample(), track: usable(S.focus) })), overlapB = button("btn sv-b sv-overlap", "Layer", "", () => window.Suite.menu(overlapB, OVERLAP.map(([k, text]) => ({ text, on: hub.prefs.overlap === k, title: { layer: "Both are heard where clips overlap", overwrite: "The clip put down cuts away what lies under it", crossfade: "Where clips overlap one fades into the other" }[k], run: () => hub.setPref("overlap", k) })), { label: "Where clips overlap" }));
 	sub.append(addB, importB, el("span", "sv-gap"), overlapB);
@@ -110,7 +111,7 @@ export function createSoundView(host, hub) {
 	};
 	const typeNow = () => typeTime(timeEl, hub.store(), clock); timeEl.addEventListener("click", () => app.commandCtx.timeline.flipTimecode()); timeEl.addEventListener("dblclick", typeNow);
 	const tools = () => {
-		for (const [k, b] of toolOf) press(b, hub.tool === k); toolB.textContent = TOOLS.find(([k]) => k === hub.tool)?.[1] ?? "Select"; for (const [k, b] of panelOf) press(b, hub.prefs.panel === k); press(snapB, hub.prefs.snap); press(scrubB, hub.prefs.scrub); press(guidesB, S.guides);
+		for (const [k, b] of toolOf) press(b, hub.tool === k); toolB.textContent = TOOLS.find(([k]) => k === hub.tool)?.[1] ?? "Select"; for (const [k, b] of panelOf) press(b, hub.prefs.panel === k); press(snapB, hub.prefs.snap); press(scrubB, hub.prefs.scrub); press(guidesB, S.guides); press(wavesB, hub.prefs.waves);
 		overlapB.textContent = OVERLAP.find(([k]) => k === hub.prefs.overlap)?.[1] ?? "Layer"; overlapB.title = "What happens where clips overlap";
 	};
 	const importE = button("btn", "Import Sounds…", "Bring sounds in from your files", () => void hub.pick({ at: hub.sample() })), libraryE = button("btn", "Open Library", "Search your own sound library", () => hub.panel("library")), emptyRow = el("div", "sv-empty-row"); emptyRow.append(importE, libraryE); empty.append(el("p", undefined, "No sounds yet. Import some, or drag them here."), emptyRow);
@@ -156,6 +157,12 @@ export function createSoundView(host, hub) {
 		const all = lay(), seen = new Set(); for (const r of all.rows) { const y = r.top - S.g.y; if (y > S.g.h || y + r.height < 0) if (r.track.id !== held) continue; const id = r.track.id; seen.add(id); let h = rows.get(id); if (!h) { h = head(id); rows.set(id, h); heads.append(h.box); } h.set(r.track, y); }
 		for (const [id, h] of rows) if (!seen.has(id)) { if (h.box.contains(document.activeElement)) document.activeElement.blur(); h.box.remove(); rows.delete(id); }
 	}
+	/** The name of the new track, there only while something is held over it. */
+	const fresh = el("div", "sv-fresh", "New track"); fresh.hidden = true; heads.append(fresh);
+	function freshNow() {
+		const t = S.ghosts?.[0]?.coming, on = Boolean(t?.fresh && !t.whole); fresh.hidden = !on; if (!on) return;
+		fresh.style.height = `${t.sound ? layoutOf(t.sound).byTrack.get(t.track).height : FREE}px`; fresh.style.transform = `translateY(${lay().total - S.g.y}px)`;
+	}
 	function rename(id) {
 		const row = lay().byTrack.get(id); if (!row) return; const y = row.top - S.g.y; if (y < 0 || y + row.height > S.g.h - FLOOR) { S.g.y = clamp(row.top, 0, maxScroll(lay(), S.g.h)); drawHeads(); draw(); }
 		const { name } = rows.get(id), i = el("input", "txt sv-rename"); i.type = "text"; i.value = row.track.name; i.maxLength = 200; i.spellcheck = false; i.setAttribute("aria-label", "Name of the track"); name.replaceChildren(i); i.focus(); i.select(); let done = false;
@@ -169,28 +176,21 @@ export function createSoundView(host, hub) {
 	gripR.addEventListener("pointerdown", (e) => { const w = strip.getBoundingClientRect().width; pull(e, (dx) => { own.strip = w - dx; relayout(); }, () => { own.strip = null; relayout(); }, (moved) => { if (moved) hub.setPref("strip", Math.round(strip.getBoundingClientRect().width)); own.strip = null; relayout(); }); });
 	let beats = 0, level = null; const beat = () => { beats = 0; let live = false; for (const [id, h] of rows) if (h.meter(level?.tracks?.[id])) live = true; level = null; if (live && shown) beats = requestAnimationFrame(beat); };
 
-	// ---- sounds dragged in: from the library, or files from Explorer. The view shows where the hit will be
-	const mine = (e) => e.dataTransfer.types.includes(DRAG) || e.dataTransfer.types.includes("Files"), target = (e) => { const p = hand.spot(e), at = hand.under(p.x, Math.max(FLOOR, p.y)), row = at.row ?? null, bad = row && !usable(row.track.id); return { p, at, row, bad, sample: hand.snapTo(sOf(S.g, p.x), e.altKey) }; };
+	// ---- sounds dragged in: from the library, or files from Explorer. The view shows them as the clips they will be (sound-coming.js), as far as anybody can know
+	const target = (e) => { const p = hand.spot(e), at = hand.under(p.x, Math.max(FLOOR, p.y)), row = at.row ?? null; return { p, bad: hub.coming.shut(row?.track), track: row?.track.id ?? null, fresh: !row, at: hand.snapTo(sOf(S.g, p.x), e.altKey), ctrl: e.ctrlKey }; };
+	const ghostsOf = (what) => [{ coming: { ...what, y: FLOOR + lay().total - S.g.y + 2 } }]; let coming = null;
 	const enter = (e) => {
-		if (!mine(e)) return; e.preventDefault(); e.stopPropagation(); const t = target(e), d = hub.dragging ?? null, f = d?.from === "file" ? hub.sound().files.find((x) => x.id === d.id) : null, length = f?.frames ?? (d?.seconds > 0 ? toSample(d.seconds) : Math.max(RATE / 4, 60 / S.g.px)); e.dataTransfer.dropEffect = t.bad ? "none" : "copy";
-		S.ghosts = t.bad ? null : [hand.ghost(t.at, t.sample, { length, hit: f ? hitIn(f, 0, f.frames) : 0, name: f?.name ?? d?.name ?? "Drop here" })]; tip(t.bad ? t.row.track.lock ? "This track is locked" : "A bus holds no clips" : null, t.p.x, t.p.y); drawOver();
+		const what = hub.coming.look(e.dataTransfer); if (!what) return; e.preventDefault(); e.stopPropagation(); const t = target(e); e.dataTransfer.dropEffect = t.bad ? "none" : "copy"; coming = t.bad ? null : { what, t };
+		S.ghosts = coming && ghostsOf(hub.coming.trial(what, t)); tip(t.bad, t.p.x, t.p.y); drawOver();
 	};
+	hub.on("coming", () => { if (coming && S.ghosts) { S.ghosts = ghostsOf(hub.coming.trial(coming.what, coming.t)); drawOver(); } });
+	/** The track of what was just put in comes into sight. */
+	const seeRow = () => { const row = lay().rows.find((r) => r.clips.some((c) => hub.selection.has(c.id))); if (row) { S.g.y = clamp(S.g.y, row.top + row.height - (S.g.h - FLOOR), row.top); draw(); } };
 	const drop = async (e) => {
-		if (!mine(e)) return; e.preventDefault(); e.stopPropagation(); const t = target(e), dt = e.dataTransfer, fresh = !t.row; hand.clear(); if (t.bad) return; const o = { track: t.row?.track.id ?? null, at: t.sample, hit: true };
-		/** Under the last track: a new track for them. The sounds come in first, so a file that is refused leaves no empty track. */
-		const bring = async (list) => {
-			if (!fresh || !hub.sound().tracks.length) return hub.importFiles(list, o); const made = await hub.importFiles(list, { place: false }); if (!made.length) return;
-			hub.edit((d) => { const n = edits.addTrack(d, {}); let x = n.doc, at = t.sample; const ids = []; made.forEach((file, i) => { const r = edits.addClip(x, { file, track: n.track, at, atHit: i === 0 }); x = r.doc; ids.push(...r.ids ?? []); const c = soundOf(x).clips.find((k) => k.id === r.ids?.[0]); if (c) at = c.at + c.length; }); return { doc: x, ids }; }, "place sound");
-		};
-		try {
-			if (dt.types.includes(DRAG)) {
-				const what = JSON.parse(dt.getData(DRAG)); if (what.from === "foley") return void await bring(await window.sounds.foley.take(what.id));
-				if (what.from === "file" && hub.sound().files.some((f) => f.id === what.id)) hub.edit((d) => { const n = fresh ? edits.addTrack(d, {}) : { doc: d, track: o.track }; return edits.addClip(n.doc, { file: what.id, track: n.track, at: t.sample, atHit: true, mode: e.ctrlKey ? "insert" : hub.prefs.overlap }); }, "place sound"); return;
-			}
-			await bring(await takeSounds(dt));
-		} catch (x) { hub.notice(`The sound could not be put in: ${x.message}`); }
+		const what = hub.coming.look(e.dataTransfer); if (!what) return; e.preventDefault(); e.stopPropagation(); const t = target(e); coming = null; hand.clear(); if (t.bad) return;
+		const wait = hub.coming.reading(what, t), mine = wait && ghostsOf(wait), had = hub.selection; if (mine) { S.ghosts = mine; drawOver(); } await hub.coming.put(e.dataTransfer, t); if (hub.selection !== had) seeRow(); if (mine && S.ghosts === mine) { S.ghosts = null; drawOver(); }
 	};
-	for (const [t, fn] of [["dragenter", enter], ["dragover", enter], ["drop", drop], ["dragleave", (e) => { if (!main.contains(e.relatedTarget)) hand.clear(); }]]) main.addEventListener(t, fn);
+	for (const [t, fn] of [["dragenter", enter], ["dragover", enter], ["drop", drop], ["dragleave", (e) => { if (!main.contains(e.relatedTarget)) { coming = null; hand.clear(); } }]]) main.addEventListener(t, fn);
 
 	// ---- what the hub tells
 	const seen = (name, fn) => hub.on(name, (...a) => { if (shown) fn(...a); });

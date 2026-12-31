@@ -13,7 +13,7 @@ let busy = false;
 /** Nothing comes in while a window, a list or Settings is open, or before the start is over. */
 const free = () => !busy && session.started() && !document.querySelector(".modal, .veil") && !document.body.classList.contains("settings");
 
-async function bring(files) {
+async function bring(files, place) {
 	const tab = app.tabs.active(), got = await window.dropped.look(files), of = (kind) => got.items.map((x, i) => ({ ...x, i })).filter((x) => x.kind === kind), bad = got.items.filter((x) => x.why).map((x) => [x.name, x.why]);
 	let into = tab;
 	for (const x of of("model")) {
@@ -33,7 +33,7 @@ async function bring(files) {
 	const sounds = of("sound");
 	if (sounds.length && isOpen(tab)) try {
 		const all = await window.dropped.sounds(got.n), good = all.filter((g) => !g.refused); for (const g of all) if (g.refused) bad.push([g.name, g.refused]);
-		if (good.length && app.tabs.active() !== tab) bad.push([sounds.length === 1 ? sounds[0].name : `${sounds.length} sounds`, "Another file was opened meanwhile. Drop them again."]); else if (good.length) await window.__animator.studio.sound.importFiles(good, {});
+		if (good.length && app.tabs.active() !== tab) bad.push([sounds.length === 1 ? sounds[0].name : `${sounds.length} sounds`, "Another file was opened meanwhile. Drop them again."]); else if (good.length) await window.__animator.studio.sound.importFiles(good, place ?? {});
 	} catch (e) { bad.push([sounds.length === 1 ? sounds[0].name : `${sounds.length} sounds`, e.message]); }
 	const docs = of("doc"); if (docs.length) bad.push(...await app.files.openGot(docs.map((x) => ({ name: x.name, read: () => window.dropped.doc(got.n, x.i) }))) ?? [[docs.length === 1 ? docs[0].name : `${docs.length} files`, "Armature is still opening or saving another file. Drop it again."]]);
 	if (bad.length) await app.showMessage(TITLE, bad.slice(0, 8).map(([name, why]) => `${name}\n${why}`).join("\n\n") + (bad.length > 8 ? `\n\nand ${bad.length - 8} more` : ""));
@@ -41,7 +41,7 @@ async function bring(files) {
 /** The window's own dragover and drop, after it has stopped the browser's answer to them. True when the files come in. */
 export function dropFiles(type, e) {
 	const files = e.dataTransfer; if (!files?.types.includes("Files") || !free()) return false;
-	if (type === "drop" && files.files.length) { busy = true; bring([...files.files]).catch((x) => app.showMessage(TITLE, x.message)).finally(() => { busy = false; }); }
+	if (type === "drop" && files.files.length) { busy = true; const { lane } = window.__animator.studio; bring([...files.files], lane.landing(e)).catch((x) => app.showMessage(TITLE, x.message)).finally(() => { busy = false; lane.done(); }); }
 	return true;
 }
 

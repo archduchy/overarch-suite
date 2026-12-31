@@ -43,6 +43,7 @@ import { createGroup, setTurnRound, turnRound } from "./group.js";
 import { anchorReset, anchorTool, anchorToMiddle, anchorValue, canAnchor, createAnchor, createAnchorPanel, setKeepKeys } from "./anchor.js";
 import { copyLayers, deleteChosen, forgetLayers, layersTaken, pasteLayers, selectAllLayers, severalValue, wholeLayers } from "./several.js";
 import { createSound } from "./sound.js";
+import { createLane } from "./sound-lane.js";
 
 register(app.layerKinds, { cfMul: app.cfMul, nullLocal: app.nullLocal, valueAt: app.valueAt, setValue: app.setValue, layerDefs: app.layerDefs, torsoAt: app.baseTorso, poseToWorld: app.poseToWorld, poseFromWorld: app.poseFromWorld, restPose: app.restPose });
 Object.assign(app.layerKinds.get("model"), drawing);
@@ -60,3 +61,4 @@ const soundHost = document.createElement("div"); soundHost.className = "sound-pa
 dock.add({ id: "sound", name: "Sound", el: soundHost, home: { with: "timeline" }, min: [480, 160], shown: (on) => window.__animator.studio.sound.door.show(on) });
 window.__animator.studio.folds = createFolds();
 createDock();
+window.__animator.studio.lane = createLane(window.__animator.studio.sound, app.timeline); // the sounds under the keyframes, and dropping them there

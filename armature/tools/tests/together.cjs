@@ -2,7 +2,7 @@
 // stretching and the graphs, opening again where things were left, and which of several open things Escape and the right button belong to.
 const J = JSON.stringify, fs = require("fs"), path = require("path"), root = () => path.join(process.env.R6T_APP, "out");
 // what came after 0.9.1; whoever adds a command adds it here
-const NEW = ["selectBefore", "selectAfter", "selectEqual", "insertFrame", "removeFrame", "insertFrames", "reverseKeys", "closeLoop", "mirrorLater", "pasteEase", "exportAgain", "saveNextTake", "back10", "forward10", "typeTime", "inBetween", "turnBack", "placeBack", "sizeBack", "duplicateLayer", "lookAtPart", "hidePart", "showAllParts", "selectOtherSide", "showPath", "openRecent", "openSave", "addShake", "linearKeys", "keyInterpolation", "autoBezier"];
+const NEW = ["selectBefore", "selectAfter", "selectEqual", "insertFrame", "removeFrame", "insertFrames", "reverseKeys", "closeLoop", "mirrorLater", "pasteEase", "exportAgain", "saveNextTake", "back10", "forward10", "typeTime", "inBetween", "turnBack", "placeBack", "sizeBack", "duplicateLayer", "lookAtPart", "hidePart", "showAllParts", "selectOtherSide", "showPath", "openRecent", "openSave", "addShake", "linearKeys", "keyInterpolation", "autoBezier", "toggleWaveforms", "toggleTimelineSounds"];
 // what had no key in 0.9.1 and has one now
 const LATE = ["toggleOnionSkin", "exportResult"];
 /** The keymap code of a bundle, as it is there. */

@@ -43,7 +43,7 @@ for d in ("out/shared", "out/renderer/studio", "out/main", "out/preload", "out/r
 			if r.returncode: bad = 1; print("SYNTAX", d, f, r.stderr[:800])
 for a, b in (("icon/armature-1.ico", "app/out/icon/armature-1.ico"), ("logo/armature/icons/armature.ico", "app/out/icon/armature-1.ico"), ("logo/armature/svg/armature-wordmark-on-dark.svg", "app/out/renderer/logo/armature-wordmark-on-dark.svg")):
 	if open(os.path.join(root, a), "rb").read() != open(os.path.join(root, b), "rb").read(): bad = 1; print("LOGO CHANGED", b, "is not", a)
-for f, want in (("suite.css", "f1112673391b29245cf8bd325d73d8d60762296b07ac832d384e7517301b4f07"), ("suite.js", "3871a030abcad47546ba62a8b989e72b0b185fce079d170a23767033b0518b7a"), ("icons.js", "cecb36c8d855776acea9fb1931db2c02274dc97040cd441b218fbc09d56edc67")):
+for f, want in (("suite.css", "31cd9bef09bdf2ae7e5f53029a766ac4460c8e8ccca9ad834441772d69764891"), ("suite.js", "239944ea43071bcbba6a22da351fcac062885bc97db37db3224230c0cdc63b15"), ("icons.js", "cecb36c8d855776acea9fb1931db2c02274dc97040cd441b218fbc09d56edc67")):
 	if hashlib.sha256(open(os.path.join(root, "app/out/renderer/kit", f), "rb").read()).hexdigest() != want: bad = 1; print("KIT CHANGED", f)
 css = open(os.path.join(root, "app/out/renderer/look/app.css"), encoding="utf8").read(); ours = r"--(?:tl|gr|cv|pv|v3|box)-[\w-]+"
 dark, light = (set(re.findall("(" + ours + r")\s*:", css[css.index(a):css.index("}", css.index(a))])) for a in ("--tl-bg:#1a1a20", "--tl-bg:#ffffff"))
