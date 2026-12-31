@@ -74,6 +74,25 @@ class MediaTest(unittest.TestCase):
                 for bad in (b"", b[:30], b[:44], b"RIFX" + b[4:], b.replace(form, form[:2] + b"\x06\0" + form[4:])):
                     self.assertIsNone(media.wav_bars(bad))
 
+    def test_a_wav_with_broken_samples_still_plays(self):
+        """Samples that are no number or endless: ffmpeg makes the bars, wherever they stand."""
+        n = 44100
+        for many in (1, 2):
+            for bad in (math.nan, math.inf, -math.inf):
+                for at in (0, 1, n // 2, n // 2 + 777, n * many - 1):
+                    v = array("f", (math.sin(i / 14) / 2 for i in range(n) for _ in range(many)))
+                    v[at] = bad
+                    body = (b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 3, many, n, n * many * 4, many * 4, 32) +
+                            b"data" + struct.pack("<I", len(v) * 4) + v.tobytes())
+                    self.assertIsNone(media.wav_bars(b"RIFF" + struct.pack("<I", len(body)) + body), (many, bad, at))
+        f = self.b.sounds / "creak_nan.wav"
+        f.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+        self.addCleanup(f.unlink)
+        self.b.scan()
+        r = self.m.sound(self.id(f.name))
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r["bars"] and max(r["bars"]) <= 100, r["bars"][:9])
+
     def test_pictures(self):
         def size(u):
             return Image.open(io.BytesIO(base64.b64decode(u.split(",")[1]))).size
