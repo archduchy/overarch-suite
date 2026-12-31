@@ -20,11 +20,11 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import APP_ID, ICON, NAME, clipboard, config, folderdialog, scan as worker, shellwin, suitewin
+from . import APP_ID, ICON, NAME, clipboard, config, folderdialog, shellwin, suitewin
 from .check import LISTEN, allowed
 from .media import Media
 from .send import Refused, Sender, target
-from .store import SORTS, TYPES, Library, MineDamaged, broken, credit_line, meta
+from .store import SORTS, TYPES, Library, MineDamaged, broken, credit_line, meta, warm
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = Path(__file__).resolve().parent / "page"
@@ -91,6 +91,7 @@ class App(suitewin.Window):
 
     def open_library(self) -> None:
         self.reload()
+        warm(self.data, self.log)
         self.lib = Library(self.data, self.log)
         self.media = Media(self.lib, self.data / "cache", self.cfg["cache_mb"], self.log)
         self.sender = Sender(self.lib, self.log)
@@ -362,8 +363,9 @@ class App(suitewin.Window):
 
     # ---- closing -----------------------------------------------------------------------------------------------------
     def on_close(self) -> bool:
-        """A copy or a preview under way stops, an open folder window goes, and a new collection still gets its files. Nothing
-        that goes wrong here keeps the window open."""
+        """A copy or a preview under way stops, an open folder window goes, and the page hands over what it has not sent yet.
+        What it has sent is saved without its help: the kit waits for running calls. Nothing that goes wrong here keeps
+        the window open."""
         try:
             self.sender.halt.set()
             self.media.quiet()
@@ -467,8 +469,8 @@ class Api(suitewin.WinApi):
     def star(self, ids, on):
         return self._do(self._win.lib.star, ids, on) or {"ok": True}
 
-    def coll_new(self, name):
-        return self._do(self._win.lib.coll_new, name)
+    def coll_new(self, name, ids):
+        return self._do(self._win.lib.coll_new, name, ids)
 
     def coll_rename(self, cid, name):
         return self._do(self._win.lib.coll_rename, cid, name)
@@ -558,7 +560,7 @@ class Api(suitewin.WinApi):
             names = []
             if at.is_dir():
                 for e in os.scandir(at):
-                    if not e.name.startswith((".", "~")) and e.name.lower() not in worker.SKIP_IN_PROJECTS and not config.is_link(e) \
+                    if not e.name.startswith((".", "~")) and e.name.lower() not in config.SKIP_IN_PROJECTS and not config.is_link(e) \
                             and e.is_dir(follow_symlinks=False):
                         names.append(e.name)
             return {"ok": True, "names": sorted(names, key=str.lower)[:300]}
@@ -643,7 +645,7 @@ class Scanner:
             exe = Path(sys.executable).with_name("python.exe")
             self.proc = subprocess.Popen(
                 [str(exe if exe.is_file() else sys.executable), "-m", "app.scan", "--settings", str(self.app.settings), "--data", str(self.app.data)],
-                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000 | worker.LOW)
+                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000 | config.LOW)
             self.made = self.app.lib.made
             self.state = {"on": True, "text": "Starting", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": self.state["n"] + 1}
             threading.Thread(target=self._listen, args=(self.proc,), name="scan", daemon=True).start()

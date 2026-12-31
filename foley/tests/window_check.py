@@ -1,5 +1,5 @@
 """The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
-Run: python tests/window_check.py [place|closing|listening|leaving|notes] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|closing|listening|leaving|notes|long] (about two minutes). Prints one line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
@@ -509,18 +509,27 @@ def closing():
             return fn(*a)
         setattr(app.lib, name, late)
     try:
-        def new(app, js):
+        def new(app, js, then=""):
             slow(app, "coll_new", 0.6)
             js("(()=>{const r=[...document.querySelectorAll('#rows>*')];r[0].querySelector('.ck').click();r[1].querySelector('.ck').click();"
                "[...document.querySelectorAll('#many button')].find(b=>b.textContent.startsWith('Add to')||b.title.startsWith('Add to')).click()})();1")
             js("[...document.querySelectorAll('.menu:not(.leaving) .item')].find(b=>b.textContent.startsWith('New')).click();1")
             check("asks for a name", wait(lambda: js("!!document.querySelector('.dialog input')"), 5))
-            js("document.querySelector('.dialog input').value='Late';[...document.querySelectorAll('.dialog button')].find(b=>b.textContent==='Create').click();1")
+            js("document.querySelector('.dialog input').value='Late';[...document.querySelectorAll('.dialog button')].find(b=>b.textContent==='Create').click();" + then + "1")
             time.sleep(0.2)
             check("not there yet", "Late" not in [c["name"] for c in app.lib.collections()])
         app, ok, took = once(new)
         check("closed while a new collection is on its way: it is there, with its files", ok and stored().get("Late") == 2, stored())
         check("the page was asked once, nothing in the log", len(took) == 1 and took[0] < 2 and log() == "", f"{took} {log()}")
+
+        def stuck(app, js):
+            """The page hangs from just after the click until long after the window has closed, as on a full PC."""
+            app.lib.coll_delete(next(c["id"] for c in app.lib.collections() if c["name"] == "Late"))
+            new(app, js, "setTimeout(()=>{const t=Date.now();while(Date.now()-t<15000);},50);")
+        app, ok, took = once(stuck)
+        check("closed while the page hangs: the new collection has its files", ok and stored().get("Late") == 2, stored())
+        check("the page did hang", len(took) == 1 and took[0] > 1.9 and "did not hand over" in log(), f"{took} {log()}")
+        (b.data / "app.log").unlink(missing_ok=True)
 
         def order(app, js):
             calls, real = [], app.lib.star
@@ -1032,7 +1041,7 @@ def leaving():
             js("document.querySelector('#types .on').focus()")
             key("ArrowLeft", alt)
             check("on a type Alt+Left goes back too, not one type further", wait(lambda: where()[1] == "", 8), where())
-            c = app.lib.coll_new("Mine")["id"]
+            c = app.lib.coll_new("Mine", [])["id"]
             js("window.dispatchEvent(new Event('focus'));1")
             time.sleep(0.5)
             t.click("#pills .pill", "Collection")
@@ -1258,5 +1267,125 @@ def notes():
     return end()
 
 
+def long():
+    """A list of 750 files: only the rows near the screen are in the page, and nobody can tell."""
+    b = Bench()
+    for i in range(740):
+        tone(b.sounds / "steps" / f"step_{i:03}.wav", 0.02)
+    b.scan()
+    now = []
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+
+    def drive(app):
+        t = tools(app)
+        js, key = t.js, t.key
+        # the rows that can be seen: number, id, top; and whether they fill the part on screen without a hole
+        seen = lambda: js("""(()=>{const v=document.getElementById('results').getBoundingClientRect(),l=[...document.querySelectorAll('#rows>*')].map(n=>[+n.getAttribute('aria-posinset'),+n.dataset.id,n.getBoundingClientRect()]).filter(x=>x[2].bottom>v.top&&x[2].top<v.bottom);
+          return {rows:l.map(x=>x.slice(0,2)),top:l.length?l[0][2].top-v.top:99,bottom:l.length?v.bottom-l[l.length-1][2].bottom:99,left:l.length?l[0][2].left-v.left:99}})()""")
+        size = lambda: js("document.querySelector('#rows>*').getAttribute('aria-setsize')")
+        tall = lambda: js("document.getElementById('results').scrollHeight")
+
+        def to(y):
+            js(f"document.getElementById('results').scrollTop={y};1")
+            time.sleep(0.3)
+            return js("document.getElementById('results').scrollTop")
+
+        def right():
+            """At ten places: the right rows in the right order, no hole, not more in the page than needed."""
+            wrong, h = [], tall()
+            for y in (0, 300, 5000, 9000, h // 2, h // 2 + 40, h // 3, h - 3000, h, 12):
+                to(y)
+                s = seen()
+                if [ids[n - 1] for n, _ in s["rows"]] != [i for _, i in s["rows"]] or s["top"] > 13 or s["left"] > 4 or s["bottom"] > (110 if y >= h else 13) or t.count("#rows>*") > 400:
+                    wrong.append((y, s["rows"][:1], s["top"], s["bottom"], t.count("#rows>*")))
+            return wrong
+        try:
+            check("opens", app.ready.wait(40) and wait(lambda: t.count("#rows>*") == 100, 15))
+            js(SILENT)
+            ids = []
+            while len(ids) < total:
+                ids += [r["id"] for r in app.lib.find({"offset": len(ids)})["rows"]]
+            for n in range(2, 9):
+                to(10**7)
+                wait(lambda: size() == str(min(n * 100, total)), 8)
+                if n == 3:
+                    check("300 rows are all in the page", t.count("#rows>*") == 300, t.count("#rows>*"))
+            check("all are listed", size() == str(total), size())
+            check("but not all in the page", t.count("#rows>*") < 250, t.count("#rows>*"))
+            check("the list is as high as with all of them", tall() == total * 55 - 1 + 26, tall())
+            check("list: the right rows everywhere", right() == [], right())
+
+            to(0)
+            js(f"document.querySelector('#rows [data-id=\"{ids[9]}\"]').click();1")
+            wait(lambda: js("document.querySelector('#rows .sel')?.dataset.id") == str(ids[9]), 5)
+            to(30000)
+            check("the selected row is out of the page", t.count("#rows .sel") == 0 and t.count("#rows.away") == 1)
+            key("ArrowDown")
+            check("an arrow key goes on from it", wait(lambda: js("document.querySelector('#rows .sel')?.dataset.id") == str(ids[10]), 5) and str(ids[10]) in [str(i) for _, i in seen()["rows"]] and t.count("#rows.away") == 0, js("document.querySelector('#rows .sel')?.dataset.id"))
+            to(30000)
+            js("document.getElementById('rows').focus();1")
+            key("F10", ",shiftKey:true")
+            check("Shift+F10 opens the menu at it", wait(lambda: t.menu().startswith("Play|"), 4) and js("(()=>{const m=document.querySelector('.menu').getBoundingClientRect(),r=document.querySelector('#rows .sel').getBoundingClientRect();return Math.abs(m.top-r.top)<70})()"), t.menu())
+            t.shut()
+
+            js(f"document.querySelector('#rows [data-id=\"{ids[10]}\"] .ck').click();1")
+            to(30000)
+            check("the keys stay with the list when the box last clicked leaves the page", js("document.activeElement.id") == "rows", js("document.activeElement.tagName"))
+            at = seen()["rows"][3]
+            js(f"document.querySelector('#rows [data-id=\"{at[1]}\"]').dispatchEvent(new MouseEvent('click',{{bubbles:true,shiftKey:true}}));1")
+            n = min(at[0] - 10, 500)
+            marked = lambda: js("[...document.querySelectorAll('#rows>*')].map(x=>[+x.getAttribute('aria-posinset'),x.classList.contains('on')])")
+            check("Shift and a click chooses all between", wait(lambda: t.text("#many span") == f"{n} chosen", 5) and all(on == (11 <= i < 11 + n) for i, on in marked()),
+                  (t.text("#many span"), n, [i for i, on in marked() if on != (11 <= i < 11 + n)][:5]))
+            to(0)
+            check("also rows that come back", js("[...document.querySelectorAll('#rows .on')].map(x=>+x.getAttribute('aria-posinset')).slice(0,3)") == [11, 12, 13])
+            t.click("#many button", "Clear")
+            to(30000)
+            key("d", ",ctrlKey:true")
+            wait(lambda: t.stars() != [], 5)
+            to(0)
+            check("starred meanwhile: it shows when it comes back", js("[...document.querySelectorAll('#rows .st.on')].map(x=>+x.parentElement.dataset.id)") == [ids[10]], t.stars())
+
+            y = to(21000)
+            before = seen()["rows"]
+            js(f"document.querySelector('#rows [data-id=\"{before[4][1]}\"]').click();1")
+            t.typed("creak")
+            wait(lambda: t.count("#rows>*") < 5, 8)
+            key("ArrowLeft", ",altKey:true")
+            check("Alt+Left: the same place in the list", wait(lambda: js("document.querySelector('#rows .sel')?.dataset.id") == str(before[4][1]) and abs(js("document.getElementById('results').scrollTop") - y) < 1, 15) and seen()["rows"] == before,
+                  (js("document.getElementById('results').scrollTop"), y))
+
+            js("document.querySelector('#view [data-v=grid]').click();1")
+            time.sleep(0.5)
+            check("tiles: the right ones everywhere", right() == [], right())
+            check("fewer in the page than listed", t.count("#rows>.tile") < 400 and size() == str(total), (t.count("#rows>.tile"), size()))
+            h = js("(()=>{const l=document.querySelectorAll('#rows>*'),c=getComputedStyle(l[0].parentElement).gridTemplateColumns.split(' ').length;return [c,l[c].getBoundingClientRect().top-l[0].getBoundingClientRect().top]})()")
+            check("as high as with all of them", abs(tall() - (-(-total // h[0]) * h[1] - 12 + 26)) < 2, (tall(), h))
+            to(tall() // 2)
+            u.SetWindowPos(W.HWND(app.hwnd), None, 0, 0, 1000, 700, 0x0016)
+            time.sleep(0.8)
+            check("a smaller window: the right ones everywhere", right() == [], right())
+            js("document.querySelector('#view [data-v=list]').click();1")
+            time.sleep(0.5)
+            check("back to the list", right() == [] and tall() == total * 55 - 1 + 26, (right(), tall()))
+            check("no error in the page", js("window.errs") == [], js("window.errs"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+    try:
+        now.append(fw.App(b.settings, b.data, hidden=True))
+        lib = b.lib()
+        total = lib.summary()["total"]
+        lib.close()
+        now[-1].run(drive)
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
 if __name__ == "__main__":
-    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving, "notes": notes}[sys.argv[1]]() if len(sys.argv) > 1 else main())
+    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving, "notes": notes, "long": long}[sys.argv[1]]() if len(sys.argv) > 1 else main())

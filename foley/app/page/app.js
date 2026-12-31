@@ -107,7 +107,7 @@
   }
   async function newColl(ids) {
     const name = await ask('New collection', '', 'Create'); if (!name) return;
-    const r = await save((async () => { const c = await call('coll_new', name); if (c && c.ok && ids.length) await call('coll_put', c.id, ids, true); return c; })()); if (!told(r)) return;
+    const r = await call('coll_new', name, ids); if (!told(r)) return; // name and files in one message: the window may close before the answer
     await refresh(); pills(); if (item) show(item.id, true); toast(ids.length ? 'Added to ' + r.name : r.name + ' created');
   }
   function set(p, typed) { before(typed); Object.assign(q, p); for (const k of Object.keys(q)) if (q[k] === '') delete q[k]; pills(); left(); load(); }
@@ -163,21 +163,56 @@
   async function nextPage() {
     if (!more || loading) return; loading = 1; const me = searchNo;
     const r = await call('find', { ...q, offset: rows.length }); if (me !== searchNo) return;
-    loading = 0; if (!r || !r.rows) return; more = r.more; const have = new Set(rows.map((x) => x.id)), add = r.rows.filter((x) => !have.has(x.id)); rows.push(...add); put(add);
+    loading = 0; if (!r || !r.rows) return; more = r.more; const have = new Set(rows.map((x) => x.id)), add = r.rows.filter((x) => !have.has(x.id)); rows.push(...add); if (!near()) room();
   }
   const views = Suite.seg([['list', ''], ['grid', '']], 'list', (v) => { view = v; Suite.keep('view', v); draw(); }, 'View'); views.id = 'view';
   for (const b of views.children) { const t = b.dataset.v === 'list' ? 'List' : 'Tiles'; b.append(icon(b.dataset.v)); b.title = t; b.setAttribute('aria-label', t); }
   document.querySelector('.filters').append(views);
   function draw() {
-    const host = $('rows'); host.textContent = ''; host.className = nowView() === 'grid' ? 'tiles' : 'list'; waiting.clear(); failed.clear(); retry(); put(rows);
+    const host = $('rows'), box = $('results'), long = rows.length > WHOLE, top = long ? box.scrollTop : 0;
+    host.textContent = ''; host.className = nowView() === 'grid' ? 'tiles' : 'list'; waiting.clear(); failed.clear(); retry(); from = pitch = 0; fit(0, long ? NEAR : rows.length);
     Suite.pick(views, views.querySelector('[data-v=' + nowView() + ']'));
-    many();
+    many(); if (long) { gauge(); room(); box.scrollTop = top; near(); }
   }
-  function put(list) {
+  function built(list) {
     const grid = nowView() === 'grid', f = document.createDocumentFragment();
     for (const r of list) f.append(grid ? tile(r) : line(r));
-    $('rows').append(f); look();
+    return f;
   }
+  // a long list: only the rows near the screen are in the page, and empty room above and below stands for the others
+  const WHOLE = 300, NEAR = 100; let from = 0, across = 1, pitch = 0; // rows[from] is the first row in the page; how many stand side by side; from one line to the next
+  const upTo = () => from + $('rows').children.length;
+  function gauge() {
+    const host = $('rows'), css = getComputedStyle(host); across = nowView() === 'grid' ? css.gridTemplateColumns.split(' ').length : 1;
+    pitch = parseFloat(getComputedStyle(host.firstChild).height) + parseFloat(css.rowGap);
+  }
+  function room() {
+    const host = $('rows'), lines = (k) => Math.ceil(k / across) * pitch, end = upTo(); let i = from;
+    host.style.setProperty('--above', lines(from) + 'px'); host.style.setProperty('--below', lines(rows.length) - lines(end) + 'px');
+    for (const node of host.children) { node.setAttribute('aria-posinset', ++i); node.setAttribute('aria-setsize', rows.length); }
+    away();
+  }
+  function away() { const i = rows.findIndex((r) => r.id === cur); $('rows').classList.toggle('away', i >= 0 && (i < from || i >= upTo())); } // the selected row is not in the page (app.css)
+  function fit(a, b) { // the rows a to b are in the page, no others
+    const host = $('rows'), at = document.activeElement, held = at !== host && host.contains(at);
+    if (a >= upTo() || b <= from) { host.textContent = ''; from = a; }
+    for (; from < a; from++) host.firstChild.remove();
+    while (upTo() > b) host.lastChild.remove();
+    if (from > a) { host.prepend(built(rows.slice(a, from))); from = a; }
+    if (upTo() < b) host.append(built(rows.slice(upTo(), b)));
+    look(); room(); if (held && !host.contains(at)) host.focus({ preventScroll: true });
+  }
+  const about = (first, last) => fit(Math.max(0, Math.floor((first - NEAR) / across) * across), Math.min(rows.length, Math.ceil((last + NEAR) / across) * across));
+  function near() { // true: other rows are in the page now
+    const all = rows.length, end = upTo(), box = $('results'), tall = box.clientHeight;
+    if (all <= WHOLE) { if (!from && end === all) return false; fit(0, all); return true; }
+    if (!tall) return false; if (!pitch) gauge();
+    const first = Math.floor(box.scrollTop / pitch) * across, last = first + Math.ceil(tall / pitch + 1) * across, least = NEAR / 2;
+    if (from % across === 0 && (!from || first - from >= least) && (end === all || end - last >= least) && end - from <= last - first + WHOLE) return false;
+    about(first, last); return true;
+  }
+  const reach = (i) => { if (i >= 0 && (i < from || i >= upTo())) about(i, i); };
+  new ResizeObserver(() => { if (rows.length > WHOLE && $('results').clientHeight) { gauge(); if (!near()) room(); } }).observe($('results'));
   const isSound = (r) => r.type === 'sound' || r.type === 'music';
   function pic(r) { // a small picture where there is one, else a plain sign of the type
     const got = pics.get(r.id); if (got) return shown(got);
@@ -244,7 +279,7 @@
     if (first && given.size && got) toast('Some pictures could not be loaded. ' + (got.say || ''), 'error');
     if (fine) ask4(); else setTimeout(ask4, 1000);
   }
-  $('results').addEventListener('scroll', () => { const e = $('results'); if (e.scrollTop + e.clientHeight > e.scrollHeight - 900) next(); }, { passive: true });
+  $('results').addEventListener('scroll', () => { const e = $('results'); near(); if (e.scrollTop + e.clientHeight > e.scrollHeight - 900) next(); }, { passive: true });
 
   // ---- choosing several
   function choose(r, range) {
@@ -304,7 +339,7 @@
     });
   }
   function keyMenu() { // Shift+F10 or the menu key: at the selected row
-    const list = meant(); if (!list.length) return; const node = $('rows').querySelector('[data-id="' + (list.some((r) => r.id === cur) ? cur : list[0].id) + '"]'); if (!node) return;
+    const list = meant(); if (!list.length) return; const id = list.some((r) => r.id === cur) ? cur : list[0].id; reach(rows.findIndex((r) => r.id === id)); const node = $('rows').querySelector('[data-id="' + id + '"]'); if (!node) return;
     const open = () => { const b = node.getBoundingClientRect(); rowMenu({ x: Math.round(b.left + 48), y: Math.round(b.top + Math.min(b.height, 60) - 12) }, list); }, b = node.getBoundingClientRect(), v = $('results').getBoundingClientRect();
     if (b.top >= v.top && b.bottom <= v.bottom) open(); else { node.scrollIntoView({ block: 'nearest' }); setTimeout(open, 80); } // scrolling closes a menu, so it opens after that
   }
@@ -365,12 +400,12 @@
     const c = $('side').querySelector('.wave'); if (!c || !item) return;
     const mine = snd.id === item.id, w = c.clientWidth, h = c.clientHeight, k = devicePixelRatio || 1; if (!w) return;
     if (c.width !== Math.round(w * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
-    const g = c.getContext('2d'), css = getComputedStyle(document.documentElement), total = mine && isFinite(audio.duration) ? audio.duration : item.seconds || 0, at = mine ? audio.currentTime : 0;
+    const g = c.getContext('2d'), css = getComputedStyle(document.documentElement), blue = css.getPropertyValue('--blue'), mute = css.getPropertyValue('--mute'), total = mine && isFinite(audio.duration) ? audio.duration : item.seconds || 0, at = mine ? audio.currentTime : 0;
     g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
     const m = Math.floor(w / 4), part = total ? at / total : 0;
     for (let i = 0; i < m; i++) {
       let v = 0; if (mine && snd.bars.length) { const a = Math.floor(i * snd.bars.length / m), b = Math.max(a + 1, Math.floor((i + 1) * snd.bars.length / m)); for (let j = a; j < b; j++) v = Math.max(v, snd.bars[j]); }
-      const y = Math.max(2, v / 100 * (h - 4)); g.fillStyle = css.getPropertyValue(part && i / m < part ? '--blue' : '--mute'); g.globalAlpha = part && i / m < part ? 1 : 0.55; g.beginPath(); g.roundRect(i * 4 + 0.5, (h - y) / 2, 2.4, y, 1.2); g.fill();
+      const y = Math.max(2, v / 100 * (h - 4)); g.fillStyle = part && i / m < part ? blue : mute; g.globalAlpha = part && i / m < part ? 1 : 0.55; g.beginPath(); g.roundRect(i * 4 + 0.5, (h - y) / 2, 2.4, y, 1.2); g.fill();
     }
     const s = $('side'), p = s.querySelector('.big-play'); if (p) { const t = (mine && playing() ? 'Pause' : 'Play') + ' (Space)'; if (p.title !== t) { p.title = t; p.setAttribute('aria-label', t.split(' ')[0]); p.firstChild.replaceWith(icon(t.startsWith('Pause') ? 'pause' : 'play', true)); } }
     s.querySelector('.time').textContent = snd.busy && snd.want === item.id ? 'Loading…' : (mine ? len(at) + ' / ' : '') + len(total);
@@ -384,7 +419,7 @@
     if (!same) clearTimeout(soon);
     if (!same && id !== cur && snd.want !== id && !plays) halt();
     cur = id; const me = ++showNo;
-    for (const node of $('rows').children) { const on = +node.dataset.id === id; node.classList.toggle('sel', on); node.setAttribute('aria-selected', String(on)); }
+    for (const node of $('rows').children) { const on = +node.dataset.id === id; node.classList.toggle('sel', on); node.setAttribute('aria-selected', String(on)); } away();
     const d = await call('item', id); if (me !== showNo) return;
     if (!d || !d.id) { item = null; side(); return; }
     const top = same ? $('side').scrollTop : 0; item = d; side(); $('side').scrollTop = top;
@@ -517,7 +552,7 @@
   // ---- keys
   const inp = $('q'); let typing = 0;
   inp.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { const t = inp.value.replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 200); if (t !== (q.text || '')) set({ text: t }, true); }, 90); });
-  const visible = (id) => { const node = $('rows').querySelector('[data-id="' + id + '"]'); if (node) node.scrollIntoView({ block: 'nearest' }); };
+  const visible = (id) => { reach(rows.findIndex((r) => r.id === id)); const node = $('rows').querySelector('[data-id="' + id + '"]'); if (node) node.scrollIntoView({ block: 'nearest' }); };
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || e.defaultPrevented || Suite.busy()) return; const at = document.activeElement, inQ = at === inp, onBtn = at && /^(BUTTON|INPUT)$/.test(at.tagName), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
     if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); inp.focus(); inp.select(); return; }

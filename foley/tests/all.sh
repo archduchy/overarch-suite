@@ -13,6 +13,7 @@ one window window_check.py   # alone: it measures times
 one window-listening window_check.py listening
 one window-leaving window_check.py leaving
 one window-notes window_check.py notes
+one window-long window_check.py long
 bad=0
 for c in "$L"/*.code; do
   f=${c%.code}; r=$(cat "$c"); echo "$(basename "$f"): $([ "$r" = 0 ] && echo ok || echo FAILED)  $(grep -E '^Ran|failed$|all ok' "$f" | tail -1)  $(grep -c '^ok' "$f") lines ok"

@@ -90,14 +90,25 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual([f["name"] for f in self.lib.folders("packs", "")], ["flipbook", "icons", "kit", "odd"])
         self.assertEqual([f["path"] for f in self.lib.folders("packs", "flipbook")], ["flipbook\\smoke"])
 
+    def test_a_new_collection_and_its_files_are_saved_together(self):
+        two = [r["id"] for r in self.lib.find({"type": "sound"})["rows"][:2]]
+        self.assertTrue(self.lib.coll_new("Both", two)["ok"])
+        self.assertEqual({c["name"]: c["n"] for c in self.lib.collections()}, {"Starred": 0, "Both": 2})
+        self.lib.db.execute("CREATE TEMP TRIGGER full BEFORE INSERT ON mine.members BEGIN SELECT RAISE(ABORT, 'made up'); END")
+        with self.assertRaises(sqlite3.Error):
+            self.lib.coll_new("Half", two)
+        self.lib.db.execute("DROP TRIGGER full")
+        self.assertEqual([c["name"] for c in self.lib.collections()], ["Starred", "Both"])
+        self.lib.coll_delete(self.lib.collections()[1]["id"])
+
     def test_stars_and_collections(self):
         i = self.lib.find({"text": "creak"})["rows"][0]["id"]
         self.lib.star([i], True)
         self.assertEqual(self.names(coll="stars"), ["creak_01.wav"])
-        c = self.lib.coll_new("  Doors  ")
+        c = self.lib.coll_new("  Doors  ", [])
         self.assertEqual(c["name"], "Doors")
-        self.assertFalse(self.lib.coll_new("doors")["ok"])
-        self.assertFalse(self.lib.coll_new(" ")["ok"])
+        self.assertFalse(self.lib.coll_new("doors", [i])["ok"])
+        self.assertFalse(self.lib.coll_new(" ", [i])["ok"])
         self.lib.coll_put(c["id"], [i], True)
         self.assertEqual(self.names(coll=str(c["id"])), ["creak_01.wav"])
         (self.b.sounds / "doors" / "creak_01.wav").rename(self.b.root / "elsewhere.wav")
@@ -174,6 +185,25 @@ class DamageTest(unittest.TestCase):
         self.assertIn("stars and collections are safe", r["say"])
         self.assertEqual((api.find({})["rows"], len(app.lib.lost("stars")), api.info()["error"]), ([], 1, app.note))
         self.assertEqual(len(list(b.data.glob("index.damaged-*.db"))), 1)
+
+    def test_reading_the_index_ahead(self):
+        """No index yet is no fault, one that can't be opened is only logged, and the file is let go: a damaged one gets put aside."""
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.data.mkdir(exist_ok=True)
+        said = []
+        store.warm(b.data, said.append)
+        self.assertEqual(said, [])
+        with unittest.mock.patch("builtins.open", side_effect=PermissionError("held")), \
+                unittest.mock.patch.object(Path, "is_file", return_value=True):
+            store.warm(b.data, said.append)
+        self.assertEqual(said, ["index.db could not be read ahead: held"])
+        (b.data / "index.db").write_bytes(b"rubbish" * 1000)
+        store.warm(b.data, said.append)
+        lib = b.lib()
+        self.assertEqual((lib.summary()["total"], len(said)), (0, 1))
+        self.assertEqual(len(list(b.data.glob("index.damaged-*.db"))), 1)
+        lib.close()
 
     def test_damaged_stars_are_never_replaced(self):
         b = Bench()

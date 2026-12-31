@@ -101,6 +101,19 @@ def open_or_rebuild(data: Path, log=lambda t: None, why="") -> sqlite3.Connectio
     return connect(data)
 
 
+def warm(data: Path, log=lambda t: None) -> None:
+    """Reads index.db once from front to back, so that Windows has it in memory for the first queries: they jump about in it,
+    which takes over a second on a file that has not been read since the PC started."""
+    f, part = data / "index.db", bytearray(4 << 20)
+    try:
+        if f.is_file():
+            with open(f, "rb", buffering=0) as x:
+                while x.readinto(part):
+                    pass
+    except OSError as e:
+        log(f"index.db could not be read ahead: {e}")
+
+
 def meta(db, k, default=""):
     r = db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
     return r[0] if r else default
@@ -266,7 +279,7 @@ class Library:
         """The folders right inside one, with how many results each holds (a model in several formats is one)."""
         start = folder + "\\" if folder else ""
         with self.lock:
-            rows = self.db.execute("SELECT DISTINCT dir, CASE gkey WHEN '' THEN 0 ELSE gkey END, CASE gkey WHEN '' THEN id ELSE 0 END FROM files "
+            rows = self.db.execute("SELECT dir, CASE gkey WHEN '' THEN 0 ELSE gkey END, CASE gkey WHEN '' THEN id ELSE 0 END FROM files "
                                    "WHERE hidden=0 AND source=? AND dir>=? AND (?='' OR dir<?)", (source, start, start, folder + "]")).fetchall()
         found: dict[str, set] = {}
         for d, g, i in rows:
@@ -329,7 +342,8 @@ class Library:
                 self.db.execute("INSERT OR IGNORE INTO mine.stars VALUES(?,?)" if on else "DELETE FROM mine.stars WHERE path=?",
                                 (p, int(time.time())) if on else (p,))
 
-    def coll_new(self, name: str) -> dict:
+    def coll_new(self, name: str, ids: list[int]) -> dict:
+        """The collection and its first files are saved together, or neither."""
         name = " ".join(name.split())[:60]
         if not name:
             return {"ok": False, "say": "Give the collection a name."}
@@ -337,7 +351,11 @@ class Library:
             if self.db.execute("SELECT 1 FROM mine.collections WHERE name=?", (name,)).fetchone() or name.lower() == "starred":
                 return {"ok": False, "say": f"There is already a collection called {name}."}
             cur = self.db.execute("INSERT INTO mine.collections(name, at) VALUES(?,?)", (name, int(time.time())))
+            self._put(cur.lastrowid, ids)
         return {"ok": True, "id": cur.lastrowid, "name": name}
+
+    def _put(self, cid: int, ids: list[int]) -> None:
+        self.db.executemany("INSERT OR IGNORE INTO mine.members VALUES(?,?,?)", [(cid, p, int(time.time())) for p in self._paths(ids)])
 
     def coll_rename(self, cid: int, name: str) -> dict:
         name = " ".join(name.split())[:60]
@@ -357,11 +375,10 @@ class Library:
         with self.lock, self.db:
             if not self.db.execute("SELECT 1 FROM mine.collections WHERE id=?", (cid,)).fetchone():
                 return {"ok": False, "say": "That collection is gone."}
-            for p in self._paths(ids):
-                if on:
-                    self.db.execute("INSERT OR IGNORE INTO mine.members VALUES(?,?,?)", (cid, p, int(time.time())))
-                else:
-                    self.db.execute("DELETE FROM mine.members WHERE coll=? AND path=?", (cid, p))
+            if on:
+                self._put(cid, ids)
+            else:
+                self.db.executemany("DELETE FROM mine.members WHERE coll=? AND path=?", [(cid, p) for p in self._paths(ids)])
         return {"ok": True}
 
     # ---- what was played ---------------------------------------------------------------------------------------------

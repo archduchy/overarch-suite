@@ -1,8 +1,11 @@
 import base64
 import io
+import math
 import shutil
+import struct
 import subprocess
 import unittest
+from array import array
 
 from PIL import Image
 
@@ -48,6 +51,28 @@ class MediaTest(unittest.TestCase):
         self.assertTrue(r["say"])
         self.assertFalse(self.m.sound(999999)["ok"])
         self.assertEqual(self.b.everything(), before)
+
+    def test_waveform_without_ffmpeg(self):
+        """Every kind of plain wav gives the bars ffmpeg gives; anything else is left to ffmpeg."""
+        rate, n = 44100, 44100
+        curve = [math.sin(i / 14) * (i / n) for i in range(n)]
+        kinds = {(1, 8): lambda v: struct.pack("B", round(v * 127) + 128), (1, 16): lambda v: struct.pack("<h", round(v * 32767)),
+                 (1, 24): lambda v: struct.pack("<i", round(v * 8388607))[:3], (1, 32): lambda v: struct.pack("<i", round(v * 2147483000)),
+                 (3, 32): lambda v: struct.pack("<f", v)}
+        for (kind, bits), one in kinds.items():
+            for many in (1, 2):
+                data = b"".join(one(v) * many for v in curve)
+                form = struct.pack("<HHIIHH", kind, many, rate, rate * many * bits // 8, many * bits // 8, bits)
+                junk = b"odd " + struct.pack("<I", 3) + b"abc\0"
+                body = b"WAVEfmt " + struct.pack("<I", 16) + form + junk + b"data" + struct.pack("<I", len(data)) + data
+                b = b"RIFF" + struct.pack("<I", len(body)) + body
+                raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"], input=b,
+                                     capture_output=True, check=True).stdout
+                want, got = media.peaks(array("h", raw)), media.wav_bars(b)
+                self.assertEqual(len(got), len(want))
+                self.assertLessEqual(max(abs(x - y) for x, y in zip(got, want)), 3, (kind, bits, many))
+                for bad in (b"", b[:30], b[:44], b"RIFX" + b[4:], b.replace(form, form[:2] + b"\x06\0" + form[4:])):
+                    self.assertIsNone(media.wav_bars(bad))
 
     def test_pictures(self):
         def size(u):

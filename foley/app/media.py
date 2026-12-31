@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import tempfile
 import threading
@@ -221,6 +222,12 @@ class Media:
         direct = self._direct(r)
         pb, ps = self._place(r, "bars", ".json"), self._place(r, "play", ".ogg")
         bars, play = self._have(pb), None if direct else self._have(ps)
+        whole = Path(r["path"]).read_bytes() if direct else None
+        if direct and bars is None:
+            quick = wav_bars(whole)
+            if quick:
+                bars = json.dumps(quick).encode()
+                self._save(pb, bars)
         if bars is None or not direct and play is None:
             tmp = self.dir / f"{ps.stem}.part"
             cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file,pipe", "-t", str(FIRST), "-i", "file:" + r["path"]]
@@ -249,10 +256,9 @@ class Media:
             finally:
                 if not direct:
                     tmp.unlink(missing_ok=True)
-            bars = json.dumps(peaks(raw)).encode()
+            bars = json.dumps(peaks(array("h", raw[:len(raw) // 2 * 2]))).encode()
             self._save(pb, bars)
-        b = Path(r["path"]).read_bytes() if direct else play
-        return {"ok": True, "src": uri(b, DIRECT[r["ext"]] if direct else "audio/ogg"), "bars": json.loads(bars),
+        return {"ok": True, "src": uri(whole if direct else play, DIRECT[r["ext"]] if direct else "audio/ogg"), "bars": json.loads(bars),
                 "cut": bool(r["seconds"] and r["seconds"] > FIRST + 1)}
 
     def quiet(self) -> None:
@@ -272,14 +278,53 @@ def plain(im):
     return im if im.mode in ("RGB", "RGBA", "L") else im.convert("RGB")
 
 
-def peaks(raw: bytes) -> list[int]:
-    a = array("h", raw[:len(raw) // 2 * 2])
+# How Pillow reads the samples of a wav, by (format, bits), and what turns them into 16-bit loudness. 24 bits: see below.
+SAMPLES = {(1, 8): ("F;8", 256), (1, 16): ("F;16S", 1), (1, 24): ("F;16S", 1), (1, 32): ("F;32S", 1 / 65536), (3, 32): ("F;32F", 32768)}
+
+
+def wav_bars(b: bytes) -> list[int] | None:
+    """The bars of a plain wav without starting ffmpeg, which takes a second. None: not one of these, or damaged; ffmpeg decides."""
+    if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
+        return None
+    at, form, data = 12, None, None
+    while at + 8 <= len(b) and data is None:
+        name, size = struct.unpack_from("<4sI", b, at)
+        at += 8
+        if name == b"fmt " and size >= 16 and at + size <= len(b):
+            kind, many, rate, _, step, bits = struct.unpack_from("<HHIIHH", b, at)
+            if kind == 0xFFFE and size >= 26:  # the long form names the format further on
+                kind = struct.unpack_from("<H", b, at + 24)[0]
+            form = kind, bits
+        elif name == b"data":
+            data = b[at:at + size]
+        at += size + size % 2
+    if form not in SAMPLES or not data or many not in (1, 2) or not rate or step * 8 != many * form[1]:
+        return None
+    from PIL import Image
+    wide, (raw, unit) = form[1] // 8, SAMPLES[form]
+    n = min(len(data) // (wide * many), FIRST * rate)
+    if not n:
+        return None
+    data = data[:n * many * wide]
+    if wide == 3:  # the two upper bytes of each sample
+        two = bytearray(n * many * 2)
+        two[::2], two[1::2] = data[1::3], data[2::3]
+        data = bytes(two)
+    im = Image.frombytes("F", (many, n), data, "raw", raw)
+    if wide == 1:
+        im = im.point(lambda v: v * 1 - 128)
+    if many == 2:
+        im = im.reduce((2, 1))
+    return peaks(array("f", im.resize((1, -(-n * 8000 // rate)), Image.Resampling.LANCZOS).tobytes()), unit)
+
+
+def peaks(a: array, unit: float = 1) -> list[int]:
     if not a:
         return []
     n = min(BARS, len(a))
     out = []
     for i in range(n):
         part = a[i * len(a) // n:(i + 1) * len(a) // n]
-        out.append(max(max(part), -min(part)))
+        out.append(min(max(max(part), -min(part)) * unit, 32767))
     top = max(out)
     return [round(v * 100 / top) for v in out] if top > 32 else [0] * n
