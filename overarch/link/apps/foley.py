@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
+from ..safe import WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
 from . import foley_store as st
 from . import foley_words as fw
 
@@ -102,6 +102,11 @@ def _covered(every, todo) -> str:
     return f"Measured so far: {n:,} of {len(every):,} sounds" + ("." if not todo else "; the others can't be found by how they sound yet (sound_index measures them).")
 
 
+def _index_now(app, a, r) -> str:
+    every, _, todo = _state(app)
+    return _covered(every, todo)
+
+
 def coverage(app, a, cancel):
     every, have, todo = _state(app)
     bad = [st.label(r) for r in every if (k := st.fresh(r, have)) and k[3]]
@@ -140,7 +145,7 @@ def index(app, a, cancel):
         took = time.monotonic() - begun
         every, have, left = _state(app)
         per = took / n if n else 0
-        return {"text": f"Measured {n:,} in {fw.span(took)}{f' ({per:.2f} s each, with the pauses)' if n else ''}. {_covered(every, left)}"
+        return {"text": f"Measured {n:,} in {fw.span(took)}{f' ({per:.2f} s each, with the pauses)' if n else ''}."
                 + (f" At this speed the rest takes about {max(1, round(len(left) * per / 60)):,} minutes." if left and n else "") + (" Stopped as asked." if cancel.is_set() else ""),
                 "data": {"now": n, "left": len(left), "seconds_each": round(per, 3)}}
     finally:
@@ -515,6 +520,19 @@ def lay(app, a, cancel):
 STATES = ("missing", "draft", "done", "none needed")
 
 
+def _moment(k: str, x: dict) -> str:
+    return f"- {line(k, 80)}: {x.get('state')}" + (f", {line(x['sound'], 120)}" if x.get("sound") else "") + (f" ({line(x['note'], 200)})" if x.get("note") else "")
+
+
+def _gaps_now(app, a, r) -> str:
+    d = st.gaps(a["game"])["moments"]
+    ways, rows = {k.lower(): k for k in d}, []
+    for m in dict.fromkeys(m["moment"].strip() for m in a["moments"]):
+        k = ways.get(m.lower())
+        rows.append(_moment(k, d[k]) if k else f"- {line(m, 80)}: not on the list")
+    return "\n".join([f"{len(d)} moments, {sum(x.get('state') == 'missing' for x in d.values())} without a sound", *rows[:60], *([f"and {len(rows) - 60} more"] if len(rows) > 60 else [])])
+
+
 def gaps(app, a, cancel):
     if not a.get("game"):
         rows = []
@@ -534,8 +552,7 @@ def gaps(app, a, cancel):
     n = {s: sum(x.get("state") == s for _, x in rows) for s in STATES}
     if a.get("only"):
         rows = [x for x in rows if x[1].get("state") == a["only"]]
-    return {"text": "\n".join([f"{line(d.get('game'), 60)}: " + ", ".join(f"{n[s]} {s}" for s in STATES if n[s]) + "."]
-                              + [f"- {line(k, 80)}: {x.get('state')}" + (f", {line(x['sound'], 120)}" if x.get("sound") else "") + (f" ({line(x['note'], 200)})" if x.get("note") else "") for k, x in rows]),
+    return {"text": "\n".join([f"{line(d.get('game'), 60)}: " + ", ".join(f"{n[s]} {s}" for s in STATES if n[s]) + ".", *(_moment(k, x) for k, x in rows)]),
             "data": {"game": d.get("game"), "moments": [{"moment": k, **x} for k, x in rows]}}
 
 
@@ -594,26 +611,26 @@ TOOLS = [
          obj(text=text("words from the name"), sound=_sound, game=text("only uploads made from this game's folder", 60), state=choice("only these", "approved", "reviewing"), limit=number("how many", 1, 200), skip=_ask_for["skip"]), roblox),
     Tool("sound_coverage", "How many of Foley's sounds are measured, so can be found by how they sound.", obj(), coverage),
     Tool("sound_index", "Measure more of Foley's sounds, piece by piece and gently. Goes on where the last one stopped. For all of them: minutes 300 and background true.",
-         obj(minutes=number("at most this long (without: 3)", 1, 350), text=text("only sounds with these words in the name or tags"), usable_only=flag("true: only those we may use")), index, changes=True, long=355 * 60),
+         obj(minutes=number("at most this long (without: 3)", 1, 350), text=text("only sounds with these words in the name or tags"), usable_only=flag("true: only those we may use")), index, changes=True, long=355 * 60, now=_index_now),
     Tool("sound_edit", "Make a new sound file from one or several: cut, trim silence, fade, pitch, speed, filter, layer, loudness, format. The licence and source are written beside it.",
          obj(("sound",), sound=_sound, to=_to_file, **_part, keep_length=flag("true: pitch without changing the length"), low_cut=number("take away what is below, Hz", 10, 20000), high_cut=number("take away what is above, Hz", 20, 20000),
              trim=flag("true: cut silence off both ends"), reverse=flag("true: backwards"), mono=flag("true: one channel"), gain_db=_gain, loudness=_loud, by=_by,
              layers=many("more sounds on top of it", obj(("sound",), sound=_sound, at=decimal("starts at this second", 0, 300), gain_db=_gain, **_part, keep_length=flag("true: pitch without changing the length"),
                                                          low_cut=number("Hz", 10, 20000), high_cut=number("Hz", 20, 20000), trim=flag("true: cut silence off both ends")), 16),
-             overwrite=_over, any_licence=_any), edit, changes=True, long=True),
+             overwrite=_over, any_licence=_any), edit, changes=True, long=True, now=WRITTEN),
     Tool("match_loudness", "Bring a set of sounds to the same loudness, as new files. dry_run first shows by how much each would change.",
          obj(("sounds",), sounds=many("Foley's numbers as text, or paths", _sound, 60), target=decimal("LUFS (without: the middle of the set)", -60, -5), by=_by, dry_run=flag("true: only say what would happen"),
-             to=_to_folder, format=choice("format of the new files", "same", "wav", "ogg", "mp3", "flac"), overwrite=_over, any_licence=_any), match, changes=True, long=True),
+             to=_to_folder, format=choice("format of the new files", "same", "wav", "ogg", "mp3", "flac"), overwrite=_over, any_licence=_any), match, changes=True, long=True, now=WRITTEN),
     Tool("variations", "Several slightly different versions of one step or hit, so it doesn't sound the same every time.",
          obj(("sound",), sound=_sound, count=number("how many (without: 5)", 1, 20), strength=choice("how different", "small", "medium", "large"), seed=number("another number gives another set"), to=_to_folder,
-             format=choice("format of the new files", "wav", "ogg", "mp3", "flac"), picture=flag("false: no picture"), overwrite=_over, any_licence=_any), variations, changes=True, long=True),
+             format=choice("format of the new files", "wav", "ogg", "mp3", "flac"), picture=flag("false: no picture"), overwrite=_over, any_licence=_any), variations, changes=True, long=True, now=WRITTEN),
     Tool("lay_sounds", "Lay sounds at their times under a video, or on a track of their own (for an animation: frame and fps), and write the result.",
          obj(("sounds",), video=path("the video (.mp4, .mov); without: only the sound track is written"), sounds=many("the sounds and when each starts", obj(("sound",), sound=_sound, at=decimal("starts at this second", 0, 300),
              frame=number("or: starts at this frame", 0, 100000), gain_db=_gain, **_part), 200), fps=decimal("frames a second, for frame (a video knows its own)", 1, 240), length=decimal("length of the track without a video, s", 0.05, 300),
              keep_sound=flag("false: drop the video's own sound"), video_gain_db=_gain, loudness=_loud, dry_run=flag("true: only check the times"), to=path("the new file: .mp4 or .mov with a video, else .wav, .ogg, .mp3 or .flac"),
-             overwrite=_over, any_licence=_any), lay, changes=True, long=True),
+             overwrite=_over, any_licence=_any), lay, changes=True, long=True, now=WRITTEN),
     Tool("sound_gaps", "A game's list of moments: which have a sound and which don't. Without a game: all lists.", obj(game=text("the game", 60), only=choice("only these", *STATES)), gaps),
     Tool("sound_gaps_note", "Write into a game's list of moments: new ones, the sound one has now, or a note.",
          obj(("game", "moments"), game=text("the game", 60), moments=many("the moments", obj(("moment",), moment=text("such as “sword hits stone”", 120), sound=text("the file, Foley's number or the Roblox id", 300), state=choice("how far it is", *STATES),
-                                                                                                note=text("a note", 400), remove=flag("true: take it off the list")), 200)), gaps_note, changes=True),
+                                                                                                note=text("a note", 400), remove=flag("true: take it off the list")), 200)), gaps_note, changes=True, now=_gaps_now),
 ]

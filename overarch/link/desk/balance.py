@@ -8,10 +8,10 @@ import time
 from pathlib import Path
 
 from .. import folders
-from ..safe import Refused, Tool, flag, line, many, number, obj, path, text
+from ..safe import WRITTEN, Refused, Tool, flag, line, many, number, obj, path, text
 from ..shelfkit import store as st
 from . import simulate as sim
-from .tables import ENDINGS, Doc, show, text_table
+from .tables import ENDINGS, Doc, say, show, split, text_table
 
 WAYS = {"at": str, "value": object, "times": (int, float), "plus": (int, float), "whole": bool, "new": bool, "add": object, "key": str, "remove": bool, "file": str}
 MOST_WHAT = 8
@@ -110,6 +110,27 @@ def table_change(app, a, cancel):
         f = folders.write(a.get("to"), d.bytes(), False, src.name, (src.suffix.lower(),))
         where = f"{src.name} is as it was. A copy with the changes: {f['path']}"
     return {"text": where + "\n" + "\n".join(said) + "\n" + short, "data": {**data, "file": f}}
+
+
+def _table_now(app, a, r) -> str:
+    """The changed places, read from the written file. A removed entry is told by how many its table still has."""
+    f = r["data"].get("file")
+    if not f:
+        return ""
+    if a.get("patch"):
+        text_ = Path(f["path"]).read_text(encoding="utf-8")
+        n = sum(x[:1] in "+-" and x[:3] not in ("+++", "---") for x in text_.splitlines())
+        return f"the patch has {n} changed lines."
+    d, rows = Doc.load(Path(f["path"])), {}
+    for c in r["data"]["changes"]:
+        name = c["at"]
+        if c.get("removed"):
+            up = split(name)[:-1]
+            rows[say(up) or "the file"] = f"{len(d.find(up)[0][1]['node']['items'])} entries"
+        else:
+            rows[name] = show(d.cell(d.find(name)[0][1]["node"]))
+    some = list(rows.items())[:200 if a.get("detail") else 20]
+    return f"in {Path(f['path']).name}: " + ", ".join(f"{k} = {line(v, 200)}" for k, v in some) + (f", and {len(rows) - len(some)} more" if len(some) < len(rows) else "") + "."
 
 
 # ---- what if -----------------------------------------------------------------------------------------------------------------------
@@ -228,10 +249,10 @@ TOOLS = [
              rows=text("only rows with this word", 100), page=number("which page", 1, 10_000)), table_read),
     Tool("table_change", "Changes values or rows in such a file; comments and everything else stay as they are. Without `overwrite` the game's file is left alone and you get a changed copy, or a patch.",
          obj(("file", "changes"), file=FILE_, changes=many("the changes, in order", ONE, 200), to=path("the new file (without: the results folder)"), patch=flag("true: a .patch instead of a changed copy"),
-             overwrite=flag("true: change the file itself; the old one is kept"), dry_run=flag("true: only show"), detail=DETAIL), table_change, changes=True),
+             overwrite=flag("true: change the file itself; the old one is kept"), dry_run=flag("true: only show"), detail=DETAIL), table_change, changes=True, now=_table_now),
     Tool("table_whatif", "What would these numbers do? Runs the project's own simulator (named in project-shelf/commands.json) on the numbers as they are and on each what-if, on throwaway copies, "
          "and puts all stages side by side. Changes no file of the game.",
          obj(("what_ifs",), what_ifs=many("the what-ifs", obj(("name", "changes"), name=text("a short name", 40), changes=many("its changes; `file` in one when it is another file", ONE, 60)), MOST_WHAT),
              file=path("the file the values stand in, inside the folder the simulator reads"), simulator=text("which one, when the project names several", 60), project=text("a project folder, when not the one you work in", 1000),
-             to=path("also write the table as a .csv file"), overwrite=flag("true: replace that .csv"), dry_run=flag("true: only show which command would run on what"), page=number("which page of a long table", 1, 1000), detail=DETAIL), table_whatif, changes=True, long=6 * 3600),
+             to=path("also write the table as a .csv file"), overwrite=flag("true: replace that .csv"), dry_run=flag("true: only show which command would run on what"), page=number("which page of a long table", 1, 1000), detail=DETAIL), table_whatif, changes=True, long=6 * 3600, now=WRITTEN),
 ]

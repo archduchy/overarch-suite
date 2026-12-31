@@ -192,7 +192,18 @@ def blind_answers(app, a, cancel):
     problems = [f"no answer for {x['picture']}" for x in v if x["verdict"] == "no answer"]
     notes = [f"Careful: the answers use {', '.join(leak)}, which also stands in the project's or a file's name. If the picture doesn't show that, the helper knew more than it should; ask a new one."] if leak else []
     notes.append("Only words were compared, so read “partly” and “not seen” yourself: another word for the same thing counts as not seen. Put it into `also` next time." if any(x["verdict"] in ("partly", "not seen") for x in v) else "Read what they call wrong; that is not judged here.")
-    return {"text": f"Kept in {d['id']}.\n{_say(d)}\n" + "\n".join(notes), "data": {"look": d["id"], "answers": v, "helpers": len(d["answers"])}, "problems": problems}
+    return {"text": f"Kept in {d['id']}.\n" + "\n".join(notes), "data": {"look": d["id"], "answers": v, "helpers": len(d["answers"])}, "problems": problems}
+
+
+def _look_now(app, a, r) -> str:
+    d = _load(r["data"]["look"])
+    here = sum(Path(p["file"]).is_file() for p in d["pictures"])
+    return f"{d['id']} holds {len(d['pictures'])} pictures ({here} of the copies are there) and the answers of {len(d['answers'])} helpers."
+
+
+def _answers_now(app, a, r) -> str:
+    d = _load(r["data"]["look"])
+    return f"{d['id']}, {len(d['answers'])} helper{'s' * (len(d['answers']) != 1)}\n{_say(d)}"
 
 
 def blind_look(app, a, cancel):
@@ -220,8 +231,8 @@ def blind_look(app, a, cancel):
 
 TOOLS = [
     Tool("blind_make", "Prepares a look by somebody who has never seen the work: copies the pictures under neutral names, without data, in a random order, and gives the exact text for a fresh helper. Say what each is meant to be; the helper never gets that.",
-         obj(("pictures",), pictures=many("the pictures", obj(("path", "meant"), path=path("a picture"), meant=text("what somebody should see in it, for example: wooden treasure chest", 200), also=many("other words that count as well", text("words", 100), 20)), 12)), blind_make, changes=True, long=300),
+         obj(("pictures",), pictures=many("the pictures", obj(("path", "meant"), path=path("a picture"), meant=text("what somebody should see in it, for example: wooden treasure chest", 200), also=many("other words that count as well", text("words", 100), 20)), 12)), blind_make, changes=True, long=300, now=_look_now),
     Tool("blind_answers", "Takes the helper's JSON as it came, compares it with what the pictures were meant to be, and keeps it. Several helpers may answer the same look.",
-         obj(("answers",), answers=text("the helper's whole answer, unchanged", 20_000), look=text("which look, when the answer doesn't say", 40), helper=text("which helper, for example Explore 1", 80)), blind_answers, changes=True),
+         obj(("answers",), answers=text("the helper's whole answer, unchanged", 20_000), look=text("which look, when the answer doesn't say", 40), helper=text("which helper, for example Explore 1", 80)), blind_answers, changes=True, now=_answers_now),
     Tool("blind_look", "The blind looks of this project and how they went, or one with all its answers.", obj(look=text("one look", 40), all=flag("true: of all projects"), page=number("which page", 1, 1000)), blind_look),
 ]

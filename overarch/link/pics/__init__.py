@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from .. import folders
-from ..safe import FILE_MEMORY, MEDIA_MEMORY, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
+from ..safe import FILE_MEMORY, MEDIA_MEMORY, WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, python_exe, run, text
 
 HERE = Path(__file__).resolve().parent
 STILL = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".tif", ".tiff")
@@ -380,10 +380,10 @@ TOOLS = [
              loop=flag("false: it plays once (first and last frame are both kept)"), hide_seam=number("fade this many frames after the end into the first ones", 0, 32),
              fill=choice("too few frames: show some twice evenly (spread), repeat the last (hold), or leave cells empty", "spread", "hold", "empty"), crop=flag("false: keep each frame's own empty edge"),
              bleed=flag("false: leave the colour under see-through pixels as it is"), pixel=flag("true: pixel art, no smoothing"), source_fps=decimal("a video: frames a second to take", 0.1, 60),
-             to=path("the new .png"), overwrite=OVER, detail=DETAIL), sheet_make, changes=True, long=LONG),
+             to=path("the new .png"), overwrite=OVER, detail=DETAIL), sheet_make, changes=True, long=LONG, now=WRITTEN),
     Tool("sheet_split", "A sheet, GIF or video into single PNG frames in a folder.",
          obj(("source",), source=SOURCE, fps=decimal("a video: frames a second to take", 0.1, 60), most=number("most frames, taken evenly (120)", 1, 300), size=number("long side of each frame; left out: as it is", 8, 4096),
-             skip_empty=flag("true: leave empty frames out"), to=path("the folder"), overwrite=OVER, dry_run=flag("true: only say what would be written")), sheet_split, changes=True, long=LONG),
+             skip_empty=flag("true: leave empty frames out"), to=path("the folder"), overwrite=OVER, dry_run=flag("true: only say what would be written")), sheet_split, changes=True, long=LONG, now=WRITTEN),
     Tool("sheet_check", "Flipbook sheets checked frame by frame: touches its cell's edge, too thin, empty, jumps in position or brightness, does the loop close. With a picture: all frames numbered, "
          "at 56, 40, 26 and 16 px on dark and light, and how much changes from frame to frame.",
          obj(("sheets",), sheets=many("the sheets", SECOND, 8), loop=flag("false: it plays once, so the end needn't meet the start"), to=TO, detail=DETAIL), sheet_check),
@@ -393,7 +393,7 @@ TOOLS = [
              video_size=number("the film's long side (512)", 32, 1920), title=TITLE, to=TO), filmstrip, long=LONG),
     Tool("frames_to_video", "Frames, a sheet, a GIF or a part of a video as an MP4 that plays everywhere, or as a GIF.",
          obj(("source",), source=SOURCE, fps=decimal("frames a second (24; a video keeps its own)", 0.1, 60), format=choice("the kind of file", "mp4", "gif"), size=number("long side in pixels", 16, 1920),
-             background=text(GROUND, 1000), times=number("play it this often", 1, 50), back_and_forth=flag("true: forward, then back"), to=path("the new .mp4 or .gif"), overwrite=OVER), frames_to_video, changes=True, long=LONG),
+             background=text(GROUND, 1000), times=number("play it this often", 1, 50), back_and_forth=flag("true: forward, then back"), to=path("the new .mp4 or .gif"), overwrite=OVER), frames_to_video, changes=True, long=LONG, now=WRITTEN),
     Tool("anim_compare", "Two animations (sheets, GIFs, videos, folders) in step: a strip with one row each, how far they differ at each moment, and both side by side as a film at any speed.",
          obj(("before", "after"), before=SOURCE, after=SOURCE, before_label=LABEL, after_label=LABEL, fps_before=decimal("its frames a second", 0.1, 60), fps_after=decimal("its frames a second", 0.1, 60),
              by=choice("the same moment, or the same share of the way when they differ in length", "time", "progress"), speed=number("the film's speed in percent", 5, 400), count=number("moments in the strip (8)", 2, 16),
@@ -408,7 +408,7 @@ TOOLS = [
              palette_from=many("lock: take the palette from these pictures", path("a picture"), 4), tolerance=number("swap: how far a shade may be from `from` (8)", 0, 60),
              versions=many("swap and ramp: one result for each", obj(("name",), name=text("goes into the file's name", 40), swaps=many("swap", obj(("from", "to"), **{"from": text("#rrggbb", 7), "to": text("#rrggbb", 7)}), 64),
                                                                      colours=many("ramp: from dark to light", text("#rrggbb", 7), 12)), 12),
-             title=TITLE, to=path("the folder for the results"), overwrite=OVER, detail=DETAIL), palette, changes=True, long=LONG),
+             title=TITLE, to=path("the folder for the results"), overwrite=OVER, detail=DETAIL), palette, changes=True, long=LONG, now=WRITTEN),
     Tool("particles", "Roblox particles without uploading: a sheet or picture from the disk with real ParticleEmitter values, on a screenshot or a colour, old next to new, as a strip of moments and a film. "
          "A preview: the game's lighting, beams and trails are not in it, and the answer names what else is missing.",
          obj(("effect",), effect=EFFECT, before=EFFECT, background=text(GROUND, 1000), milliseconds=number("how long; left out: until the last particle is gone", 100, 20000),

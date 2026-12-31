@@ -648,6 +648,19 @@ class Browsers(Base):
         self.assertEqual(self.go(c, "restart", "one"), "")
         self.assertEqual((self.st(c, "one"), len(self.b.pids("one"))), ("open", 2))
 
+    def test_a_starter_that_still_runs_is_cleaned_up(self):
+        """It is in no pids.txt. One that waited for a window stayed for hours after its test, and its folder with it."""
+        (d, _), b = self.browser_app(), self.b
+        (d / "launch.py").write_text("import time\nopen('runs', 'w').close()\ntime.sleep(90)\n")
+        p = subprocess.Popen([str(d / "Fake.exe"), "launch.py"], cwd=d)
+        other = subprocess.Popen([PYW, "-c", "import time; time.sleep(90)"])  # not from this folder: left alone
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.assertTrue(wait((d / "runs").exists))
+        self.assertEqual(b.starters(), [p.pid])
+        b.clean()
+        self.assertEqual((p.wait(10), other.poll(), b.root.exists()), (0, None, False))
+
     def test_edge_as_before(self):
         d, c = self.browser_app()  # no browser.json, as every version before it
         self.browser(d, "chromium", str(d / "data" / "edge-profile"), delay=2)
@@ -708,7 +721,8 @@ class Browsers(Base):
         (d / "launch.py").write_text(  # nothing to see for longer than an ended program is given, then the file, then the window
             f"import subprocess, time\ntime.sleep(4)\nopen({str(d / 'data' / 'browser.json')!r}, 'w').write("
             f"'{{\"profile\": \"firefox-profile\"}}')\nsubprocess.Popen([{PYW!r}, {str(d / 'app.pyw')!r}])\n"
-            f"import os\nwhile not os.path.exists({str(d / 'shown')!r}): time.sleep(0.05)\n")  # its own start may take longer than the 1 s below
+            f"import os\nend = time.time() + 90\n"  # as long as dummy.py lives: it must not wait for ever when the test is over
+            f"while not os.path.exists({str(d / 'shown')!r}) and time.time() < end: time.sleep(0.05)\n")  # its own start may take longer than the 1 s below
         c.settle = 1
         self.assertTrue(c.do("open", "one")["ok"])
         self.assertTrue(wait(lambda: self.st(c, "one") == "starting"))

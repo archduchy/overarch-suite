@@ -1,7 +1,7 @@
 # Armature: animating Roblox R6 characters and 3D models
 
 Keyframes for the R6 rig (with sword, katana, greatsword, wand, staff or grimoire), scenes with a camera, your own models and
-their bones, simple 2D projects, sounds, and the way into and out of Roblox Studio. This is about Armature 1.4.0.
+their bones, simple 2D projects, sounds, and the way into and out of Roblox Studio. This is about Armature 1.5.1.
 
 **Not for:** game effects (VFX), still design (Emboss), pixel art (Easel). An R15 body, a creature or a tower only as a model with
 bones (`add_model`), and those don't go to Roblox. Nothing is uploaded: that is the owner's step.
@@ -45,6 +45,18 @@ Prop ids: `<Joint>.rotation.<pitch|yaw|roll>` with Neck, Root, RightShoulder, Le
 - Out of Studio: `read_from_studio` {"place": "<key>"} lists, with "where" and "name" it becomes a new animation. From a file:
   `import_roblox` {"source": "D:/my game/walk.rbxmx", "name": "Walk"}. R6 only, at most 60 seconds.
 - "ends": true gives a marker with a length a second event where it ends.
+
+## Only in the window
+- **The owner's own files:** opening, changing, saving, "Save as Next Take", Restore after a crash, older saves and backups. A take becomes
+  the master only by the owner's yes there.
+- **Bringing pictures in:** Import Pictures, Import Picture Series, dropping files. The drawing ops of a 2D project need none.
+- **Export** as a sprite sheet, as a folder for Easel, with a background, shadow, grid or "As Shown Now"; Sounds to Roblox Studio (its Roblox ids).
+- **Presets:** saving, renaming, bringing in and deleting ease and effect presets. The op `applyPreset` uses one that is there.
+- **Working by hand:** Auto Key, dragging handles, Copy and Paste of keys, the graph, In-Between, onion skin, camera tools, playing with sound,
+  Undo. `edit_animation` has no undo: make a take first, or give the old values again.
+- **Sounds by hand:** dragging them from the library or from Explorer onto the timeline. Whether waveforms show, and the strip of sounds under
+  the keyframes: View > Waveforms, View > Sounds on Timeline.
+- Settings, keyboard shortcuts, saving panel layouts.
 
 ## Limits
 - `edit_animation` changes only Claude's own files that the owner never saved and that aren't open with unsaved changes. The

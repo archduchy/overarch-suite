@@ -1,7 +1,7 @@
 # Commons: the owner's whiteboards
 
 Read a board in words and numbers, see what the owner circled or pointed at, get a picture of it, and make a new board as a file.
-This is about Commons 1.4.0.
+This is about Commons 1.4.1.
 
 **Not for:** changing a board that exists, writing or answering comments on one, sharing, links, keys. No tool can do that: it needs
 the host's secret key, which stays unread. Private notes and who voted for what are never shown.
@@ -27,9 +27,17 @@ the host's secret key, which stays unread. Private notes and who voted for what 
    {"kind": "comment", "on": "b", "text": "One click or two?"}]}
 
 ## What happens with a new board
-- `board_file` always writes a .json file. The owner puts it in with Import on Commons' first page.
+- `board_file` always writes a .json file. The owner puts it in with "Open a file" on Commons' first page.
 - With "place": true it also becomes a new private board at once, but only while Commons isn't running; else the answer says why not.
 - Nobody else has a link to it. If the owner shares it, everybody with the link sees everything on it, comments too.
+
+## Only in the window
+- **Everything on a board that exists:** adding, moving, changing, deleting, undo; answering or finishing comments; cards, kanban, mind maps,
+  tables; "Search this board" with Replace; grid and first view; locking.
+- **Boards:** "Open a file", renaming, folders, stars, templates, duplicating, older versions (keep, go back), the bin and deleting for good.
+- **Out of Commons in its own drawing:** Export as PNG, SVG or PDF, Save as a file. `board_picture` is the link's own drawing.
+- **Together:** Share, links and passwords, rights, who may come in, chat, following and presenting, timer, music, voting, private notes.
+- Settings.
 
 ## Limits
 - "SHARED" in an answer means that other people have been on that board. Put nothing private on it, and don't quote it as only the

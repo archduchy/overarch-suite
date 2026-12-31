@@ -153,6 +153,14 @@ def _note(s: st.Shelf, a: dict, facts: dict) -> dict:
             "data": _public(t, v)}, wrote=True)
 
 
+def _put_now(app, a, r) -> str:
+    s = st.which(a.get("project"))
+    t = s.find(r["data"]["thing"], s.things())
+    v, last = _version(t, r["data"]["version"]), t["versions"][-1]["version"]
+    bad = _state(s, t, v)
+    return f"the shelf has {_n(len(t['versions']), 'version', 'versions')} of {t['id']}, the newest is {last}; the file of version {v['version']} " + (f"has a problem: {bad}." if bad else "is there and unchanged.")
+
+
 def _version(t: dict, n) -> dict:
     if n is None:
         return t["versions"][-1]
@@ -492,6 +500,11 @@ def shelf_colour_set(app, a, cancel):
     return _done(s, {"text": "\n".join([f"{_where(s)}.", *rows]), "data": {"colours": {c["name"]: c["values"][-1]["value"] for c in now.values()} if len(now) <= 60 else len(now), "old": places}}, notes, problems, wrote=True)
 
 
+def _colours_now(app, a, r) -> str:
+    have = st.which(a.get("project")).colours()
+    return ", ".join(f"{c['name']} is {_value(c['values'][-1]['value'])}" for n in a["colours"] if (c := have[n["name"].casefold()])) + f". {_n(len(have), 'colour or style', 'colours and styles')} on this shelf."
+
+
 def shelf_colours(app, a, cancel):
     s, form = st.which(a.get("project")), a.get("form", "names")
     have = s.colours()
@@ -557,7 +570,7 @@ TOOLS = [
              licence=text("as its source states it, such as CC0", 200), author=text("who made it", 200), link=text("the page it comes from", 500), app=text("which app made it, such as easel", 40),
              document=text("the document it was exported from: a path or a name", 400), tags=many("words to find it by", text("one", 40), st.MOST_TAGS), note=text("anything else", 400),
              roblox_id=text("this version's id after the owner uploaded it", 80), version=number("for facts: which version (the newest)", 1, 99_999),
-             as_before=flag("source, licence, author, app and tags are the same as in the version before")), shelf_put, changes=True, long=True),
+             as_before=flag("source, licence, author, app and tags are the same as in the version before")), shelf_put, changes=True, long=True, now=_put_now),
     Tool("shelf_look", "What is on the project's shelf, newest first, with version, source and licence: as a list, as one numbered contact sheet of the pictures, as credits, or only what lacks a source or licence.",
          obj((), project=_project, words=text("words that have to fit: name, tag, author, app, licence ...", 200), kind=choice("only these", *st.KINDS), app=text("only what this app made", 40),
              thing=text("one thing with all its versions: its id or name", 120), show=choice("list when left out", "list", "sheet", "credits", "missing"), page=number("the next part", 1, 10_000),
@@ -572,5 +585,5 @@ TOOLS = [
     Tool("shelf_colour_set", "Set colours and simple styles of the project by name. The earlier value stays with its date, and the answer says where an old colour still stands in the project's text files.",
          obj(("colours",), project=_project, colours=many("what to set", obj(("name", "value"), name=text("such as rarity.rare", 200, pattern=st.COLOUR_NAME),
              value=text("#rrggbb, a number, or a short text such as 12px or Gotham Bold", 200), note=text("what it is for", 200)), 200),
-             folder=path("look for the old colour only here")), shelf_colour_set, changes=True, long=True),
+             folder=path("look for the old colour only here")), shelf_colour_set, changes=True, long=True, now=_colours_now),
 ]

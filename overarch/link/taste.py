@@ -267,6 +267,14 @@ def taste_ask(app, a, cancel) -> dict:
             "data": {"board": b["id"], "since": b["made"], "warnings": near}}
 
 
+def _board_now(app, a, r) -> str:
+    id = r["data"].get("board")
+    if not id:
+        return ""
+    b = _store().board(id)
+    return f"board {b['id']} {_quote(b['title'], 100)}, {line(b['project'], 60)}, holds {len(b['items'])}: {_status(b)}."
+
+
 def _news(st: kit.Store, boards: list[dict], since: int) -> tuple[list[str], list[dict], int, list[str]]:
     """(the text's lines, the same as data, the newest time in it, the pictures) for all that came after since."""
     rows, data, newest, pics = [], [], since, []
@@ -488,7 +496,7 @@ TOOLS = [
              pictures={"type": "array", "description": "the versions, in the order he sees them", "items": _photo, "minItems": 1, "maxItems": kit.MOST_ITEMS},
              session=text("who asks: your session's name", 80), replaces=text("your board he has not judged yet, that this one takes the place of", 14, pattern=ID),
              dry_run=flag("only check the pictures and compare them with rejected ones"), anyway=flag("put it up although he judged something like it before")),
-         taste_ask, changes=True),
+         taste_ask, changes=True, now=_board_now),
     Tool("taste_answers", "What the owner said since a mark, as text: yes, no or maybe per picture, his words, and where he marked something. Without a mark: the newest boards.",
          obj(project=_project, board=_board, since=_since, pictures=flag("also give the judged pictures (8 at most)")), taste_answers),
     Tool("taste_wait", "Waits for a new verdict of the owner and ends by itself. He may not be at the PC: go on with other work when nothing comes.",
@@ -502,5 +510,5 @@ TOOLS = [
     Tool("taste_boards", "The boards with their state, newest first, or one board in full.",
          obj(project=_project, board=_board, archived=flag("also the old ones"), page=number("the next part", 1, 500)), taste_boards),
     Tool("taste_import", "Takes over the verdicts the owner gave in Easel earlier, as text marked with its source. First shows what it would take.",
-         obj(write=flag("really take them over")), taste_import, changes=True),
+         obj(write=flag("really take them over")), taste_import, changes=True, now=_board_now),
 ]

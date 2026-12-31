@@ -8,6 +8,7 @@ search(app, words, cancel) -> [lines]. One that is broken is left out and named 
 from __future__ import annotations
 
 import base64
+import copy
 import importlib
 import json
 import os
@@ -20,8 +21,8 @@ from types import SimpleNamespace
 
 from hub.registry import Registry, Version
 
-from . import folders, jobs
-from .safe import ANSWER_CAP, Refused, Tool, check, cut, flag, hide, line, log, obj, text
+from . import folders, jobs, whole
+from .safe import ANSWER_CAP, WRITTEN, Refused, Tool, check, cut, flag, hide, line, log, obj, text
 from .shared import HISTORY_CAP, ME, PLAIN, USE, add, make
 
 SMALL = {"easel": "EASEL", "keystone": "KEYSTONE", "marquee": "CHECKPOINT", "foley": "FOLEY", "airtime": "AIRTIME", "commons": "COMMONS", "relay": "RELAY"}
@@ -76,6 +77,7 @@ class Tools:
     def through(self, id: str):
         if id not in self._through:
             self._through[id] = getattr(importlib.import_module(f"link.{id}"), id.title())()
+            whole.sweep()
         return self._through[id]
 
     def every(self) -> list:
@@ -166,6 +168,8 @@ class Tools:
                 try:
                     r = self._do(app, name, args, may_change, cancel)
                     files = r["files"] = _files(r, call)
+                    if r.pop("now", None) is WRITTEN and not files:
+                        r["text"] += "\nAs it stands now: no file was written."
                 except Refused:
                     files = call.files()  # what it wrote before it stopped
                     raise
@@ -211,6 +215,7 @@ class Tools:
         check(t.schema, args)
         if later:
             return self._later(app, t, args)
+        asked = copy.deepcopy(args)
         if not t.changes:
             folders.new_only()
         else:
@@ -229,8 +234,25 @@ class Tools:
         if not isinstance(r, dict) or not isinstance(r.get("text", ""), str):
             raise Refused(f"“{name}” of {app.name} gave no proper answer. Report it: app `overarch`, tool `feedback`.")
         problems = [str(x) for x in r.get("problems") or []]
-        return {"ok": bool(r.get("ok", True)) and not problems, "text": r.get("text", ""), "data": r.get("data") or {}, "problems": problems,
-                "images": [str(x) for x in r.get("images") or []], "files": r.get("files") or []}
+        r = {"ok": bool(r.get("ok", True)) and not problems, "text": r.get("text", ""), "data": r.get("data") or {}, "problems": problems,
+             "images": [str(x) for x in r.get("images") or []], "files": r.get("files") or []}
+        if t.changes and callable(t.now):
+            r["text"] += self._now(app, t, asked, r)
+        return {**r, "now": t.now if t.changes else None}
+
+    @staticmethod
+    def _now(app, t, args: dict, r: dict) -> str:
+        """What stands there after the change, read again. The change itself is done, so a fault here is said and doesn't undo it."""
+        try:
+            said = t.now(app, args, r)
+        except Refused as e:
+            why = str(e)
+        except Exception as e:
+            log(traceback.format_exc())
+            why = _what(e)
+        else:
+            return f"\nAs it stands now: {said}" if said else ""
+        return f"\nThe call did its work, but what stands there now can't be read back ({why}). Look before you do it again."
 
     def _later(self, app, t, args: dict) -> dict:
         try:
@@ -253,7 +275,7 @@ class Tools:
             if isinstance(v, (list, tuple)):
                 return [go(x) for x in v]
             return hide(v, kinds and not re.match(r"[A-Za-z]:[\\/][^\n]*$", v)) if isinstance(v, str) else v
-        return {"ok": r["ok"], "text": cut(hide(r["text"], kinds)), "data": go(r["data"]), "files": r["files"], "problems": go(r["problems"])}
+        return {"ok": r["ok"], "text": self._out(id, hide(r["text"], kinds)), "data": go(r["data"]), "files": r["files"], "problems": go(r["problems"])}
 
     # ---- what Claude sees ------------------------------------------------------------------------------------------------
     def listed(self) -> list[dict]:
@@ -286,7 +308,11 @@ class Tools:
             content, bad = self._call(name, args, cancel)
         except Refused as e:
             raise Refused(hide(str(e), all_kinds and not isinstance(e, folders.NotHere))) from None
-        return [{"type": "text", "text": cut(hide(c["text"], all_kinds and not c.get("paths")))} if c.get("type") == "text" else c for c in content], bad
+        return [{"type": "text", "text": self._out(args.get("app"), hide(c["text"], all_kinds and not c.get("paths")))} if c.get("type") == "text" else c for c in content], bad
+
+    def _out(self, id: str, text: str) -> str:
+        """Not longer than an answer may be. The apps with tools of their own can't always give the next part, so theirs is kept whole."""
+        return whole.shown(id, text) if id in self.PASSED else cut(text)
 
     def _call(self, name: str, args: dict, cancel) -> tuple[list, bool]:
         tool = next((t for t in self.listed() if t["name"] == name), None)

@@ -36,3 +36,14 @@ Plain words for what happens work best. You get up to 8 candidates with their be
    `quote` word for word from the chapter, or `paragraph` with its number. `kind`: wording, continuity, cut, add, question, note. `dry_run: true` only shows it. If one line isn't in the chapter, nothing is put on the list.
 3. `suggestions {"book": "b", "which": "rejected"}`: what became of them, with the owner's reason. A rejected one is not suggested again: `suggest` refuses it.
 Few and good: the owner reads every one.
+
+## Only in the window
+- **Text and cards:** editing a chapter or story card, split and join, versions: go back to one, Replace, spelling fixes, bringing in a book or a new novel.
+- **The owner's say:** notes on lines, Accept and Reject, ignoring a problem, the rework list, rules for the style file.
+- **Planning:** the plan board, chapter plans, arcs and volumes, ideas and scene bank, promises and payoffs, subplots, tension by hand.
+- **World:** portraits, map, families and factions, items and debts, travel, story calendar, names and power. What the chapters' fact files hold of
+  it, `entity`, `who`, `threads`, `secrets` and `timeline` read too.
+- **Publish and readers:** schedule, release and author notes, platform-ready files (DOCX, TXT), covers, comments, test readers, launch plan, reader
+  numbers, market and rivals. No tool reads these.
+- **Claude jobs** started from Keystone (Ask the book, Audit, Write the next chapter), saved prompts.
+- Listening, bookmarks, writing timer and goals, phone access, backups, moving to a new PC, Settings.

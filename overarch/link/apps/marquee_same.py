@@ -202,7 +202,14 @@ def same_rule(app, a, cancel) -> dict:
                 r["places"] = [place_of(app, x, g["id"])[1]["id"] for x in a["places"]]
             rules.append(r)
         save(_file(g), d)
-    return {"text": ("No longer counts: " if a.get("done") else f"Written down for {g['name']}: ") + _said(r) + (f"\nThe list before was damaged and lies aside as {lost}." if lost else ""), "data": {"n": r["n"]}}
+    return {"text": (f"Line {r['n']} of {g['name']} no longer counts." if a.get("done") else f"Written down for {g['name']} as line {r['n']}.") + (f"\nThe list before was damaged and lies aside as {lost}." if lost else ""), "data": {"n": r["n"]}}
+
+
+def _rule_now(app, a, r) -> str:
+    g = game_of(app, a["game"])
+    rules, n = _rules(g), r["data"]["n"]
+    x = next((x for x in rules if x["n"] == n), None)
+    return (_said(x) if x else f"line {n} is not among those that count") + f". {len(rules)} lines count for {g['name']}."
 
 
 PAGE = number("which part of a long answer", 1, 10_000)
@@ -215,5 +222,5 @@ TOOLS = [
     Tool("same_rule", "Write down that something may differ between the places of a game, or (`done`) that a line no longer counts.",
          obj(("game", "who"), game=GAME, who=text("your session's name", 80), kind=choice("a script's path, or a setting such as Lighting.ClockTime", "script", "setting"),
              pattern=text("the path, * stands for anything: ServerStorage/Map*, Lighting.*", 300), why=text("the reason", 300), places=many("only these places may differ", PLACE, 40),
-             done=number("the number of a line that no longer counts", 1, 100_000)), same_rule, changes=True),
+             done=number("the number of a line that no longer counts", 1, 100_000)), same_rule, changes=True, now=_rule_now),
 ]

@@ -1,6 +1,6 @@
 # Emboss: designing screens, icons and vector art
 
-Screens, menus, HUDs, icons, logos and vector art, built as editable layers. This is about Emboss 1.8.0.
+Screens, menus, HUDs, icons, logos and vector art, built as editable layers. This is about Emboss 1.9.0.
 
 **Not for:** retouching photos, pixel art and sprite sheets (Easel), animating characters (Armature). It can't
 publish, upload or share. Stock photos, web search and picture generation go online and aren't available over the link.
@@ -30,13 +30,22 @@ publish, upload or share. Stock photos, web search and picture generation go onl
 
 To change a layer later: `get_jsx` {"id": "<id>"}, edit the text, `render` {"jsx": "...", "replace_id": "<id>"}.
 
-## Which tool for what (new in 1.7.0 and 1.8.0)
+## Which tool for what (new in 1.7.0 to 1.9.0)
 - **Lines and shading:** `draw_ink` (curves through points, width follows the light, pressure, wobble), `shade_shape` (shadow, bounce
   light, rim), `outline_group` (one outline round a group), `draw_inside` (keeps drawing inside a shape), `map_colors` (hard steps, recolour).
 - **Shapes:** `mirror_layers` (draw one half), `perspective_blocks` (under-drawing in perspective), `warp_layers` (bend, pinch, wave),
   `pattern_fill` (halftone, hatching, speed lines, silk, metal, paper), `trace_picture` (a picture to vectors, on this PC).
 - **Painting on a picture layer:** `edit_picture` {"action": "new"}, then `paint` (stroke with hairs, own tip, smudge, fill, gradient),
   `select_pixels`, `edit_pixels`, `read_pixels`.
+- **Hide without erasing (a mask):** `select_pixels`, then `layer_mask` {"action": "add"} shows only what is selected. Its actions
+  "set" (on, density, feather), "invert", "remove" and "apply" (works it into the pixels for good) change it; `read_pixels` with
+  "part": "mask" or "picture" reads either side.
+- **Cutting out:** `select_pixels` {"action": "quick"} goes along "points" and finds the edges, {"action": "refine"} betters the edge.
+  For fine edges such as hair: `layer_mask` {"action": "cut_out"} with "inner" (closed lines inside the object) and "outer" (closed
+  lines outside it), points you work out from the picture. It makes a new mask ("replace_mask": true over one that is there).
+- **Cleaning a cut-out:** `edit_pixels` "remove_background_color", "remove_fringe" (wrong colour along the edge), "trim" (empty rest).
+  For a game, `export_image` {"bleed_edges": true} (PNG only) keeps dark lines away when the game draws it smaller.
+- **Clipping:** `layer_mask` {"action": "clip"} shows any layer only where the layer below it is; "unclip" ends that.
 - **Many at once:** `export_set` (each layer to its own file, several sizes, into one folder), `fill_template` (one card per table row).
 - **Colours that follow another:** `create_variable` with a `formula` such as `darken({piece}, 40)`.
 - **Roblox screens:** `import_roblox_screen` opens a ScreenGui; `export_roblox_changes` writes only the changed look back;
@@ -51,12 +60,21 @@ To change a layer later: `get_jsx` {"id": "<id>"}, edit the text, `render` {"jsx
 - A line that touches the mirror line shows as a seam: close the shape a little past it.
 - `warp_layers` doesn't bend frames, instances and pictures, and turns text into vectors.
 - On a shared board, colour formulas need 1.8.0 on both sides.
+- What a mask hides, and the picture from before painting, stay in the saved `.fig`. PNG, SVG and PDF exports don't take them along.
+- Older versions of Emboss show a see-through layer through a photo that is clipped to it.
+- Over the link every `layer_mask` action, "info" too, needs `change_app`.
 
 ## Limits
 - One `export_image` of several ids is one picture. For separate files use `export_set`.
 - `trace_picture` is for flat art of few colours, not photos. `shade_shape` knows only the outline, not the volume.
 
 ## Only in the window
-- Zipping several exports at once, sharing and joining boards, publishing libraries.
+- **Together:** sharing and joining boards, their links and rights, publishing libraries, deleting a comment.
+- **Online:** stock photos, icon search, web search, pictures and vectors made by a model, "Open from URL". Some of it can cost money or sends something out, so it is the owner's.
+- "Forget the original" and "Save a clean copy" (a new file without originals, masks and what they hide).
+- Painting on a mask by hand, the edge lasso, drawing the two cut lines with the mouse.
+- Zipping several exports at once, writing over an exported file, throwing unsaved work away, deleting a saved version.
+- Views for the eye: rulers, outlines, pixel preview, split view, playing a prototype or slides, spell check, simple mode, shortcuts, theme,
+  autosave, Diagnostics, Settings.
 - `show_window` only when the owner asks to see Emboss. Undo can't go back past that moment if there was no window before.
 - Don't use `close_document` with "discard": unsaved work may not be yours. Over the link it is refused.

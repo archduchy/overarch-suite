@@ -56,6 +56,10 @@ def _suggest(app, a, cancel):
     return _ask(app, "suggest", a, cancel)
 
 
+def _suggest_now(app, a, r) -> str:
+    return "" if a.get("dry_run") else "\n" + _ask(app, "suggestions", {"book": a["book"], "chapter": a["chapter"], "ids": r["data"]["ids"]}, None)["text"]
+
+
 def health(app) -> list[str]:
     try:
         ok = (inside(app.folder, "tools") / "novelkit" / "book.py").is_file()
@@ -88,7 +92,7 @@ TOOLS = [
              items={"type": "array", "minItems": 1, "maxItems": 40, "description": "one per line of the chapter", "items": obj(
                  ("why",), quote=text("the line, word for word from the chapter", 600), paragraph=number("or its paragraph number", 1, 99999), instead=text("your wording", 1500),
                  why=text("the reason, short", 500), kind=choice("wording unless told otherwise", "wording", "continuity", "cut", "add", "question", "note"))},
-             replace=flag("put yours in the place of an open suggestion for the same line"), dry_run=flag("only say what would be put there")), _suggest, changes=True),
+             replace=flag("put yours in the place of an open suggestion for the same line"), dry_run=flag("only say what would be put there")), _suggest, changes=True, now=_suggest_now),
     Tool("suggestions", "What became of the suggestions: open, accepted, rejected (with the owner's reason) or done.",
          obj(("book",), book=BOOK, chapter=number("only this chapter", 1, 99999), which=choice("all unless told otherwise", "open", "accepted", "rejected", "done", "all"),
              all_sources=flag("also what the audit, the craft check and the cold reader found"), page=PAGE), _tool("suggestions")),

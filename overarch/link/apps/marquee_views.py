@@ -123,6 +123,31 @@ def view_camera(app, a, cancel) -> dict:
     return {"text": f"{full(g, p)}: " + "; ".join(said) + ".", "data": {"cameras": [c for c in d["cameras"] if not c.get("gone")]}}
 
 
+def _cam_row(c: dict) -> str:
+    return f"camera {c['n']} {c['name']}: at {_v(c['at'])}, looks at {_v(c['look'])}" + (f", field of view {c['fov']:g}" if c.get("fov") else "")
+
+
+def _set_row(s: dict) -> str:
+    return f"{_name(s)}: {len(s['pictures'])} of {len(s['cameras'])} pictures" + (f", {n} not proven" if (n := sum(x["proof"] == "none" for x in s["pictures"].values())) else "")
+
+
+def _cameras_now(app, a, r) -> str:
+    g, p = place_of(app, a["place"], a.get("game"))
+    with Book(p) as d:
+        cams = [c for c in d["cameras"] if not c.get("gone")]
+    return f"{len(cams)} cameras in {full(g, p)}" + "".join(f"\n- {_cam_row(c)}" for c in cams)
+
+
+def _set_now(app, a, r) -> str:
+    if a.get("dry_run"):
+        return ""
+    with Book(place_of(app, a["place"], a.get("game"))[1]) as d:
+        s = next((s for s in d["sets"] if s["n"] == r["data"]["set"]), None)
+    if s is None:
+        raise Refused(f"there is no set #{r['data']['set']}")
+    return f"set {_set_row(s)}."
+
+
 def view_list(app, a, cancel) -> dict:
     g, p = place_of(app, a["place"], a.get("game"))
     with Book(p) as d:
@@ -130,8 +155,8 @@ def view_list(app, a, cancel) -> dict:
     cams = [c for c in d["cameras"] if not c.get("gone")]
     if not cams:
         return {"text": f"{full(g, p)} has no cameras yet. view_camera makes them. To read where the Studio camera stands now, run this in the Edit view:\n{READ}", "data": {"cameras": [], "sets": []}}
-    rows = [f"camera {c['n']} {c['name']}: at {_v(c['at'])}, looks at {_v(c['look'])}" + (f", field of view {c['fov']:g}" if c.get("fov") else "") for c in cams]
-    sets = [f"set {_name(s)}: {len(s['pictures'])} of {len(s['cameras'])} pictures" + (f", {n} not proven" if (n := sum(x["proof"] == "none" for x in s["pictures"].values())) else "") for s in d["sets"][::-1]]
+    rows = [_cam_row(c) for c in cams]
+    sets = [f"set {_set_row(s)}" for s in d["sets"][::-1]]
     return {"text": f"{full(g, p)}:\n" + listed([*rows, *sets], a, 40), "data": {"cameras": cams, "sets": [{k: v for k, v in s.items() if k != "nonce"} for s in d["sets"][-20:]], "folder": _dir(p).as_posix()}}
 
 
@@ -343,13 +368,13 @@ TOOLS = [
     Tool("view_camera", "Add, change or remove fixed cameras of a place, for before and after pictures of the map. A camera that moves gets a new number, so its pictures are never compared with the old view.",
          obj(("place", "who"), place=PLACE, game=GAME, who=WHO, remove=many("cameras to take out", CAM, CAMERAS),
              cameras=many("the cameras", obj(("name", "at", "look"), name=text("a short name", 60), at=many("where it stands: x, y, z", **XYZ), look=many("the point it looks at: x, y, z", **XYZ),
-                                             fov=decimal("field of view; only used in a playtest", 5, 120)), CAMERAS)), view_camera, changes=True),
+                                             fov=decimal("field of view; only used in a playtest", 5, 120)), CAMERAS)), view_camera, changes=True, now=_cameras_now),
     Tool("view_shoot", "Begin a set of pictures for a save: writes the Luau that puts a code in front of every camera, and the exact Studio calls in order. You take the pictures; view_take checks them.",
          obj(("place", "who"), place=PLACE, game=GAME, who=WHO, version=number("the version number of this save", 1, 10_000_000), label=text("a few words about it", 80), cameras=many("only these", CAM, CAMERAS),
-             **{"in": choice("where the pictures are taken (edit)", "edit", "play")}, again=text("#4: more pictures for that set, without `cameras` the missing ones", 12, pattern=r"#\d{1,6}"), to=path("a new folder")), view_shoot, changes=True),
+             **{"in": choice("where the pictures are taken (edit)", "edit", "play")}, again=text("#4: more pictures for that set, without `cameras` the missing ones", 12, pattern=r"#\d{1,6}"), to=path("a new folder")), view_shoot, changes=True, now=_set_now),
     Tool("view_take", "Take the pictures of a set. Reads the code in each one, so a picture that shows the camera before, or did not change at all, is found, filed under the camera it really shows, and named to be taken again.",
          obj(("place", "set", "pictures"), place=PLACE, game=GAME, set=text("the set's number, such as #4", 12), pictures=many("in the order you took them", obj(("camera", "path"), camera=CAM, path=path("the picture")), CAMERAS * 2),
-             unproven=flag("true: also keep pictures nothing proves, marked as such"), dry_run=flag("true: only check")), view_take, changes=True, long=180),
+             unproven=flag("true: also keep pictures nothing proves, marked as such"), dry_run=flag("true: only check")), view_take, changes=True, long=180, now=_set_now),
     Tool("view_compare", "Before and after of every camera, side by side with what changed marked, most changed first. Without `before` it is the set before the newest.",
          obj(("place",), place=PLACE, game=GAME, before=SET, after=SET, cameras=many("only these", CAM, CAMERAS), tolerance=number("smaller differences don't count (12 of 255)", 0, 254), to=path("a new folder"), page=PAGE), view_compare, long=280),
 ]

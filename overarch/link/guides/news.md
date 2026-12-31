@@ -1,3 +1,11 @@
+## Overarch 2.3.0, 2026-12-31
+- A call that changes something says at the end how it stands now, read back ("As it stands now: ...").
+- An answer of Emboss or Armature that is too long is no longer lost: the whole of it lies in a file, named at the end.
+- What a script may write by itself, with examples: `guide` {"app": "formats"}.
+- Emboss 1.9.0's new tool `layer_mask` (masks, cutting out, clipping to the layer below) is passed on. Guide: `emboss`.
+- Tether has `status`: does it run, is its server on, how many devices are connected.
+- Every app's guide lists what only the owner can do in its window.
+
 ## Overarch 2.2.0, 2026-12-31
 - Emboss 1.8.0's new tools: ink lines and shading, warping, patterns, painting on picture layers, `export_set` (many layers, each to its own file), Roblox screens in and out with a preview on phones. Guide: `emboss`, "Which tool for what".
 - Armature needn't be open any more: the first call starts it without a window. New there: `add_model`, `describe_rig`, `check_movement`, `render_frames`, sounds, `export_file`, and the way into and out of Roblox Studio (`send_to_studio`, `read_from_studio`).

@@ -13,6 +13,7 @@ measure, pack), effects and 3D models from files, a game's numbers and texts, re
 | a particle texture | `texture_search` `texture_similar` `texture_used`, one emitter: `particles` |
 | a Roblox effect out of a file (guide `effects`) | `effect_read` `effect_sheet` `effect_check` `effect_cost` `effect_align` `effect_write`; 2D: `gui_effect_sheet` `gui_effect_write`; a clip: `clip_motion` |
 | a 3D model (guide `models`) | `model_look` `model_measure` `model_check` |
+| a file an app reads, written by a script (guide `formats`) | first look for a tool; then `guide` `{"app": "formats"}`: fields and an example for each |
 | a game's numbers | `table_read` `table_change` `table_whatif` |
 | a game's texts and translations | `texts_list` `texts_check` |
 | references | `ref_find` `ref_put` `ref_set` |
@@ -94,6 +95,13 @@ You know what the picture is meant to be, so don't answer yourself. Only words a
 ## Settings all sessions share
 - `project_look` at the start: folders by name, languages, own words, styles, colours, simulators. `project_set` changes them
   (colours: `shelf_colour_set`). Only folders the owner has allowed can be named.
+
+## Only in the window
+- Restart an app, "Open all", an app's beta, its folder, and the list of apps (`apps.json`, by hand). `open_app` and `close_app` do the rest.
+- **Taste:** the owner's answers, marks on a picture and sounds they listened to. `taste_ask` only asks; `taste_search` reads what they said.
+- **Your Claude:** linking an account, testing the link, unlinking. That can restart Claude, so no tool does it.
+- Which folders the tools may use, simulators, and lifting "only for study" from a reference: the owner, by hand in a file.
+- Settings.
 
 ## Good to know
 - `health` says in a second what works and what is missing. It starts no app.

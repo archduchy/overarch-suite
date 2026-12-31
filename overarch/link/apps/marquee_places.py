@@ -204,14 +204,24 @@ def held_places(only: set | None = None) -> list[dict]:
     return out
 
 
+def _row(x: dict) -> str:
+    return (f"{x['name']}: " + ("; ".join(f"“{h['who']}” {DOES[h['mode']]} ({h['why']}), until {clock(h['until'])}" for h in x["holders"]) or "free")
+            + (". Waiting: " + ", ".join(f"{n}. “{w['who']}” {DOES[w['mode']]} since {clock(w['asked'])}" for n, w in enumerate(x["queue"], 1)) if x["queue"] else ""))
+
+
+def _lock_now(app, a, r) -> str:
+    g, p = place_of(app, a["place"], a.get("game"))
+    x = next(iter(held_places({p["id"]})), None)
+    return f"{_row(x) if x else full(g, p) + ': free'}." + (f" Last: “{x['last']['who']}”, {x['last']['how']} {clock(x['last']['at'])}." if x and x["last"] and not x["holders"] else "")
+
+
 def places_now(app, a, cancel) -> dict:
     g = game_of(app, a["game"]) if a.get("game") else None
     now, rows, data = time.time(), [], []
     for x in held_places({p["id"] for p in g["places"]} if g else None):
         clean = lambda h: {k: h[k] for k in ("who", "why", "mode", "since", "until", "asked") if k in h}  # noqa: E731
         if x["holders"] or x["queue"]:
-            rows.append(f"- {x['name']}: " + ("; ".join(f"“{h['who']}” {DOES[h['mode']]} ({h['why']}), until {clock(h['until'])}" for h in x["holders"]) or "free")
-                        + (". Waiting: " + ", ".join(f"{n}. “{w['who']}” {DOES[w['mode']]} since {clock(w['asked'])}" for n, w in enumerate(x["queue"], 1)) if x["queue"] else ""))
+            rows.append(f"- {_row(x)}")
             data.append({"place": x["place"], "lock": "shared", "holders": [clean(h) for h in x["holders"]], "queue": [clean(w) for w in x["queue"]]})
     out = ["Shared lock (place_lock):\n" + ("\n".join(rows) or "- nobody")]
     for one in [g] if g else games(app)[1]:
@@ -406,8 +416,8 @@ TOOLS = [
          obj(("place", "who", "for", "mode"), place=PLACE, game=GAME, who=text("your session's name", 80), **{"for": text("what you do there, short", 200)},
              mode=choice("write (alone), play (a playtest: with readers, no writer or second player) or read (with others)", "write", "play", "read"), minutes=MINUTES,
              token=text("your token, when you ask again from the queue", 16, pattern=r"[0-9a-f]{16}"), wait=number("wait up to this many seconds for it", 0, 50),
-             own_lock_is_mine=flag("true when the game's own lock there is held by you, under a name that isn't letter for letter `who`")), place_lock, changes=True),
-    Tool("place_refresh", "You still work there: the lock runs on from now.", obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, minutes=MINUTES), place_refresh, changes=True),
+             own_lock_is_mine=flag("true when the game's own lock there is held by you, under a name that isn't letter for letter `who`")), place_lock, changes=True, now=_lock_now),
+    Tool("place_refresh", "You still work there: the lock runs on from now.", obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, minutes=MINUTES), place_refresh, changes=True, now=_lock_now),
     Tool("place_release", "Give a place back, or leave its queue. With `saved`, the version you saved is noted for the game.",
-         obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, saved=number("the version number your save made", 1, 10_000_000)), place_release, changes=True),
+         obj(("place", "token"), place=PLACE, game=GAME, token=TOKEN, saved=number("the version number your save made", 1, 10_000_000)), place_release, changes=True, now=_lock_now),
 ]

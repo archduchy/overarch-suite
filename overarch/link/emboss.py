@@ -43,7 +43,7 @@ set_slides set_spec set_status set_stroke set_text set_text_properties set_text_
 set_variable_mode show_window transform_nodes transform_path undo ungroup_nodes update_annotation update_node
 update_settings version_history wrap_nodes allow_overhang draw_ink draw_inside edit_picture edit_pixels export_set
 fill_template import_roblox_screen map_colors mirror_layers outline_group paint pattern_fill perspective_blocks
-set_roblox_options shade_shape trace_picture warp_layers
+set_roblox_options shade_shape trace_picture warp_layers layer_mask
 """.split())
 ONLINE = frozenset("generate_image generate_vector get_icons import_web_page insert_icon place_stock_photos search_icons search_stock_photos search_web".split())
 PERSONS = {"board": "Sharing and publishing are done by the person, in Emboss's window.",

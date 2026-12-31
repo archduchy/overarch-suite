@@ -105,6 +105,13 @@ answers and photos: ok, failed, error or not reached for each check, numbers aga
 (`playtests`, `before_publish`). For the next save: `match_start` with `"name": "Farm walk"`. `matches` shows the runs side by side.
 Fights with bots and game rules: the game's own tests.
 
+## Only in the window
+- **The owner's own entries:** the status, "What you want to do next" and the note of a game, pinning, "Use the notes". `game_note` stands beside them
+  and never replaces them.
+- One click for the owner: Open in Studio, Open in Creator Hub, Open folder, copying ids and paths. For you: `place_open_help`; `game` has the ids and paths.
+- Editing `games.json` (which games there are), "Read the notes again", reading a game's CLAUDE.md or HANDOFF.md in the window (read the file itself).
+- Settings.
+
 ## Limits
 - The lock is a promise between sessions: Studio itself doesn't know it, and a session that never asks isn't stopped.
 - A game's own lock is only read. Hand-written lines older than 3 hours are shown as "may be left over" and don't block.

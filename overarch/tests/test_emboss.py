@@ -18,7 +18,7 @@ from bench import LINK, SKIP, World, put
 sys.path.insert(0, str(LINK.parent))
 from link import emboss  # noqa: E402
 
-REAL = json.loads((Path(__file__).parent / "emboss_tools.json").read_text(encoding="utf-8"))  # Emboss 1.8.0: name -> its own mark "only reads"
+REAL = json.loads((Path(__file__).parent / "emboss_tools.json").read_text(encoding="utf-8"))  # Emboss 1.9.0: name -> its own mark "only reads"
 OUT = {"generate_image", "generate_vector", "search_web", "import_web_page", "search_stock_photos", "place_stock_photos", "search_icons",
        "get_icons", "insert_icon", "board", "manage_libraries", "delete_comment"}
 APP = Path(r"D:\claude\design app\app")
@@ -117,7 +117,7 @@ class EmbossTest(unittest.TestCase):
 
     def test_every_real_tool_is_sorted(self):
         tools = [{"name": n, "annotations": {"readOnlyHint": r}} for n, r in REAL.items()]
-        self.assertEqual(len(tools), 198)
+        self.assertEqual(len(tools), 199)
         self.assertEqual({t["name"] for t in tools if emboss.left_out(t)}, OUT)
         self.assertEqual({t["name"] for t in tools if t["name"] not in OUT and emboss.changes(t)}, {n for n, r in REAL.items() if not r} - OUT)
         self.assertTrue(emboss.left_out({"name": "a_tool_of_tomorrow", "annotations": {"readOnlyHint": True}}))

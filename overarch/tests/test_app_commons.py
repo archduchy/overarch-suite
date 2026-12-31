@@ -176,7 +176,7 @@ class Commons(unittest.TestCase):
         self.assertEqual((d["board"], d["name"], len(d["objs"]), len(d["pics"])), (1, "Roof ideas", 6, 1))
         pic = next(o for o in d["objs"] if o["t"] == "img")
         self.assertEqual((pic["w"], pic["h"]), (400, 300))
-        self.assertIn("Import", r["text"])
+        self.assertIn("Open a file", r["text"])
         self.assertEqual(self.before, self.tree())
 
     def test_templates(self):

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import MEDIA_MEMORY, Refused, Tool, choice, flag, inside, line, many, number, obj, path, read_json, run, text, when
+from ..safe import MEDIA_MEMORY, WRITTEN, Refused, Tool, choice, flag, inside, line, many, number, obj, path, read_json, run, text, when
 from ..small import _d, _l
 
 HERE = Path(__file__).resolve().parent
@@ -332,7 +332,7 @@ TOOLS = [
              name=text("the export's name", 60, pattern=r"[a-z0-9][a-z0-9_-]*"), to=path("the folder for it; left out: a new one in Overarch's results folder"),
              ms=many("ms per frame: one number for all, or one for each", number("ms", 10, 60000), 240), scales=many("whole-number sizes (default 1, 4, 8)", number("times", 1, 16), 5),
              palette=many("the only colours allowed", COLOUR, 255), loop=flag("it loops (default true)"), overwrite=OVER, dry_run=flag("only say what would be written")),
-         easel_export, changes=True, long=True),
+         easel_export, changes=True, long=True, now=WRITTEN),
     Tool("rounds", "The versions (rounds) of one animation with dates and the owner's verdict on each; without a name, all verdicts, newest first.",
          obj(animation=text("the folder's name, as `animations` lists it", 81), page=number("page", 1, 1000)), easel_rounds),
     Tool("notes", "The owner's notes, open and closed, with their dates. `review` has the open ones in Easel's own words.",
@@ -342,14 +342,14 @@ TOOLS = [
              motion={**FREE, "description": "{\"like\": rock, tumble (default), screw, spin or flutter} and what differs: cup, bend, twist, fold, wave, turn, drift, view (see the guide)"},
              colours=SHAPE_COLOURS, frames=number("how many (default 64)", 2, 64), size=number("the sheet's width in px (default 1024)", 32, 2048), cols=number("columns", 1, 16),
              margin=number("space round it in % of the cell (default 6)", 0, 30), ms=MS, to=TO, light_map=path("where the light map (.npz) goes; default: beside `to`"),
-             frames_to=SINGLE, overwrite=OVER), shape_sheet, changes=True, long=True),
+             frames_to=SINGLE, overwrite=OVER), shape_sheet, changes=True, long=True, now=WRITTEN),
     Tool("shape_recolour", "New colours for a sheet of shape_sheet from its light map, without rendering again.",
-         obj(("light_map", "colours"), light_map=path("the .npz that shape_sheet wrote"), colours=SHAPE_COLOURS, ms=MS, to=TO, frames_to=SINGLE, overwrite=OVER), shape_recolour, changes=True),
+         obj(("light_map", "colours"), light_map=path("the .npz that shape_sheet wrote"), colours=SHAPE_COLOURS, ms=MS, to=TO, frames_to=SINGLE, overwrite=OVER), shape_recolour, changes=True, now=WRITTEN),
     Tool("inbetween", "Frames between two drawings: parts are cut out (or given as layers) and moved, turned, scaled and bent along your paths. It moves drawings, it doesn't redraw.",
          obj(("first",), first=path("the first drawing"), second=path("the second drawing, same size; left out: the first one again (then use layers)"),
              parts=many("each: area [x,y,w,h] or corners, or layer (a picture of the part alone); pivot, to, via, turn, scale, bend, start, end, ease", FREE, 40),
              parts_file=path("instead: a .json file with that list"), frames=number("how many, with both drawings (default 8)", 3, 120), change=many("when the first drawing blends into the second, 0 to 1 (default 0.35, 0.65)", {"type": "number", "minimum": 0, "maximum": 1}, 2, 2),
-             pixel=flag("pixel art: no blending, no new colours (default: found out)"), ms=MS, cols=number("columns of the sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), inbetween, changes=True, long=True),
+             pixel=flag("pixel art: no blending, no new colours (default: found out)"), ms=MS, cols=number("columns of the sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), inbetween, changes=True, long=True, now=WRITTEN),
     Tool("onion", "One frame with the ones before (orange) and after (blue) shown faintly, and the arcs things move along as lines, with kinks named.",
          obj(("frames", "frame"), frames=FRAMES, **SHEET, frame=number("which frame, from 1", 1, 240), before=number("how many before (default 2)", 0, 8), after=number("how many after (default 2)", 0, 8),
              every=number("every how many frames (default 1)", 1, 30), loop=flag("it loops"), light=flag("on light instead of dark"),
@@ -358,15 +358,15 @@ TOOLS = [
              to=path("where the picture goes (.png)")), onion),
     Tool("loop_make", "Hide the seam of a loop: cut to the best stretch, blend the end into the beginning, lay two copies half a loop apart, or forward and back. Says which and how good it is.",
          obj(("frames",), frames=FRAMES, **SHEET, how=choice("default auto: tries and takes the best", "auto", "cut", "blend", "shift", "pingpong"), overlap=number("for blend: how many frames", 1, 120),
-             pixel=flag("pixel art: only ways without new colours (default: found out)"), ms=MS, to_cols=number("columns of the new sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), loop_make, changes=True, long=True),
+             pixel=flag("pixel art: only ways without new colours (default: found out)"), ms=MS, to_cols=number("columns of the new sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), loop_make, changes=True, long=True, now=WRITTEN),
     Tool("sim", "Looping smoke, fire, water or lightning as clear stylised shapes in a few flat tones. The same seed always gives the same frames. Drawn, not physically simulated.",
          obj(("kind",), kind=choice("what", "smoke", "fire", "water", "lightning"), shape=choice("smoke: column, burst; fire: flame, ball; water: surface (tiles sideways), fountain; lightning: bolt, orb",
              "column", "burst", "flame", "ball", "surface", "fountain", "bolt", "orb"), frames=number("how many (default 24)", 4, 64), size=number("px of a frame (default 128)", 16, 512), tones=number("how many (default 3)", 1, 5),
              colours=many("own tones instead, from the outside in", COLOUR, 5), speed=number("lives per loop (default 1)", 1, 4), seed=number("another number, another shape (default 1)", 0, 1000000000),
-             soft=number("softness of the edges (default 0)", 0, 50), pixel=flag("hard pixels for pixel art"), ms=MS, cols=number("columns of the sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), sim, changes=True, long=True),
+             soft=number("softness of the edges (default 0)", 0, 50), pixel=flag("hard pixels for pixel art"), ms=MS, cols=number("columns of the sheet", 1, 16), to=TO, frames_to=SINGLE, overwrite=OVER), sim, changes=True, long=True, now=WRITTEN),
     Tool("paint", "Paint a picture from one JSON: layers with blend modes, strokes with pressure, shapes, flood fill, smudge, eraser, placed pictures.",
          obj(painting={**FREE, "description": "{size: [w, h], background, layers: [{name, blend, opacity, clip, ops: [{do: stroke, erase, smudge, shape, fill or picture, ...}]}]} (see the guide)"},
-             painting_file=path("instead: a .json file with it"), to=path("where the picture goes (.png)"), overwrite=OVER), paint, changes=True, long=True),
+             painting_file=path("instead: a .json file with it"), to=path("where the picture goes (.png)"), overwrite=OVER), paint, changes=True, long=True, now=WRITTEN),
 ]
 
 

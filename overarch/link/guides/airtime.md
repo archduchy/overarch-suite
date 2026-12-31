@@ -45,6 +45,13 @@ It says when each clip and text comes, which text lies under an app's buttons, h
 
 Before the owner sees a film: overarch's `video_check` (black, frozen, silent parts), `filmstrip` to look at it, `platform_preview`.
 
+## Only in the window
+- **The owner's word on a video** (Drafts): Approve, Approve all, Ask for changes, Reject, Take back my decision, and the notes to it.
+- Not in any tool, so ask the owner to look or to tell you: the screen System (what is set up for posting, whether it is paused, data sources, renders,
+  accounts, stuck uploads), Going on (problems, trends, sound scan, name changes, replies to comments), and the charts and tables in Results.
+- For their hands: playing a film with sound, copying a caption or a YouTube title, dragging the film out, saving a chart as a file, opening a post.
+- Nothing posts, plans or moves a date, not even the window: this app never posts anything itself.
+
 ## Limits
 - Counts of so few videos are hints, never proof. Where exactly people leave is not stored; watch time is known for half of the videos at most.
 - `platform_preview` knows the places of texts exactly only for films of `cut_list` or with "texts" given; otherwise it guesses. The apps' button places are rough.

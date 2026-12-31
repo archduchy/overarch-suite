@@ -93,6 +93,7 @@
  "paint": false,
  "select_pixels": true,
  "edit_pixels": false,
+ "layer_mask": false,
  "read_pixels": true,
  "clone_nodes": false,
  "group_nodes": false,

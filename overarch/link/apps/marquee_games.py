@@ -94,6 +94,18 @@ def put_note(g: dict, note: dict) -> dict:
         return note
 
 
+def _stands(kind: str, say):
+    """now for the tools that write one entry: that entry, read from the game's file again."""
+    def now(app, a, r) -> str:
+        g, n = game_of(app, a["game"]), r["data"]["n"]
+        d = book(g)
+        x = next((x for x in d[kind] if x["n"] == n), None)
+        if x is None:
+            raise Refused(f"entry {n} is not in the file of {g['name']}")
+        return f"{say(g, x)}. Open entries of this kind: {sum(not x.get('done') for x in d[kind])}."
+    return now
+
+
 def _place(app, g, a) -> dict | None:
     return place_of(app, a["place"], g["id"])[1] if a.get("place") else None
 
@@ -106,6 +118,10 @@ def _said(g, x) -> str:
     where = _name(g, x.get("place"))
     v = f" {x['version']}" if x.get("version") else ""
     return f"[{x['n']}] {where + v + ': ' if where or v else ''}{x['text']} ({x['who']}, {when(x['at'])}; from: {x.get('source') or '?'})"
+
+
+def _note(g, x) -> str:
+    return _said(g, x) + (f", closed: {x['done']['text']}" if x.get("done") else "")
 
 
 def _done(d: dict, kind: str, n: int, who: str, how: str) -> dict:
@@ -188,7 +204,7 @@ def game_state(app, a, cancel) -> dict:
     if much:
         old = [x for x in d["notes"] if x.get("done")][-15:]
         if old:
-            parts.append("Closed before\n" + "\n".join(f"- {_said(g, x)}, closed: {x['done']['text']}" for x in reversed(old)))
+            parts.append("Closed before\n" + "\n".join(f"- {_note(g, x)}" for x in reversed(old)))
     if d.get("damaged"):
         parts.append(f"The notes file was damaged once and put aside: {d['damaged']}.")
     return {"text": "\n\n".join(parts), "data": {"game": g["id"], "status": status, "owner": mine, "notes": open_, "open_faults": len(bad)}}
@@ -201,7 +217,7 @@ def game_note(app, a, cancel) -> dict:
         how = words(a.get("text") or "done", 600)
         with Change(g) as d:
             x = _done(d, "notes", a["done"], who, how)
-        return {"text": f"Closed for {g['name']}: {_said(g, x)}", "data": {"n": x["n"]}}
+        return {"text": f"Closed: entry {x['n']} of {g['name']}.", "data": {"n": x["n"]}}
     for k in ("kind", "text", "source"):
         if not a.get(k):
             raise Refused(f"game_note needs “{k}”" + (": where it comes from, such as “the owner in chat, <date>” or a file and line." if k == "source" else ", or `done` with an entry's number."))
@@ -212,10 +228,10 @@ def game_note(app, a, cancel) -> dict:
         raise Refused("A version number needs its place.")
     x = put_note(g, {"kind": a["kind"], "text": words(a["text"]), "who": who, "source": words(a["source"], 200), "place": p and p["id"], "version": a.get("version")})
     if x.get("again"):
-        return {"text": f"That stands there already for {g['name']}: {_said(g, x)}", "data": {"n": x["n"]}}
+        return {"text": f"That stands there already for {g['name']}. Nothing was written.", "data": {"n": x["n"]}}
     _, mine = _checkpoint(app, g)
     wins = f" The owner has an own entry “{a['kind']}” in Checkpoint, which stays first: {mine[a['kind']]}" if mine.get(a["kind"]) else ""
-    return {"text": f"Noted for {g['name']}, {TITLES[a['kind']]}: {_said(g, x)}.{wins}", "data": {"n": x["n"]}}
+    return {"text": f"Noted for {g['name']}, {TITLES[a['kind']]}.{wins}", "data": {"n": x["n"]}}
 
 
 # ---- G10: playtests -----------------------------------------------------------------------------------------------------------------
@@ -256,7 +272,7 @@ def playtest_note(app, a, cancel) -> dict:
         x = {"n": _next(d), **{k: v for k, v in x.items() if v not in (None, "", [])}, "at": time.time()}
         d["tests"].append(x)
     miss = "" if a.get("version") else " No version given, so nobody can tell later which save this was."
-    return {"text": f"Noted for {g['name']}: {_test(g, x)}.{miss}", "data": {"n": x["n"], "pictures": x.get("pictures", [])}}
+    return {"text": f"Playtest {x['n']} of {g['name']} is noted.{miss}", "data": {"n": x["n"], "pictures": x.get("pictures", [])}}
 
 
 def _test(g, x) -> str:
@@ -284,7 +300,7 @@ def fault_note(app, a, cancel) -> dict:
     if a.get("done"):
         with Change(g) as d:
             x = _done(d, "faults", a["done"], who, words(a.get("text") or "done", 600))
-        return {"text": f"Closed for {g['name']}: {_fault(g, x)}", "data": {"n": x["n"]}}
+        return {"text": f"Closed: entry {x['n']} of {g['name']}.", "data": {"n": x["n"]}}
     if a.get("again"):
         with Change(g) as d:
             x = next((x for x in d["faults"] if x["n"] == a["again"]), None)
@@ -292,7 +308,7 @@ def fault_note(app, a, cancel) -> dict:
                 raise Refused(f"There is no entry {a['again']} here.")
             x["times"], x["last"] = x.get("times", 1) + 1, time.time()
             back = x.pop("done", None)
-        return {"text": f"Counted, {x['times']} times now{', and open again' if back else ''}: {_fault(g, x)}", "data": {"n": x["n"]}}
+        return {"text": f"Counted, {x['times']} times now{', and open again' if back else ''}.", "data": {"n": x["n"]}}
     for k in ("kind", "text", "source"):
         if not a.get(k):
             raise Refused(f"fault_note needs “{k}”, or `done` / `again` with an entry's number.")
@@ -305,7 +321,7 @@ def fault_note(app, a, cancel) -> dict:
         else:
             d["faults"].append({"n": _next(d), **{k: v for k, v in new.items() if v is not None}, "at": time.time(), "times": 1})
         x = same or d["faults"][-1]
-    return {"text": f"{'It was on the list, counted once more' if same else 'On the list'} of {g['name']}: {_fault(g, x)}", "data": {"n": x["n"]}}
+    return {"text": f"{'It was on the list, counted once more' if same else 'On the list'} of {g['name']}.", "data": {"n": x["n"]}}
 
 
 def _fault(g, x) -> str:
@@ -343,7 +359,7 @@ def asset_note(app, a, cancel) -> dict:
                 raise Refused("A new entry needs a `name`.")
             x = {"n": _next(d), **new, "at": time.time()}
             d["assets"].append(x)
-    return {"text": f"Noted for {g['name']}: {_asset(x)}. This is only a note; nothing changed on Roblox.", "data": {"n": x["n"]}}
+    return {"text": f"Noted for {g['name']}. This is only a note; nothing changed on Roblox.", "data": {"n": x["n"]}}
 
 
 def _asset(x) -> str:
@@ -465,24 +481,24 @@ TOOLS = [
          obj(("game",), game=GAME, detail=flag("everything, closed entries too")), game_state),
     Tool("game_note", "Put down for the next sessions: an order of the owner, what is saved or live, what is next, what waits for the owner. `done` closes an entry. Checkpoint's own files stay as they are.",
          obj(("game", "who"), game=GAME, who=WHO, kind=choice("saved, live and next replace the one before (per place); order and waits add up", *KINDS), text=text("one or two sentences", 1000),
-             source=SOURCE, place=PLACE, version=VERSION, done=DONE), game_note, changes=True),
+             source=SOURCE, place=PLACE, version=VERSION, done=DONE), game_note, changes=True, now=_stands("notes", _note)),
     Tool("before_publish", "The list before the owner publishes a game: saves, locks, playtests, faults, each ok, open or not known. It never publishes.",
          obj(("game",), game=GAME, places={"type": "array", "description": "only these places (ids or names); left out: all but backups and old ones", "items": PLACE, "minItems": 1, "maxItems": 30}), before_publish),
     Tool("playtest_note", "Write down a playtest: which test, on which save, works or not, numbers, pictures (they are copied).",
          obj(("game", "place", "test", "result", "who"), game=GAME, place=PLACE, version=VERSION, test=text("the test's name, the same each time", 120),
              result=choice("how it went", "works", "partly", "broken"), text=text("what happened", 1500), numbers=text("what was measured", 600),
-             pictures={"type": "array", "description": "paths in your project folder", "items": text("a picture", 400), "minItems": 1, "maxItems": 6}, who=WHO), playtest_note, changes=True),
+             pictures={"type": "array", "description": "paths in your project folder", "items": text("a picture", 400), "minItems": 1, "maxItems": 6}, who=WHO), playtest_note, changes=True, now=_stands("tests", _test)),
     Tool("playtests", "The noted playtests, newest first.",
          obj(("game",), game=GAME, place=PLACE, version=VERSION, result=choice("only these", "works", "partly", "broken"), find=FIND, page=PAGE), playtests),
     Tool("faults", "Open faults, player messages and wishes of a game in one sorted list.",
          obj(("game",), game=GAME, kind=choice("only these", "fault", "player", "wish"), place=PLACE, find=FIND, closed=flag("closed ones too"), page=PAGE), faults),
     Tool("fault_note", "Put a fault, a player's message or a wish on the list, count one again, or close it.",
          obj(("game", "who"), game=GAME, who=WHO, kind=choice("fault: seen by us; player: a player wrote it; wish", "fault", "player", "wish"), weight=choice("bad if left out", *WEIGHTS),
-             text=text("what is wrong, where, how to see it", 1000), source=SOURCE, place=PLACE, version=VERSION, again=number("this entry was seen once more", 1, 10_000_000), done=DONE), fault_note, changes=True),
+             text=text("what is wrong, where, how to see it", 1000), source=SOURCE, place=PLACE, version=VERSION, again=number("this entry was seen once more", 1, 10_000_000), done=DONE), fault_note, changes=True, now=_stands("faults", _fault)),
     Tool("assets_known", "Uploads, passes, products and badges of a game as sessions noted them, with id, price and status.",
          obj(("game",), game=GAME, kind=choice("only these", "upload", "pass", "product", "badge", "other"), find=FIND, page=PAGE), assets_known),
     Tool("asset_note", "Note an upload, pass, product or badge, or what changed about it. Changes nothing on Roblox.",
          obj(("game", "kind", "id", "source", "who"), game=GAME, kind=choice("what it is", "upload", "pass", "product", "badge", "other"), id=text("its Roblox id", 20, pattern=r"\d{3,20}"),
              name=text("its name", 200), price=number("Robux", 0, 1_000_000), status=text("such as: on sale, off sale, approved, waiting, rejected", 200), where=text("where it is used", 200),
-             source=SOURCE, who=WHO), asset_note, changes=True),
+             source=SOURCE, who=WHO), asset_note, changes=True, now=_stands("assets", lambda g, x: _asset(x))),
 ]

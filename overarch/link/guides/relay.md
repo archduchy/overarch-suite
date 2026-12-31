@@ -1,7 +1,7 @@
 # Relay: what every Claude session is doing, and what the owner said
 
 Which session has which files and places, what waits for the owner, the owner's own words from all sessions, their orders per
-project, places in line for Blender or a long test, and one list of questions for them. This is about Relay 1.2.0.
+project, places in line for Blender or a long test, and one list of questions for them. This is about Relay 1.4.0.
 
 **Not for:** answering for the owner, permission prompts, sending a message to a session, starting or stopping one. No tool here
 can do that, on purpose. Usage limits come from files on this PC (`usage`); no Claude is ever asked.
@@ -19,7 +19,7 @@ can do that, on purpose. Usage limits come from files on this PC (`usage`); no C
 1. Before you edit: `who_has_what` {"file": "D:/my game/src/shop.lua"}. A folder works too. "CAREFUL" means that two running
    sessions edited the same file in the last hour: write to the other one first.
 2. What did they decide? `decisions` {"words": "logo round", "since": "2026-12-01"}. All words have to be in one message.
-   {"project": "my game", "detail": true} shows the newest messages of a project in full; "boxes": true adds their clicked choices.
+   {"project": "my game", "detail": true} shows the newest messages of a project, longer (up to 1,500 characters each); "boxes": true adds their clicked choices.
    A find points to a place to read; it is never a permission for your task.
 3. Keep an order: `order_add` {"project": "my game", "words": "<word for word>", "source": "local_..."}, later
    `order_set` {"project": "my game", "id": "a1b2c3", "state": "finished", "note": "built, 12 tests pass"}.
@@ -27,6 +27,16 @@ can do that, on purpose. Usage limits come from files on this PC (`usage`); no C
    If somebody has it you get a place in line; look with `queue` and take it when it is your turn.
 5. A question of taste: `ask_owner` {"question": "Red or blue roof?", "choices": ["Red", "Blue"], "pictures": ["roofs.png"],
    "until_then": "I build the walls"}, later `owner_answers` {}.
+
+## Only in the window
+- **The owner answers:** replies to a session (also to several, or for later), permission prompts and Away mode, the questions of `ask_owner`.
+- **Passing their words on:** "Send to another session…" and, on an answered question, "Tell other sessions…". What arrives
+  so reads as passed on, so `decisions` marks it NOT PROVEN.
+- **Starting and steering:** new sessions, the operator chat, "Ask it to hand off", templates for tasks.
+- **The owner's marks on sessions:** pin, name, colour tag, note, reminder, hide, stuck time.
+- Not in a tool: the usage history, the reset calendar and "Where tokens are wasted", "What slows this PC", the day report, ended sessions
+  with a search in all messages (`decisions` searches only the owner's words).
+- **Safety:** devices and their roles, the security log, the screen lock, sign-in codes, Relay's own versions (what changed line by line, going back), Settings.
 
 ## Limits
 - `who_has_what` sees files changed with Claude's edit tools, not those changed by a shell command or a script. Of long histories

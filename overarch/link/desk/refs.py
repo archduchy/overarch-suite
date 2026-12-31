@@ -253,7 +253,22 @@ def ref_put(app, a, cancel):
             done.append({"id": id, "name": row["name"], "file": file, "study_only": row["study_only"]})
     tail = " They stay where they lie." if leave else ""
     return {"text": f"Taken in: {len(done)} of {len(raw)}" + (f"; {len(twice)} were in the library already" if twice else "") + (f"; {lack} with an unknown licence" if lack else "") + f".{tail} Only for study: {sum(d['study_only'] for d in done)}."
-            + "".join(f"\n- {d['id']} {d['name']}" for d in done[:20]) + (f"\nand {len(done) - 20} more" if len(done) > 20 else "") + (f"\nNote: {s.note}" if s.note else ""), "data": {"references": done, "twice": twice[:200]}, "problems": problems}
+            + (f"\nNote: {s.note}" if s.note else ""), "data": {"references": done, "twice": twice[:200]}, "problems": problems}
+
+
+def _put_now(app, a, r) -> str:
+    if a.get("dry_run"):
+        return ""
+    s = st.which(a.get("project"))
+    have, new = every(s), {x["id"] for x in r["data"]["references"]}
+    rows = [f"- {x['id']} {line(x['name'], 80)}: {_facts(x)}" for x in have if x["id"] in new]
+    return "\n".join([f"{len(have)} references in the library, {len(rows)} of them from this call.", *rows[:20], *([f"and {len(rows) - 20} more"] if len(rows) > 20 else [])])
+
+
+def _set_now(app, a, r) -> str:
+    have = every(st.which(a.get("project")))
+    x = next((x for x in have if x["id"] == a["id"]), None)
+    return (f"{x['id']} {line(x['name'], 80)}: {_facts(x)}" if x else f"{a['id']} is not in the library") + f". {len(have)} references in all."
 
 
 # ---- finding -----------------------------------------------------------------------------------------------------------------------------------
@@ -345,7 +360,7 @@ def ref_set(app, a, cancel):
         s.add(study.LIST, {"do": "set", "at": st.now(), "id": a["id"], **new})
     if a.get("take_out"):
         return {"text": f"{r['name']} is out of the library. Its file stays at {r['file']}, and it stays known as {'only for study' if r['study_only'] else 'usable'}.", "data": {"id": a["id"]}}
-    return {"text": f"{a['id']} {_facts({**r, **new})}", "data": {"id": a["id"], **new}}
+    return {"text": f"Changed {', '.join(new)} of {a['id']}. The earlier line stays in the file.", "data": {"id": a["id"], **new}}
 
 
 PROJECT = text("whose library: a folder I may use, a name, or overarch:<name> for one that all projects share (without: the project you work in)", 1000)
@@ -355,11 +370,11 @@ TOOLS = [
     Tool("ref_put", "Takes reference pictures and clips into the project's library, with what they show, source and licence. Also a whole folder, or a reference board (a folder with refs.json, ref.json or index.json) with the sources it wrote down. What is only for study is never given to an app.",
          obj(items=many("single files", obj(("path",), path=path("a picture or clip"), name=text("a name", 120), about=ABOUT, source=SOURCE, licence=LICENCE, author=AUTHOR, link=LINK, tags=TAGS, study_only=STUDY)),
              folder=path("or: every picture and clip in this folder"), deep=flag("true: also in the folders in it"), about=ABOUT, source=SOURCE, licence=LICENCE, author=AUTHOR, link=LINK, tags=TAGS, study_only=STUDY,
-             leave=flag("true: don't copy, only remember where it lies (a reference board: always so when left out)"), project=PROJECT, dry_run=flag("true: only say what would be taken in")), ref_put, changes=True, long=1800),
+             leave=flag("true: don't copy, only remember where it lies (a reference board: always so when left out)"), project=PROJECT, dry_run=flag("true: only say what would be taken in")), ref_put, changes=True, long=1800, now=_put_now),
     Tool("ref_find", "Finds references by words, by likeness to a picture or clip, or both; as a list or as one numbered contact sheet.",
          obj(words=text("all of these words", 200), like=path("a picture, a clip or the id of a reference: the ones that look like it"), kind=choice("only these", "picture", "clip"), usable=flag("true: only what may be used; false: only what is for study"),
              id=text("one reference with everything about it", 40), sheet=flag("true: a picture of them"), to=path("where the sheet goes, a new .png"), project=PROJECT, page=number("which page", 1, 10_000), detail=flag("true: with paths")), ref_find, long=600),
     Tool("ref_set", "Changes what is written about a reference, marks it as only for study, or takes it out of the library.",
          obj(("id",), id=text("its id", 40), name=text("a name", 120), about=ABOUT, source=SOURCE, licence=LICENCE, author=AUTHOR, link=LINK, tags=TAGS, study_only=flag("true: only for study. False is the owner's to say"),
-             take_out=flag("true: out of the library; the file stays"), project=PROJECT), ref_set, changes=True),
+             take_out=flag("true: out of the library; the file stays"), project=PROJECT), ref_set, changes=True, now=_set_now),
 ]

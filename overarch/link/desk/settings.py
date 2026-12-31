@@ -184,7 +184,11 @@ def project_set(app, a, cancel):
                 raise Refused(f"More than {most} {k}. Nothing was changed.")
         _save(s, {k: v for k, v in d.items() if v not in ({}, [])})
     r = project_look(app, {"project": a["project"]} if "project" in a else {}, cancel)
-    return {**r, "text": f"Kept in {(s.root / FILE).as_posix()}, for every session.\n" + r["text"]}
+    return {**r, "text": f"Kept in {(s.root / FILE).as_posix()}, for every session."}
+
+
+def _project_now(app, a, r) -> str:
+    return "\n" + project_look(app, {"project": a["project"]} if "project" in a else {}, None)["text"]
 
 
 PROJECT = text("which project: a folder I may use, or the name of one (without: the folder you work in)", 1000)
@@ -200,5 +204,5 @@ TOOLS = [
              add_words=many("words that are right in this game", text("a word or name", 80), 1000),
              styles=many("styles by name, for example button", obj(("name",), name=NAME, font=text("font", 80), size=number("text size", 1, 500), weight=number("400 normal, 700 bold", 100, 1000), colour=COLOUR, background=COLOUR,
                          stroke=COLOUR, stroke_width=number("pixels", 0, 100), corner=number("pixels", 0, 500), padding=number("pixels", 0, 500), note=text("a note", 300)), 60),
-             drop_folders=many("names to take out", NAME, 60), drop_styles=many("names to take out", NAME, 60), drop_words=many("words to take out", text("a word", 80), 1000)), project_set, changes=True),
+             drop_folders=many("names to take out", NAME, 60), drop_styles=many("names to take out", NAME, 60), drop_words=many("words to take out", text("a word", 80), 1000)), project_set, changes=True, now=_project_now),
 ]

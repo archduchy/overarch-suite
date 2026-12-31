@@ -48,6 +48,13 @@ Pictures, textures, models: `find_assets` {"text": "oak", "kind": "texture"}, wi
 - Every new file gets its sources and licences written into `sound-sources.json` beside it. Keep that file with the sounds. "credit" means: name the author.
 - "Unknown" is not a yes. Uploading is the owner's step.
 
+## Only in the window
+- **Scan** (new files show up only after it), the folders to look through, and listening with the sound looped.
+- **The owner's lists:** stars, making, renaming and filling collections, what was played. `collections` only reads.
+- **Send to project** copies a file with its licence and credit line into a project's folder. From here `sound_edit` makes a new sound with its
+  sources beside it; a picture or model you can use is named with its path, copy it and write its credit line yourself.
+- Copy file, dragging a file into another program, Show in Explorer, the flipbook player, Settings.
+
 ## Limits
 - Loudness: LUFS at the loudest 0.4 s for effects, over the whole for music. A mono sound counts as played on both speakers, so it stands 3 dB above
   what ffmpeg or `video_check` says about the same file.

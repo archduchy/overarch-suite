@@ -90,20 +90,37 @@ class Bench:
         return out
 
     def end(self, id):
-        k = ctypes.WinDLL("kernel32")
-        for pid in self.alive(id):
-            h = k.OpenProcess(1, False, pid)
-            k.TerminateProcess(ctypes.c_void_p(h), 0)
-            k.CloseHandle(ctypes.c_void_p(h))
+        kill(self.alive(id))
+
+    def starters(self):
+        """The processes whose program lies in this bench's own folder: the .exe that starts an app and ends (Browsers in
+        test_control.py). It writes no pids.txt, and nobody but this bench can have started it."""
+        root, out = self.root.resolve(), []
+        names = {f.name.lower() for f in root.rglob("*.exe")}
+        for pid, (name, *_) in (winapi.programs() if names else {}).items():
+            p = winapi.process(pid) if name in names else None
+            if p and Path(p["exe"]).resolve().is_relative_to(root):
+                out.append(pid)
+        return out
 
     def clean(self):
+        kill(self.starters())  # first: one that still runs may start its app only now
         for f in list(self.root.glob("*/pids.txt")) + list(self.root.glob("*/beta/pids.txt")):
             self.end(f.parent)
         for _ in range(20):  # Windows lets go of a program's files a moment after it has ended
+            kill(self.starters())
             shutil.rmtree(self.root, ignore_errors=True)
             if not self.root.exists():
                 break
             time.sleep(0.4)
+
+
+def kill(pids):
+    k = ctypes.WinDLL("kernel32")
+    for pid in pids:
+        h = k.OpenProcess(1, False, pid)
+        k.TerminateProcess(ctypes.c_void_p(h), 0)
+        k.CloseHandle(ctypes.c_void_p(h))
 
 
 def wait(test, seconds=20):

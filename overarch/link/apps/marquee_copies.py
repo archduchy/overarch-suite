@@ -431,6 +431,21 @@ def copy_keep(app, a, cancel) -> dict:
         return r
 
 
+def _copy_row(app, r) -> str:
+    n, _, pid, v, label, src, _, who, made, scripts, _ = r
+    return f"#{n} {full(*place_of(app, str(pid)))}, {f'version {v}' if v else 'no version'}{f', {label}' if label else ''}: {scripts} scripts, from {src}, {when(made)} by {who}"
+
+
+def _keep_now(app, a, r) -> str:
+    g, p = place_of(app, a["place"], a.get("game"))
+    with db() as c:
+        some = rows_of(c, p["id"])
+        wait = c.execute("select made from pending where place = ?", (p["id"],)).fetchone()
+    mine = next((x for x in some if x[0] == r["data"].get("copy")), None)
+    return ((f"{_copy_row(app, mine)}. " if mine else "") + f"{len(some)} cop{'y' if len(some) == 1 else 'ies'} of {full(g, p)} kept"
+            + (f", and one list, read {when(wait[0])}, that waits for {r['data']['missing']} texts." if wait and "missing" in r["data"] else ", and an older list that waits for its texts." if wait else "."))
+
+
 # ---- looking at copies ----------------------------------------------------------------------------------------------------------
 def copies(app, a, cancel) -> dict:
     g = p = None
@@ -446,9 +461,8 @@ def copies(app, a, cancel) -> dict:
     if not rows:
         return {"text": f"No copy of {full(g, p) if p else g['name'] if g else 'any place'} yet. copy_steps says how to make one.", "data": {"copies": []}}
     out = []
-    for n, gid, pid, v, label, src, kind, who, made, scripts, _ in rows:
-        where = full(*place_of(app, str(pid)))
-        out.append(f"#{n} {where}, {f'version {v}' if v else 'no version'}{f', {label}' if label else ''}: {scripts} scripts, from {src}, {when(made)} by {who}")
+    for r in rows:
+        out.append(_copy_row(app, r))
     return {"text": listed(out, a) + f"\nAll copies together: {texts} different texts, {size / 1e6:.1f} MB.",
             "data": {"copies": [{"copy": r[0], "place": r[2], "version": r[3], "scripts": r[9], "made": r[8]} for r in rows[:200]], "texts": texts, "bytes": size}}
 
@@ -652,7 +666,7 @@ TOOLS = [
     Tool("copy_keep", "Keep a copy of all scripts and settings of a place, from a saved .rbxl, .rbxlx, .rbxm or .rbxmx, or from the pieces copy_steps told you to read. Says at once what changed since the copy before.",
          obj(("place", "who"), place=PLACE, game=GAME, who=WHO, file=path("the saved file"), pieces=many("files with the answers of the dump", path("a file"), PIECES),
              version=number("the version number of this save", 1, 10_000_000), label=text("a few words about it", 80), under=text("a model file: where it sits, such as ReplicatedStorage", 300)),
-         copy_keep, changes=True, long=280),
+         copy_keep, changes=True, long=280, now=_keep_now),
     Tool("copies", "Which copies there are, newest first, and how much room they take.", obj(game=GAME, place=PLACE, page=PAGE), copies),
     Tool("copy_search", "Search the scripts of a place, of all places of a game, or of everything, in the newest copies. With `every`: in all copies of a place, so you see since when a line is there.",
          obj(("find",), find=text("what to look for", 300), regex=flag("true: `find` is a pattern"), case=flag("true: capital letters count"), place=PLACE, game=GAME, copy=COPY,

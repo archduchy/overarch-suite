@@ -1,12 +1,16 @@
-"""What the link asks Windows itself: is a Roblox Studio window open, and how much memory do an app's programs hold."""
+"""What the link asks Windows itself: is a Roblox Studio window open, how much memory do an app's programs hold, and which
+network connections there are."""
 from __future__ import annotations
 
 import ctypes
+import socket
+import struct
 from ctypes import wintypes as W
 
 from hub import winapi
 
 STUDIO = "robloxstudiobeta.exe"
+LISTENS, CONNECTED = 2, 5  # MIB_TCP_STATE
 
 
 class _Memory(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
@@ -52,3 +56,18 @@ def memory(pids) -> int:
             total += m.private
         k.CloseHandle(ctypes.c_void_p(h))
     return total
+
+
+def tcp() -> list[tuple[int, str, int, str, int]]:
+    """[(state, own address, own port, the other side's address, pid)] of every IPv4 connection and listening port. Asks only Windows."""
+    ask, size = ctypes.WinDLL("iphlpapi").GetExtendedTcpTable, W.DWORD(1 << 16)
+    for _ in range(6):
+        buf = ctypes.create_string_buffer(size.value + 4096)  # some more may begin before the next try
+        size = W.DWORD(len(buf))
+        r = ask(buf, ctypes.byref(size), False, 2, 5, 0)  # AF_INET, TCP_TABLE_OWNER_PID_ALL
+        if r == 0:
+            rows = (struct.unpack_from("<I4sI4sII", buf, 4 + 24 * i) for i in range(struct.unpack_from("<I", buf)[0]))
+            return [(state, socket.inet_ntoa(here), socket.ntohs(port & 0xFFFF), socket.inet_ntoa(there), pid) for state, here, port, there, _, pid in rows]
+        if r != 122:  # ERROR_INSUFFICIENT_BUFFER
+            raise OSError(r, "the network connections could not be read")
+    raise OSError("the network connections could not be read")

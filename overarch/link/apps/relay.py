@@ -311,6 +311,21 @@ def _link(a: dict, sid: str, sure: bool) -> str:
     return a.get("source") or (os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "") if sure else "") or sid
 
 
+def _order(o: dict) -> str:
+    last = o["story"][-1] if o["story"] else {}
+    return (f"{o['id']}, {o['state'].upper()}: “{line(o.get('words'), 400)}” (asked {when(o.get('said') or o['at'])}, from {line(o.get('link'), 80)}{' (session not proven)' if o.get('not_proven') else ''}"
+            + (f"; {o['state']} {when(o['changed'])} by {_by(last.get('by'), last)}" if last else "") + (f": {line(last['note'], 300)}" if last.get("note") else "") + ")")
+
+
+def _order_now(app, a, r) -> str:
+    name = _order_project(a)
+    every = store.orders(store.orders_file(name))
+    o = next((o for o in every if o["id"] == r["data"]["order"]), None)
+    if o is None:
+        raise Refused(f"order {r['data']['order']} is not in the file")
+    return f"order {_order(o)}. {name} has {sum(x['state'] in ('asked', 'doing') for x in every)} open orders."
+
+
 def orders(app, a, cancel):
     if not a.get("project") and not folders.project():
         names = sorted(p.stem[2:] for p in (folders.store() / "orders").glob("p-*.jsonl"))
@@ -322,9 +337,7 @@ def orders(app, a, cancel):
     rows, more = _page(some, a)
     out = []
     for o in rows:
-        last = o["story"][-1] if o["story"] else {}
-        out.append(f"- {o['id']}, {o['state'].upper()}: “{line(o.get('words'), 400)}” (asked {when(o.get('said') or o['at'])}, from {line(o.get('link'), 80)}{' (session not proven)' if o.get('not_proven') else ''}"
-                   + (f"; {o['state']} {when(o['changed'])} by {_by(last.get('by'), last)}" if last else "") + (f": {line(last['note'], 300)}" if last.get("note") else "") + ")")
+        out.append(f"- {_order(o)}")
     n = {s: sum(o["state"] == s for o in every) for s in store.STATES}
     return f"{name}: " + ", ".join(f"{n[s]} {s}" for s in store.STATES) + ".\n" + ("\n".join(out) or "None of that kind.") + more + \
         "\nWritten down by sessions; the words were not checked against the owner's message. `decisions` shows where to look for the message itself."
@@ -338,11 +351,11 @@ def order_add(app, a, cancel):
     with store.turn(p):
         same = next((o for o in store.orders(p) if " ".join(o.get("words", "").lower().split()) == " ".join(words.lower().split()) and o["state"] in ("asked", "doing")), None)
         if same:
-            return f"It stands there already as {same['id']}, {same['state']}. Nothing was written."
+            return {"text": f"It stands there already as {same['id']}, {same['state']}. Nothing was written.", "data": {"order": same["id"]}}
         row = {"do": "add", "id": store.secrets.token_hex(3), "at": round(store.now(), 1), "by": me, "link": _link(a, me, sure), "project": name, "words": words,
                "state": "doing" if a.get("doing") else "asked", **({"said": said} if said else {}), **_mark(sure)}
         store.add(p, row)
-    return f"Order {row['id']} of {name} is written down as {row['state']}. Set it with order_set when it is finished or dropped." + _unsure(sure)
+    return {"text": f"Order {row['id']} of {name} is written down as {row['state']}. Set it with order_set when it is finished or dropped." + _unsure(sure), "data": {"order": row["id"]}}
 
 
 def order_set(app, a, cancel):
@@ -355,10 +368,14 @@ def order_set(app, a, cancel):
         if o is None:
             raise Refused(f"{name} has no order {line(a['id'], 20)}. `orders` lists them.")
         store.add(p, {"do": "set", "id": o["id"], "at": round(store.now(), 1), "by": me, "state": a["state"], "note": a.get("note", ""), **_mark(sure)})
-    return f"Order {o['id']} was {o['state']} and is {a['state']} now: “{line(o['words'], 200)}”." + _unsure(sure)
+    return {"text": f"Order {o['id']} was {o['state']} and is {a['state']} now." + _unsure(sure), "data": {"order": o["id"]}}
 
 
 STUDIO = "Roblox Studio places are not in this queue: they have Checkpoint's own locks (app `marquee`)."
+
+
+def _queue_now(app, a, r) -> str:
+    return "\n" + queue(app, {}, None)
 
 
 def queue(app, a, cancel):
@@ -428,7 +445,20 @@ def ask_withdraw(app, a, cancel):
         if q["state"] != "open":
             raise Refused(f"Question {q['id']} is {q['state']} already.")
         store.add(store.questions_file(), {"do": "withdraw", "id": q["id"], "at": round(store.now(), 1), "session": me, **_mark(sure)})
-    return f"Question {q['id']} is taken back." + _unsure(sure)
+    return {"text": f"Question {q['id']} is taken back." + _unsure(sure), "data": {"id": q["id"]}}
+
+
+def _question(q: dict) -> str:
+    return f"{q['id']}, {q['state'].upper()}, asked {when(q['at'])}{' in ' + line(q['project'], 60) if q.get('project') else ''}{', the asking session is not proven' if q.get('not_proven') else ''}: {line(q['text'], 600)}"
+
+
+def _question_now(app, a, r) -> str:
+    every, id = store.questions(), r["data"]["id"]
+    q = next((q for q in every if q["id"] == id), None)
+    if q is None:
+        raise Refused(f"question {id} is not in the file")
+    return (f"question {_question(q)}" + (f" Choices: {len(q['choices'])}." if q["choices"] else "") + (f" Pictures: {len(q['pictures'])}." if q.get("pictures") else "")
+            + f" Open questions of this session: {sum(x['state'] == 'open' and x.get('session') == q.get('session') for x in every)}.")
 
 
 def owner_answers(app, a, cancel):
@@ -443,7 +473,7 @@ def owner_answers(app, a, cancel):
     rows, more = _page(some, a)
     out = []
     for q in rows:
-        x = [f"- {q['id']}, {q['state'].upper()}, asked {when(q['at'])}{' in ' + line(q['project'], 60) if q.get('project') else ''}{', the asking session is not proven' if q.get('not_proven') else ''}: {line(q['text'], 600)}"]
+        x = [f"- {_question(q)}"]
         if q.get("choices"):
             x.append("  choices: " + "; ".join(f"{n}. {line(c, 200)}" for n, c in enumerate(q["choices"], 1)))
         if q["state"] == "answered":
@@ -482,16 +512,16 @@ TOOLS = [
     Tool("orders", "The owner's orders of a project: asked, being done, finished, dropped, in their words and with the session they came from.",
          obj(project=PROJECT, state=choice("which; open (asked and doing) without it", "open", "all", *store.STATES), find=text("a word in the order", 100), page=P), orders),
     Tool("order_add", "Write down an order the owner gave, word for word.", obj(("words",), words=text("the owner's own words", 2000), project=PROJECT, source=text("where from: a session link local_..., a file or a session id", 200),
-         said=text("the day they said it, when not today", 10, pattern=DAY), doing=flag("it is being done already"), session=MINE), order_add, changes=True),
+         said=text("the day they said it, when not today", 10, pattern=DAY), doing=flag("it is being done already"), session=MINE), order_add, changes=True, now=_order_now),
     Tool("order_set", "Set how an order stands. Nothing is written over: the earlier states stay in the file.", obj(("id", "state"), id=ID, state=choice("how it stands now", *store.STATES), note=text("what was done and checked, or why it was dropped", 1000),
-         project=PROJECT, session=MINE), order_set, changes=True),
+         project=PROJECT, session=MINE), order_set, changes=True, now=_order_now),
     Tool("queue", "Who has Blender, the memory for a big job and the test line right now, and who waits.", obj(), queue),
     Tool("queue_take", "Get a scarce thing for some minutes, or a place in line for it. Call it again when it is your turn, or to make your time longer while nobody waits.",
-         obj(("thing",), thing=choice("which", *store.THINGS), why=text("what for", 200), minutes=number("how long, 30 without it", 1, 240), session=MINE), queue_take, changes=True),
-    Tool("queue_done", "Give a ticket back.", obj(("ticket",), ticket=ID, session=MINE), queue_done, changes=True),
+         obj(("thing",), thing=choice("which", *store.THINGS), why=text("what for", 200), minutes=number("how long, 30 without it", 1, 240), session=MINE), queue_take, changes=True, now=_queue_now),
+    Tool("queue_done", "Give a ticket back.", obj(("ticket",), ticket=ID, session=MINE), queue_done, changes=True, now=_queue_now),
     Tool("ask_owner", "Put a question for the owner into one list, with choices and pictures. For taste and direction; never for permission prompts, passwords or money.",
          obj(("question",), question=text("the question, in plain words", 2000), choices=many("the answers they can pick from", text("one", 300), 8), pictures=many("pictures to look at", path("a picture's path"), 12),
-             until_then=text("what you do until they answer", 300), project=PROJECT, session=MINE), ask_owner, changes=True),
-    Tool("ask_withdraw", "Take one of your own open questions back.", obj(("id",), id=ID, session=MINE), ask_withdraw, changes=True),
+             until_then=text("what you do until they answer", 300), project=PROJECT, session=MINE), ask_owner, changes=True, now=_question_now),
+    Tool("ask_withdraw", "Take one of your own open questions back.", obj(("id",), id=ID, session=MINE), ask_withdraw, changes=True, now=_question_now),
     Tool("owner_answers", "Your questions to the owner and what they answered. No tool can write an answer.", obj(id=ID, state=choice("only these", "open", "answered", "withdrawn"), all=flag("every session's"), session=MINE, page=P), owner_answers),
 ]

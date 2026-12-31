@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import folders, pics
-from ..safe import FILE_MEMORY, MEDIA_MEMORY, Refused, Tool, choice, flag, line, log, many, number, obj, path, run, text
+from ..safe import FILE_MEMORY, MEDIA_MEMORY, WRITTEN, Refused, Tool, choice, flag, line, log, many, number, obj, path, run, text
 from . import settings, spell, textread as tr
 
 MOST_FILES = 400
@@ -368,7 +368,7 @@ CODE = text("a language such as de or es-es", 10, pattern=r"[A-Za-z]{2,3}(?:[-_]
 TOOLS = [
     Tool("texts_list", "Every text of a game in one table, with its place and its translations: from saved places, localization tables, Luau and JSON. `to` writes the whole table as .csv, .json or .md.",
          obj(("files",), files=FILES, words=text("only texts with these words", 200), everything=EVERY, scripts=SCRIPTS, page=number("which page", 1, 10_000), to=path("also write all of it here (.csv, .json, .md)"),
-             overwrite=flag("true: replace that file"), detail=flag("true: longer pages, all languages")), texts_list, changes=True),
+             overwrite=flag("true: replace that file"), detail=flag("true: longer pages, all languages")), texts_list, changes=True, now=WRITTEN),
     Tool("texts_check", "What is wrong with a game's texts: too long for their label or a width you give, misspelled (word lists on this PC), missing or broken per language, doubled or nearly the same. Changes nothing.",
          obj(("files",), files=FILES, checks=many("only these", choice("a check", *CHECKS), 4), everything=EVERY, scripts=SCRIPTS, screen=SCREEN,
              limits=many("widths that must hold", obj(("texts",), texts=text("which texts: part of the id with *, for example *Towers.*.name*", 200), width=number("pixels", 1, 8000), letters=number("or: at most so many letters", 1, 10_000),

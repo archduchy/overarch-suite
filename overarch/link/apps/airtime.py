@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import folders, small
-from ..safe import Refused, Tool, choice, decimal, flag, line, log, many, number, obj, path, text
+from ..safe import WRITTEN, Refused, Tool, choice, decimal, flag, line, log, many, number, obj, path, text
 from . import airtime_store as at
 from . import foley_store as fs
 from .airtime_zones import ZONES, covered
@@ -261,7 +261,7 @@ FIELDS = ("game", "place", "save", "words", "note")
 
 
 def clip_note(app, a, cancel):
-    todo, problems = [], []
+    todo, problems, numbers = [], [], []
     for k, c in enumerate(a["clips"], 1):
         try:
             if c.get("remove"):
@@ -296,6 +296,7 @@ def clip_note(app, a, cancel):
                 if c.get("remove"):
                     some.remove(old)
                     done.append(f"{c['number']} taken off the list (the file stays)")
+                    numbers.append(c["number"])
                     continue
             else:
                 old = next((x for x in some if at.same(x["file"], c["file"]) and (x.get("start"), x.get("end")) == (c.get("start"), c.get("end"))), None)
@@ -305,6 +306,7 @@ def clip_note(app, a, cancel):
                     some.append(old)
             old.update({k: v for k, v in c.items() if k not in ("number", "remove")}, noted=time.strftime("%Y-%m-%d"))
             done.append(f"{old['number']}: {Path(old['file']).name}")
+            numbers.append(old["number"])
         d["last"] = top
         if len(some) > 20000:
             raise Refused("The list holds at most 20,000 clips.")
@@ -312,7 +314,13 @@ def clip_note(app, a, cancel):
     done = at.change("clips", {"clips": []}, how)
     if not done:
         raise Refused(" ".join(problems[:5]))
-    return {"text": f"Noted {len(done)}: " + "; ".join(done[:30]) + ".", "data": {"clips": done}, "problems": problems}
+    return {"text": f"Noted {len(done)}: " + "; ".join(done[:30]) + ".", "data": {"clips": done, "numbers": numbers}, "problems": problems}
+
+
+def _clips_now(app, a, r) -> str:
+    have = {c["number"]: c for c in at.clips()}
+    rows = [_clip_row(have[n] if _open(have[n]["file"]) else {**have[n], "file": "", "used": []}, {}) if n in have else f"- {n}: not on the list" for n in dict.fromkeys(r["data"]["numbers"])]
+    return "\n".join([f"{len(have)} clips on the list", *rows[:30], *([f"and {len(rows) - 30} more"] if len(rows) > 30 else [])])
 
 
 CLOSED = "its video is in a folder this session may not use"
@@ -556,7 +564,7 @@ TOOLS = [
              picture=flag("false: no picture"), limit=number("how many", 1, 60), skip=number("leave out the first ones")), clips),
     Tool("clip_note", "Note raw clips: file, place, save number, words for what is in it. With a number: change or remove one. The files stay where they are.",
          obj(("clips",), clips=many("the clips", obj(number=number("the clip's number, to change it", 1), file=path("the video"), **_when, game=text("the game", 60), place=text("the place, such as Harbor", 80), save=number("save number"), words=text("what is in it: “night, boss, 3 towers fall”", 400),
-                                                     note=text("a note", 400), remove=flag("true: take it off the list")), 200)), clip_note, changes=True),
+                                                     note=text("a note", 400), remove=flag("true: take it off the list")), 200)), clip_note, changes=True, now=_clips_now),
     Tool("draft_versions", "Versions of one video side by side: the same moments in columns, what looks different, and what the owner said about each. By id of a draft, or your own files.",
          obj(id=_id, files=many("or 2 to 6 videos, the oldest first", path("a video"), 6, 2), columns=number("how many moments (without: 8)", 3, 12), times=many("or exactly these seconds", decimal("second", 0, 3600), 12), to=_pic), draft_versions, long=True),
     Tool("cut_list", "Make a film from a list: clips with in and out, texts with times, sounds with times, and music that runs through. dry_run checks everything first. Takes minutes: use background.",
@@ -569,7 +577,7 @@ TOOLS = [
              sounds=many("sounds at their times", obj(("sound", "at"), sound=_sound, at=decimal("starts at this second", 0, MOST), gain_db=_gain, **_when, pitch=decimal("semitones", -36, 36), speed=decimal("tempo", 0.25, 4), fade_in=decimal("seconds", 0, 30), fade_out=decimal("seconds", 0, 30)), 200),
              music=obj(("sound",), sound=_sound, start=decimal("begin the piece at this second", 0, 3600), gain_db=decimal("dB against the rest (without: -10)", -60, 20), fade_in=decimal("seconds", 0, 30), fade_out=decimal("seconds (without: 1)", 0, 30)),
              shape=choice("without: 9:16", *SIZES), fps=number("frames a second (without: 30)", 12, 60), half_size=flag("true: half the size, for a quick look"), loudness=decimal("LUFS over the whole film (without: -14)", -40, -8), dry_run=flag("true: only check"),
-             to=path("the new film, .mp4 or .mov (without: the results folder)"), overwrite=flag("true: write over a file that is there; the old one is kept"), any_licence=flag("true: also sounds we may not use, for a draft; the result is marked")), cut_list, changes=True, long=1800),
+             to=path("the new film, .mp4 or .mov (without: the results folder)"), overwrite=flag("true: write over a file that is there; the old one is kept"), any_licence=flag("true: also sounds we may not use, for a draft; the result is marked")), cut_list, changes=True, long=1800, now=WRITTEN),
     Tool("platform_preview", "How a video looks in TikTok, YouTube Shorts and Instagram Reels: their buttons and caption drawn on top, and which texts lie under them. A picture, or a short film without sound.",
          obj(file=path("a video or picture"), id=_id, platform=choice("without: all three", "all", *ZONES), at=decimal("the moment, s", 0, 3600), caption=text("the caption of the post", 2200), name=text("the account's name", 40), sound=text("the name of the music", 80),
              texts=many("where texts stand, in percent of the picture (without: known from cut_list, else guessed)", obj(("left", "top", "right", "bottom"), text=text("the words", 200), left=decimal("%", 0, 100), top=decimal("%", 0, 100), right=decimal("%", 0, 100), bottom=decimal("%", 0, 100)), 40),

@@ -72,7 +72,16 @@ def easel_answer(app, a, cancel) -> str:
             f.seek(-1, os.SEEK_END)
             row = row if f.read(1) == b"\n" else "\n" + row
         f.write(row.encode("utf-8"))
-    return f"Written to answers.md: {row.strip()}. The owner closes the note."
+    return f"Your answer to {a['note']} was added to answers.md. The owner closes the note."
+
+
+def _answered(app, a, r) -> str:
+    """The last answer to this note in the file, and how the note stands in Easel."""
+    mine = [x for x in (read_text(app.folder, *ANSWERS.split("/")) or "").splitlines() if x.startswith(f"{a['note']}: ")]
+    if not mine:
+        raise Refused(f"answers.md has no line for {a['note']}")
+    note = next((n for n in _l(_easel_store(app).get("notes")) if _d(n).get("id") == a["note"]), {})
+    return f"“{line(mine[-1], 700)}” is the last of {len(mine)} answers to this note in answers.md; the note is {line(note.get('status') or 'not there any more', 40)}."
 
 
 EASEL = [
@@ -83,7 +92,7 @@ EASEL = [
          obj(("note", "state", "text"), note=text("the note's id, such as n12", 8, pattern=r"n[0-9]{1,6}"),
              state=choice("what became of it", "fixed", "not done", "question"),
              version=text("for “fixed”: the version, such as prev21", 20, pattern=r"[A-Za-z0-9_-]{1,20}"),
-             text=text("what was done, why not, or the question", 500)), easel_answer, changes=True),
+             text=text("what was done, why not, or the question", 500)), easel_answer, changes=True, now=_answered),
 ]
 
 

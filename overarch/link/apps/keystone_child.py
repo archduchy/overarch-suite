@@ -619,9 +619,9 @@ def suggestions(s: Shelf, a: dict) -> dict:
     from novelkit.features import claudeplus
     which = a.get("which", "all")
     xs = [x for x in claudeplus._findings(s.book, True) if (a.get("all_sources") or x.get("source") == SOURCE) and (not a.get("chapter") or x["ch"] == a["chapter"])
-          and (which == "all" or x["state"] == which)]
+          and (which == "all" or x["state"] == which) and ("ids" not in a or x["id"] in a["ids"])]
     xs.sort(key=lambda x: (x["ch"], x["state"]))
-    here, more = pages(xs, a.get("page", 1), 30)
+    here, more = pages(xs, a.get("page", 1), 40 if "ids" in a else 30)
     say = {"open": "open", "accepted": "accepted, to fix", "rejected": "rejected", "done": "done"}
     tally = Counter(x["state"] for x in xs)
     out = [f"{len(xs)} on the list" + (": " + ", ".join(f"{v} {say[k]}" for k, v in tally.items()) if xs else "") + "."]

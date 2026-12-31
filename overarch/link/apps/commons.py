@@ -222,11 +222,22 @@ def board_file(app, a, cancel):
     if d.get("placed"):
         out.append(f"It is also a new board in Commons now, id {d['placed']}: board_map and board_picture read it, and the owner finds it on Commons' first page. Nobody has a link to it.")
     else:
-        out.append((f"NOT put into Commons: {d['why']}. " if a.get("place") else "") + "The owner puts it in on Commons' first page with Import; then it is a new board nobody else has a link to.")
+        out.append((f"NOT put into Commons: {d['why']}. " if a.get("place") else "") + "The owner puts it in on Commons' first page with \"Open a file\"; then it is a new board nobody else has a link to.")
     out.append("If they share it, everybody with the link sees everything on it, comments too.")
     if d["trouble"]:
         out.insert(1, "PROBLEMS: " + "; ".join(line(t, 300) for t in d["trouble"][:10]) + ".")
     return {"text": "\n".join(out), "problems": d["trouble"], "data": {**f, "board": d.get("placed")}}
+
+
+def _board_now(app, a, r) -> str:
+    """The file, opened again, and the new board as Commons' own store reads it."""
+    f, id = r["data"], r["data"]["board"]
+    d = json.loads(Path(f["path"]).read_text(encoding="utf-8"))
+    said = f"{Path(f['path']).name} holds the board {line(d['name'], 80)} with {len(d['objs'])} things and {len(d['pics'])} pictures."
+    if not id:
+        return said + (" No board was added to Commons." if a.get("place") else "")
+    m = _js(app, {"do": "map", "board": id, "part": ""}, None)
+    return f"{said} In Commons, board {id}, {line(m['name'], 80)}, holds {len(m['items'])} things."
 
 
 def health(app) -> list[str]:
@@ -251,5 +262,5 @@ TOOLS = [
              comments=flag("open comments as numbers, with their texts in the answer"), to=path("where to save it, .png")), board_picture, changes=False, long=True),
     Tool("board_file", "Makes a NEW board as a file the owner imports in Commons: notes, texts, shapes, frames, pictures, lines, comments, or a template (reference board, map plan, comparison). It can't write into a board that exists: that needs the host's key, which no tool has.",
          obj(("name",), name=text("the board's name", 80), items=many("what stands on it", ITEM, 500), template=choice("lays `sections` out", "reference", "map", "compare"), sections=many("the template's parts", SECTION, 40),
-             place=flag("also put it into Commons as a new private board, if Commons isn't running"), to=path("where to save it, .json"), overwrite=flag("replace a file that is there")), board_file, changes=True, long=True),
+             place=flag("also put it into Commons as a new private board, if Commons isn't running"), to=path("where to save it, .json"), overwrite=flag("replace a file that is there")), board_file, changes=True, long=True, now=_board_now),
 ]

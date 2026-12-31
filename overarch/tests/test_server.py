@@ -20,6 +20,7 @@ class ServerTest(unittest.TestCase):
         put(c / "data/read.json", {"games": {"mygame": {"reading": {"status": {"is": "live"}, "next": ["Fix the door"], "read": 1767000000}}}})
         foley_files(w.app("foley"))
         w.app("tether")
+        w.app("plain")
         w.app("gone", folder=str(w.root / "nowhere"))
         cls.c = w.client()
         cls.first = cls.c.hello()
@@ -83,7 +84,9 @@ class ServerTest(unittest.TestCase):
         for name, how in {"review": "read_app", "animations": "read_app", "answer_note": "change_app"}.items():  # link/apps/ may add more
             d = json.loads(self.ok("app_tools", app="easel", find=name).splitlines()[0])
             self.assertEqual((d["name"], d["runs_with"]), (name, how))
-        self.assertIn("no tools", self.ok("app_tools", app="tether"))
+        d = json.loads(self.ok("app_tools", app="tether").splitlines()[0])
+        self.assertEqual((d["name"], d["runs_with"]), ("status", "read_app"))
+        self.assertIn("no tools", self.ok("app_tools", app="plain"))
         self.assertIn("not installed", self.no("app_tools", app="gone"))
 
     def test_easel(self):

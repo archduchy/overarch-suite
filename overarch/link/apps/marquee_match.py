@@ -343,15 +343,32 @@ def match_result(app, a, cancel) -> dict:
     return {"text": "\n".join([head, listed(said, a, 25), *notes, f"Noted as playtest {noted['data']['n']}. All of it: {whole}"]), "images": images, "data": {**data, "file": whole, "playtest": noted["data"]["n"]}}
 
 
+def _run_row(r: dict) -> str:
+    return (f"{r['run']} “{r['plan']}”" + (f", version {r['version']}" if r.get("version") else "") + f", {when(r['at'])}: {r['result']}, {r['ok']} of {r['of']} checks, {r['errors']} kinds of errors"
+            + ("; " + "; ".join(f"{k} {_num(x['middle'])}" for k, x in r["numbers"].items() if x["n"]) if r["numbers"] else ""))
+
+
+def _open_row(run: str, o: dict) -> str:
+    return f"{run} “{o['plan']['name']}”, begun {when(o['at'])} by {o['who']}: no result yet"
+
+
+def _match_now(app, a, r) -> str:
+    if a.get("dry_run"):
+        return ""
+    b, run = _book(place_of(app, a["place"], a.get("game"))[1]), r["data"]["run"]
+    done = next((x for x in b["runs"] if x["run"] == run), None)
+    if not done and run not in b["open"]:
+        raise Refused(f"match {run} is not on the list")
+    return f"match {_run_row(done) if done else _open_row(run, b['open'][run])}. {len(b['open'])} matches of this place wait for a result."
+
+
 def matches(app, a, cancel) -> dict:
     g, p = place_of(app, a["place"], a.get("game"))
     b = _book(p)
     runs = [r for r in b["runs"][::-1] if not a.get("name") or r["plan"].lower() == a["name"].lower()]
     if not runs and not b["open"]:
         return {"text": f"No match was run in {full(g, p)} yet" + (f" with a plan “{line(a['name'], 60)}”" if a.get("name") else "") + ".", "data": {"runs": []}}
-    rows = [f"{r['run']} “{r['plan']}”" + (f", version {r['version']}" if r.get("version") else "") + f", {when(r['at'])}: {r['result']}, {r['ok']} of {r['of']} checks, {r['errors']} kinds of errors"
-            + ("; " + "; ".join(f"{k} {_num(x['middle'])}" for k, x in r["numbers"].items() if x["n"]) if r["numbers"] else "") for r in runs]
-    wait = [f"{k} “{o['plan']['name']}”, begun {when(o['at'])} by {o['who']}: no result yet" for k, o in b["open"].items()]
+    rows, wait = [_run_row(r) for r in runs], [_open_row(k, o) for k, o in b["open"].items()]
     return {"text": f"{full(g, p)}:\n" + listed([*wait, *rows], a), "data": {"runs": runs[:50], "plans": [x["name"] for x in b["plans"].values()]}}
 
 
@@ -369,10 +386,10 @@ WHO = text("your session's name", 80)
 TOOLS = [
     Tool("match_start", "Turn a plan (steps, inputs, waits, checks, photos, measures) into ready Luau files and the ordered list of Studio calls for your own playtest. The plan is remembered by its name, so the next save gets the same match.",
          obj(("place", "who"), place=PLACE, game=GAME, who=WHO, plan=PLAN, file=path("or the plan as a .json"), name=text("or the name of a plan this place has run", 80), version=number("the version number of this save", 1, 10_000_000), to=path("a new folder")),
-         match_start, changes=True),
+         match_start, changes=True, now=_match_now),
     Tool("match_result", "Read the answers and pictures of a match: a verdict for every check, numbers against the last run, errors and all photos in one picture, noted as a playtest of that save.",
          obj(("place", "run", "who", "answers"), place=PLACE, game=GAME, run=text("the match's id", 6, pattern=r"[0-9a-f]{6}"), who=WHO, answers=many("the files with the answers", path("a file"), 400),
              pictures=many("the photos", obj(("step", "path"), step=number("which step", 1, 200), path=path("the picture")), PHOTOS), version=number("the version number of this save", 1, 10_000_000),
-             dry_run=flag("true: only read, note nothing"), to=path("a new .txt with all of it"), page=PAGE), match_result, changes=True, long=280),
+             dry_run=flag("true: only read, note nothing"), to=path("a new .txt with all of it"), page=PAGE), match_result, changes=True, long=280, now=_match_now),
     Tool("matches", "The matches run in a place, newest first, with their numbers side by side.", obj(("place",), place=PLACE, game=GAME, name=text("only this plan", 80), page=PAGE), matches),
 ]

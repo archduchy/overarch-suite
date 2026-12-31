@@ -16,6 +16,12 @@ Command line: `python <Overarch>/link/cli.py run easel <tool> --in job.json` (go
 - Approving, rejecting and closing notes are the owner's. Nothing here writes `feedback.json` or replaces a file in Easel's `output/`.
 - Which one looks better is a matter of taste: ask the owner with overarch's `taste_ask`.
 
+## Only in the window
+- **The owner's review:** Approve, Reject, notes and boxes on a frame, closing a note, taking a mark back, marking several at once.
+- **Gemini requests:** Copy all images, Copy prompt, dropping or pasting the pictures that came back, "Send it back" and "File it anyway".
+- Playing with speed, single frames, the older rounds and single parts side by side by eye, measuring with the ruler, copying a frame.
+- Putting an animation away, notes about changes, version history of Easel itself, backups, the beta, Settings.
+
 ## Results
 `to` ends in .png (a sheet), .gif or .webp (an animation). Without `to` it goes to Overarch's results folder. A file that is there is refused unless `overwrite: true`; the old one is kept. `frames_to` also writes single frames. Rendering takes 5 seconds to a minute; `background: true` gives a job number.
 

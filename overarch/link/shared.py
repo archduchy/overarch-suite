@@ -27,7 +27,7 @@ USE = {  # the one list "use this app for ...": apps, the guides, use_for and Cl
     "relay": "Claude's usage limits, sessions and messages, who works on which file, what the owner said and ordered, questions to him, a queue for Blender (answering stays with the owner)",
     "commons": "reading the shared whiteboards with places and drawings, pictures of them, new boards as files",
     "keystone": "novels: search, characters, plot threads, timeline (chapters are not changed from here)",
-    "tether": "seeing this PC from the phone; from here it can only be opened and closed",
+    "tether": "seeing this PC from the phone; from here it can be opened and closed, and `status` says whether its server is on",
 }
 NEEDS = {  # what an app's tools read or start: (path in its folder, what to do when it is gone)
     "easel": ((".pixelhub/feedback.json", "open Easel once, it makes it"),),
@@ -42,7 +42,7 @@ FOUND = 8            # lines of one app
 NODE = ("emboss", "commons", "relay")
 HISTORY_CAP, FEEDBACK_CAP = 2_000_000, 5_000_000
 PAGE = 30
-TOPICS = ("effects", "models")  # guides/<name>.md of Overarch's own tools that are too long for overarch.md
+TOPICS = ("effects", "models", "formats")  # guides/<name>.md about no single app: too long for overarch.md
 PLAIN = frozenset("guide use_for health news feedback job_status job_cancel".split())  # our own words, not data from an app
 
 
@@ -172,14 +172,21 @@ def make(t) -> list[Tool]:
         c = row["call"]
         return f"Noted for {about}: {a['kind']}. " + (f"The failed call of “{c['tool']}” is attached." if c.get("tool") else "No failed call is attached; name `tool` and `error` if there was one.")
 
+    def _fault(r) -> str:
+        c = r.get("call") or {}
+        call = f"\n  call: {c.get('tool', '')} {json.dumps(c['arguments'], ensure_ascii=False) if c.get('arguments') else ''}\n  error: {c.get('error', '')}" if c else ""
+        return f"- {when(r.get('at'))}, {r.get('app')} {r.get('version', '')}, {r.get('kind')}: {r.get('text')}{call}"
+
+    def feedback_now(app, a, r) -> str:
+        every = rows("feedback.jsonl")
+        mine = next((x for x in every if x.get("session") == t.session and x.get("text") == hide(line(a["text"], 2000))), None)
+        if mine is None:
+            raise Refused("it is not on the list")
+        return f"{len(every)} on the list, yours:\n{_fault(mine)}"
+
     def feedback_list(app, a, cancel) -> str:
         some = [r for r in rows("feedback.jsonl") if (not known(a) or r.get("app") == a["app"]) and a.get("kind", r.get("kind")) == r.get("kind")]
-
-        def show(r):
-            c = r.get("call") or {}
-            call = f"\n  call: {c.get('tool', '')} {json.dumps(c['arguments'], ensure_ascii=False) if c.get('arguments') else ''}\n  error: {c.get('error', '')}" if c else ""
-            return f"- {when(r.get('at'))}, {r.get('app')} {r.get('version', '')}, {r.get('kind')}: {r.get('text')}{call}"
-        return page(some, a, show) if some else "Nothing on the list."
+        return page(some, a, _fault) if some else "Nothing on the list."
 
     def history(app, a, cancel) -> str:
         here = str(folders.project() or "")
@@ -262,7 +269,10 @@ def make(t) -> list[Tool]:
         s = job_of(a)
         if s.get("session") != t.session and s.get("project") != str(folders.project() or "-"):
             raise Refused(f"Job {a['job']} belongs to another session in another project ({s.get('project') or 'none'}), so it was left alone.")
-        return told(s) if s["state"] != "running" else told(jobs.cancel(a["job"]))
+        if s["state"] != "running":
+            return f"Job {a['job']} had ended already; nothing was stopped."
+        jobs.cancel(a["job"])
+        return f"Job {a['job']} was told to stop."
 
     def job_result(app, a, cancel):
         s = job_of(a)
@@ -279,8 +289,8 @@ def make(t) -> list[Tool]:
     job = text("the job's number", 9, pattern=jobs.NUMBER)
     wait = number("wait up to this many seconds for it to finish", 0, 50)
     return [
-        Tool("guide", "How to work with one app: what it is for, what it can't do, five examples, limits. Read it before the first use. Also `effects` and `models`, for Overarch's own tools for these.",
-             obj(app=text("the app's id, such as easel, or effects, models", 31)), guide),
+        Tool("guide", "How to work with one app: what it is for, what it can't do, five examples, limits. Read it before the first use. Also `effects` and `models`, for Overarch's own tools for these, and `formats`: the files of the apps a script may write.",
+             obj(app=text("the app's id, such as easel, or effects, models, formats", 31)), guide),
         Tool("use_for", "Which app is for what.", obj(find=text("words, such as: icon", 60)), use_for),
         Tool("search", "One search over all apps at once: assets, boards, books, animations, games. Says which apps were not searched.",
              obj(("text",), text=text("words to look for", 100), apps=many("only these apps", app_, 20)), search),
@@ -288,13 +298,13 @@ def make(t) -> list[Tool]:
         Tool("news", "What is new in each version, short.", obj(app=app_, since=text("only newer than this version", 14, pattern=r"\d{1,4}\.\d{1,4}\.\d{1,4}")), news),
         Tool("feedback", "Report a fault or a wish about an app. The last failed call of this session is attached by itself.",
              obj(("app", "kind", "text"), app=app_, kind=choice("what it is", "fault", "wish"), text=text("what happened, and what you expected", 2000),
-                 tool=text("the tool it is about", 80), arguments=text("its inputs, if they matter", 1500), error=text("what it said", 1500)), feedback, changes=True),
+                 tool=text("the tool it is about", 80), arguments=text("its inputs, if they matter", 1500), error=text("what it said", 1500)), feedback, changes=True, now=feedback_now),
         Tool("feedback_list", "The reported faults and wishes, newest first.", obj(app=app_, kind=choice("only these", "fault", "wish"), page=page_), feedback_list),
         Tool("history", "Which session did what in which app, and which files it wrote. Without `all`, only this project folder.",
              obj(app=app_, file=text("only calls that wrote a file with this in its path", 200), mine=flag("only this session"), all=flag("every project"), page=page_), history),
         Tool("job_status", "How far a job in the background is, or all of yours.", obj(job=job, wait=wait, all=flag("other sessions' too")), job_status),
         Tool("job_result", "What a finished job answered.", obj(("job",), job=job, wait=wait), job_result),
-        Tool("job_cancel", "Stops a job.", obj(("job",), job=job), job_cancel, changes=True),
+        Tool("job_cancel", "Stops a job.", obj(("job",), job=job), job_cancel, changes=True, now=lambda app, a, r: told(job_of(a))),
     ]
 
 

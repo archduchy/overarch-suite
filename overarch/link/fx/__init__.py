@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import folders, pics
 from ..pics import DETAIL, GROUND, LONG, OVER, SOURCE, STILL, TITLE, TO
-from ..safe import Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
+from ..safe import WRITTEN, Refused, Tool, choice, decimal, flag, line, many, number, obj, path, text
 
 HERE = Path(__file__).resolve().parent
 EFFECT = (".rbxm", ".rbxmx", ".rbxl", ".rbxlx", ".json")
@@ -134,7 +134,7 @@ TOOLS = [
          obj(("file",), file=FILE, only=ONLY, match=text("list only these: a name, * is allowed", 200), **{"class": text("list only this class", 40)}, page=number("the next page", 1, 1000), to=path("a new .json for all of it"), detail=DETAIL), effect_read),
     Tool("effect_write", "Changes values in an effect and writes it: as Luau that builds and plays the same effect, as JSON, or back into the Rojo model it came from. Says every value that is another one now. The source file stays as it is.",
          obj(("file",), file=FILE, only=ONLY, changes=many("done one after the other", CHANGE, 200), **{"as": choice("left out: from the ending of `to`, else luau", "luau", "json", "rojo")},
-             to=path("where it goes, .luau, .json or .model.json; left out: Overarch's results folder"), overwrite=OVER, dry_run=flag("true: only say what would change"), detail=DETAIL), effect_write, changes=True),
+             to=path("where it goes, .luau, .json or .model.json; left out: Overarch's results folder"), overwrite=OVER, dry_run=flag("true: only say what would change"), detail=DETAIL), effect_write, changes=True, now=WRITTEN),
     Tool("effect_sheet", "One effect file from several sides, over time, on one sheet: emitters, beams, trails and lights on a ground with a figure 5 studs high, by day, at night and at low graphics, or on your screenshot. "
          "A preview drawn here, not by Roblox; the answer names what is missing.",
          obj(("file",), file=FILE, only=ONLY, **SHOWN, sides=many("(front, around, side, above) or degrees round and above it, such as “45 20”; around is 60 degrees", text("a side", 20), 8),
@@ -159,7 +159,7 @@ TOOLS = [
     Tool("gui_effect_write", "The same 2D effect as a Luau ModuleScript that builds the gui and plays the timeline, with the formulas the preview is drawn with.",
          obj(("milliseconds", "layers"), **GUI, place=obj((), x=decimal("0 to 1 of the screen (0.5)", 0, 1), y=decimal("0 to 1 (0.5)", 0, 1), share=decimal("how much of the screen the canvas may take (0.5)", 0.01, 1)),
              studs_wide=decimal("BillboardGui: its width in studs (6)", 0.1, 500), studs_offset=PLACE("BillboardGui: StudsOffset"), always_on_top=flag("BillboardGui: seen through walls"), to=path("a .luau; left out: Overarch's results folder"), overwrite=OVER,
-             dry_run=flag("true: only look"), detail=DETAIL), gui_effect_write, changes=True),
+             dry_run=flag("true: only look"), detail=DETAIL), gui_effect_write, changes=True, now=WRITTEN),
     Tool("clip_motion", "Timing, sizes and speed of an effect in a reference clip as numbers: when it starts, is full, fades and is gone, how large, how fast its edge runs, brightness and colour over time; with a scale also as Roblox values. "
          "For study only: the sheet shows curves and outlines, no picture of the clip.",
          obj(("source",), source=SOURCE, area=obj(("x", "y", "w", "h"), x=number("pixels", 0, 20000), y=number("pixels", 0, 20000), w=number("pixels", 4, 20000), h=number("pixels", 4, 20000)), fps=decimal("measure this many frames a second", 1, 60),
