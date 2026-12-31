@@ -21,14 +21,13 @@ import json
 import math
 import re
 import secrets
-import shutil
 import subprocess
 import tempfile
 import threading
 import time
 from pathlib import Path
 
-from . import _testpack, _voice, action, finding, loose_chapter, publishing, reading, stats, store
+from . import _log, _testpack, _voice, action, finding, loose_chapter, publishing, reading, rm_tree, stats, store
 
 # ======================================================================================== comment follow-up (S32)
 STATES = ("todo", "answered", "fixed", "leave")        # "todo" is never stored: it is what a comment starts as
@@ -650,7 +649,7 @@ class _Sound:
             proc = subprocess.Popen(_voice_cmd(folder), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as exc:
-            shutil.rmtree(folder, ignore_errors=True)
+            rm_tree(folder)
             raise ValueError(f"The voice could not be started: {exc.strerror or exc}") from None
         wj = workflow._WinJob()
         wj.add(proc)
@@ -678,9 +677,9 @@ class _Sound:
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:
-            pass
+            _log(f"_end: process {proc.pid} did not stop")
         proc.stdout.close()
-        shutil.rmtree(folder, ignore_errors=True)
+        rm_tree(folder)
 
     def list(self) -> dict:
         """The voices of this PC (asked once; it takes some seconds)."""

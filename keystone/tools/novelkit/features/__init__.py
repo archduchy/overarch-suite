@@ -11,6 +11,8 @@ import importlib
 import inspect
 import re
 import pkgutil
+import shutil
+import sys
 import threading
 import traceback
 from pathlib import Path
@@ -38,6 +40,7 @@ def load_all() -> list[dict]:
         if _LOADED:
             return IMPORT_ERRORS
         _LOADED = True
+        import typing  # noqa: F401  whole before two actions run side by side: `dataclass` (the market lab) reads a half-loaded one as it is and fails
         for info in sorted(pkgutil.iter_modules([str(Path(__file__).parent)]), key=lambda m: m.name):
             if info.name.startswith("_"):
                 continue
@@ -127,6 +130,7 @@ def loose_chapter(book, n: int) -> tuple[str | None, str, str]:
     try:
         meta, body = split_frontmatter(text, p.name)
     except BookError:  # as Book.chapter_body does
+        _log()
         meta, body = {}, text
     title = meta.get("title")
     return body.strip(), str(title).strip() if title is not None else "", why
@@ -195,5 +199,19 @@ def _log(message: str | None = None):
     try:
         from ..app import _log as log
         log(message)
-    except Exception:
-        pass
+    except Exception:  # an error that can't be logged must not stop the save that reports it: print both
+        print(message or "", traceback.format_exc(), sep="\n", file=sys.stderr)
+
+
+def rm_tree(path) -> None:
+    """Delete a folder. One that is not there is fine; what cannot be deleted stays and is logged."""
+    def failed(_f, p, info):
+        if not isinstance(info[1], FileNotFoundError):
+            _log(f"could not be deleted: {p}: {info[1]}")
+    shutil.rmtree(path, onerror=failed)
+
+
+def log_unless_gone(where: str, exc: OSError) -> None:
+    """Log a file that is left out because it can't be read. One that is simply gone needs no entry."""
+    if not isinstance(exc, FileNotFoundError):
+        _log(f"{where}: {exc}")

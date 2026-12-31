@@ -14,14 +14,12 @@ from __future__ import annotations
 import datetime as dt
 import html as _html
 import re
-import shutil
 import threading
 from pathlib import Path
-from unittest import mock
 
 import yaml
 
-from . import ACTIONS, action, settings, store
+from . import ACTIONS, _log, action, log_unless_gone, rm_tree, settings, store
 from .. import scaffold
 from ..book import Book, BookError
 
@@ -48,7 +46,8 @@ def _guide_words(root: Path) -> int:
     """Chapter length the writing guide aims at ("aiming at about 1,350")."""
     try:
         text = (root / DOCS_GUIDE).read_text(encoding="utf-8")
-    except OSError:
+    except OSError as exc:
+        log_unless_gone("_guide_words", exc)
         return DEFAULT_WORDS
     m = re.search(r"aiming at about ([\d,]{3,6})", text)
     if m:
@@ -165,8 +164,7 @@ def _tag_list(tags) -> list[str]:
 
 def _fill(books: Path, form: dict, tag_list: list[str], idea: dict | None) -> Path:
     """The template files of a new book in `books`, filled in from the form (also used by bringin.py). Hold _CREATE."""
-    with mock.patch.object(scaffold, "BOOKS_DIR", books):
-        path = scaffold.new_book(form["slug"], form["title"], form["genre"])
+    path = scaffold.new_book(form["slug"], form["title"], form["genre"], books)
     by = path / "book.yaml"
     text = by.read_text(encoding="utf-8")
     text = _set_line(text, "pov", form["pov"])
@@ -210,7 +208,7 @@ def new_book(ctx, slug: str, title: str, genre: str = "", pov: str = "", tense: 
             path = _fill(books, form, tag_list, idea)
         except Exception as exc:
             if not existed and target.is_dir():
-                shutil.rmtree(target, ignore_errors=True)
+                rm_tree(target)
             if isinstance(exc, BookError):
                 return {"error": str(exc)}
             raise
@@ -237,7 +235,8 @@ def _stats_words(ctx, book: str) -> dict:
     try:
         r = fn(ctx, book=book)
         return r if isinstance(r, dict) else {}
-    except Exception:
+    except Exception as exc:
+        _log(f"_stats_words: {exc}")
         return {}
 
 
@@ -289,8 +288,8 @@ def _chapter_dates(b) -> dict[int, dt.date]:
     for n, p in b.chapter_files().items():
         try:
             out[n] = dt.date.fromtimestamp(p.stat().st_mtime)
-        except OSError:
-            pass
+        except OSError as exc:
+            log_unless_gone("_chapter_dates", exc)
     return out
 
 

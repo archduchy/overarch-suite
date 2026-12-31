@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 
 from .. import ownstats
-from . import _log, action, editing, finding, history, planning, publishing, settings, stats, store
+from . import _log, log_unless_gone, action, editing, finding, history, planning, publishing, settings, stats, store
 
 MAX_ROWS = 20000
 MAX_COLS = 80
@@ -220,7 +220,8 @@ def mix_rows(book, upto=None, budget=MIX_BUDGET) -> dict:
     for n in sorted(files):
         try:
             st = book.cache.stat(files[n])
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("mix_rows", exc)
             continue
         sig = f"{st.st_mtime_ns}:{st.st_size}"
         e = ch.get(str(n))
@@ -279,7 +280,8 @@ def _numbers(ctx, path: str) -> dict:
             if any(r.get(k) is not None for k in ("views", "comments", "likes", "follows", "rating"))]
     try:
         age = _by_age(ownstats.series(b, stats._root()))
-    except Exception:  # a damaged export or link file must not take the whole view down
+    except Exception as exc:  # a damaged export or link file must not take the whole view down
+        _log(f"_numbers: {exc}")
         age = []
     return {"title": b.title, "chapters": rows, "age": age}
 

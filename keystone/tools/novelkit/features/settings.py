@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-from . import IMPORT_ERRORS, action, history, load_all, store
+from . import IMPORT_ERRORS, _log, action, history, load_all, store
 
 DEFAULTS = {
     "theme": "dark",          # "dark" (default) or "light"; OVERARCH_THEME=light still forces light
@@ -22,6 +22,7 @@ DEFAULTS = {
     "reminder": {"on": False, "time": "20:00", "text": "Time to write", "days": [0, 1, 2, 3, 4, 5, 6]},
 }
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_TOLD: set = set()
 
 
 def load() -> dict:
@@ -32,8 +33,10 @@ def load() -> dict:
         for k, v in raw.items():
             try:
                 out[k] = _clean(k, v)
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as exc:
+                if (k, str(exc)) not in _TOLD:  # once per program, load() runs often
+                    _TOLD.add((k, str(exc)))
+                    _log(f"settings.json: the value of {k!r} is not used ({exc})")
     return out
 
 
@@ -125,8 +128,8 @@ def get(ctx) -> dict:
     try:
         from ..app import find_books
         books = [{"slug": Path(b["path"]).name, "label": b["label"]} for b in find_books()]
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"settings.get, list of novels: {exc}")
     return {"settings": s, "env_theme": env_theme(), "books": books, "dry": ctx.dry}
 
 
@@ -148,7 +151,7 @@ def set_(ctx, values: dict) -> dict:
             try:
                 hook(clean["theme"] != "light" if not env_theme() else env_theme() != "light")
             except Exception:
-                pass
+                _log()
     return {"ok": True, "settings": load()}
 
 
@@ -166,8 +169,8 @@ def _path(ctx, path) -> Path:
         if (d / "book.yaml").is_file():
             try:
                 ctx.book(str(d))
-            except Exception:
-                pass
+            except Exception as exc:  # store.check below refuses the file when it is outside the project
+                _log(f"_path: {exc}")
             break
     return store.check(p)
 

@@ -169,7 +169,7 @@ class Gate:
 
 
 def check_robots_live():
-    """Best effort: confirm our built-in disallow list still matches the live robots.txt."""
+    """Confirm the built-in disallow list against the live robots.txt."""
     try:
         req = urllib.request.Request(BASE + "/robots.txt", headers={"User-Agent": "Mozilla/5.0"})
         text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
@@ -403,7 +403,10 @@ def launch_chrome(cfg, url):
 def load_json(path, default):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as e:
+        print(f"warning: {path} could not be read: {e}", file=sys.stderr)
         return default
 
 
@@ -762,16 +765,19 @@ def take_lock(what):
             print(f"another collector is running ({LOCK.read_text().strip()}); wait for it to finish, or delete {LOCK.name} if it crashed")
             return False
         LOCK.write_text(f"{what} pid {os.getpid()} {dt.datetime.now():%H:%M}")
-    except OSError:
-        pass
+    except OSError as e:
+        print(f"{LOCK.name} could not be read or written, so another collector may be running; nothing was started: {e}")
+        return False
     return True
 
 
 def drop_lock():
     try:
         LOCK.unlink()
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as e:
+        print(f"warning: {LOCK.name} could not be removed; the next run waits until it is 90 minutes old: {e}", file=sys.stderr)
 
 
 def cmd_fetch(args):

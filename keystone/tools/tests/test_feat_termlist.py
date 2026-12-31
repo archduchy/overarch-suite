@@ -281,7 +281,6 @@ class Big(Base):
         t = time.perf_counter()
         self.api.load(self.p)
         base = time.perf_counter() - t
-        limit = max(1.0, base)
         a = self.lang()
         self.ok("fill", lang=a)
         body = Book(big).chapter_body(1200)
@@ -292,7 +291,7 @@ class Big(Base):
             self.ok(name, **kw)
             took[name] = round(time.perf_counter() - t, 2)
         print("terms, 1,200 chapters:", took, "load", round(base, 2))
-        self.assertLess(max(took.values()), limit)
+        self.assertLess(max(took.values()), 1.0)
 
 
 if __name__ == "__main__":

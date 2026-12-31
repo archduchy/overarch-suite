@@ -254,5 +254,5 @@ function faces(){const main=document.getElementById("main"),c=CI[OA.cur()];if(!m
  try{main.querySelectorAll(".card[data-id] .ehead .av").forEach(a=>{const u=c.portraits[a.closest(".card").dataset.id]||"",had=a.oawFace||"";if(u===had)return;
   if(!had)a.oawInit=[a.innerHTML,a.style.background];a.oawFace=u;a.classList.toggle("oaw-done",!!u);
   if(u){a.style.background="none";a.innerHTML=`<img class="oaw-face" alt="" src="${u}">`}else{a.innerHTML=a.oawInit[0];a.style.background=a.oawInit[1]}})}finally{facing=false}}
-try{const main=document.getElementById("main");if(main)new MutationObserver(faces).observe(main,{childList:true,subtree:true})}catch(e){}
+try{const main=document.getElementById("main");if(main)new MutationObserver(faces).observe(main,{childList:true,subtree:true})}catch(e){console.error(e)}
 })();

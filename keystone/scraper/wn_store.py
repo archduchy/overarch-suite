@@ -7,6 +7,7 @@ Derived numbers are never stored, so a formula change is applied to all history 
 import datetime as dt
 import json
 import math
+import sys
 from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
@@ -18,7 +19,10 @@ NUMERIC = ("views", "chapters", "rating", "rating_count", "review_count", "top_f
 def _j(path, default):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as e:
+        print(f"warning: {path} could not be read: {e}", file=sys.stderr)
         return default
 
 

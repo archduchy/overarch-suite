@@ -12,7 +12,7 @@ import uuid
 from datetime import date, datetime
 
 from ..model import DEAD_STATES, READER, Story
-from . import action, loose_chapter, store, world
+from . import _log, action, loose_chapter, store, world
 from .editing import flags
 from .reading import _u16
 
@@ -482,7 +482,10 @@ def _published_edits(book) -> list[dict]:
         try:
             n, day = int(k), date.fromisoformat(str(day)[:10]).isoformat()
             changed = datetime.fromtimestamp(files[n].stat().st_mtime).date().isoformat()
-        except (ValueError, KeyError, OSError, OverflowError):
+        except (ValueError, KeyError, OverflowError):   # no date, or a chapter that is not there any more
+            continue
+        except OSError as exc:
+            _log(f"_published_edits, chapter {k}: {exc}")
             continue
         changed = max(changed, str(marks.get(n, ""))[:10])
         if changed > day:

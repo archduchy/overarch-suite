@@ -115,6 +115,26 @@ class ResearchDataTests(ResearchCase):
         self.assertEqual(d["trend"]["days"][0]["tags"]["SYSTEM"], 1)
         self.assertEqual(d["trend"]["days"][1]["tags"]["SYSTEM"], 2)
 
+    def test_a_new_session_reads_no_old_snapshot_again(self):
+        def session():
+            for k in [k for k in research._cache if k[0] in ("trend", "json")]:
+                del research._cache[k]
+            with mock.patch.object(research, "_trend_point", side_effect=research._trend_point) as read:
+                return self.data_()["trend"], read.call_count
+        first, n = session()
+        self.assertEqual(n, 1)
+        self.assertEqual(session(), (first, 0))
+        old = self.data / "2026-12-10" / "entries.json"
+        old.write_text(json.dumps(OLD[:1]), encoding="utf-8")  # a changed snapshot counts, and a damaged file is made again
+        changed, n = session()
+        self.assertEqual((n, changed["days"][0]["rows"], changed["days"][0]["tags"]["SYSTEM"]), (1, 1, 0))
+        kept = self.root / ".cache" / "trend.json"
+        kept.write_text("{half", encoding="utf-8")
+        self.assertEqual(session(), (changed, 1))
+        kept.write_text(kept.read_text(encoding="utf-8").replace("wn_report", "other"), encoding="utf-8")
+        self.assertEqual(session(), (changed, 1))  # made by other code
+        self.assertEqual(session(), (changed, 0))
+
     def test_my_novels_compared_with_trending_tags(self):
         c = self.data_()["compare"][0]
         self.assertEqual(c["genre"], "xianxia")
@@ -153,6 +173,11 @@ class ResearchDataTests(ResearchCase):
         self.assertEqual(b["details"]["views"], 3400)
         self.assertEqual(b["url"], URL + "4")
         self.assertIn("error", research.book_detail("999", self.scraper))
+
+    def test_book_detail_of_a_book_that_only_the_board_rows_name(self):
+        b = research.book_detail("1", self.scraper)
+        self.assertEqual((b["title"], b["url"], b["snapshot"]), ("Old One", URL + "1", "2026-12-15"))
+        self.assertEqual(b["appearances"], [{"board": SEASON, "rank": 1}, {"board": "home/Rising Fictions", "rank": 2}])
 
 
 class NotesTests(ResearchCase):

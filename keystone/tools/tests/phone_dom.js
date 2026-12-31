@@ -76,30 +76,33 @@ async function get(path) { const r = await fetch(origin + path, { redirect: "man
     querySelectorAll: sel => all().filter(e => e.tagName !== "#TEXT" && e.matches(sel)),
     createElement: t => new El(t, {}, null) };
   let selection = "";
-  const posted = [];
+  const posted = [], answered = [];
   const win = { document, innerHeight: 800, scrollY: 0, scrollTo() {}, getSelection: () => selection,
     addEventListener: (t, f) => { (winEv[t] = winEv[t] || []).push(f) },
     fetch: async (url, o) => { if (!String(url).startsWith("/")) throw Error("page fetched another site: " + url);
       const h = { ...o.headers, Cookie: cookie, Origin: origin, "Sec-Fetch-Site": "same-origin" }; posted.push(url);
-      return fetch(origin + url, { ...o, headers: h, keepalive: undefined }) } };
+      const r = await fetch(origin + url, { ...o, headers: h, keepalive: undefined }); answered.push([url, r.status]); return r } };
   win.window = win;
   const run = new Function("window", "document", "fetch", "addEventListener", "scrollTo", "getSelection", "innerHeight", "scrollY", js);
   try { run(win, document, win.fetch, win.addEventListener, win.scrollTo, win.getSelection, win.innerHeight, win.scrollY) } catch (e) { errors.push("script threw: " + (e && e.stack || e)) }
   for (const f of winEv.load || []) f({});
-  const settle = () => new Promise(r => setTimeout(r, 400));
+  /* wait until the page shows what it should; a page that never does is an error */
+  const until = async (what, done) => { const end = Date.now() + 15000;
+    while (!done()) { if (Date.now() > end) { errors.push("never came: " + what); return } await new Promise(r => setTimeout(r, 5)) } };
   /* react */
   const react = document.querySelectorAll("[data-r]")[0]; steps.reactions = document.querySelectorAll("[data-r]").length;
-  if (react) { react.click(); await settle(); steps.reacted = react.classList.contains("on") }
+  if (react) { react.click(); await until("the reaction on the page", () => react.classList.contains("on")); steps.reacted = react.classList.contains("on") }
   /* tap a paragraph, pick a kind, write and save */
   const paras = document.querySelectorAll("p.para"); steps.paragraphs = paras.length;
   const sheet = document.getElementById("sheet");
   if (paras[1]) { selection = ""; paras[1].click(); steps.sheetOpen = sheet && sheet.classList.contains("on"); steps.paraMarked = paras[1].classList.contains("sel");
     const ta = document.getElementById("nt"), kd = document.getElementById("nk"); if (kd) kd.value = "question"; ta.value = "From the phone page script";
-    document.getElementById("nsave").click(); await settle();
+    document.getElementById("nsave").click(); await until("the saved note on the page", () => !sheet.classList.contains("on"));
     steps.msg = (document.getElementById("msg") || {}).textContent || "";
     steps.noteShown = document.querySelectorAll(".card").some(c => /From the phone page script/.test(c.textContent));
     steps.sheetClosed = !sheet.classList.contains("on") }
-  for (const f of winEv.pagehide || []) f({}); await settle();
+  for (const f of winEv.pagehide || []) f({});
+  await until("the saved place in the chapter", () => answered.some(a => a[0] === "/api/pos" && a[1] === 200));
   steps.posted = posted;
   const ok = steps.paired && steps.chapter === 200 && steps.paragraphs > 1 && steps.sheetOpen && steps.noteShown && steps.sheetClosed && steps.reacted && errors.length === 0;
   console.log(JSON.stringify({ ok, steps, errors }));

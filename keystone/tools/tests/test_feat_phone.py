@@ -183,7 +183,7 @@ class PathTests(Base):
 
 class PostTests(Base):
     def test_a_refused_post_is_read_before_it_is_answered(self):
-        """Refusing without reading the text made Windows drop the answer now and then (WinError 10053, seen twice under load)."""
+        """Refusing without reading the text made Windows drop the answer now and then (WinError 10053)."""
         import socket
         self.login()
         with socket.create_connection((self.srv.host, self.srv.port), timeout=10) as c:
@@ -232,6 +232,19 @@ class PostTests(Base):
         st, r = self.post("/api/note", {"b": 0}, headers={"Content-Length": str(10 ** 9)})
         self.assertEqual(st, 413)
         self.assertEqual(self.api.x("reading.notes", {"book": self.B})["notes"], [])
+
+    def test_a_too_long_text_that_arrives_in_parts_gets_its_answer(self):
+        self.login()
+        half = b"x" * (3 * phone.MAX_BODY)
+        head = (f"POST /api/note HTTP/1.1\r\nHost: {self.srv.hostport}\r\nCookie: {self.cookie}\r\nOrigin: {self.srv.origin}\r\n"
+                f"X-OA: 1\r\nContent-Type: application/json\r\nContent-Length: {2 * len(half)}\r\n\r\n").encode()
+        with socket.create_connection(("127.0.0.1", self.srv.port), timeout=10) as s:
+            s.sendall(head + half)
+            time.sleep(0.3)
+            s.sendall(half)
+            time.sleep(0.3)
+            got = s.recv(4096)
+        self.assertIn(b" 413 ", got.split(b"\r\n")[0])
 
     def test_notes_are_shared_and_escaped(self):
         self.login()
@@ -401,4 +414,4 @@ class PhonePageJsTests(Base):  # click-through item 4: the phone page's own scri
         self.assertEqual(out["errors"], [])
         notes = self.api.x("reading.notes", {"book": self.B})["notes"]
         self.assertEqual([(x["kind"], x["text"]) for x in notes], [("question", "From the phone page script")])
-        self.assertIn("/api/react", out["steps"]["posted"])
+        self.assertEqual(out["steps"]["posted"], ["/api/react", "/api/note", "/api/pos"])

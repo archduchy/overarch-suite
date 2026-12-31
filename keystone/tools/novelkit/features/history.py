@@ -54,7 +54,7 @@ def _dir(p: Path) -> Path:
 
 
 def _rebuilt(d: Path) -> dict:
-    """An index made from the `.v` files in `d` (used when index.json is damaged: the versions themselves are kept)."""
+    """An index made from the `.v` files in `d` (used when index.json is damaged or locked: the versions themselves are kept)."""
     vs = []
     for f in sorted(d.glob("*.v")):
         vid = f.stem
@@ -63,7 +63,8 @@ def _rebuilt(d: Path) -> dict:
         try:
             at = time.strftime("%Y-%m-%d %H:%M:%S", time.strptime(vid[:15], "%Y%m%d-%H%M%S"))
             size = f.stat().st_size
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            store._note(f"version file {f} left out of the list: {exc}")
             continue
         vs.append({"id": vid, "at": at, "reason": "(index rebuilt)", "size": size})
     return {"versions": vs, "rebuilt": True}
@@ -81,8 +82,9 @@ def _index(d: Path) -> dict:
     except ValueError as exc:  # damaged: keep a copy, rebuild from the version files (never read as "no versions")
         store._keep_damaged(f, exc, dict)
         return _rebuilt(d)
-    except OSError:
-        return {"versions": []}
+    except OSError as exc:  # locked: the version files themselves say what there is
+        store._note(f"{f} could not be read, so the list comes from the version files: {exc}")
+        return _rebuilt(d)
 
 
 def save(path, data=None, reason: str = "") -> str | None:
@@ -112,8 +114,10 @@ def save(path, data=None, reason: str = "") -> str | None:
         for old in vs[:-KEEP_VERSIONS]:
             try:
                 (d / f"{old['id']}.v").unlink()
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as exc:
+                store._note(f"old version {old['id']} could not be removed: {exc}")
         idx["versions"] = vs[-KEEP_VERSIONS:]
         return idx
     store.update(d / "index.json", add, {"versions": []}, repair=lambda: _rebuilt(d))
@@ -231,7 +235,9 @@ def list_backups() -> list[dict]:
     for z in d.glob("*.zip"):
         try:
             st = z.stat()
-        except OSError:
+        except OSError as exc:
+            if not isinstance(exc, FileNotFoundError):
+                store._note(f"list_backups, {z.name}: {exc}")
             continue
         m = _APP_ZIP.match(z.name)
         out.append({"name": z.name, "path": str(z), "size": st.st_size, "mtime": st.st_mtime,
@@ -311,8 +317,8 @@ def _prune(dst: Path, made: Path) -> tuple[list[str], str | None]:
         try:
             z.unlink()
             removed.append(z.name)
-        except OSError:
-            pass
+        except OSError as exc:
+            store._note(f"old backup {z.name} could not be removed: {exc}")
     return sorted(removed), None
 
 
@@ -416,8 +422,10 @@ def snapshot(folder, sid: str) -> dict:
     for old in snaps[KEEP_SNAPSHOTS:]:
         try:
             old.unlink()
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            store._note(f"old snapshot {old.name} could not be removed: {exc}")
     return {"id": sid, "zip": str(out), "files": len(manifest)}
 
 

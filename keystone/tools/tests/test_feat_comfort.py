@@ -458,9 +458,7 @@ class BigBookTests(Base):
         subprocess.run([sys.executable, str(HERE / "gen_big_book.py"), str(big)], check=True, capture_output=True)
         self.listed.append(big)
         self.api._entry(str(big))["book"].chapter_numbers()   # the app has the book open already
-        t0 = time.perf_counter()
-        self.ok("stats.writing", book=str(big))     # an existing view on the same book: the yardstick on a busy PC
-        usual = time.perf_counter() - t0
+        self.ok("stats.writing", book=str(big))
         calls = [("comfort.mix", {}), ("comfort.mix", {}), ("comfort.filters", {}), ("comfort.polls", {}),
                  ("comfort.compare", {"other": str(self.book)})]
         for name, args in calls:
@@ -468,7 +466,7 @@ class BigBookTests(Base):
             r = self.api.x(name, {"book": str(big), **args})
             took = time.perf_counter() - t0
             self.assertNotIn("error", r, name)
-            self.assertLess(took, max(1.0, usual), f"{name}: {took:.2f}s (stats.writing {usual:.2f}s)")
+            self.assertLess(took, 1.0, name)
         left = r = self.ok("comfort.mix", book=str(big))
         r = self.ok("comfort.mix", book=str(big), seconds=120)
         self.assertEqual((r["missing"], len(r["rows"])), (0, 1200), left["missing"])

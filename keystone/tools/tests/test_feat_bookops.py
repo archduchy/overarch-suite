@@ -674,6 +674,93 @@ class Broken(Rich):
         self.assertGreater(self.each_step("undo", "_mv", self.crash), MANY)
         self.same(self.files(times=True), self.was)
 
+    def damaged_hold(self, text='{"old": ['):
+        now = bookops._hold_root() / self.book.name / "now"
+        now.mkdir(parents=True)
+        (now / "list.json").write_text(text, encoding="utf-8")
+        (now / "0").write_text("the old chapter", encoding="utf-8")
+        return now
+
+    def kept(self):
+        """The hold folders of this novel that still have the old chapter."""
+        return [p.parent for p in (bookops._hold_root() / self.book.name).glob("*/0")]
+
+    def test_a_damaged_list_is_told_once_and_the_novel_can_be_split_again(self):
+        for text in ('{"old": [', "", "[]", '{"book": "x", "old": [["a"]], "new": [], "index": {}}'):
+            with self.subTest(text=text):
+                now = self.damaged_hold(text)
+                with mock.patch.object(bookops, "_log") as log:
+                    r = self.api.x("bookops.recover", {})
+                self.assertIn("the list of moved files", log.call_args[0][0])
+                self.assertFalse(r["ok"])
+                aside, = self.kept()
+                self.assertTrue(aside.name.startswith("now-damaged-"), aside)
+                self.assertEqual((aside / "0").read_text(encoding="utf-8"), "the old chapter")
+                self.assertFalse(now.exists())
+                for part in (str(aside), "Nothing was deleted", "Chapters may be missing", "Settings, Backups"):
+                    self.assertIn(part, r["message"])
+                self.assertNotIn("start the app again", r["message"])
+                self.assertEqual(self.api.x("bookops.recover", {}), {"done": False})
+                was = self.files()
+                self.split()
+                self.join()
+                self.same(self.files(), was)
+                self.assertEqual(self.kept(), [aside])
+                shutil.rmtree(aside)
+
+    def test_a_list_that_is_gone_or_misses_a_file_deletes_none_of_the_old_files(self):
+        for text in (None, json.dumps({"book": str(self.book), "old": [], "new": [], "index": {}})):
+            with self.subTest(text=text):
+                now = self.damaged_hold("")
+                (now / "old").mkdir()
+                os.rename(now / "0", now / "old" / "0")
+                (now / "list.json").unlink() if text is None else (now / "list.json").write_text(text, encoding="utf-8")
+                r = self.api.x("bookops.recover", {})
+                self.assertFalse(r.get("ok", True), r)
+                aside, = now.parent.glob("now-damaged-*")
+                self.assertEqual((aside / "old" / "0").read_text(encoding="utf-8"), "the old chapter")
+                self.assertIn(str(aside), r["message"])
+                shutil.rmtree(aside)
+
+    @unittest.skipUnless(os.name == "nt", "Windows file locks")
+    def test_a_finished_change_that_could_not_be_cleared_is_not_called_damaged(self):
+        now = self.damaged_hold('{"book": "x", "old": [], "new": [], "index": {}}')
+        (now / "old").mkdir()
+        os.rename(now / "0", now / "old" / "0")
+        with open(now / "old" / "0", "rb"):
+            bookops._away(now)
+        self.assertTrue(now.exists())
+        self.assertEqual(self.api.x("bookops.recover", {}), {"done": False})
+        self.assertFalse(now.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows file locks")
+    def test_a_damaged_list_with_a_file_in_use_waits_and_deletes_nothing(self):
+        now = self.damaged_hold()
+        with open(now / "0", "rb"):
+            for _ in range(2):                             # two starts of the app
+                r = self.api.x("bookops.recover", {})
+                self.assertFalse(r["ok"])
+                self.assertIn(f"{now}.", r["message"])
+                self.assertIn("Another program has a file in that folder open", r["message"])
+                self.assertEqual(self.kept(), [now])
+        self.bad("split_look", n=2, line=CUT, title="", moves=[])
+        self.assertIn("now-damaged-", self.api.x("bookops.recover", {})["message"])
+        self.assertEqual(len(self.kept()), 1)
+        self.ok("split_look", n=2, line=CUT, title="", moves=[])
+
+    def test_a_damaged_undo_is_told_and_its_old_files_stay(self):
+        self.split()
+        last = bookops._hold_root() / self.book.name / "last"
+        olds = sorted(p.name for p in (last / "old").iterdir())
+        self.assertTrue(olds)
+        (last / "list.json").write_text("{", encoding="utf-8")
+        self.assertIn(str(last), self.ok("last")["why"])
+        self.assertIn(str(last), self.x("undo")["error"])
+        self.join()                                        # the next change does not delete them either
+        aside, = last.parent.glob("last-damaged-*")
+        self.assertEqual(sorted(p.name for p in (aside / "old").iterdir()), olds)
+        self.assertEqual(self.ok("last")["last"]["op"], "join")
+
     def test_power_cut_again_while_putting_back(self):
         """Cut off in the second half, then cut off again at each step of putting it back."""
         real, late = bookops._mv, MANY + 5

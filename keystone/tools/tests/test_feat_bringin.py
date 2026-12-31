@@ -435,6 +435,17 @@ class LongLines(Base):
 
 
 class Making(Base):
+    def test_a_leftover_that_cannot_be_deleted_is_logged(self):
+        d = self.tmp / "books" / ".new-0123abcd"
+        d.mkdir()
+        (d / "a.md").write_text("x", encoding="utf-8")
+        os.utime(d, (1, 1))
+        with open(d / "a.md", encoding="utf-8"), mock.patch("novelkit.features._log") as log:
+            bringin._sweep(self.tmp / "books")
+        self.assertTrue(any("a.md" in c[0][0] for c in log.call_args_list), log.call_args_list)
+        bringin._sweep(self.tmp / "books")
+        self.assertFalse(d.exists())
+
     def test_joined_split_renamed_left_out(self):
         r = self.read("a.txt", TXT)
         rows = r["rows"]

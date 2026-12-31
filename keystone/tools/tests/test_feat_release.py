@@ -411,9 +411,7 @@ class BigTests(Base):
         self.listed.append(big)
         p = str(big)
         store.write(big / "app" / "calendar.json", {"published": {str(c): "2026-01-01" for c in range(1, 1101)}})
-        t = time.perf_counter()
         self.ok("pub.cal_get", book=p)
-        base = max(1.0, time.perf_counter() - t)
         t = time.perf_counter()
         self.ok("release.keep", book=p)
         print(f"keep 1100: {time.perf_counter() - t:.2f}s")
@@ -426,9 +424,7 @@ class BigTests(Base):
             r = self.ok(name, book=p)
             timed[name] = time.perf_counter() - t
             print(f"{name}: first {first:.2f}s again {timed[name]:.2f}s size {len(json.dumps(r))}")
-        slow = {k: round(v, 2) for k, v in timed.items() if v > 1.0}
-        if slow:  # a loaded PC: compare with an existing action
-            self.assertLess(max(slow.values()), 2 * base, (slow, base))
+        self.assertEqual({k: round(v, 2) for k, v in timed.items() if v > 1.0}, {})
 
 
 class PageTests(unittest.TestCase):

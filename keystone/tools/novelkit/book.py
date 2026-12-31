@@ -113,6 +113,11 @@ def as_list(value):
     return [value]
 
 
+def _log(message: str) -> None:
+    from .features import _log as log   # imported here: features needs this module first
+    log(message)
+
+
 class _FileCache:
     """Parsed-file cache keyed by mtime and size, so 1000+ fact files load fast.
     The json file is read on first use, so a Book made only for its title never parses it."""
@@ -134,8 +139,10 @@ class _FileCache:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if raw.get("version") == self.VERSION:
                     data = raw.get("files", {})
-            except (OSError, ValueError, AttributeError):
+            except FileNotFoundError:
                 pass
+            except (OSError, ValueError, AttributeError) as exc:   # every file is read again instead
+                _log(f"{self.path}: {exc}")
             self._data = data if isinstance(data, dict) else {}
         return self._data
 
@@ -155,10 +162,12 @@ class _FileCache:
                 for e in it:
                     try:
                         self._stats[e.path] = (prefix + e.name, e.stat())
-                    except OSError:
+                    except FileNotFoundError:
                         pass
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:   # `get` asks for each file itself
+            _log(f"{folder}: {exc}")
 
     def stat(self, path: Path) -> os.stat_result:
         hit = self._stats.get(str(path))
@@ -190,14 +199,14 @@ class _FileCache:
                 f.write(json.dumps({"version": self.VERSION, "files": self.data}))
             os.replace(tmp, self.path)
             tmp = None
-        except OSError:
-            pass  # the cache is only a speed-up
+        except OSError as exc:   # without it, the next start reads every file again
+            _log(f"{self.path} was not saved: {exc}")
         finally:
             if tmp:
                 try:
                     os.remove(tmp)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    _log(f"{tmp}: {exc}")
         self.dirty = False
 
 
@@ -502,7 +511,8 @@ class Book:
             return None
         try:
             _, body = split_frontmatter(read_text(p), self.rel(p))
-        except BookError:
+        except BookError as exc:
+            self._err(self.rel(p), str(exc))
             body = read_text(p)
         return body.strip() or None
 

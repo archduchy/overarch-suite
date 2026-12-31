@@ -418,10 +418,10 @@ function warmPage(){if(WP)return WP;const host=document.createElement("div");hos
  const box=document.createElement("div");sh.appendChild(box);document.documentElement.appendChild(host);return WP={host,box}}
 function warmEnd(){if(WP){WP.host.remove();WP=null}}
 const frame=()=>new Promise(r=>{const t=setTimeout(r,200);requestAnimationFrame(()=>{clearTimeout(t);r()})});
-async function warm(v){if(tab===v.name||(!v.global&&!D))return;let h="";WARM++;try{h=views[v.name](+at.value)}catch(e){}finally{WARM--}
+async function warm(v){if(tab===v.name||(!v.global&&!D))return;let h="";WARM++;try{h=views[v.name](+at.value)}catch(e){console.error("warm "+v.name,e)}finally{WARM--}
  if(!h||document.hidden)return;
  try{const w=warmPage(),m=main.getBoundingClientRect();w.box.style.cssText=`position:absolute;left:${m.left}px;top:${Math.max(0,m.top)}px;width:${m.width}px`;
-  w.box.innerHTML=h;await frame();await frame()}catch(e){}finally{if(WP)WP.box.textContent=""}}
+  w.box.innerHTML=h;await frame();await frame()}catch(e){console.error("warm "+v.name,e)}finally{if(WP)WP.box.textContent=""}}
 async function preload(){const my=++PRE.seq,book=cur,t0=performance.now(),list=preOrder();PRE.book=book;PRE.done=0;PRE.total=list.length;PRE.ready=false;
  const gone=()=>my!==PRE.seq||cur!==book;
  const ready=async()=>{while(!gone()&&performance.now()-lastInput<450)await nap(120)};

@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import _log, action, bad_note, history, loose_chapter, reading, store, user_message
+from . import _log, log_unless_gone, action, bad_note, history, loose_chapter, reading, store, user_message
 from .. import audit, metrics, ownstats
 from ..book import BookError
 
@@ -119,7 +119,8 @@ def _bookfile(book, name):
 def _chapter_rows(book) -> dict[int, dict]:
     try:
         return metrics.load(book)
-    except (OSError, BookError, UnicodeError, ValueError):
+    except (OSError, BookError, UnicodeError, ValueError) as exc:
+        _log(f"_chapter_rows: {exc}")
         return {}
 
 
@@ -417,8 +418,8 @@ def import_save(ctx, book: str, text: str | None = None, b64: str | None = None,
     finally:
         try:
             os.unlink(tmp)
-        except OSError:
-            pass
+        except OSError as exc:
+            log_unless_gone("stats import", exc)
     return {"ok": True, "path": rel, "count": count, "skipped": skipped, "version": version,
             "problems": p["problems"], "duplicates": p["duplicates"]}
 
@@ -434,10 +435,12 @@ def readers(ctx, book: str) -> dict:
         try:
             out[k] = fn(b, root)
         except Exception as exc:  # a broken export must not hide the per-chapter numbers
+            _log()
             out[k] = {"empty": "Could not read the collected data: " + user_message(exc)}
     try:
         out["last_run"] = ownstats.last_run(root)
     except Exception as exc:
+        _log()
         out["last_run"] = {"empty": str(exc)}
     out["track"] = RUNNER.status()
     out["dry"] = ctx.dry
@@ -564,7 +567,8 @@ def review_items(book, root=None, info: dict | None = None) -> list[dict]:
     """The collected public reviews as inbox comments. `info["empty"]` gets the reason when there are none."""
     try:
         rv = ownstats.reviews(book, root)
-    except Exception:
+    except Exception as exc:
+        _log(f"review_items: {exc}")
         rv = {"reviews": [], "empty": "could not read collected reviews"}
     if info is not None:
         info["empty"] = rv.get("empty")
@@ -762,7 +766,8 @@ def record_words(book, today=None) -> dict:
         return d
     try:
         return store.update(path, upd, {})
-    except (store.Damaged, OSError):  # today's count is not worth four empty screens (the page tells about the file)
+    except (store.Damaged, OSError) as exc:  # the Stats screens still open; the page tells about a damaged file
+        _log(f"record_words: {exc}")
         return cur if isinstance(cur, dict) else {}
 
 
@@ -813,7 +818,8 @@ def _file_days(book) -> list[dict]:
     for n, p in book.chapter_files().items():
         try:
             k = _iso(dt.date.fromtimestamp(book.cache.stat(p).st_mtime))
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("_file_days", exc)
             continue
         info = book.chapter_info(n) or {}
         e = c.setdefault(k, {"date": k, "chapters": 0, "words": 0})
@@ -859,15 +865,15 @@ def _target(book):
     best = 0
     try:
         best = max(book.plan() or {0: None})
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_target, plan: {exc}")
     try:
         for a in (book.outline() or {}).get("arcs") or []:
             ch = a.get("chapters") if isinstance(a, dict) else None
             if isinstance(ch, list) and len(ch) == 2 and _num(ch[1]):
                 best = max(best, int(_num(ch[1])))
-    except Exception:
-        pass
+    except Exception as exc:
+        _log(f"_target, outline: {exc}")
     return (best, "the outline and plan") if best else (None, None)
 
 
@@ -885,7 +891,8 @@ def measure(book, budget=MEASURE_BUDGET) -> dict:
         try:
             st = book.cache.stat(p)
             sig = f"{st.st_mtime_ns}:{st.st_size}"
-        except OSError:
+        except OSError as exc:
+            log_unless_gone("measure", exc)
             continue
         e = ch.get(str(n))
         if isinstance(e, dict) and e.get("sig") == sig and isinstance(e.get("nums"), dict):
@@ -928,7 +935,8 @@ def _baseline(book) -> dict:
         import yaml
         d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
         return d.get("limits") or {}
-    except Exception:
+    except Exception as exc:
+        _log(f"_baseline: {exc}")
         return {}
 
 
@@ -989,7 +997,8 @@ def writing(book, upto=None, today=None, record=True, budget=MEASURE_BUDGET) -> 
     try:
         from . import settings as _settings
         goal = int(_settings.load().get("daily_goal") or 0)
-    except Exception:
+    except Exception as exc:
+        _log(f"writing, daily goal: {exc}")
         goal = 0
     return {"totals": tot, "days": days, "started": (log or {}).get("started"), "streak": streak(days, today),
             "files": files, "pace": pace, "forecast": forecast, "quality": quality,
@@ -1136,7 +1145,8 @@ def goals(book, today=None, root=None) -> dict:
     tot = book_totals(book)
     try:
         latest = ownstats.series(book, root).get("latest") or {}
-    except Exception:
+    except Exception as exc:
+        _log(f"goals, latest reading: {exc}")
         latest = {}
     user = _items(book, "goals")
     auto = []
@@ -1204,8 +1214,11 @@ def _lock_state(ctx) -> dict:
     lock = Path(OWN_ROOT or ctx.root) / "scraper" / ".run.lock"
     try:
         age = time.time() - lock.stat().st_mtime
-    except OSError:
+    except FileNotFoundError:
         return {"fresh": False}
+    except OSError as exc:
+        _log()
+        return {"fresh": False, "error": user_message(exc)}
     return {"fresh": age < LOCK_FRESH, "minutes": int(age // 60)}
 
 
@@ -1246,8 +1259,8 @@ class TrackRunner:
         code = p.poll()
         try:
             lines = self.console.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
-        except OSError:
-            lines = []
+        except OSError as exc:
+            lines = [f"The output could not be read: {exc}"]
         return {"running": code is None, "job": job, "exit": code, "seconds": int(time.time() - job["started"]),
                 "console": lines}
 
@@ -1263,10 +1276,16 @@ class TrackRunner:
             else:
                 p.kill()
         except (OSError, subprocess.SubprocessError):
+            _log()
+        try:
+            p.wait(1)
+        except subprocess.TimeoutExpired:  # taskkill did not end it
+            p.kill()
             try:
-                p.kill()
-            except OSError:
-                pass
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                _log(f"track_stop: process {p.pid} did not stop")
+                return {"error": "The update could not be stopped. It is still running."}
         return {"ok": True, "stopped": True}
 
 
@@ -1284,6 +1303,8 @@ def track_start(ctx, confirmed: bool = False) -> dict:
     if ctx.dry:
         return {"started": False, "dry": True, "command": cmd, "note": "Test mode: nothing was started."}
     lk = _lock_state(ctx)
+    if lk.get("error"):
+        return {"error": f"Could not check whether another collector is running: {lk['error']}"}
     if lk.get("fresh"):
         return {"error": f"Another collector is running (its lock is {lk['minutes']} minutes old). Try again when it "
                          "finishes."}
@@ -1291,8 +1312,9 @@ def track_start(ctx, confirmed: bool = False) -> dict:
     try:
         if scrape is not None and scrape.status().get("running"):
             return {"error": "A research run is going. Try again when it finishes."}
-    except Exception:
-        pass
+    except Exception as exc:
+        _log()
+        return {"error": f"Could not check for a running research run: {user_message(exc)}"}
     return RUNNER.start(root)
 
 

@@ -15,7 +15,7 @@ from difflib import SequenceMatcher, unified_diff
 from pathlib import Path
 from statistics import median
 
-from . import action, history, reading, store, world
+from . import _log, action, history, reading, store, user_message, world
 
 COST_JOBS = 10           # "the last jobs of the same kind" in the cost line
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -762,8 +762,10 @@ def _job_report(book, kind: str, ch: int) -> str:
                         ev = json.loads(line)
                         if isinstance(ev, dict) and ev.get("type") == "result":
                             return str(ev.get("result") or "")[:MAX_REPORT]
-        except (OSError, ValueError):
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError) as exc:
+            _log(f"_job_report, {x['id']}: {exc}")
         return ""
     return ""
 
@@ -821,8 +823,10 @@ def findings_collect(ctx, book: str, ch: int) -> dict:
     try:
         judge = (bk.path / "briefs" / f"checklist-{ch:04d}.md").read_text(encoding="utf-8", errors="replace")[:MAX_REPORT]
         seen.append("the craft checklist")
-    except OSError:
+    except FileNotFoundError:
         pass
+    except OSError as exc:
+        notes.append(f"The craft checklist could not be read: {user_message(exc)}")
     rep = _job_report(bk, "craft", ch)
     if rep:
         seen.append("the last craft check")

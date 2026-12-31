@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import json
+import sys
 import os
 import re
 from pathlib import Path
@@ -24,7 +25,10 @@ SLUG_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]*$")
 def _j(path, default):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as e:
+        print(f"warning: {path} could not be read: {e}", file=sys.stderr)
         return default
 
 

@@ -1322,7 +1322,7 @@ async function refreshFs(){let s;try{s=await pywebview.api.win_state()}catch(e){
 let fsPend=0,fsWant=null,fsBusy=0,fsDone=null,rsAt=0;/* rsAt: last plain resize (maximize/restore cloaks too: app.py WM_SYSCOMMAND) */
 function fsFrame(){if(fsBusy){fsBusy=2;return}fsBusy=1;
  requestAnimationFrame(()=>requestAnimationFrame(async()=>{let s=null;
-  try{s=await pywebview.api.win_frame(Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio),document.body.classList.contains("fs"))}catch(e){}
+  try{s=await pywebview.api.win_frame(Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio),document.body.classList.contains("fs"))}catch(e){console.error("win_frame",e)}
   const again=fsBusy===2;fsBusy=0;
   if(s&&document.body.classList.contains("fs")!==!!s.fullscreen){fsWant=!!s.fullscreen;document.body.classList.toggle("fs",fsWant);const b=$("wfull");if(b)b.title=fsWant?"Exit full screen (F11)":"Full screen (F11)"}
   if(s&&s.hidden&&!s.staged&&performance.now()-Math.max(fsPend,rsAt)<1000)fsFrame();else if(again)fsFrame();else if(fsDone){fsDone();fsDone=null}}))}
@@ -1376,7 +1376,7 @@ document.addEventListener("scroll",e=>{const t=e.target;if(DD.sel&&(t===document
 /* the browser's own list must never open (F4 and Alt+arrows open it from the keyboard): every key and pointer path above
    opens ours instead, showPicker() opens ours, and if any other path ever opens the native list, it is closed at once
    (blur closes it) and ours opens in its place */
-try{if(HTMLSelectElement.prototype.showPicker)HTMLSelectElement.prototype.showPicker=function(){if(this.disabled||!this.isConnected)return;this.focus({preventScroll:true});if(DD.sel!==this)ddOpen(this)}}catch(e){}
+try{if(HTMLSelectElement.prototype.showPicker)HTMLSelectElement.prototype.showPicker=function(){if(this.disabled||!this.isConnected)return;this.focus({preventScroll:true});if(DD.sel!==this)ddOpen(this)}}catch(e){console.error(e)}
 function ddNative(){const s=document.activeElement;if(!s||s.tagName!=="SELECT")return;let o=false;try{o=s.matches(":open")}catch(e){return}
  if(!o)return;s.blur();s.focus({preventScroll:true});if(DD.sel!==s)ddOpen(s)}
 const ddWatch=()=>{setTimeout(ddNative,0);requestAnimationFrame(ddNative)};
@@ -1423,7 +1423,7 @@ document.addEventListener("keydown",e=>{const t=e.target;
  if(dpIs(t)&&(e.key==="F4"||e.key===" "||(e.altKey&&/^Arrow(Up|Down)$/.test(e.key)))){e.preventDefault();e.stopPropagation();dpOpen(t)}},true);
 window.addEventListener("resize",()=>{if(DP.inp&&(innerWidth!==DP.w||innerHeight!==DP.hh))dpClose(false)});
 document.addEventListener("scroll",e=>{const t=e.target;if(DP.inp&&(t===document||(t.contains&&t.contains(DP.inp))))dpClose(false)},true);
-try{const sp=HTMLInputElement.prototype.showPicker;if(sp)HTMLInputElement.prototype.showPicker=function(){return dpIs(this)?dpOpen(this):sp.call(this)}}catch(e){}
+try{const sp=HTMLInputElement.prototype.showPicker;if(sp)HTMLInputElement.prototype.showPicker=function(){return dpIs(this)?dpOpen(this):sp.call(this)}}catch(e){console.error(e)}
 /* ---------- desktop app ---------- */
 let cur=null,rch=0;
 let loadSeq=0,refreshing=0;

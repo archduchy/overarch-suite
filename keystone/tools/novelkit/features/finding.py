@@ -16,7 +16,7 @@ from collections import Counter
 from itertools import compress
 from pathlib import Path
 
-from . import action, editing, history, loose_chapter, reading, store, world
+from . import _log, action, editing, history, log_unless_gone, loose_chapter, reading, store, world
 from ..book import BookError, as_list, parse_yaml, split_frontmatter
 from ..model import NameIndex
 
@@ -53,8 +53,8 @@ def _sigs(b) -> dict:
             for e in it:
                 st = e.stat()
                 out[e.path] = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        pass
+    except OSError as exc:
+        log_unless_gone("_sigs", exc)
     return out
 
 
@@ -66,7 +66,8 @@ def _entities(ctx, path) -> dict:
     """The story's entities, or none when the facts can't be replayed (the text features still work)."""
     try:
         return ctx.story(path).entities
-    except Exception:
+    except Exception as exc:
+        _log(f"_entities: {exc}")
         return {}
 
 
@@ -74,7 +75,8 @@ def _cards(b) -> list:
     """The entity cards alone (names and types), without replaying the story."""
     try:
         return list(b.entities().values())
-    except Exception:
+    except Exception as exc:
+        _log(f"_cards: {exc}")
         return []
 
 

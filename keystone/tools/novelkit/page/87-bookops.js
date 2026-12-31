@@ -35,7 +35,7 @@ async function undo(book){if(BUSY)return;BUSY=true;await settle();const r=await 
  if(r.error){OA.toast(r.error,"error");return}
  OA.undoClear();await after(book,r.n,r.op==="split"?"join":"split",r.n);OA.toast(r.op==="split"?`Chapter ${r.n} is whole again. Everything is back as it was.`:`Chapters ${r.n} and ${r.n+1} are apart again. Everything is back as it was.`,"ok")}
 OA.command({title:"Undo the last split or join",run:async()=>{const book=OA.cur();if(!book){OA.toast("Open a novel first","warn");return}
- const l=(await OA.call("bookops.last",{book})).last;if(!l){OA.toast("There is no split or join to undo","warn");return}
+ const got=await OA.call("bookops.last",{book}),l=got.last;if(!l){OA.toast(got.why||got.error||"There is no split or join to undo","warn");return}
  if(l.why){OA.toast(l.why,"warn");return}
  if(await OA.confirm(`${lastWords(l)}, ${OA.when(l.at)}. Put everything back as it was before?`,{ok:"Undo it",title:"Undo the last split or join"}))undo(book)}});
 
@@ -89,7 +89,7 @@ async function joinDialog(book,n){
  lookStep(m,r,null,async(key,typed)=>{const x=await OA.call("bookops.join",{book,n,key,typed});if(!x.error)made(book,`Chapter ${n+1} is now part of chapter ${n}`,n,"join",n);return x},"Join them","Joining…")}
 
 /* a split or join that was cut off (the app was closed, the PC stopped) is put back before anything else happens */
-async function atStart(){const r=await OA.call("bookops.recover");if(r&&r.message){OA.modal(`<p>${esc(r.message)}</p>`,{title:r.ok?"Everything was put back":"Not everything could be put back"});if(OA.reload)OA.reload()}}
+async function atStart(){const r=await OA.call("bookops.recover");if(r&&(r.message||r.error)){OA.modal(`<p>${esc(r.message||r.error)}</p>`,{title:r.ok?"Everything was put back":"Not everything could be put back"});if(OA.reload)OA.reload()}}
 if(document.readyState!=="loading"&&window.pywebview&&window.pywebview.api)atStart();else window.addEventListener("pywebviewready",atStart,{once:true});
 
 /* ---------- bring in an existing novel: the top of the New novel screen (page/80-extras.js) when "From a file" is on ---------- */

@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yaml
 
-from . import _log, action, editing, history, store
+from . import _log, action, editing, history, rm_tree, store
 from .. import filedialog
 from ..book import FRONTMATTER, Book, parse_yaml
 from ..model import Story
@@ -221,7 +221,7 @@ def test_backup(name: str) -> dict:
         out["error"] = str(exc)
     finally:
         if tmp is not None:
-            shutil.rmtree(tmp, ignore_errors=True)
+            rm_tree(tmp)
     return out
 
 
@@ -251,8 +251,8 @@ def novels(ctx, kind: str, id: str, slug: str = "") -> dict:
             try:
                 meta = parse_yaml(_entry(zf, _members(zf, s)["book.yaml"]).decode("utf-8-sig"), "book.yaml")
                 title = str(meta.get("title") or s)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log(f"novels, title of {s}: {exc}")
             out.append({"slug": s, "title": title})
     return {"novels": out}
 
@@ -327,7 +327,8 @@ def _copy_title(data: bytes, date: str) -> bytes:
         text = data.decode("utf-8")
         meta = parse_yaml(text.lstrip("\ufeff"), "book.yaml") or {}
         title = f"{meta.get('title') or 'Untitled'} (copy from {date})"
-    except Exception:
+    except Exception as exc:
+        _log(f"_copy_title: {exc}")
         return data
     line = "title: " + yaml.safe_dump(title, allow_unicode=True, default_style='"', width=10 ** 9).strip()
     new, n = re.subn(r"(?m)^(\ufeff?)title[ \t]*:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*", lambda m: m.group(1) + line,
@@ -370,7 +371,7 @@ def copy_open(ctx, kind: str, id: str, slug: str) -> dict:
             i += 1
     finally:
         if tmp.exists():
-            shutil.rmtree(tmp, ignore_errors=True)
+            rm_tree(tmp)
     store.allow_root(dest)
     return {"ok": True, "slug": dest.name, "path": str(dest), "files": len(mem)}
 
@@ -669,7 +670,10 @@ def _on_disk(ctx, book: str, kind: str, ref) -> tuple[str | None, str]:
             p = editing._card_path(ctx, book, ref)
             _, body = editing._decode(p.read_bytes(), p.name)
         return editing._lf(body), store.stamp(p)
-    except Exception:
+    except FileNotFoundError:
+        return None, ""
+    except Exception as exc:
+        _log(f"_on_disk: {exc}")
         return None, ""
 
 
@@ -1021,7 +1025,7 @@ class _Moving:
         return self
 
     def __exit__(self, *a):
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        rm_tree(self.tmp)
 
     def _read(self):
         size = self.path.stat().st_size
@@ -1167,9 +1171,13 @@ def _journal_dir() -> Path:
     return store.check(store.PATHS["backups"] / ".move-undo")   # the backups never hold their own folder
 
 
+BEGUN = b'{"begun": 1}\n'      # the first line, so a list that lost everything can be told from one that was only begun
+
+
 class _Journal:
     """How to take an import back, on disk: before each write a line in list.jsonl (and a copy of the old file). Done =
-    the list is gone. A list that is still there at the next start belongs to an app that was closed half way."""
+    it is called list.done. A list that is still there at the next start belongs to an app that was closed half way. Old
+    files with a damaged list or none are never deleted."""
 
     def __init__(self):
         self.dir = _journal_dir()
@@ -1177,12 +1185,18 @@ class _Journal:
             _hold(self.dir)()      # raises when another window is using it
             if (self.dir / "list.jsonl").exists():
                 raise ValueError("An earlier import still has to be taken back. Start the app again first.")
-            shutil.rmtree(self.dir)
+            if _lost(self.dir):
+                if not set_aside(self.dir):
+                    raise ValueError("The old files of an earlier import are still in use by another program. Close it, then "
+                                     f"try again. They are in this folder: {self.dir}")
+            else:
+                shutil.rmtree(self.dir)
         self.dir.mkdir(parents=True)
         self.seen: set[str] = set()
         self.n = 0
         self.f = open(self.dir / "list.jsonl", "a", encoding="utf-8")
         self.busy = _hold(self.dir)
+        self._lines([json.loads(BEGUN)])
 
     def _lines(self, rows: list[dict]) -> None:
         self.f.write("".join(json.dumps(r) + "\n" for r in rows))
@@ -1246,9 +1260,9 @@ class _Journal:
         self.f.close()
         store._replace(self.dir / "list.jsonl", self.dir / "list.done")
         self.busy()
-        shutil.rmtree(self.dir, ignore_errors=True)
+        _drop(self.dir)
 
-    def back(self) -> list[str]:
+    def back(self) -> tuple[list[str], str]:
         self.f.close()
         self.busy()
         return _take_back()
@@ -1268,17 +1282,92 @@ def _hold(d: Path):
     return f.close
 
 
-def _take_back() -> list[str]:
-    """Put everything back as the journal says, last write first. -> files that could not be put back; those stay in the
-    journal, and the next start tries again."""
-    d = _journal_dir()
-    listing = d / "list.jsonl"
-    rows = []
-    for line in listing.read_text(encoding="utf-8").splitlines():
+def set_aside(d: Path) -> Path | None:
+    """Rename a folder of kept old files to `<name>-damaged-<time>`: nothing in it is touched or deleted any more.
+    None = another program has a file in it open, so it stays where it is."""
+    name, i = f"{d.name}-damaged-{time.strftime('%Y%m%d-%H%M%S')}", 1
+    to = d.with_name(name)
+    while to.exists():
+        i += 1
+        to = d.with_name(f"{name}-{i}")
+    try:
+        store._replace(d, to)
+    except OSError as exc:
+        _log(f"{d} could not be set aside: {exc}")
+        return None
+    return to
+
+
+def _lost(d: Path) -> bool:
+    """Old files are in there, and nothing says any more where they belong."""
+    return (d / "list.damaged").exists() or not (d / "list.jsonl").exists() and not (d / "list.done").exists() and any(d.glob("*.old"))
+
+
+def _drop(d: Path) -> None:
+    """Delete a finished journal, its list.done last: old files without any list count as lost."""
+    for p in d.glob("*.old"):
         try:
-            rows.append(json.loads(line))
-        except ValueError:      # the last line, cut off by a crash: its write never happened
+            p.unlink()
+        except OSError as exc:
+            _log(f"{p} could not be deleted: {exc}")
+            return
+    rm_tree(d)
+
+
+def _row_ok(r) -> bool:
+    if not isinstance(r, dict):
+        return False
+    if "versions" in r:
+        return isinstance(r["versions"], str) and isinstance(r.get("names"), list)
+    return ("begun" in r or isinstance(r.get("dir"), str)
+            or isinstance(r.get("path"), str) and "copy" in r and (r["copy"] is None or isinstance(r["copy"], str)
+                                                                   and isinstance(r.get("ns"), list) and len(r["ns"]) == 2))
+
+
+def _read_journal(d: Path) -> tuple[list[dict], str]:
+    """(the rows of the list, what is damaged in it or "")."""
+    raw = (d / "list.jsonl").read_bytes()
+    rows, bad, lines = [], "", raw.split(b"\n")
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
             continue
+        try:
+            r = json.loads(line.decode("ascii"))           # the app writes nothing but ASCII
+            if not _row_ok(r):
+                raise ValueError("not a line the app writes")
+        except ValueError as exc:
+            if i < len(lines) or not line.startswith(b"{") or b"\0" in line:
+                bad = f"line {i} is damaged: {exc}"
+            continue                                       # else a crash cut off the last line: its write never happened
+        if r.get("copy") and not (d / r["copy"]).is_file():
+            bad = f"line {i}: the old file {r['copy']} is gone"
+            continue
+        rows.append(r)
+    if not rows and any(d.glob("*.old")):
+        bad = bad or "it is empty"
+    return [r for r in rows if "begun" not in r], bad
+
+
+def _take_back() -> tuple[list[str], str]:
+    """Put everything back as the journal says, last write first. -> (files that could not be put back; those stay in the
+    journal, and the next start tries again; what to tell when the list is damaged, or ""). The old files of a damaged list
+    are never deleted: their folder is set aside whole, and stays the journal until that works."""
+    d = _journal_dir()
+    listing, mark = d / "list.jsonl", d / "list.damaged"
+    rows = []
+    if _lost(d) and not mark.exists():
+        _log(f"{listing} is gone")
+        store._atomic(mark, b"")
+    if listing.exists():
+        try:
+            rows, bad = _read_journal(d)
+        except OSError:
+            _log()
+            return ["the list of the import"], ""
+        if bad:
+            _log(f"{listing}: {bad}")
+            if not mark.exists():
+                store._atomic(mark, listing.read_bytes())
     stuck, names = [], []
     for r in reversed(rows):
         p = Path(r.get("dir") or r.get("versions") or r.get("path"))
@@ -1310,25 +1399,33 @@ def _take_back() -> list[str]:
             names.append(p.name)
     if stuck:
         store._atomic(listing, "".join(json.dumps(r) + "\n" for r in reversed(stuck)).encode("utf-8"))
-    else:
-        listing.unlink()
-        shutil.rmtree(d, ignore_errors=True)
-    return names
+        return names, ""
+    if not mark.exists():
+        store._replace(listing, d / "list.done")
+        _drop(d)
+        return [], ""
+    store._atomic(listing, BEGUN)                          # what is put back is not put back a second time
+    aside = set_aside(d)
+    said = ("A part of the import's list is damaged, so some files may still be the ones from the moving file. Nothing was "
+            f"deleted. The old files are in this folder: {aside or d}. If a novel or a list looks wrong, restore it from the "
+            "backup made just before (Settings, Backups).")
+    return [], said if aside else (f"{said} Another program has a file in that folder open. Close it and start the app again; "
+                                   "until then no moving file can be brought in.")
 
 
 def _recover() -> dict | None:
     """Take back an import that was cut off (the app was closed or crashed). None = there was none."""
     d = _journal_dir()
-    if not (d / "list.jsonl").is_file():
+    if not (d / "list.jsonl").is_file() and not _lost(d):
         return None
     try:
         _hold(d)()
     except ValueError:
         return None
-    names = _take_back()
-    return {"ok": not names, "message": "The app closed while it was bringing in a moving file. " + (
+    names, damaged = _take_back()
+    return {"ok": not names and not damaged, "message": "The app closed while it was bringing in a moving file. " + (
         f"Some files could not be put back yet: {', '.join(names[:5])}. Close other programs that use them and start the "
-        "app again." if names else "Everything was put back as it was before.")}
+        "app again." if names else damaged or "Everything was put back as it was before.")}
 
 
 @action("safety.move_recover")
@@ -1515,10 +1612,11 @@ def _move_all(ctx, mv: _Moving, novels: dict, lists: dict) -> dict:
         j.done()
     except BaseException as exc:
         _log()
-        names = j.back()
+        names, damaged = j.back()
         raise ValueError(f"Nothing was brought in: {exc}. " + (
             f"These files could not be put back yet: {', '.join(names[:5])}. Close other programs that use them and start the "
-            "app again. The backup made just before holds everything." if names else "Everything is as it was before.")) from None
+            "app again. The backup made just before holds everything." if names else
+            damaged or "Everything is as it was before.")) from None
     return {"ok": True, "novels": done, "lists": list(lists), "files": files, "versions": versions}
 
 

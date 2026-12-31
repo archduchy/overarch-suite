@@ -228,7 +228,7 @@ class MapTests(Base):
         self.assertIsNone(self.ok("world.map_get", path=self.p)["image"])
         self.assertFalse((self.book / "app" / "media" / r["image"]).exists())
 
-    def test_map_json_cannot_point_outside_media(self):  # review of world.py: a tampered image name
+    def test_map_json_cannot_point_outside_media(self):  # a tampered image name
         card = next((self.book / "canon").rglob("*.md"))
         before = card.read_bytes()
         (self.book / "app").mkdir(exist_ok=True)
@@ -240,7 +240,7 @@ class MapTests(Base):
             self.ok("world.map_image", path=self.p, data=png())
             self.assertEqual(card.read_bytes(), before)
 
-    def test_damaged_map_or_portraits_are_not_overwritten(self):  # review finding 2, in world.py
+    def test_damaged_map_or_portraits_are_not_overwritten(self):
         (self.book / "app").mkdir(exist_ok=True)
         mf = self.book / "app" / "map.json"
         mf.write_text('{"places": {"azure-peak": {"x": .5', encoding="utf-8")

@@ -33,7 +33,7 @@ from xml.parsers import expat
 
 import yaml
 
-from . import action, bookops, extras, safety, store
+from . import action, bookops, extras, log_unless_gone, rm_tree, safety, store
 from .publishing import _SCENE, inline_runs
 from .. import filedialog
 from ..book import Book, count_words, split_frontmatter
@@ -1086,9 +1086,9 @@ def _sweep(books: Path) -> None:
     for p in books.iterdir() if books.is_dir() else ():
         try:
             if _STAGE.fullmatch(p.name) and p.is_dir() and not p.is_symlink() and time.time() - p.stat().st_mtime > 6 * 3600:
-                shutil.rmtree(p, ignore_errors=True)
-        except OSError:
-            continue
+                rm_tree(p)
+        except OSError as exc:
+            log_unless_gone("what a cut-off import left behind", exc)
 
 
 def _name_it(src: Path, dest: Path) -> None:
@@ -1156,7 +1156,7 @@ def make(ctx, token: str, marks: list, slug: str, title: str, para: str = "", ge
             dest = books / form["slug"]
             _name_it(at, dest)
         finally:
-            shutil.rmtree(stage, ignore_errors=True)
+            rm_tree(stage)
     store.allow_root(dest)
     with _GUARD:
         _OPEN.pop(str(token), None)

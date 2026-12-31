@@ -1,4 +1,7 @@
-"The app's motion system (page/95-motion.js + .css):"
+"""The app's motion system (page/95-motion.js + .css): shapes that morph in place (clip-path outlines), short slides
+capped at TRAVEL px, squeezes, pairing,
+reduced motion, nothing left half-done, interruption, timing caps.
+The core of the module has no DOM, so it runs in node with fake elements; the wiring is checked in the real window."""
 import json
 import re
 import shutil
@@ -100,7 +103,7 @@ class MotionCore(unittest.TestCase):
             self.assertEqual((o["n"], o["mode"]), (0, "off"))
 
     def test_one_curve_and_durations(self):
-        # twelfth pass: the unused spring curve is gone; the one curve is EASE, passed to the core as env.ease
+        # the one curve is EASE, passed to the core as env.ease
         o = run("""const s=C.EASE;
           const M=C.makeCore(env({ease:s})),e=el();const a=M.run("v",e,[{opacity:0},{opacity:1}]);out.used=a.o.easing===s;out.dur=a.o.duration;
           out.long=M.run("v",e,[{opacity:0},{opacity:1}],{duration:5000}).o.duration;out.def=C.DEF;out.spring=typeof C.spring""")
@@ -181,7 +184,7 @@ class MotionCore(unittest.TestCase):
     def test_dialog_and_reader_backdrop_eases_in_and_panel_is_solid(self):
         js = JS.read_text(encoding="utf-8")
         i = js.index("function openPop("); body = js[i:js.index("function closePop(", i)]
-        # twelfth pass (review finding 6): the dim runs on the panel's clock (T.warp), not 280 ms against its 440 ms
+        # the dim runs on the panel's clock (T.warp)
         self.assertIn('veil("modal",el,T.warp,true)', body)  # the dim and blur start with the dialog
         self.assertIn('clipRun("modal",p,s,{grow:true,duration:T.warp})', body)
         self.assertNotIn('M.run("modal",el,[{opacity:0}', body)  # the dialog's layer is never faded (panel solid)
@@ -221,7 +224,9 @@ class MotionCore(unittest.TestCase):
         self.assertEqual(o["sq"], [{"o": 1, "to": 0, "side": "bottom"}, {"o": 2, "to": 0, "side": "right"}])  # gives way, away from the new piece
 
     def test_nothing_travels_far(self):
-        'Details left out.'
+        """On 300 random screens no shape starts more than
+        TRAVEL px outside the box it ends as (or is centred on it when bigger), a slide is at most TRAVEL px, and every old
+        piece whose trip was cut is left to squeeze or merge where it stood."""
         o = run("""const r=(l,t,w,h)=>({left:l,top:t,width:w,height:h});const T=C.TRAVEL;let bad=[],cut=0,slides=0,far=0;
           for(let k=0;k<300;k++){let s=k*48271+3;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647};
            const mk=(i,p)=>({key:rnd()<.5?p+i:"k"+i,r:r(rnd()*1200,rnd()*900,30+rnd()*400,20+rnd()*300)});const n=1+Math.floor(rnd()*8),m=1+Math.floor(rnd()*8);
@@ -249,7 +254,7 @@ class MotionCore(unittest.TestCase):
         self.assertIn("function openWhole(", js); self.assertIn("function titleGo(", js)
         i = js.index("function titleGo("); body = js[i:js.index("\n}", i) if "\n}" in js[i:i + 3000] else i + 3000]
         # the title changes in place, shown through windows in its row; only the items after it glide (translate), never
-        # the title itself, and no width or clip-path is animated (2026-12-19, "it feels a little bit choppy")
+        # the title itself, and no width or clip-path is animated
         self.assertIn("winRun(L,go", body); self.assertIn("winRun(L,gn", body)
         self.assertNotIn("M.run(\"chrome\",pt", body); self.assertNotIn("{width:", body); self.assertNotIn("clipPath", body)
         i = js.index("function rowFlip("); self.assertIn("TRAVEL/Math.hypot(dx,dy)", js[i:i + 600])
@@ -259,7 +264,8 @@ class MotionCore(unittest.TestCase):
         self.assertIn("@keyframes oa-toast-in", css)
 
     def test_inside_outline_never_leaves_the_box(self):
-        'Details left out.'
+        """An embossed panel draws only inside
+        its own box, so its outline (and the rim shell that follows it) stays inside the box in every frame."""
         o = run("""let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;let out1=0,n=0;
           for(let k=0;k<200;k++){const b={left:rnd()*500,top:rnd()*400,width:40+rnd()*500,height:30+rnd()*400};b.y0=0;b.full=b.height;
            const F={left:rnd()*900-100,top:rnd()*700-100,width:2+rnd()*300,height:2+rnd()*200};
@@ -271,7 +277,10 @@ class MotionCore(unittest.TestCase):
         self.assertLessEqual(o["out"], 0.01)  # no negative inset: never outside the box
 
     def test_screen_change_stays_in_the_column(self):
-        'Details left out.'
+        """On 300
+        random screens inside a column, with the column given (a screen change): every shape a box starts as lies in the
+        column and a flat bar on the way lies within its two boxes and is never wider than the wider one. Shapes
+        and their content move sideways as freely as up and down, at most TRAVEL px; growing out of an edge is not a ride."""
         o = run("""const r=(l,t,w,h)=>({left:l,top:t,width:w,height:h});const col={left:200,right:1140};let bad=[],n=0,bars=0;
           for(let k=0;k<300;k++){let s=k*48271+5;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647};
            const box=()=>{const w=30+rnd()*(col.right-col.left-30);return r(col.left+rnd()*(col.right-col.left-w),rnd()*900,w,20+rnd()*300)};
@@ -303,8 +312,8 @@ class MotionCore(unittest.TestCase):
         self.assertEqual(o["below"]["height"], 0)  # a neighbour below: a line across
 
     def test_left_over_tile_closes_beside_its_new_tile(self):
-        """2026-12-26, Characters > Readers at 1400 px: a tall old tile merging sideways into a flat new one closes inside
-        the rows they share (its line hung half below the new tile's edge); a line that was inside already stays."""
+        """A tall old tile merging sideways into a flat new one closes inside
+        the rows they share; a line that was inside already stays."""
         o = run("""const r=(l,t,w,h)=>({left:l,top:t,width:w,height:h});
           out.tall=C.sideLine(r(1030,210,316,600),r(28,210,1318,198),1346);
           out.same=C.sideLine(r(400,0,400,100),r(0,0,380,100),380);
@@ -317,7 +326,10 @@ class MotionCore(unittest.TestCase):
         self.assertEqual(o["bad"], 0)
 
     def test_rows_divide_and_merge_sideways(self):
-        'Details left out.'
+        """A row
+        divides early (JOIN at a third of the time) from slices whose seams sit nearer its middle (fanR keeps the row's
+        outline, keeps joined tiles joined and in order, rides at most FAN < TRAVEL); merge and open lines are a centred
+        bud (BUD of the length), so they change width too; sideBy finds boxes side by side."""
         o = run("""const r=(l,t,w,h)=>({left:l,top:t,width:w,height:h});const U=r(100,0,900,80);
           const L=[r(100,0,300,80),r(400,0,300,80),r(700,0,300,80)],F=L.map(x=>C.fanR(x,U));
           out.F=F.map(x=>[+x.left.toFixed(2),+x.width.toFixed(2)]);out.ride=Math.max(...L.map((x,i)=>Math.max(Math.abs(F[i].left-x.left),Math.abs(F[i].left+F[i].width-x.left-x.width))));
@@ -336,7 +348,10 @@ class MotionCore(unittest.TestCase):
         self.assertEqual(o["bud"]["width"], 0); self.assertLess(o["bud"]["height"], 100); self.assertGreater(o["bud"]["top"], 0)
 
     def test_a_change_ends_the_running_one_first(self):
-        'Details left out.'
+        """A new screen
+        change first ends the running one (settleAll) and measures the old screen at rest (no shape taken mid-warp);
+        a watchdog removes anything left with no running animation; a shell taken back is never released twice; the
+        title row never slides the picker and never draws a leaving copy over another control."""
         js = JS.read_text(encoding="utf-8")
         self.assertNotIn("shellNow", js)
         i = js.index("render=function(){"); body = js[i:i + 2400]
@@ -348,13 +363,13 @@ class MotionCore(unittest.TestCase):
         i = js.index("function makeShell("); self.assertIn("sh._gen===gen", js[i:i + 1800])
         i = js.index("function ctlMove("); body = js[i:js.index("function covers(")]
         self.assertNotIn("translate", body); self.assertIn("covers(gr)", body)
-        # since the second frame pass (2026-12-19) the title-row pills change width through a pill window that only
+        # the title-row pills change width through a pill window that only
         # translates (ctlPill -> pillRun), never a clip-path or width animation
         self.assertIn("ctlPill(", body); self.assertNotIn("clipRun(", body)
         i = js.index("function pillRun("); body = js[i:js.index("\n/* the samples of a window", i)]
         self.assertNotIn("width:`", body.split("const fa=")[1].split("A.style.transform")[0])
         i = js.index("function morphScreen("); body = js[i:js.index("\nfunction ", i + 20)]
-        # since 2026-12-19 ("smooth and like cohesive") the plan is made on groups of boxes, still in the column, and
+        # the plan is made on groups of boxes, still in the column, and
         # content rides only up and down
         self.assertIn("TRAVEL,col);", body); self.assertIn("rideOf(S[0]", body); self.assertIn("newWin(", body)
         # a change that cuts in starts from the shapes as drawn (read from the shells' progress before settleAll)
@@ -362,7 +377,9 @@ class MotionCore(unittest.TestCase):
         self.assertLess(body.index("drawnNow()"), body.index("settleAll()"))
 
     def test_one_cohesive_morph(self):
-        'Details left out.'
+        """One curve with no speed step at either end; outlines go straight from the old shape to the new one
+        (no flat bar); boxes in a row form one group, at most MAXG groups on random screens; a group's tiles are joined
+        edge to edge; a merge or split line lies within TRAVEL px of its shape and in the column."""
         o = run("""const m=/cubic-bezier\\(([^)]*)\\)/.exec(C.EASE).slice(1)[0].split(",").map(Number);out.ease=m;
           const F={left:10,top:20,width:100,height:10},G={left:0,top:0,width:400,height:300},S=C.warpSamples(F,G,2,14,{one:true,n:10,via:true});
           out.one=S.one;out.n=S.length;out.lin=S.every((s,i)=>Math.abs(s.width-(100+300*s.t))<.02&&Math.abs(s.top-20*(1-s.t))<.02);out.end=[S[10].left,S[10].top,S[10].width,S[10].height];
@@ -397,9 +414,8 @@ class MotionCore(unittest.TestCase):
         i = js.index("function makeShell("); self.assertIn("pin", js[i:i + 1200])
 
     def test_fixed_panels_open_through_corner_windows(self):
-        """Ninth pass: a menu, dialog or other panel in a fixed layer opens through four translate-only windows (one per
-        rounded corner) over a copy that stays on the panel; their cut is exactly the outline at every sample. Tenth pass:
-        while the outline is smaller than two corners, window A is scaled so every corner is min(R, w/2, h/2)."""
+        """A menu, dialog or other panel in a fixed layer opens through four translate-only windows (one per
+        rounded corner) over a copy that stays on the panel; their cut is exactly the outline at every sample. While the outline is smaller than two corners, window A is scaled so every corner is min(R, w/2, h/2)."""
         o = run("""const n={left:100,top:200,width:400,height:300,y0:0,full:300},r0={left:100,top:200,width:400,height:300};
           const f=C.warpClip({left:180,top:200,width:160,height:10},n,5,12,48,{R:12,inside:true}),S0=f.S,S=C.pwDense(S0,12);
           const RR=12,Wm=Math.ceil(Math.max(...S.map(s=>s.width/C.pwK(s,RR))))+28,Hm=Math.ceil(Math.max(...S.map(s=>s.height/C.pwK(s,RR))))+28;
@@ -419,7 +435,7 @@ class MotionCore(unittest.TestCase):
         self.assertGreater(o["n"], 10)
         self.assertLessEqual(o["worst"], 0.3)  # the four windows cut the outline (px() rounds to 0.1), halfway between keyframes too
         self.assertLessEqual(o["kw"], 0.3)  # the copy never moves nor scales (0.3 % at most halfway): content stays on the panel
-        # tenth pass: corners are as round as the outline allows (min(R, w/2, h/2)) from the first frame, the source bar included
+        # corners are as round as the outline allows (min(R, w/2, h/2)) from the first frame, the source bar included
         self.assertLess(o["kmin"], 1); self.assertLessEqual(o["rw"], 0.1); self.assertLess(o["dense"], 3 * o["n"])
         self.assertTrue(o["inside"] and o["ok"] and o["only"])
         js = JS.read_text(encoding="utf-8"); css = CSS.read_text(encoding="utf-8")
@@ -434,7 +450,8 @@ class MotionCore(unittest.TestCase):
         i = js.index("function toastBar("); self.assertNotIn("r.right", js[i:i + 120])  # R() boxes have no right edge (NaN outline)
 
     def test_rules_that_take_the_focus_ring_away_win(self):
-        'Details left out.'
+        """No blue box round the book picker's text. The global ring rule weighs as much as an id (input:not(#q) inside :is()), so a rule that removes the
+        ring must carry an id-weight too (:not(#_)) or it silently loses."""
         page = re.sub(r"/\*.*?\*/", "", (KIT / "bible_page.html").read_text(encoding="utf-8"), flags=re.S)
         ring = re.findall(r"([^{}]*:focus-visible[^{}]*)\{outline:2px", page)
         self.assertTrue(ring and "#" in ring[0])
@@ -453,7 +470,8 @@ class MotionCore(unittest.TestCase):
         self.assertTrue(all(abs(m - 250) < 1e-9 for m in o["mid"]))  # centred (250) at every point of the way
 
     def test_nothing_passes_its_target_and_comes_back(self):
-        'Details left out.'
+        """Every edge of a warping
+        outline moves one way only and never past where it ends; through a flat bar (via) each edge turns once."""
         o = run("""const r=(l,t,w,h)=>({left:l,top:t,width:w,height:h});let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
           const turns=v=>{let n=0,d=0;for(let i=1;i<v.length;i++){const s=Math.abs(v[i]-v[i-1])<.03?0:Math.sign(v[i]-v[i-1]);if(s&&d&&s!==d)n++;if(s)d=s}return n};
           let over=0,maxTurns=0,viaTurns=0,curves=0;
@@ -483,7 +501,7 @@ class MotionCore(unittest.TestCase):
         self.assertEqual(o["sh"], 33)
 
     def test_solo_shell_draws_the_whole_look_and_joins_its_neighbours(self):
-        """Eighth pass: one shell per shape carries fill, rim and shadow (10 slices); a joined side reaches into its
+        """One shell per shape carries fill, rim and shadow (10 slices); a joined side reaches into its
         neighbour while the group is joined (no seam), never past r+e, and is back to the box at rest."""
         o = run("""const S=C.warpSamples({left:0,top:0,width:100,height:10},{left:0,top:0,width:400,height:300},5,16,{n:14});
           const P=tr=>{const m=tr.match(/translate\(([-\d.]+)px,([-\d.]+)px\) scale\(([-\d.e]+),([-\d.e]+)\)/);return m.slice(1).map(Number)};
@@ -501,7 +519,7 @@ class MotionCore(unittest.TestCase):
         self.assertLessEqual(o["reach"], o["cap"] + 1e-6)
 
     def test_joined_group_starts_as_one_union_shape(self):
-        """Thirteenth pass: a group joined edge to edge until JOIN is drawn by one union shell, whose samples are the
+        """A group joined edge to edge until JOIN is drawn by one union shell, whose samples are the
         tiles' union at every moment up to JOIN; tiles with a gap, an overlap or another height never get one."""
         o = run("""const J=C.JOIN,rs=[{left:0,top:100,width:200,height:120},{left:210,top:100,width:200,height:120},{left:420,top:100,width:200,height:120}];
           const smp=(t,r)=>({t,left:r.left,top:r.top,width:r.width,height:r.height,r:Math.min(12,r.width/2,r.height/2)});
@@ -523,7 +541,7 @@ class MotionCore(unittest.TestCase):
         self.assertIsNone(o["one1"])
 
     def test_pair_from_a_seam_bud_is_one_union(self):
-        """Sixteenth pass: two side-by-side tiles that open from one up-and-down bud on their seam (both tiles that line
+        """Two side-by-side tiles that open from one up-and-down bud on their seam (both tiles that line
         at the start) are one union shell until JOIN; a pair of other heights is not."""
         o = run("""const J=C.JOIN,smp=(t,r)=>({t,left:r.left,top:r.top,width:r.width,height:r.height,r:Math.min(12,r.width/2,r.height/2)});
           const mk=rs=>{const gl=C.closeGaps(rs),U=C.unionOf(gl),hb=U.height*.25,F={left:gl[0].left+gl[0].width,top:U.top+(U.height-hb)/2,width:0,height:hb};
@@ -582,8 +600,7 @@ class MotionCore(unittest.TestCase):
         self.assertGreater(w, 120)
 
     def test_every_piece_on_screen_or_one_block(self):
-        """Bug 2026-12-17: rows 1 to 14 of the Pipeline moved and the rest of the visible rows just stood there. Now a
-        list either has all its on-screen items as pieces, or (more than 16) moves as one block."""
+        """A list either has all its on-screen items as pieces, or (more than 16) moves as one block."""
         o = run("""const c={left:0,top:0,right:1600,bottom:976};
           const row=(p,i,h,l)=>({id:p+i,parentNode:p,getBoundingClientRect:()=>({left:l||0,right:(l||0)+700,width:700,height:h,top:i*h,bottom:i*h+h})});
           const list=(p,n,h,l)=>Array.from({length:n},(_,i)=>row(p,i,h,l));
@@ -598,8 +615,8 @@ class MotionCore(unittest.TestCase):
 
 
 class NativeSelectPopup(unittest.TestCase):
-    """The browser's own <select> list must never open over ours (bug 2026-12-17: F4 opened it; reproduced with trusted
-    DevTools-protocol input, see the report). Every path opens #ddmenu instead, and a guard closes any native list."""
+    """The browser's own <select> list must never open over ours: every path opens #ddmenu instead, and a guard closes any
+    native list."""
     def test_dropdown_block_blocks_every_native_path(self):
         page = (KIT / "bible_page.html").read_text(encoding="utf-8")
         i = page.index("/* ---------- custom dropdown ---------- */")
@@ -617,8 +634,8 @@ BANNED = r"(height|left|top|right|bottom|filter|backdropFilter|boxShadow|box-sha
 
 class MotionStatic(unittest.TestCase):
     def test_closing_copy_can_fade_and_late_content_is_reaimed(self):
-        # sixteenth pass: an important opacity on the panel copy beat the closing's opacity run (dialogs, the reader and
-        # toasts vanished whole); content added mid-change or mid-opening re-aims the run instead of snapping at the end
+        # no important opacity on the panel copy (it would beat the closing's opacity run); content added mid-change or
+        # mid-opening re-aims the run instead of snapping at the end
         js = JS.read_text(encoding="utf-8")
         self.assertNotIn('cl.style.setProperty("opacity","1","important")', js)
         self.assertIn("REMO.observe(main", js)
@@ -638,7 +655,7 @@ class MotionStatic(unittest.TestCase):
         self.assertNotIn("scrollbar-width", css)  # kills ::-webkit-scrollbar styles in Chromium 121+
 
     def test_openings_on_one_clock(self):
-        # twelfth pass (review finding 6): every opening runs on the one duration (T.warp) and the one curve; the CSS
+        # every opening runs on the one duration (T.warp) and the one curve; the CSS
         # openings use --oa-ease (= EASE) and no staged keyframes, and no CSS rule fades opacity on its own curve
         js = JS.read_text(encoding="utf-8"); css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
         self.assertNotRegex(js, r"duration:T\.(slow|mid|panel)\b")
@@ -653,7 +670,7 @@ class MotionStatic(unittest.TestCase):
         self.assertIn(".tabs .lens{transition:none}", css)
 
     def test_no_dead_or_measuring_code_in_the_shipped_path(self):
-        # twelfth pass (review finding 9): dead code removed; the measuring switches only work in the self-test
+        # the measuring switches only work in the self-test
         js = JS.read_text(encoding="utf-8"); css = CSS.read_text(encoding="utf-8")
         core = (KIT / "page" / "00-core.js").read_text(encoding="utf-8")
         for gone in ("function chartBuild", "function partsOf", "SPRING", "function spring", "function growFrames", "function titleMorph", "oa-tmorph", "CHART_HIDE"):
@@ -664,7 +681,7 @@ class MotionStatic(unittest.TestCase):
         self.assertIn('const surfMode=()=>!window.__selftest?"solo":', js)
 
     def test_reduced_hint_says_what_reduced_mode_does(self):
-        # twelfth pass (review finding 10): reduced mode fades a new view (120 ms) and skips every outline (clip-path)
+        # reduced mode fades a new view (120 ms) and skips every outline (clip-path)
         # opening, so the Settings hint promises no fade for menus and panels
         js = JS.read_text(encoding="utf-8")
         self.assertIn("A new view comes in with a short fade; menus, panels and dialogs open at once.", js)
@@ -677,13 +694,13 @@ class MotionStatic(unittest.TestCase):
         self.assertIsNone(o["clip"]); self.assertIsNone(o["dim"]); self.assertEqual(o["fade"], 120)
 
     def test_planning_refocus_finds_the_real_card(self):
-        # twelfth pass (review finding 8): mid-change the motion's inert copies come first in the page
+        # mid-change the motion's inert copies come first in the page
         src = (KIT / "page" / "30-planning.js").read_text(encoding="utf-8")
         self.assertIn('document.getElementById("main").querySelector(`[data-pb="${c}"]`)', src)
         self.assertIn("copiesInert:", (KIT / "app.py").read_text(encoding="utf-8"))
 
     def test_big_pieces_are_copied_without_what_lies_below(self):
-        # twelfth pass (review finding 5): a piece over CAP elements is copied (window) and laid again (old screen)
+        # a piece over CAP elements is copied (window) and laid again (old screen)
         # without its parts wholly below the visible area; read in the read phase, before any write
         js = JS.read_text(encoding="utf-8")
         self.assertIn("const CAP=1500;", js)
@@ -731,10 +748,10 @@ class MotionStatic(unittest.TestCase):
         k = js.index("function ghostOf("); g = js[k:js.index("\n", k)]
         self.assertIn('gh.inert=true', g); self.assertIn('setAttribute("aria-hidden","true")', g)
         js = js[:k] + js[k + len(g):]; screen = screen.replace(g, "")
-        # windows (2026-12-19, "choppy"): a new piece is shown as a copy in a window that only translates, laid in shallow
-        # copies of its parents; those two functions are the only other copies (sixth pass: and the second row's labels,
+        # windows: a new piece is shown as a copy in a window that only translates, laid in shallow
+        # copies of its parents; those two functions are the only other copies (and the second row's labels,
         # inert and aria-hidden, uncovered by the bar through a pill window: labelsOpen)
-        # ninth pass: a fixed panel opening or closing is shown as a copy through its corner windows (cloneFor, winClip)
+        # a fixed panel opening or closing is shown as a copy through its corner windows (cloneFor, winClip)
         for fn in ("function ctxWrap(", "function cloneSkip(", "function newWin(", "function ctlPill(", "function pillRun(", "function labelsOpen(", "function cloneFor(", "function winClip("):
             a = js.index(fn); b = js.index("\nfunction ", a + 5); js = js[:a] + js[b:]
             if fn in screen:
@@ -746,7 +763,7 @@ class MotionStatic(unittest.TestCase):
         self.assertNotIn("cloneNode", js)  # closing dialogs move the removed node itself, never a copy
 
     def test_second_row_labels_by_transforms(self):
-        # sixth pass: the labels are uncovered by a pill window (transforms) and the old main-thread clip-path is only
+        # the labels are uncovered by a pill window (transforms); the clip-path is only
         # the fallback for a row scrolled sideways; the copy is inert and hidden from readers, the real labels clickable
         js = JS.read_text(encoding="utf-8")
         a = js.index("function labelsOpen("); body = js[a:js.index("\nfunction ", a + 5)]
@@ -759,8 +776,7 @@ class MotionStatic(unittest.TestCase):
         self.assertIn("#subtabs.oa-labhide>button:not(#_){opacity:0!important}", css)
 
     def test_pileup_has_a_sideways_scrolled_run(self):
-        # sixth pass: the 4 px regression hid in the full self-test only (a page scrolled a few px sideways when a change
-        # starts); the narrow pileup now scrolls it on purpose, and the clip comes before the old boxes are measured
+        # the narrow pileup scrolls the page a few px sideways before a change, and the clip comes before the old boxes are measured
         src = (KIT / "app.py").read_text(encoding="utf-8")
         self.assertIn('runOne("scrolled sideways"', src); self.assertIn("sideNotScrolled", src)
         js = JS.read_text(encoding="utf-8")
@@ -779,7 +795,7 @@ if __name__ == "__main__":
 
 
 class SelftestHidden(unittest.TestCase):
-    'Details left out.'
+    """Every self-test mode hides its window unless --show is given; the normal app never hides."""
 
     def test_hidden_by_default(self):
         src = (KIT / "app.py").read_text(encoding="utf-8")
@@ -818,62 +834,35 @@ class SelftestHidden(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
-class FirstVisitGate(unittest.TestCase):
-    """Eleventh pass (coordinator 2026-12-20): the first visit after an app start is a warning under a regression
-    ceiling; the warm pass keeps the 50 / 12 ms gate."""
+class FramesGate(unittest.TestCase):
+    """The first visit of every screen and the warm pass are held to the same limits, each measured once."""
 
-    def verdict(self, first):
-        sys.path.insert(0, str(KIT.parent.parent))
-        from tools.novelkit import app
-        body = "globalThis.window={};" + app._FIRST_VERDICT_JS + f"console.log(JSON.stringify(window.__firstVerdict({json.dumps(first)},{json.dumps(app.FIRST_VISIT_CEILING)})))"
+    def first_ok(self, first):
+        src = (KIT / "app.py").read_text(encoding="utf-8")
+        line = re.search(r"out\.firstOk=[^;]+;", src).group(0)
+        body = f"const opt={{}},out={{first:{json.dumps(first)}}};{line}console.log(JSON.stringify(out.firstOk))"
         r = subprocess.run(["node", "-"], input=body, capture_output=True, text=True, encoding="utf-8")
-        if r.returncode:
-            raise AssertionError(r.stderr)
-        return json.loads(r.stdout.strip().splitlines()[-1]), app.FIRST_VISIT_CEILING
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
 
-    @staticmethod
-    def change(name, fm, mx, fps=340, ok=None):
-        return {"name": name, "ok": fm <= 50 and mx <= 12 if ok is None else ok, "present": {"firstMoved": fm, "maxAll": mx, "fps": fps}}
-
-    def test_under_fifty_twelve_is_silent(self):
-        v, _ = self.verdict([self.change("Today > Overview", 44, 8), self.change("Overview > Today", 38, 4)])
-        self.assertTrue(v["ceilOk"])
-        self.assertIsNone(v["warn"])
-
-    def test_over_the_gate_but_under_the_ceiling_warns(self):
-        v, ceil = self.verdict([self.change("Today > Overview", 72.8, 22.1), self.change("Overview > Today", 38, 4)])
-        self.assertTrue(v["ceilOk"])
-        self.assertIn("Today > Overview 72.8 / 22.1 ms", v["warn"])
-        self.assertNotIn("Overview > Today", v["warn"])
-        self.assertEqual(v["worst"]["name"], "Today > Overview")
-        self.assertLess(72.8, ceil["firstMoved"]); self.assertLess(22.1, ceil["maxAll"])
-
-    def test_over_the_ceiling_fails(self):
-        _, ceil = self.verdict([])
-        for fm, mx, fps in ((ceil["firstMoved"] + 1, 10, 340), (40, ceil["maxAll"] + 1, 340), (40, 8, ceil["fps"] - 1)):
-            v, _ = self.verdict([self.change("Today > Overview", fm, mx, fps)])
-            self.assertFalse(v["ceilOk"], (fm, mx, fps))
-            self.assertIn("OVER THE CEILING", v["warn"])
-
-    def test_unmeasured_first_visit_fails(self):
-        v, _ = self.verdict([{"name": "Today > Overview", "ok": False, "present": {"ok": False, "why": "no swaps"}}])
-        self.assertFalse(v["ceilOk"])
+    def test_a_first_visit_that_is_slow_or_not_measured_fails(self):
+        good = [{"ok": True}] * 5
+        self.assertIs(self.first_ok(good), True)
+        self.assertIs(self.first_ok(good[:4] + [{"ok": False}]), False)
+        self.assertIs(self.first_ok(good[:3]), False)
+        self.assertIs(self.first_ok(None), False)
 
     def test_wiring(self):
         src = (KIT / "app.py").read_text(encoding="utf-8")
         frames = src[src.index('_FRAMES_JS = r"""'):src.index("_FRAMES_ONLY_JS")]
-        self.assertIn("C.present.firstMoved<=50&&C.present.maxAll<=12", frames)  # the warm gate is not loosened
-        self.assertIn("out.ok=out.warmOk&&out.firstCeilOk", frames)
-        self.assertIn("out.firstOk=!out.first||out.first.every(c=>c.ok)", frames)  # the honest 50 / 12 verdict stays
-        self.assertIn("fr.firstWarn=", src)
-        # a warm retry only for a presented-frame miss with the renderer kept off the CPU, and never silent
-        self.assertIn("if(!c.ok&&c.rafOk&&opt.retry!==false&&w!=null&&w>=4)", frames)
-        self.assertIn("r.attempts=[att(c),att(r)]", frames)
-        self.assertIn("fr.warmRetried=", src)
+        self.assertIn("C.present.firstMoved<=50&&C.present.maxAll<=12", frames)
+        self.assertIn("out.ok=out.warmOk&&out.firstOk", frames)
+        self.assertNotIn("opt.retry", frames)
+        self.assertNotIn("FIRST_VISIT_CEILING", src)
         # the keyframes are read after the run, never in the change's first frames
         change = frames[frames.index("async function change("):frames.index("C.rafOk=")]
         self.assertLess(change.index("await sleep(Math.round(D*.6)+250)"), change.index("getKeyframes()"))
-        # eighteenth pass: the animations are listed 0.4 of the run after the click, never in its first frames
+        # the animations are listed 0.4 of the run after the click, never in its first frames
         self.assertLess(change.index("await sleep(Math.round(D*.4))"), change.index("const an=document.getAnimations()"))
 
     def test_trace_cpu_counts_outer_tasks_only(self):
@@ -888,7 +877,7 @@ class FirstVisitGate(unittest.TestCase):
 
 
 class WindowFolder(unittest.TestCase):
-    """Fifth pass: the app keeps its browser folder on disk for the shader cache; self-tests never touch it."""
+    """The app keeps its browser folder on disk for the shader cache; self-tests never touch it."""
 
     def setUp(self):
         import os
@@ -932,16 +921,17 @@ class WindowFolder(unittest.TestCase):
 
 
 class OverlayGate(unittest.TestCase):
-    'Details left out.'
+    """Old content is laid among the shapes' levels, pieces drawn see-through are drawn so by their shell, and the overlay
+    gate is wired."""
 
-    def test_gate_wired_and_not_loosened(self):
+    def test_gate_wired(self):
         src = (KIT / "app.py").read_text(encoding="utf-8")
         self.assertIn("OVERLAY_MAX = 60", src)
         self.assertIn("BRIGHT_MAX = 1.0", src)
         self.assertIn("BRIGHT_SPREAD = 2.0", src)
         ol = src[src.index('_OVERLAY_JS = r"""'):src.index("_OVERLAY_ONLY_JS")]
-        self.assertIn("C.ok=C.maxOther<=LIM.area&&", ol)
-        self.assertIn("C.bright.ok=!why&&held&&!trs.size&&C.bright.maxDm<=LIM.bright&&C.bright.maxDsd<=LIM.spread", ol)
+        self.assertIn("C.ok=C.frames>0&&C.maxOther<=LIM.area&&", ol)
+        self.assertIn("C.bright.ok=!why&&held&&P.length>0&&!trs.size&&C.bright.maxDm<=LIM.bright&&C.bright.maxDsd<=LIM.spread", ol)
         self.assertIn('result.get("overlay", {}).get("ok")', src)  # counted in the full self-test
         self.assertIn('"overlay" in argv', src)
 
@@ -963,7 +953,9 @@ class OverlayGate(unittest.TestCase):
 
 
 class PillFontNeutral(unittest.TestCase):
-    'Details left out.'
+    """pillRun wraps the
+    label copies in <i> elements; without font-style:inherit the browser's i{font-style:italic} reaches the copied
+    labels for the whole change. Every wrapper must stay font-neutral, and the fonts gate must stay wired."""
 
     def test_pill_wrappers_inherit_font_style(self):
         js = JS.read_text(encoding="utf-8")

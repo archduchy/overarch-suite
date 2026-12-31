@@ -24,6 +24,12 @@ ROOT = Path(__file__).resolve().parents[2]
 _lock = threading.Lock()
 _cache: dict = {}
 
+
+def _log(message: str) -> None:
+    from .features import _log as log   # imported here: this module also loads where yaml is not installed
+    log(message)
+
+
 INT_COLS = {"chapters", "views", "rating_count", "review_count", "top_fans", "top_fans_votes", "gift_num",
             "power_rank_pos", "followers", "favorites", "pages", "avg_views", "rank", "best_rank", "likes", "replies",
             "spoiler"}
@@ -61,7 +67,10 @@ def _sig(path):
     try:
         st = Path(path).stat()
         return (st.st_mtime_ns, st.st_size)
-    except OSError:
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        _log(f"{path}: {exc}")
         return None
 
 
@@ -97,8 +106,9 @@ def _csv(path):
         with open(path, newline="", encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
                 rows.append({k: _num(k, v) for k, v in r.items() if k})
-    except (OSError, csv.Error, UnicodeDecodeError):
-        rows = []
+    except (OSError, csv.Error, UnicodeDecodeError) as exc:
+        _log(f"{path}: {exc}")
+        return []
     with _lock:
         _cache[key] = (sig, rows)
     return rows
@@ -107,7 +117,10 @@ def _csv(path):
 def _json(path, default):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as exc:
+        _log(f"{path}: {exc}")
         return default
 
 
@@ -408,7 +421,7 @@ def last_run(root=None) -> dict:
     lock = r / "scraper" / ".run.lock"
     try:
         out["running"] = (dt.datetime.now().timestamp() - lock.stat().st_mtime) < 90 * 60
-    except OSError:
+    except FileNotFoundError:
         pass
     if not any(out[k] for k in ("webnovel", "webnovel_track", "royalroad", "royalroad_track")):
         out["empty"] = "No collector has run yet."

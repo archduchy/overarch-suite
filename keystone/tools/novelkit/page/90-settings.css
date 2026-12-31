@@ -12,7 +12,6 @@
 .oaerr b{color:var(--badfg);font-weight:600}
 .oamods{margin-top:12px;font-size:12.5px;display:grid;gap:4px}
 .oasfile{cursor:pointer}.oasfile:hover td{color:var(--blue)}
-.oasbk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
 .oasver{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 .oasver:first-of-type{border-top:0}
 .oadiff{margin:0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px}

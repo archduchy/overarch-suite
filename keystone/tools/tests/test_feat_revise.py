@@ -487,7 +487,7 @@ class PageFiles(unittest.TestCase):
 
 
 class BigBook(Base):
-    """The 1,200-chapter book. Limits are compared with work the app already does, so a loaded PC does not fail them."""
+    """The 1,200-chapter book."""
 
     @classmethod
     def setUpClass(cls):
@@ -507,15 +507,10 @@ class BigBook(Base):
         self.p = str(self.big)
         self.ok("canon.changes", n=1200)  # warm: the book is read
 
-    def best(self, limit, fn, tries=6):
-        got = []
-        for _ in range(tries):
-            t = time.perf_counter()
-            fn()
-            got.append(time.perf_counter() - t)
-            if got[-1] < limit:
-                return got[-1]
-        self.fail(f"best of {tries}: {min(got):.3f} s, the limit is {limit} s")
+    def within(self, limit, fn):
+        t = time.perf_counter()
+        fn()
+        self.assertLess(time.perf_counter() - t, limit)
 
     def test_a_check_while_typing(self):
         r = self.ok("revise.rests", n=600)
@@ -529,13 +524,13 @@ class BigBook(Base):
             paras[70] = f"He typed line {i[0]} just now and stopped."
             self.ok("revise.check", n=600, body="\n\n".join(paras), token=r["token"])
         one()
-        self.best(0.15, one)
+        self.within(0.15, one)
 
     def test_facts_that_disagree(self):
         def fresh():
             revise._CLASH_CACHE.clear()
             self.ok("revise.clashes")
-        self.best(1.0, fresh)
+        self.within(1.0, fresh)
 
     def finish(self, name):
         """Ask until every chapter is read, as the page does. Every answer has to come quickly."""
@@ -560,17 +555,17 @@ class BigBook(Base):
         got = {r["found"]: (r["word"], r["places"][0]["ch"]) for r in d["rows"]}
         self.assertEqual(got.get("Lin Fang"), ("Lin Feng", 700))
         self.assertEqual(got.get("Brandaric"), ("Branadric", 700))
-        self.best(1.0, lambda: self.ok("revise.spelling"))
+        self.within(1.0, lambda: self.ok("revise.spelling"))
         self.assertEqual(len(self.finish("revise.scenes")["scenes"]), 1200)
-        self.best(1.0, lambda: self.ok("revise.scenes"))
+        self.within(1.0, lambda: self.ok("revise.scenes"))
 
     def test_pane(self):
         for what in ("sheet", "chapter", "notes", "facts"):
             self.ok("revise.pane", n=900, what=what)
-            self.best(1.0, lambda w=what: self.ok("revise.pane", n=900, what=w))
+            self.within(1.0, lambda w=what: self.ok("revise.pane", n=900, what=w))
 
     def test_opening(self):
-        self.best(1.0, lambda: self.ok("revise.rests", n=600))
+        self.within(1.0, lambda: self.ok("revise.rests", n=600))
 
 
 if __name__ == "__main__":

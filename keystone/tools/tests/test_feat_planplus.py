@@ -466,9 +466,7 @@ class EmptyAndBig(Base):
                     f"  seeded_details: [a sword for Char{c % 9}]\n" for c in range(1150, 1261)), encoding="utf-8")
         self.listed.append(big)
         p = str(big)
-        t = time.perf_counter()
         self.ok("planplus.bank", path=p)                       # reads the book and replays it, once
-        base = max(1.0, time.perf_counter() - t)
         timed = {}
         for name, args in (("calendar", {}), ("subplots", {}), ("ending", {}), ("seeds", {}), ("form", {"ch": 1201}),
                            ("check", {"ch": 1201, "values": {"goal": "g", "cast": ["c1"]}})):
@@ -476,12 +474,7 @@ class EmptyAndBig(Base):
             t = time.perf_counter()
             r = self.ok("planplus." + name, path=p, **args)
             timed[name] = time.perf_counter() - t
-        slow = {k: round(v, 2) for k, v in timed.items() if v > 1.0}
-        if slow:                                               # a loaded PC: compare with the plan board instead
-            t = time.perf_counter()
-            self.ok("plan.hooks", path=p)
-            ref = max(base, time.perf_counter() - t)
-            self.assertTrue(all(v < 2 * ref for v in slow.values()), (slow, ref))
+        self.assertEqual({k: round(v, 2) for k, v in timed.items() if v > 1.0}, {})
 
 
 class Page(unittest.TestCase):

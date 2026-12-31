@@ -53,6 +53,8 @@ def show(r):
 
 
 def main(argv: list[str]) -> int:
+    for out in (sys.stdout, sys.stderr):      # a failed test may print characters the console has no sign for
+        out.reconfigure(errors="backslashreplace")
     if argv[:1] == ["--part"]:      # a child process: one part of one file
         suite, _ = tests_of(argv[1], int(argv[2]), int(argv[3]))
         return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1

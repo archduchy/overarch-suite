@@ -150,16 +150,13 @@ def _keep_damaged(p: Path, exc=None, want=None) -> Path | None:
             kept = p.with_name(f"{p.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{i}")
             i += 1
         kept.write_bytes(p.read_bytes())
-    except OSError:
+    except OSError as err:
+        _note(f"no copy of the damaged {p.name} could be kept: {err}")
         kept = None
     with _GUARD:
         _DAMAGED[key] = {"path": str(p), "kept": str(kept) if kept else None, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                          "message": damage_message(p, kept), "sig": sig, "want": want, "error": str(exc or "")[:200]}
-    try:
-        from . import _log
-        _log(f"damaged store: {p} ({exc}); copy kept as {kept}")
-    except Exception:
-        pass
+    _note(f"damaged store: {p} ({exc}); copy kept as {kept}")
     return kept
 
 
@@ -216,13 +213,17 @@ def read(path, default=None, strict: bool = False):
             if strict:
                 raise Damaged(damage_message(p, kept), p, kept) from None
             return default
-        except PermissionError:
+        except PermissionError as exc:
             if i == 11:
                 if strict:
                     raise
+                _note(f"{p} could not be read, so it shows as empty: {exc}")
                 return default
             time.sleep(min(0.005 * 2 ** i, 0.1))
-        except OSError:
+        except OSError as exc:
+            if strict:
+                raise
+            _note(f"{p} could not be read, so it shows as empty: {exc}")
             return default
     return default
 
@@ -240,11 +241,14 @@ def _replace(tmp: Path, p: Path) -> None:
 
 def _keep_created(old: Path, new: Path) -> None:
     """Give `new` the creation time of `old`, which it is about to replace: the Chapters view shows when a chapter was
-    written, and saving an edit must not move that date. Best effort, Windows only."""
+    written, and saving an edit must not move that date. Windows only. A date that can't be set is logged."""
     if os.name != "nt":
         return
     try:
         made = os.stat(old).st_ctime_ns
+    except FileNotFoundError:  # a new file
+        return
+    try:
         import ctypes
         from ctypes import wintypes as W
         k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -254,14 +258,15 @@ def _keep_created(old: Path, new: Path) -> None:
         k.CloseHandle.argtypes = [W.HANDLE]
         h = k.CreateFileW(str(new), 0x100, 7, None, 3, 0, None)  # FILE_WRITE_ATTRIBUTES, OPEN_EXISTING
         if h in (None, W.HANDLE(-1).value):
-            return
+            raise ctypes.WinError(ctypes.get_last_error())
         try:
             t = made // 100 + 116444736000000000  # 1970 -> 1601, in 100 ns steps
-            k.SetFileTime(h, ctypes.byref(W.FILETIME(t & 0xFFFFFFFF, t >> 32)), None, None)
+            if not k.SetFileTime(h, ctypes.byref(W.FILETIME(t & 0xFFFFFFFF, t >> 32)), None, None):
+                raise ctypes.WinError(ctypes.get_last_error())
         finally:
             k.CloseHandle(h)
-    except Exception:
-        pass
+    except Exception as exc:
+        _note(f"the date of {old} could not be kept: {exc}")
 
 
 def _atomic(p: Path, data: bytes) -> None:
@@ -277,8 +282,10 @@ def _atomic(p: Path, data: bytes) -> None:
     finally:
         try:
             tmp.unlink()
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            _note(f"{tmp} could not be removed: {exc}")
 
 
 def write(path, data) -> Path:
@@ -323,11 +330,8 @@ def _load_locked(p: Path, default, repair=None):
 
 
 def _note(message: str) -> None:
-    try:
-        from . import _log
-        _log(message)
-    except Exception:
-        pass
+    from . import _log
+    _log(message)
 
 
 def _hold(lock: Path, wait: float):

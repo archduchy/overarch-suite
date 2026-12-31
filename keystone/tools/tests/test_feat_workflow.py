@@ -249,13 +249,13 @@ class PromptTests(Base):
 
 
 class ReviewFixTests(Base):
-    """Findings 4, 6, 7, 8 and 10 of the 2026-12-17 review."""
+    """Jobs, their backups and what the screens read."""
 
     def add_note(self, text):
         r = self.api.x("reading.note_add", {"book": self.p, "n": 1, "start": 0, "end": 5, "kind": "fix", "text": text})
         self.assertNotIn("error", r)
 
-    def test_fix_my_notes_exports_the_notes_as_they_are_now(self):  # finding 6
+    def test_fix_my_notes_exports_the_notes_as_they_are_now(self):
         self.app_file("notes-open.md", "- OLD EXPORT\n")
         self.add_note("first note")
         r = self.api.x("workflow.prompt", {"path": self.p, "kind": "notes"})
@@ -269,7 +269,7 @@ class ReviewFixTests(Base):
         self.assertIn("prompt changed", s["error"])
         self.assertIn("second note", (self.book / "app" / "notes-open.md").read_text(encoding="utf-8"))
 
-    def test_check_is_read_only_and_the_text_says_so(self):  # finding 8
+    def test_check_is_read_only_and_the_text_says_so(self):
         r = self.api.x("workflow.prompt", {"path": self.p, "kind": "check", "n": 2})
         tools = r["args"][r["args"].index("--tools") + 1]
         self.assertEqual(tools, "Read,Grep,Glob")
@@ -290,7 +290,7 @@ class ReviewFixTests(Base):
                 self.assertIn("only read files", r["access"])
                 self.assertNotIn("Bash", r["args"][r["args"].index("--tools") + 1])
 
-    def test_edit_job_backs_up_the_book_and_lists_changes_with_restore(self):  # finding 4
+    def test_edit_job_backs_up_the_book_and_lists_changes_with_restore(self):
         ch = self.book / "chapters" / "0001.md"
         before = ch.read_bytes()
         r = self.api.x("workflow.prompt", {"path": self.p, "kind": "free", "text": "edit", "mode": "edit"})
@@ -325,7 +325,14 @@ class ReviewFixTests(Base):
         jobs = self.api.x("workflow.jobs", {"path": self.p})["jobs"]
         self.assertEqual(jobs[0]["snapshot"], jid)
 
-    def test_edit_job_is_refused_when_the_backup_fails(self):  # finding 4
+    def test_a_notice_that_cannot_be_shown_is_logged(self):
+        with mock.patch.object(workflow.subprocess, "run", side_effect=OSError("no powershell")), \
+                mock.patch.object(workflow.threading, "Thread", side_effect=lambda target, **k: mock.Mock(start=target)), \
+                mock.patch.object(workflow, "_log") as log:
+            workflow._notify_windows({"title": "Check", "state": "done", "slug": "demo"})
+        self.assertIn("no powershell", log.call_args[0][0])
+
+    def test_edit_job_is_refused_when_the_backup_fails(self):
         r = self.api.x("workflow.prompt", {"path": self.p, "kind": "free", "text": "edit", "mode": "edit"})
         with mock.patch.object(workflow.history, "snapshot", side_effect=OSError("disk full")):
             s = self.api.x("workflow.job_start", {"path": self.p, "kind": "free", "text": "edit", "mode": "edit",
@@ -351,7 +358,7 @@ class ReviewFixTests(Base):
         self.assertFalse(workflow.RUNNER.running())
         self.assertEqual(f.read_text(encoding="utf-8"), '{"jobs": [')
 
-    def test_today_and_pipeline_read_what_publish_and_stats_save(self):  # finding 7
+    def test_today_and_pipeline_read_what_publish_and_stats_save(self):
         import datetime as dt
         self.app_file("calendar.json", {"pattern": {"days": [0, 1, 2, 3, 4, 5, 6], "per_day": 1, "time": "23:59"},
                                         "warn_days": 7, "published": {"1": "2026-12-01", "2": "2026-12-02"}})
@@ -371,7 +378,7 @@ class ReviewFixTests(Base):
         self.assertEqual((m[0]["metric"], m[0]["want"], m[0]["days_left"]), ("words", 1000000, 10))
         self.assertGreater(m[0]["per_day"], 0)
 
-    def test_job_records_stay_in_the_appdata_of_the_test(self):  # finding 10
+    def test_job_records_stay_in_the_appdata_of_the_test(self):
         real = store.global_file("jobs")
         with mock.patch.object(workflow, "STANDIN_SECONDS", 0.6):
             r = self.api.x("workflow.prompt", {"path": self.p, "kind": "free", "text": "late"})
@@ -450,7 +457,7 @@ class JobTests(Base):
 
 
 class AuditTests(Base):
-    """Audit 2026-12-21, table P."""
+    """Damaged files and edge cases."""
 
     def steps(self, path=None):
         r = self.api.x("workflow.pipeline", {"path": path or self.p})

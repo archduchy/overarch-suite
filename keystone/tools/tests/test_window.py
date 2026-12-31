@@ -38,14 +38,16 @@ class Base(unittest.TestCase):
 
 class KitTests(unittest.TestCase):
     def test_the_kits_files_are_unchanged_copies(self):
-        kit = next((p / "claude app" / "kit" / "shell" for p in HERE.parents if (p / "claude app" / "kit" / "shell").is_dir()), None)
+        # Keystone still has the kit from before 2026-12-30 8:12 PM; the next version that takes the new one compares with kit/shell again.
+        old = Path("claude app", "kit", "backups", "2026-12-30-before-window-program", "kit", "shell")
+        kit = next((p / old for p in HERE.parents if (p / old).is_dir()), None)
         if kit is None:
             self.skipTest("the kit is not on this PC")
         for f in ("shellwin.py", "suitewin.py", "suiteparts.py"):
             self.assertEqual((KIT / f).read_bytes(), (kit / f).read_bytes(), f"{f} differs from the kit's")
 
     def test_no_edge_and_no_pywebview(self):
-        'Details left out.'
+        """No app opens, needs or falls back to Edge, and WebView2 is Edge's engine."""
         for p in sorted(KIT.rglob("*.py")) + [KIT.parents[1] / "NovelBible.pyw"]:
             code = re.sub(r"pywebview\.api|window\.pywebview|\"pywebviewready\"", "", p.read_text(encoding="utf-8"))
             self.assertNotRegex(code, r"import webview|from webview|webview\.(start|windows|create)|import webbrowser|msedge", p.name)
@@ -123,6 +125,35 @@ class OrderTests(Base):
         self.assertTrue({"x", "win_state", "win_frame", "win_min", "win_zoom", "win_fullscreen", "win_close", "win_drag"} <= names)
 
 
+class SwitchTests(Base):
+    def win(self):
+        w = super().win()
+        w.shell = mock.Mock(leaving=False)
+        w.shell.gone.is_set.return_value = False
+        return w
+
+    def test_a_size_switch_hands_on_whether_the_page_has_drawn(self):
+        w = self.win()
+        for drawn in (True, False):
+            with self.subTest(drawn=drawn), mock.patch.object(suitewin.Window, "_stage_begin", return_value=drawn) as kit:
+                self.assertEqual(w._stage_begin(3, "max", drawn), drawn)
+            kit.assert_called_once_with(3, "max", drawn)
+
+    def test_a_page_that_has_not_drawn_switches_without_a_morph_and_the_log_says_so(self):
+        w = self.win()
+        w.full.stage = mock.Mock()
+        self.assertFalse(w._stage_begin(3, "max", False))
+        w.full.stage.begin.assert_not_called()
+        self.assertEqual(self.said, ["window switch max: cloak: page not drawn"])
+
+    def test_a_window_that_is_going_is_no_fault_of_the_switch(self):
+        w = self.win()
+        w.full.stage = mock.Mock()
+        w.shell.leaving = True
+        self.assertFalse(w._stage_begin(3, "max", False))
+        self.assertEqual(self.said, [])
+
+
 class FileTests(Base):
     def test_a_missing_file_is_empty_and_a_damaged_one_is_kept(self):
         w = self.win()
@@ -154,8 +185,18 @@ class FileTests(Base):
         w._write("window.json", {"a": 1})
         f = open(w.data / "window.json", encoding="utf-8")  # Windows refuses to replace a file that is open
         threading.Timer(0.3, f.close).start()
-        w._write("window.json", {"a": 2})
+        self.assertTrue(w._write("window.json", {"a": 2}))
         self.assertEqual(w._read("window.json"), {"a": 2})
+
+    def test_a_failed_save_is_not_taken_for_a_saved_one(self):
+        w = self.win()
+        self.assertTrue(w.look_save(theme="dark"))
+        with mock.patch.object(window.os, "replace", side_effect=PermissionError("in use")), mock.patch.object(window.time, "sleep"):
+            self.assertIs(w._write("window.json", {"a": 1}), False)
+            self.assertFalse(w.look_save(theme="light"))
+        self.assertIn("PermissionError", "\n".join(self.said))
+        self.assertIn("theme not saved in", "\n".join(self.said))
+        self.assertEqual(w._read(w.LOOK)["theme"], "dark")
 
 
 class OneWindowTests(Base):
@@ -199,7 +240,7 @@ class MaximizeTests(Base):
         w, seen, now = self.win(), [], [0.0]
         left = list(sizes)
 
-        def sleep(secs):  # a clock of its own: a busy PC must not decide how often the size is looked at
+        def sleep(secs):  # a clock of its own
             now[0] += secs
         with mock.patch.object(window, "_u") as u, mock.patch.object(window, "time", mock.Mock(perf_counter=lambda: now[0], sleep=sleep)), \
                 mock.patch.object(window.winmotion, "client_rect", lambda _h: left.pop(0) if len(left) > 1 else left[0]), \
@@ -304,7 +345,7 @@ class RescueFlushTests(unittest.TestCase):
 
 class PageStartTests(unittest.TestCase):
     def test_no_module_starts_before_the_page_is_there(self):
-        """window.pywebview is there before the page's own scripts run, so its presence alone says nothing any more."""
+        """window.pywebview is there before the page's own scripts run, so its presence alone says nothing."""
         for p in (KIT / "bible_page.html", *sorted((KIT / "page").glob("*.js"))):
             for m in re.finditer(r"if\(([^()]*)window\.pywebview&&window\.pywebview\.api\)", p.read_text(encoding="utf-8")):
                 self.assertEqual(m.group(1), 'document.readyState!=="loading"&&', p.name)
@@ -459,6 +500,13 @@ class StartupPhaseTests(unittest.TestCase):
         self.assertEqual((got["openToTodayMs"], ph["prepMs"] + ph["formMs"] + ph["webviewMs"] + ph["pageMs"]), (3510, 3510))
         slow = app._startup_phases({**su, "dom": 3000, "bridge": 3000, "todayPaint": 3200}, 1000.0)
         self.assertFalse(slow["ok"])  # a slow page still fails
+        self.assertTrue(got["ok"])
+        late = {k: v + 1600 if k in ("text", "dom", "bridge", "todayPaint", "idle") else v for k, v in su.items()}
+        with mock.patch.dict(app._BOOT, {"created": 1040.0, "form": 4600.0}, clear=True):
+            whole = app._startup_phases({**late, "origin": 2900.0}, 1000.0)
+        self.assertTrue(all(whole["phases"][k] <= lim for k, lim in app.STARTUP_LIMITS.items()), whole)
+        self.assertGreaterEqual(whole["openToTodayMs"], 5000)
+        self.assertFalse(whole["ok"])  # every part in its limit, the whole wait over five seconds
         self.assertEqual(app.STARTUP_LIMITS, {"prepMs": 250, "pageMs": 1500})
 
 

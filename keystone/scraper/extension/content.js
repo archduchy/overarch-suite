@@ -60,7 +60,7 @@
       } finally { clearTimeout(timer); }
       text = new TextDecoder("utf-8").decode(buf); // only for the challenge test; the saved bytes are the raw ones
     } catch (e) {
-      try { await event("fetcherror", url + " -> " + e, { key }); } catch (_) {}
+      try { await event("fetcherror", url + " -> " + e, { key }); } catch (x) { console.warn(x); }
       return "error";
     }
     const t = (text.match(/<title>([^<]*)<\/title>/i) || [])[1] || "";
@@ -80,7 +80,7 @@
     const job = await get("/job");
     rules = job.challenge;
     if (!job.hosts.includes(location.host)) throw new Error("host not allowed by the receiver: " + location.host);
-    hb = setInterval(() => { event("heartbeat", "").catch(() => {}); }, job.heartbeat_ms);
+    hb = setInterval(() => { event("heartbeat", "").catch((x) => console.warn(x)); }, job.heartbeat_ms);
 
     // 1) Landing page: the live DOM (its sections are filled in by script); saved only when the receiver wants it.
     const t0 = document.title || "";
@@ -114,9 +114,9 @@
     }
     if (!blocked) await event("done", "ok");
   } catch (e) {
-    try { await event("error", e && e.message ? e.message : e); } catch (_) {}
+    try { await event("error", e && e.message ? e.message : e); } catch (x) { console.warn(x); }
   } finally {
     if (hb) clearInterval(hb);
-    try { await bg({ op: "close" }); } catch (_) {}
+    try { await bg({ op: "close" }); } catch (x) { console.warn(x); }
   }
 })();

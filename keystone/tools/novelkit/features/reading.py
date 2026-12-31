@@ -20,7 +20,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import action, history, settings as feat_settings, store
+from . import _log, action, history, log_unless_gone, settings as feat_settings, store
 from ..book import BookError, as_list, parse_yaml, read_text, split_frontmatter
 from ..model import Story
 from .. import reader as cold
@@ -177,7 +177,9 @@ def _resolved(book, notes: list[dict]) -> list[dict]:
     for n, xs in sorted(by_ch.items()):
         try:
             c = _chapter(book, n)
-        except (ValueError, BookError, OSError):
+        except (ValueError, BookError, OSError) as exc:
+            if n in book.chapter_files():
+                _log(f"the notes of chapter {n}, which could not be read: {exc}")
             out += [_public(x, None, -1, -1, "missing") for x in xs]
             continue
         for x in xs:
@@ -300,7 +302,8 @@ def open_chapter(ctx, book: str, n: int) -> dict:
             ids.update(eids)
         story = ctx.story(book)
         ents = {i: {"name": story.entities[i]["name"], "type": story.entities[i]["type"]} for i in ids if i in story.entities}
-    except Exception:  # a story that can't replay still opens the chapter, without name links
+    except Exception as exc:  # a story that can't replay still opens the chapter, without name links
+        _log(f"open_chapter, name links: {exc}")
         names, ents = [], {}
     rx = store.read(store.book_file(b, "reactions"), {})
     reaction = ((rx.get("chapters") or {}) if isinstance(rx, dict) else {}).get(str(n))
@@ -312,7 +315,8 @@ def open_chapter(ctx, book: str, n: int) -> dict:
         return cur
     try:
         rd = store.update(store.book_file(b, "reading"), mark, {})
-    except (store.Damaged, OSError):  # the position is not worth keeping the chapter shut (the page tells about the file)
+    except (store.Damaged, OSError) as exc:  # the chapter still opens, at the top; the page tells about a damaged file
+        _log(f"open_chapter, reading position: {exc}")
         rd = {}
     pos = rd.get("pos") if isinstance(rd, dict) else None
     pos = pos.get(str(n), 0) if isinstance(pos, dict) else 0
@@ -699,24 +703,50 @@ def _draft_names(n: int) -> re.Pattern:
     return re.compile(rf"^(?:draft-{n:04d}(?:-[\w.-]+)?\.(?:md|txt)|chapter-{n}-[\w.-]+\.txt)$", re.I)
 
 
-def _backup_of(book, name: str) -> bool:
-    """True when backup folder `name` ("<slug>" or "<slug>-<rest>") is this book's, not one of a book with a longer slug."""
+def _neighbours(book) -> tuple[set, set, set]:
+    """(names of the novels beside this one, folders there that can't be looked into, folders of novels that can't be listed)."""
+    novels, closed, unlisted = set(), set(), set()
+    for f in {book.path.parent, store.PATHS["books"]}:
+        try:
+            for d in f.iterdir():
+                try:
+                    if (d / "book.yaml").is_file():
+                        novels.add(d.name)
+                except OSError as exc:
+                    _log(f"_neighbours, {d.name}: {exc}")
+                    closed.add(d.name)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            _log(f"_neighbours: {exc}")
+            unlisted.add(f.name)
+    return novels, closed, unlisted
+
+
+def _backup_of(book, name: str, near=None) -> bool | None:
+    """True when backup folder `name` ("<slug>" or "<slug>-<rest>") is this book's, not one of a book with a longer slug.
+    None = that can't be told now, because a neighbour's folder can't be read. `near`: _neighbours(book)."""
     slug = book.path.name
 
     def fits(s):
         return name == s or (name.startswith(s) and name[len(s)] in "-_ .")
+
+    def longer(names):
+        return any(len(o) > len(slug) and fits(o) for o in names)
     if not fits(slug):
         return False
-    try:
-        others = {d.name for f in {book.path.parent, store.PATHS["books"]} for d in f.iterdir() if (d / "book.yaml").is_file()}
-    except OSError:
-        others = set()
-    return not any(len(o) > len(slug) and fits(o) for o in others)
+    if name == slug:
+        return True
+    novels, closed, unlisted = near or _neighbours(book)
+    if longer(novels):
+        return False
+    return None if unlisted or longer(closed) else True
 
 
-def _versions(book, n: int) -> list[dict]:
-    """Every version of chapter n the app can find: [{id, label, kind, at, path or None}] (newest groups first)."""
-    out = []
+def _versions(book, n: int) -> tuple[list[dict], str]:
+    """(every version of chapter n the app can find: [{id, label, kind, at}], newest groups first; what is left out and why,
+    or "")."""
+    out, left = [], []
     cp = book.chapter_files().get(n)
     if cp is not None:
         out.append({"id": "cur", "label": "Current chapter file", "kind": "current",
@@ -725,8 +755,9 @@ def _versions(book, n: int) -> list[dict]:
             for v in history.versions(cp):
                 out.append({"id": "h:" + v["id"], "label": f"Saved version ({v.get('reason') or 'edit'})",
                             "kind": "history", "at": v["at"]})
-        except Exception:
-            pass
+        except Exception as exc:
+            _log(f"_versions, history: {exc}")
+            left.append("the saved versions of this chapter")
     bd = book.path / "briefs"
     if bd.is_dir():
         rx = _draft_names(n)
@@ -738,16 +769,34 @@ def _versions(book, n: int) -> list[dict]:
     want = f"chapters/{n:04d}.md"
     broot = store.PATHS["backups"].parent
     try:
-        dirs = sorted((d for d in broot.iterdir() if d.is_dir() and _backup_of(book, d.name)), reverse=True)
-    except OSError:
+        dirs = sorted(broot.iterdir(), reverse=True)
+    except OSError as exc:
+        log_unless_gone("_versions, backup folders", exc)
+        if not isinstance(exc, FileNotFoundError):
+            left.append("the backup folders")
         dirs = []
+    near = _neighbours(book) if dirs else None
     for d in dirs:
-        if (d / want).is_file():
-            out.append({"id": "k:" + d.name, "label": f"Backup {d.name}", "kind": "backup",
-                        "at": time.strftime("%Y-%m-%d %H:%M", time.localtime((d / want).stat().st_mtime))})
+        its = _backup_of(book, d.name, near)
+        try:
+            if its is False or not (d / want).is_file():
+                continue
+            at = time.strftime("%Y-%m-%d %H:%M", time.localtime((d / want).stat().st_mtime))
+        except OSError as exc:
+            _log(f"_versions, {d.name}: {exc}")
+            left.append(f"the backup {d.name}")
+            continue
+        if its:
+            out.append({"id": "k:" + d.name, "label": f"Backup {d.name}", "kind": "backup", "at": at})
+        else:                                      # never show another novel's text as this one's
+            closed = sorted(near[2] or (o for o in near[1] if len(o) > len(slug) and d.name.startswith(o)))
+            left.append(f"the backup {d.name} (it may belong to another novel: the folder {', '.join(closed)} can't be read)")
     try:
-        zips = sorted(store.PATHS["backups"].glob("*.zip"), reverse=True)
-    except OSError:
+        zips = sorted((z for z in store.PATHS["backups"].iterdir() if z.suffix.lower() == ".zip"), reverse=True)
+    except OSError as exc:
+        log_unless_gone("_versions, daily backups", exc)
+        if not isinstance(exc, FileNotFoundError):
+            left.append("the daily backups")
         zips = []
     for z in zips[:14]:
         try:
@@ -755,9 +804,11 @@ def _versions(book, n: int) -> list[dict]:
                 if f"books/{slug}/{want}" in zf.namelist():  # the whole path: "king" must not find "demon-king"
                     out.append({"id": "z:" + z.name, "label": f"Daily backup {z.stem}", "kind": "backup",
                                 "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(z.stat().st_mtime))})
-        except (OSError, zipfile.BadZipFile):
-            continue
-    return out
+        except (OSError, zipfile.BadZipFile) as exc:
+            _log(f"_versions, {z.name}: {exc}")
+            left.append(f"the daily backup {z.stem}")
+    more = f" and {len(left) - 5} more" if len(left) > 5 else ""
+    return out, f"Not shown, because they can't be read now: {'; '.join(left[:5])}{more}." if left else ""
 
 
 def _version_text(book, n: int, vid: str) -> str:
@@ -795,7 +846,8 @@ def _version_text(book, n: int, vid: str) -> str:
 def versions(ctx, book: str, n: int) -> dict:
     b = ctx.book(book)
     n = _int(n, "chapter")
-    return {"n": n, "versions": [{k: v for k, v in x.items()} for x in _versions(b, n)]}
+    out, note = _versions(b, n)
+    return {"n": n, "versions": out, "note": note}
 
 
 _TOK = re.compile(r"\s+|\w+(?:['’]\w+)*|[^\w\s]", re.UNICODE)
@@ -873,7 +925,8 @@ def _writers(key: Path | None) -> dict:
         return out
     try:
         text = read_text(key)
-    except (OSError, BookError):
+    except (OSError, BookError) as exc:
+        _log(f"_writers: {exc}")
         return out
     for letter, who in re.findall(r"\b([AB])\s*=\s*([A-Za-z][\w.-]*)", text):
         who = who.rstrip(".-")
@@ -892,7 +945,8 @@ def _judge_lines(book, ch: int) -> list[str]:
         return []
     try:
         text = read_text(p)
-    except (OSError, BookError):
+    except (OSError, BookError) as exc:
+        _log(f"_judge_lines: {exc}")
         return []
     rx = re.compile(rf"\bch(?:apter)?\.?\s*{ch}\b", re.I)
     return [ln.strip().lstrip("- ").strip() for ln in text.splitlines() if rx.search(ln)][:6]
@@ -919,8 +973,8 @@ def _in_chapter(book, d: dict) -> str | None:
         for letter in ("a", "b"):
             if _body_of(read_text(d[letter])) == cur:
                 return letter.upper()
-    except (OSError, BookError):
-        pass
+    except (OSError, BookError) as exc:
+        _log(f"_in_chapter: {exc}")
     return None
 
 
@@ -1011,8 +1065,9 @@ def _text_cached(path: str, mtime: int, size: int) -> str:
     try:
         with open(path, encoding="utf-8-sig", errors="replace") as f:
             t = f.read()
-    except OSError:
-        t = ""
+    except OSError as exc:  # not kept, so the next search reads it again
+        log_unless_gone("search", exc)
+        return ""
     _TEXTS[path] = (mtime, size, t)
     return t
 
@@ -1027,8 +1082,8 @@ def _scan(folder: str, exts: tuple, deep: bool = False):
                 elif e.name.lower().endswith(exts):
                     st = e.stat()
                     yield e.path, e.name, st.st_mtime_ns, st.st_size
-    except OSError:
-        return
+    except OSError as exc:
+        log_unless_gone("search", exc)
 
 
 _NUM = re.compile(r"^(\d+)")
@@ -1062,7 +1117,7 @@ def search(ctx, q: str, book: str | None = None, n: int | None = None, limit: in
     books = find_books()
     cur = os.path.normcase(str(Path(book).resolve())) if book else None
     limit = max(1, min(1000, int(limit)))
-    results, total, hidden = [], 0, 0
+    results, total, hidden, note = [], 0, 0, ""
     order = sorted(books, key=lambda x: 0 if cur and os.path.normcase(str(Path(x["path"]).resolve())) == cur else 1)
     for bk in order:
         root = str(Path(bk["path"]).resolve())
@@ -1072,8 +1127,10 @@ def search(ctx, q: str, book: str | None = None, n: int | None = None, limit: in
         if is_cur and cap is not None:
             try:
                 first = {i: e["first"] for i, e in ctx.story(bk["path"]).entities.items()}
-            except Exception:
-                first = {}
+            except Exception as exc:
+                first = None  # unknown where any card appears: none may be shown past the slider
+                note = "The story could not be replayed, so the matches in this book's cards are hidden."
+                _log(f"search, first chapters of the cards: {exc}")
 
         def add(kind, ch, title, text, s, e, extra=None):
             nonlocal total
@@ -1094,7 +1151,7 @@ def search(ctx, q: str, book: str | None = None, n: int | None = None, limit: in
                     continue
                 if kind == "card":
                     eid = Path(name).stem
-                    if cap is not None and eid in first and (first[eid] is None or first[eid] > cap):
+                    if cap is not None and (first is None or eid in first and (first[eid] is None or first[eid] > cap)):
                         hidden += len(ms)
                         continue
                     nm = _NAME_LINE.search(text)
@@ -1130,5 +1187,8 @@ def search(ctx, q: str, book: str | None = None, n: int | None = None, limit: in
                         else:
                             add("note", ch, f"Note on chapter {ch}", t, m.start(), m.end(), {"id": x.get("id")})
                         break
-    return {"results": results, "total": total, "hidden": hidden, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+    out = {"results": results, "total": total, "hidden": hidden, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+    if note:
+        out["note"] = note
+    return out
 

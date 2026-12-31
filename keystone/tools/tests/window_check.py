@@ -1,12 +1,14 @@
 """Keystone's real window, hidden (not to be seen, never active, no taskbar button), on copies of the demo book. What it would
 open outside is only recorded, and the clipboard is a stand-in.
-Run: python tools/tests/window_check.py [main|text|look|lost|write]   one part, or all five (about five minutes)
+Run: python tools/tests/window_check.py [main|text|look|quick|lost|write]   one part, or all six (about five minutes)
   main  opens, calls, links, spelling marks, speech, dialogs, a second start          text  typed text survives closing, signing
   look  theme, place, full screen, morph, minimize                                          out, a crashed page and a killed window
+  quick two quick clicks on full screen and on maximize right after the start
   lost  the window's program ends by itself      write  the reading keys, notes, places, the menu in text, own words
 One line per check; ends with 1 if one failed. It stops at once when its window takes the focus."""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
@@ -15,13 +17,14 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
-from novelkit import app, filedialog, shellwin, window  # noqa: E402
+from novelkit import app, filedialog, shellwin, window, winmotion  # noqa: E402
 from novelkit.features import store  # noqa: E402
 
 u = window._u
@@ -84,14 +87,21 @@ class Bench:
         app._ST.update(tmp=self.tmp, books=self.books)
         self.opened: list[str] = []
         self.log: list[str] = []
+        self.damaged = 0  # how often the log named the one damaged book among the test's books
         self.patches = [mock.patch.object(app, "list_books", return_value=self.books), mock.patch.object(os, "startfile", self.opened.append),
-                        mock.patch.object(app, "_log", lambda m=None: self.log.append(str(m or __import__("traceback").format_exc()))),
+                        mock.patch.object(app, "_log", self.logged),
                         mock.patch.object(window, "message_box", lambda t, _title: self.log.append("BOX " + t))]
         for p in self.patches:
             p.start()
 
-    def open(self, drive, dry=True):
-        """Runs one window; drive(win) works with it and its end closes it when it is still there."""
+    def logged(self, m=None):
+        if m and str(m).startswith("broken can't be opened: book.yaml: YAML error:"):
+            self.damaged += 1
+        else:
+            self.log.append(str(m or traceback.format_exc()))
+
+    def open(self, drive, dry=True, until="!!(window.OA&&OA.cur())"):
+        """Runs one window; drive(win) works with it once the page says `until`; its end closes it when it is still there."""
         win = app._open_window("Keystone", app._TestWindow)
         app._ST["window"] = win
         api, done = app._SelftestApi(dry_scrape=dry), threading.Event()
@@ -100,7 +110,7 @@ class Bench:
         def work(w):
             try:
                 if check("window opens", w.ready.wait(60)):
-                    wait(lambda: w.shell.js("!!(window.OA&&OA.cur())"), 30)
+                    wait(lambda: w.shell.js(until), 30)
                     drive(w)
             except Exception as e:
                 check("the check itself", False, repr(e))
@@ -130,7 +140,7 @@ class Bench:
         for p in reversed(self.patches):
             p.stop()
         store.configure(**self.old)
-        for _ in range(225):  # 45 s: Windows took up to 23 s to clear a window program away on a full PC (measured 2026-12-29)
+        for _ in range(225):  # up to 45 s: Windows can take over 20 s to clear a window program away
             shutil.rmtree(self.tmp, ignore_errors=True)
             if not self.tmp.exists():
                 return
@@ -232,6 +242,7 @@ def main(b: Bench):
         check("closes from its own button", wait(lambda: not u.IsWindow(w.hwnd), 20))
     w = b.open(drive)
     check("ends cleanly", w.code == 0 and w.lost == "" and w.mutex is None, w.lost)
+    check("the damaged book is in the log once", b.damaged == 1, b.damaged)
     check("nothing in the log", b.log == [], "\n".join(b.log)[:2000])
 
 
@@ -362,6 +373,56 @@ def look(b: Bench):
         check("the next start is light at once", js("document.documentElement.classList.contains('light')") is True and window.attr(w.hwnd, 20) == 0)
         check("and at the new place", window.rects(w.hwnd)["rect"] == [200, 150, 1200, 850], window.rects(w.hwnd))
     b.open(again)
+
+
+def morphs(w) -> tuple:
+    """(every size switch so far ran with the morph, what the window's own records say). A first picture may be blank: the window takes
+    another one before it switches. "stage" is what came of it; `seqs` are the switches one run of the morph took, "handed" its proper end."""
+    wait(lambda: not w.full.stage.report()["active"], 5)
+    switches = [(e["seq"], e["stage"]) for e in list(w.full.log) if e["ev"] == "cloak"]
+    runs = [(r["seqs"], r["end"]) for r in w.full.stage.report()["runs"] if r["end"] != "blank-snapshot"]
+    ok = bool(switches) and all(staged is True for _, staged in switches) and w.full.drawn and w.full.path == "stage" \
+        and [n for seqs, _ in runs for n in seqs] == [n for n, _ in switches] and all(end == "handed" for _, end in runs)
+    return ok, {"switches": switches, "runs": runs, "drawn": w.full.drawn, "path": w.full.path}
+
+
+def quick(b: Bench):
+    """The clicks come as soon as the buttons work, before the page has drawn its first frame."""
+    for name, button, whys, back in (("full screen", "wfull", ["fs-in", "fs-out"], lambda w: not w.full.on),
+                                     ("maximize", "wzoom", ["max", "restore"], lambda w: not u.IsZoomed(w.hwnd))):
+        was = []
+
+        def twice(w):
+            js, rect = w.shell.js, lambda: window.rects(w.hwnd)["rect"]
+            was.append(rect())
+            js(f"(()=>{{const b=document.getElementById('{button}');b.click();b.click()}})();1")
+            did = lambda ev: [e["why"] for e in list(w.full.log) if e["ev"] == ev]
+            wait(lambda: len(did("cloak")) == 2 and w.full.log[-1]["ev"] == "reveal" and not w.full.hidden, 15)
+            check(f"two quick clicks on {name} right after the start go there and back",
+                  did("cloak") == whys and back(w) and wait(lambda: rect() == was[0], 5), (did("cloak"), was[0], rect()))
+            check(f"and the page knows after {name}", wait(lambda: js("!document.body.classList.contains('fs')"), 5)
+                  and wait(lambda: js("document.getElementById('wfull').title") == "Full screen (F11)", 5))
+            check(f"both switches of {name} ran with the morph", *morphs(w))
+        b.open(twice, until=f"!!(window.pywebview&&document.getElementById('{button}')&&document.getElementById('{button}').onclick)")
+    check("nothing in the log", b.log == [], "\n".join(b.log)[:2000])
+
+    real = winmotion.snapshot
+
+    def blank(*a, **kw):
+        pic, ms = real(*a, **kw)
+        if pic:
+            ctypes.memset(pic.bits, 0, pic.w * pic.h * 4)
+        return pic, ms
+
+    def bare(w):
+        with mock.patch.object(winmotion, "snapshot", blank):
+            w.shell.js("document.getElementById('wzoom').click();1")
+            wait(lambda: w.full.log and w.full.log[-1]["ev"] == "reveal", 15)
+            ran, seen = morphs(w)
+        check("with only blank pictures the window switches without the morph, and morphs() sees that", bool(u.IsZoomed(w.hwnd)) and not ran, seen)
+        check("and the log says why", any("old picture: it was blank" in x for x in b.log), b.log)
+        print("      the window's records: " + str(seen), flush=True)
+    b.open(bare)
 
 
 def lost(b: Bench):
@@ -649,8 +710,8 @@ def run(part) -> int:
 
 if __name__ == "__main__":
     os.environ.pop("NOVELKIT_WINDOW_DATA", None)
-    want = sys.argv[1:] or ["main", "text", "look", "lost", "write"]
+    want = sys.argv[1:] or ["main", "text", "look", "quick", "lost", "write"]
     for name in want:
-        run({"main": main, "text": text, "look": look, "lost": lost, "write": write}[name])
+        run({"main": main, "text": text, "look": look, "quick": quick, "lost": lost, "write": write}[name])
     print(f"{len(bad)} failed" if bad else "all ok")
     sys.exit(1 if bad else 0)

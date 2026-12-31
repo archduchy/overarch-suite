@@ -21,7 +21,7 @@ from datetime import datetime
 
 import yaml
 
-from . import action, loose_chapter, planning, planplus, store
+from . import _log, action, loose_chapter, planning, planplus, store
 from ..book import BookError, as_list, parse_yaml
 
 _LOCK = threading.Lock()
@@ -493,7 +493,8 @@ def _summary(book, kind: str, key) -> str | None:
         return None
     try:
         return book.summary(kind, key)
-    except (BookError, OSError, ValueError):
+    except (BookError, OSError, ValueError) as exc:
+        _log(f"_summary, {kind} {key}: {exc}")
         return ""                                         # there, but unreadable
 
 

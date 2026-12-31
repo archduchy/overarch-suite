@@ -21,7 +21,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import _log_guard  # noqa: E402,F401  (this run's app.log is a temp file)
 
-from novelkit import app  # noqa: E402
+from novelkit import app, features  # noqa: E402
+from novelkit.book import Book  # noqa: E402
 from novelkit.features import reading, settings, store  # noqa: E402
 
 NODE = shutil.which("node")
@@ -125,6 +126,14 @@ class NotesTests(Base):
         self.assertNotIn("s", notes[0])
         self.assertTrue(second["id"])
 
+    def test_notes_of_a_chapter_that_cannot_be_read_are_logged(self):
+        self.write_ch(5, self.BODY)
+        self.add("the bell rang twice")
+        with mock.patch.object(reading, "_chapter", side_effect=PermissionError(13, "in use")), mock.patch.object(reading, "_log") as log:
+            rows = reading._resolved(Book(self.book), reading._load_notes(Book(self.book)))
+        self.assertEqual([x["where"] for x in rows], ["missing"])
+        self.assertIn("the notes of chapter 5", log.call_args[0][0])
+
     def test_bad_input_and_stale_quote(self):
         self.write_ch(5, self.BODY)
         self.assertIn("error", self.x("reading.note_add", book=self.B, n=5, start=5, end=5))
@@ -226,6 +235,87 @@ class NameTests(Base):
 
 
 class VersionTests(Base):
+    def backups(self, *names):
+        """Backup folders with a first chapter."""
+        for name in names:
+            (self.tmp / "backups" / name / "chapters").mkdir(parents=True)
+            (self.tmp / "backups" / name / "chapters" / "0001.md").write_text(name, encoding="utf-8")
+
+    def shown(self):
+        r = self.ok("reading.versions", book=self.B, n=1)
+        return [v["id"] for v in r["versions"] if v["kind"] == "backup"], r["note"]
+
+    def test_only_a_backup_that_is_surely_its_own_is_shown_while_the_books_cannot_be_listed(self):
+        self.backups("demo-copy", "demo-copy-2026-01-01", "demo-copy-2-2026-01-01", "other-2026-01-01")
+        (self.books / "demo-copy-2").mkdir()
+        (self.books / "demo-copy-2" / "book.yaml").write_text("title: Two\n", encoding="utf-8")
+        own = ["k:demo-copy-2026-01-01", "k:demo-copy"]
+        self.assertEqual(self.shown(), (own, ""))
+        real = Path.iterdir
+
+        def locked(p):
+            if p.name == self.books.name:
+                raise PermissionError(13, "locked")
+            return real(p)
+        with mock.patch.object(Path, "iterdir", locked):
+            ids, note = self.shown()
+            self.assertEqual(ids, own[1:])
+            for name in ("demo-copy-2026-01-01", "demo-copy-2-2026-01-01"):
+                self.assertIn(f"the backup {name} (it may belong to another novel", note)
+                self.assertIn("error", self.x("reading.compare", book=self.B, n=1, a="k:" + name, b="cur"))
+            self.assertNotIn("other-2026", note)
+
+    def test_a_neighbour_that_cannot_be_read_hides_only_the_backups_that_may_be_its_own(self):
+        self.backups("demo-copy", "demo-copy-2026-01-01", "demo-copy-2-2026-01-01")
+        (self.books / "demo-copy-2").mkdir()
+        (self.books / "zz-other").mkdir()
+        real = Path.is_file
+
+        def locked(p):
+            if p.name == "book.yaml" and p.parent.name in ("demo-copy-2", "zz-other"):
+                raise PermissionError(13, "locked")
+            return real(p)
+        with mock.patch.object(Path, "is_file", locked):
+            ids, note = self.shown()
+        self.assertEqual(ids, ["k:demo-copy-2026-01-01", "k:demo-copy"])
+        self.assertIn("the backup demo-copy-2-2026-01-01 (it may belong to another novel: the folder demo-copy-2 can't be read)", note)
+        self.assertNotIn("zz-other", note)
+
+    def test_a_backup_that_cannot_be_read_is_named_and_the_others_stay(self):
+        self.backups("demo-copy", "demo-copy-2026-01-01")
+        (self.tmp / "backups" / "auto").mkdir(parents=True)
+        (self.tmp / "backups" / "auto" / "books-2026-01-02.zip").write_bytes(b"not a zip")
+        real = Path.is_file
+
+        def locked(p):
+            if p.parts[-3:] == ("demo-copy-2026-01-01", "chapters", "0001.md"):
+                raise PermissionError(13, "locked")
+            return real(p)
+        with mock.patch.object(Path, "is_file", locked):
+            ids, note = self.shown()
+        self.assertEqual(ids, ["k:demo-copy"])
+        self.assertIn("the backup demo-copy-2026-01-01", note)
+        self.assertIn("the daily backup books-2026-01-02", note)
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_compare_window_says_what_is_left_out(self):
+        src = (PAGE / "20-reading.js").read_text(encoding="utf-8")
+        fn = src[src.index("async function compareModal("):]
+        fn = fn[:fn.index("\nasync function ") if "\nasync function " in fn else fn.index("\nfunction ")]
+        for count in (1, 2):
+            vs = [{"id": f"v{i}", "label": "L", "at": "", "kind": "backup"} for i in range(count)]
+            js = """const shown=[];const esc=s=>String(s).replace(/</g,"&lt;");const diffHtml=()=>"";
+const el={querySelector:()=>({value:"v0",checked:true}),querySelectorAll:()=>[]};
+const OA={cur:()=>"b",when:x=>x,toast:t=>shown.push("toast "+t),modal:h=>{shown.push(h);return{el}},
+ call:async a=>a==="reading.versions"?{versions:%s,note:"Left out: <one>"}:{ops:[]}};
+%s
+compareModal(1).then(()=>console.log(JSON.stringify(shown)));""" % (json.dumps(vs), fn)
+            r = subprocess.run([NODE, "-e", js], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            shown = json.loads(r.stdout)
+            self.assertEqual(len(shown), 1, shown)
+            self.assertIn("Left out: &lt;one>", shown[0])
+
     def test_versions_and_word_diff(self):
         cp = self.book / "chapters" / "0001.md"
         old_text = cp.read_text(encoding="utf-8")
@@ -270,7 +360,7 @@ class VersionTests(Base):
 
 
 class AuditTests(Base):
-    """Audit 2026-12-21, table P."""
+    """Damaged files and edge cases."""
 
     def make_book(self, slug):
         d = self.books / slug
@@ -389,6 +479,13 @@ class DiaryTests(Base):
 
 
 class SearchTests(Base):
+    def test_no_card_is_shown_while_its_first_chapter_is_unknown(self):
+        with mock.patch.object(features.Ctx, "story", side_effect=ValueError("the story cannot be replayed")):
+            r = self.ok("reading.search", q="pendant", book=self.B, n=1)
+        self.assertNotIn("card", {x["kind"] for x in r["results"]})
+        self.assertGreater(r["hidden"], 0)
+        self.assertIn("could not be replayed", r["note"])
+
     def test_find_everywhere(self):
         r = self.ok("reading.search", q="pendant", book=self.B)
         kinds = {x["kind"] for x in r["results"]}

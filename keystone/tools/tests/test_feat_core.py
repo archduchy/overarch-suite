@@ -2,6 +2,8 @@
 undoable restore, daily backup), settings, the Api bridge, the page module loader and the static page."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -107,7 +109,7 @@ class RegistryTests(TempStores):
                 m = _re.search(r'\broot\.querySelector\(("[^"]*"|`[^`]*`)\)\.(on[a-z]+=|addEventListener\()', line)
                 self.assertIsNone(m, f"{f.name}:{i} binds to {m and m.group(1)} without OA.q (throws on an empty book)")
 
-    def test_scraped_numbers_are_numbers_or_none(self):  # review note: unescaped scraped numbers
+    def test_scraped_numbers_are_numbers_or_none(self):  # unescaped scraped numbers
         from novelkit.features import market
         from novelkit import ownstats
         self.assertEqual([market._webnum(v) for v in (3, 2.5, "1,234", "<b>9</b>", None, True, float("nan"))],
@@ -143,6 +145,34 @@ class RegistryTests(TempStores):
             bad.unlink()
             sys.modules.pop("novelkit.features.zz_selftest_broken", None)
 
+    def test_the_market_lab_loads_while_another_action_loads_typing(self):
+        """The first to need `typing` may be the PDF library, in one thread, while another makes the lab's dataclasses."""
+        code = """
+import importlib.machinery, sys, threading, time
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path[:0] = [str(root / "tools"), str(root / "research" / "lab")]
+from novelkit import features
+class Slow:
+    def find_spec(self, name, path=None, target=None):
+        if name == "typing":
+            spec = importlib.machinery.PathFinder.find_spec(name, path)
+            real = spec.loader.exec_module
+            spec.loader.exec_module = lambda mod: (time.sleep(1), real(mod))
+            return spec
+sys.meta_path.insert(0, Slow())
+features.load_all()
+t = threading.Thread(target=__import__, args=("typing",))
+t.start()
+while "typing" not in sys.modules:
+    time.sleep(0.01)
+from labkit.gaps import find_gaps
+t.join()
+print("loaded")
+"""
+        r = subprocess.run([sys.executable, "-c", code, str(app.ROOT)], capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.stdout.strip(), r.stderr), ("loaded", ""))
+
     def test_tree_sig_ignores_the_app_folder(self):
         before = app._tree_sig(self.book)
         store.write(store.book_file(Book(self.book), "notes"), {"notes": [1]})
@@ -152,6 +182,23 @@ class RegistryTests(TempStores):
 
 
 class StoreTests(TempStores):
+    def test_a_file_that_cannot_be_read_is_logged(self):
+        p = store.global_file("watchlist")
+        store.write(p, {"a": 1})
+        with mock.patch.object(store, "_parse", side_effect=OSError(5, "device error")), mock.patch.object(store, "_note") as note:
+            self.assertEqual(store.read(p, {}), {})
+        self.assertIn("could not be read", note.call_args[0][0])
+
+    def test_a_note_that_fails_is_not_swallowed(self):
+        with mock.patch("novelkit.features._log", side_effect=RuntimeError("log")), self.assertRaises(RuntimeError):
+            store._note("x")
+
+    def test_a_log_that_cannot_be_written_goes_to_stderr(self):
+        err = io.StringIO()
+        with mock.patch.object(app, "LOG", self.tmp / "no" / "such" / "folder" / "app.log"), contextlib.redirect_stderr(err):
+            app._log("the reason")
+        self.assertIn("the reason", err.getvalue())
+
     def test_paths_and_containment(self):
         p = store.book_file(Book(self.book), "notes")
         self.assertEqual(p, (self.book / "app" / "notes.json").resolve())
@@ -376,7 +423,7 @@ class PlainErrorTests(TempStores):
 
 
 class DamagedStoreTests(TempStores):
-    """Review finding 2: a damaged JSON store is never read as empty and then saved over."""
+    """A damaged JSON store is never read as empty and then saved over."""
 
     def test_update_refuses_and_keeps_a_copy(self):
         p = store.book_file(Book(self.book), "notes")
@@ -477,7 +524,7 @@ class DamagedStoreTests(TempStores):
 
 
 class HistoryTests(TempStores):
-    def test_restore_and_undo_put_back_bytes_that_are_not_utf8(self):  # review finding 9
+    def test_restore_and_undo_put_back_bytes_that_are_not_utf8(self):
         f = self.book / "canon" / "latin1.md"
         f.parent.mkdir(exist_ok=True)
         raw = "caf\xe9 na\xefve\n".encode("cp1252")
@@ -535,7 +582,7 @@ class HistoryTests(TempStores):
         t.join(10)
         self.assertFalse(t.is_alive())
 
-    def test_backup_pruning_per_day_app_names_only_and_never_after_a_shrink(self):  # review finding 5
+    def test_backup_pruning_per_day_app_names_only_and_never_after_a_shrink(self):
         d = store.PATHS["backups"]
         d.mkdir(parents=True, exist_ok=True)
         big = b"PK" + b"x" * 200_000
@@ -576,7 +623,7 @@ class HistoryTests(TempStores):
         self.assertEqual(kinds[mine.name], "other")
         self.assertEqual(kinds["books-2019-06-01-120011.zip"], "manual")
 
-    def test_backup_reports_files_it_could_not_read(self):  # review finding 5
+    def test_backup_reports_files_it_could_not_read(self):
         real = zipfile.ZipFile.write
 
         def flaky(z, fp, *a, **k):
@@ -613,6 +660,16 @@ class SettingsTests(TempStores):
         self.assertEqual(settings.load()["theme"], "light")  # a refused change saves nothing
         self.assertTrue(self.api.x("settings.set", {"values": {"focus_minutes": 25}})["ok"])
         self.assertEqual(settings.load()["focus_minutes"], 25)
+
+    def test_a_stored_value_that_is_not_used_is_logged(self):
+        store.write(store.global_file("settings"), {"text_size": 900, "theme": "light"})
+        said = []
+        with mock.patch.object(settings, "_log", said.append):
+            s = settings.load()
+            settings.load()
+        self.assertEqual((s["text_size"], s["theme"]), (100, "light"))
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("text_size", said[0])
 
     def test_theme_env_wins_then_settings_then_dark(self):
         with mock.patch.dict(os.environ, {"OVERARCH_THEME": ""}):

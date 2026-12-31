@@ -66,11 +66,25 @@ def find_books() -> list[dict]:
     return found
 
 
+_unreadable: dict[str, str] = {}  # book folder -> what was logged about it
+
+
+def _log_unreadable(path: Path, exc: Exception) -> None:
+    """The lists of books are made again and again: one entry in the log until the fault changes."""
+    text = f"{path.name} can't be opened: {exc}"
+    if _unreadable.get(str(path)) != text:
+        _unreadable[str(path)] = text
+        _log(text)
+
+
 def _label(path: Path) -> str:
     try:
-        return Book(path).title
-    except Exception:  # BookError, or book.yaml locked by an editor or sync client for a moment
+        title = Book(path).title
+    except (BookError, OSError) as exc:
+        _log_unreadable(path, exc)
         return path.name
+    _unreadable.pop(str(path), None)
+    return title
 
 
 def _demo_label() -> str:
@@ -90,6 +104,7 @@ def default_book(books: list[dict]) -> str:
     try:
         want = feat_settings.load().get("default_book") or ""
     except Exception:
+        _log()
         want = ""
     if want:
         for b in books:
@@ -213,8 +228,8 @@ class Api(suitewin.WinApi):
                 for p in paths:
                     try:
                         books.append(Book(p))
-                    except BookError:
-                        pass
+                    except BookError as exc:
+                        _log_unreadable(p, exc)
                 return research.research_data(sc, books=books, root=rt)
             return self._research.get((str(sc), str(rt)), sig, make)
         except Exception as exc:
@@ -302,7 +317,8 @@ class Api(suitewin.WinApi):
             text = read_text(p)
             try:
                 meta, body = split_frontmatter(text, book.rel(p))
-            except BookError:
+            except BookError:   # the reader then sees the damaged header in the text
+                _log()
                 meta, body = {}, text
             return {"n": n, "title": meta.get("title", ""), "body": body.strip()}
         except BookError as exc:
@@ -339,8 +355,8 @@ def _log(message: str | None = None):
                 LOG.write_text(old[cut + 1:] if cut >= 0 else "", encoding="utf-8")
             with open(LOG, "a", encoding="utf-8") as f:
                 f.write(text)
-        except OSError:
-            pass
+        except OSError as exc:
+            print(f"app.log could not be written: {exc}\n{text}", file=sys.stderr)
 
 
 def _is_dark() -> bool:
@@ -352,6 +368,7 @@ def _is_dark() -> bool:
     try:
         return feat_settings.load().get("theme") != "light"
     except Exception:
+        _log()
         return True
 
 
@@ -361,7 +378,7 @@ APP_ID = "Overarch.StoryBible.2" + (".Beta" if BETA else "")
 
 
 # The window's own folder: where it was (window.json) and Chromium's profile, kept so the shader programs are compiled once
-# and not at every start (46-108 ms stalls). The page itself keeps nothing there. The beta's code lives in beta/, so its
+# and not at every start. The page itself keeps nothing there. The beta's code lives in beta/, so its
 # folder is beta/.window. Every self-test (hidden or --show) uses a fresh temp folder unless NOVELKIT_WINDOW_DATA names one
 # (measuring the cache across two launches only); the app itself ignores that variable, so it can never move the real one.
 WINDOW_DATA = ROOT / ".window"
@@ -378,6 +395,8 @@ def _window_data() -> Path:
     raise RuntimeError("a self-test needs its own window folder")
 
 
+# The self-test window is invisible (opacity 0) and never activated, without a taskbar button; `--show` opts out.
+# Chromium is told not to slow it down (the `hidden` block of every self-test measures that). The app never sets this.
 _HIDDEN: dict = {"on": False}
 
 
@@ -432,7 +451,7 @@ _HIDDEN_JS = r"""(async()=>{const r={};window.__hidden=null;try{
  if(b){b.click();await new Promise(s=>setTimeout(s,30));const an=document.getAnimations().filter(a=>!before.has(a)&&a.effect&&a.effect.getTiming().duration>=300);
   const a=an.sort((x,y)=>y.effect.getTiming().duration-x.effect.getTiming().duration)[0];
   if(a){const D=a.effect.getTiming().duration,t0=performance.now();let n=0,on=true;const f=()=>{if(!on)return;n++;requestAnimationFrame(f)};requestAnimationFrame(f);
-   try{await a.finished}catch(e){}on=false;const ms=performance.now()-t0;r.morph={duration:D,ms:+ms.toFixed(0),frames:n,fps:+(n*1000/Math.max(1,ms)).toFixed(1)}}
+   try{await a.finished}catch(e){if(e.name!=="AbortError")throw e}on=false;const ms=performance.now()-t0;r.morph={duration:D,ms:+ms.toFixed(0),frames:n,fps:+(n*1000/Math.max(1,ms)).toFixed(1)}}
   else r.morph={none:true}}
  await new Promise(s=>setTimeout(s,500));OA.go(was);await new Promise(s=>setTimeout(s,700))}catch(e){r.error=String(e&&e.stack||e)}window.__hidden=r})()"""
 
@@ -442,7 +461,7 @@ _TRACE_KEY = {"ProxyMain::BeginMainFrame", "ProxyImpl::Commit", "LayerTreeHostIm
 
 
 def _trace_detail(ev: list, t0: float, upto: float = 260.0) -> dict:
-    """Where the first frames of a change go (fourth pass, 2026-12-19): from a detail trace, the events of each thread
+    """Where the first frames of a change go: from a detail trace, the events of each thread
     in the first `upto` ms after the click (summed by name), the long ones in order, and the raster per layer."""
     import collections
     import json
@@ -482,7 +501,7 @@ def _trace_detail(ev: list, t0: float, upto: float = 260.0) -> dict:
 
 def _trace_cpu(ev: list, t0: float, upto: float = 120.0) -> dict:
     """Wall time against thread CPU time of the top-level tasks of the threads that make a frame, in the first `upto`
-    ms after the click (eleventh pass). A task whose wall time is far above its CPU time waited: for another process
+    ms after the click. A task whose wall time is far above its CPU time waited: for another process
     (the thread was not scheduled), for a lock or for the GPU. Only events with both `dur` and `tdur` count."""
     import collections
     names = {(e.get("pid"), e.get("tid")): (e.get("args") or {}).get("name", "") for e in ev if e.get("ph") == "M" and e.get("name") == "thread_name"}
@@ -523,8 +542,7 @@ def _hidden_check(window, watch: dict) -> dict:
     m = out.get("morph") or {}
     want = 0.9 * out["hz"] if out["hz"] else 54
     out["fpsOk"] = (out.get("fps") or 0) >= want
-    out["morphOk"] = bool(m.get("duration")) and m.get("ms", 0) >= 0.9 * m["duration"] and m.get("ms", 0) <= m["duration"] + 250
-    # the morph's own frame rate is main-thread bound (79-120 fps hidden; the cohere runs count as many frames per change hidden as visible): recorded, not gated
+    out["morphOk"] = bool(m.get("duration")) and m.get("ms", 0) >= 0.9 * m["duration"] and m.get("ms", 0) <= m["duration"] + 250 and m.get("fps", 0) >= want
     out["ok"] = (not _HIDDEN["on"]) or (out["fpsOk"] and out["morphOk"] and out.get("visibility") == "visible" and out["cloaked"])
     return out
 
@@ -538,7 +556,7 @@ class _FgWatch:
     """Watches the foreground window while the self-test runs: the hidden window must never be in front, not even for
     one frame. Three nets: an EVENT_SYSTEM_FOREGROUND hook (every switch, however brief, on its own message loop),
     polling every 2 ms, and the window's own count of the times it became the active one (an activation even where
-    Windows' foreground lock kept it from reaching the front, so a run on an idle machine cannot pass by luck)."""
+    Windows' foreground lock kept it from reaching the front, so a run cannot pass by luck)."""
 
     def __init__(self):
         self.stop, self.first, self.ours, self.changes, self.n = threading.Event(), _fg(), 0, 0, 0
@@ -627,6 +645,7 @@ def _first_paint(page: str) -> str:
     try:
         size = int(feat_settings.load().get("text_size") or 100)
     except Exception:
+        _log()
         return page
     return page if size == 100 else page.replace("</head>", f"<style>:root{{--oa-zoom:{size / 100:g}}}</style></head>", 1)
 
@@ -658,6 +677,9 @@ def _open_window(title: str, cls=keywin.Window, extra_modules: list[dict] | None
     return win
 
 
+# The window gate: full screen in and out, maximize and restore, Windows' animations off, a second click mid-morph,
+# minimize and back. Run by the full self-test (`fullscreen`) and by `--selftest window` (`window`). NOVELKIT_STAGE=0
+# runs it without the stage. "cloak" in all of this is the window being out of sight (opacity 0) during a switch.
 _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new Promise(r=>setTimeout(r,ms)),fs={rounds:[]};let cel=null;
  try{const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y),s0=await pywebview.api.win_state();fs.before=s0.rect;fs.button=!!document.getElementById("wfull");
   const MO=s0.motion||{ease:[.35,0,.15,1],ms:440};fs.motion=MO;fs.stage=s0.stage;const staged=!!(s0.stage&&s0.stage.ok);fs.staged=staged;
@@ -668,8 +690,8 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
   const curveAt=t=>{can.currentTime=Math.max(0,Math.min(MO.ms,t));return new DOMMatrix(getComputedStyle(cel).transform).m41/10000};
   /* watch(fn): the page's frames (rAF, device px) and 1 ms samples in Python of the window's logical cloak, client size,
      whether the stage shows the app's picture and whether a taskbar is above the full-screen window, while fn runs and
-     until 320 ms after the window is back (and the stage gone). Gates (fifteenth pass): holeMs (cloaked with no stage
-     picture: what the user saw as the flash), taskbarOverMs, bad (on screen with a frame of another size), the stage's
+     until 320 ms after the window is back (and the stage gone). Gates: holeMs (cloaked with no stage
+     picture: a flash), taskbarOverMs, bad (on screen with a frame of another size), the stage's
      hand-over rect against the window's client rect at the reveal (px), its path against the page's curve, its pace. */
   const watch=async(fn,kind)=>{const fr=[];let go=true;const f=()=>{fr.push([now(),Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio)]);if(go)requestAnimationFrame(f)};
    requestAnimationFrame(f);const p0=await pywebview.api.selftest_probe(true);await sleep(60);const t0=now(),v=await fn();
@@ -689,7 +711,7 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
     o.hand={rect:sr.handRect||null,client:cl,px:cl&&sr.handRect?Math.max(...cl.map((x,i)=>Math.abs(x-sr.handRect[i]))):null,with:sr.handWith||null,pixels:sr.handPixels||null,end:sr.end||null,
      holdMs:sr.handT!=null?Math.round(sr.handT-MO.ms):null,snapMs:sr.snapMs,anim:sr.anim,newPicture:((sr.ev||[]).find(e=>e[0]==="newPicture")||[])[2]||null,taskbarOverAtEnd:sr.taskbarOverAtEnd,
      ev:(sr.ev||[]).map(e=>e[0]+"@"+Math.round(e[1]-t0)),input:sr.input||null};
-    /* the stage takes the clicks on the old and the new rect (review finding 4): its region holds both, it says
+    /* the stage takes the clicks on the old and the new rect: its region holds both, it says
        HTCLIENT and eats the mouse activation (the hidden test's stage stays click-through, reported as clickThrough) */
     const inR=(o2,i2)=>!!(o2&&i2&&o2[0]<=i2[0]&&o2[1]<=i2[1]&&o2[2]>=i2[2]&&o2[3]>=i2[3]),I=sr.input;
     o.hand.inputOk=!!(I&&I.hit===1&&I.eats&&inR(I.cover,sr.r0)&&(!sr.r1||inR(I.cover,sr.r1)));
@@ -697,20 +719,19 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
      const iv=[];for(let i=1;i<sr.frames.length;i++)iv.push(sr.frames[i][0]-sr.frames[i-1][0]);iv.sort((a,b)=>a-b);const per=1000/(p.hz||60),cross=sr.frames.filter(fm=>fm[6]>0&&fm[6]<1);
      o.path={frames:sr.frames.length,errPx:+err.toFixed(2),endsOnTarget:eq(sr.handRect,sr.r1),crossFrames:cross.length,crossFromMs:cross.length?Math.round(cross[0][1]):null,
       pace:{periodMs:+per.toFixed(2),median:+(iv[iv.length>>1]||0).toFixed(2),p95:+(iv[Math.floor(iv.length*.95)]||0).toFixed(2),max:+(iv[iv.length-1]||0).toFixed(2)}};
-     o.path.pace.ok=o.path.pace.p95<=1.5*per&&o.path.pace.max<=2*per+.5;if(!o.path.pace.ok)o.paceWarn=true;
-     /* job C (sixteenth pass): per morph step, our own code (state, thumbnails) against the DwmFlush wait */
+     o.path.pace.ok=o.path.pace.p95<=1.5*per&&o.path.pace.max<=2*per+.5;
+     /* per morph step, our own code (state, thumbnails) against the DwmFlush wait */
      if(sr.steps&&sr.steps.length){const st3=k=>{const v=sr.steps.map(x=>x[k]).sort((a,b)=>a-b);return{median:+(v[v.length>>1]).toFixed(2),p95:+(v[Math.floor(v.length*.95)]).toFixed(2),max:+(v[v.length-1]).toFixed(2)}};
       o.path.pace.own=st3(0);o.path.pace.flush=st3(1);o.path.pace.steps=sr.steps.length}}}
    const revealOk=rv.length===1&&(rv[0].why==="frame"||rv[0].why==="stage");
    o.stageOk=!staged||!!(sr&&o.hand.px===0&&o.hand.end==="handed"&&(!o.hand.pixels||o.hand.pixels.ok)&&o.hand.holdMs!=null&&o.hand.holdMs<=150&&rv.length&&rv[0].why==="stage"
-    &&(!sr.anim||(o.path&&o.path.errPx<=1&&o.path.endsOnTarget))&&o.hand.inputOk);
+    &&(!sr.anim||(o.path&&o.path.errPx<=1&&o.path.endsOnTarget&&o.path.pace.ok))&&o.hand.inputOk);
    o.paths=[...new Set(ev.filter(e=>e.ev==="cloak").map(e=>e.path||"?"))];
    o.ok=bad===0&&o.holeMs===0&&o.taskbarOverMs===0&&cloaked>0&&p.samples.length>=100&&ev.some(e=>e.ev==="cloak")&&revealOk&&(titleOff==null||titleOff<=1)&&o.stageOk;
    return o};
-  /* a round whose window ended up on another monitor (Windows moved it, or someone did: seen once at x=-1920) is run
-     once more where the window now is; each round must come back to the rect it started from */
+  /* each round must come back to the rect it started from */
   const m0=JSON.stringify(s0.monitor);
-  for(let k=0,again=0;k<3;k++){const b0=(await pywebview.api.win_state()).rect,r={max:k===2};if(r.max){const z=await watch(()=>pywebview.api.win_zoom(),"maximize");r.zoomIn=z;r.maxBefore=!!(await pywebview.api.win_state()).max}
+  for(let k=0;k<3;k++){const b0=(await pywebview.api.win_state()).rect,r={max:k===2};if(r.max){const z=await watch(()=>pywebview.api.win_zoom(),"maximize");r.zoomIn=z;r.maxBefore=!!(await pywebview.api.win_state()).max}
    const w1=await watch(toggleFs,"fs-in");r.on=w1.v;r.enter=w1;const s1=await pywebview.api.win_state();r.state=s1.fullscreen;r.taskbarOver=s1.taskbarOver;r.rect=s1.rect;r.monitor=s1.monitor;r.bodyFs=document.body.classList.contains("fs");
    const sc=document.getElementById("scroller").getBoundingClientRect(),cb=document.getElementById("chromebar").getBoundingClientRect();
    r.hold=await pywebview.api.selftest_fs_hold();
@@ -722,7 +743,6 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
    r.clean=w1.ok&&w2.ok&&(!r.max||(r.zoomIn.ok&&r.zoomOut.ok));
    r.ok=r.state===true&&!r.taskbarOver&&r.bodyFs&&eq(r.rect,r.monitor)&&r.barVisible&&r.underBar&&r.off&&r.stateOff&&r.bodyOff&&eq(r.after,b0)&&r.clean&&r.holdOk&&(!r.max||(r.maxBefore&&r.maxAfter));
    r.otherMonitor=JSON.stringify(r.monitor)!==m0;
-   if(!r.ok&&r.otherMonitor&&!again){again=1;fs.movedRound=r;const ws=await pywebview.api.win_state();if(ws.max){await pywebview.api.win_zoom();await sleep(600)}k--;continue}
    fs.rounds.push(r)}
   if(staged){/* Windows' client-area animations off: the switch is one frame, still with no hole */
    await pywebview.api.selftest_stage_anim(false);try{const a1=await watch(toggleFs,"fs-in, animations off"),a2=await watch(toggleFs,"fs-out, animations off");
@@ -733,8 +753,8 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
    if(document.body.classList.contains("fs")!==!!s.fullscreen)await refreshFs();
    fs.double={holeMs:w.holeMs,taskbarOverMs:w.taskbarOverMs,bad:w.bad,runs:w.runs,events:w.events,fullscreen:s.fullscreen,rectBack:eq(s.rect,b1),hand:w.hand||null,
     ok:w.holeMs===0&&w.bad===0&&w.taskbarOverMs===0&&s.fullscreen===false&&!s.hidden&&!(s.stage&&s.stage.active)&&eq(s.rect,b1)}}
-  {/* minimize and back, in a window and in full screen: the minimize animation needs WS_CAPTION (kept in full screen
-     since the fifteenth pass); the page's size before and after, and whether it changed while minimized (cause F) */
+  {/* minimize and back, in a window and in full screen: the minimize animation needs WS_CAPTION (kept in full
+     screen); the page's size before and after, and whether it changed while minimized */
    const mn={};let rs=0;const onr=()=>rs++,sz=()=>[innerWidth,innerHeight,document.visibilityState];addEventListener("resize",onr);
    try{for(const inFs of[false,true]){if(inFs)await watch(toggleFs,"fs-in for minimize");const o={before:sz()};rs=0;
      o.min=await pywebview.api.selftest_minimize("min");await sleep(400);o.during=sz();o.resizesWhileMin=rs;
@@ -755,11 +775,7 @@ _WINDOW_JS = r"""window.__winGate=async(opt)=>{opt=opt||{};const sleep=ms=>new P
    pathErrMax:Math.max(0,...all.map(x=>x.path?x.path.errPx:0)),paceP95Max:Math.max(0,...all.map(x=>x.path?x.path.pace.p95:0)),paceMax:Math.max(0,...all.map(x=>x.path?x.path.pace.max:0)),
    ownP95Max:Math.max(0,...all.map(x=>x.path&&x.path.pace.own?x.path.pace.own.p95:0)),ownMedMax:Math.max(0,...all.map(x=>x.path&&x.path.pace.own?x.path.pace.own.median:0)),flushP95Max:Math.max(0,...all.map(x=>x.path&&x.path.pace.flush?x.path.pace.flush.p95:0)),
    shownAfterMsMax:Math.max(0,...all.map(x=>x.shownAfterMs||0)),titleOffMax:Math.max(0,...all.map(x=>x.titleOff||0)),failed:all.filter(x=>!x.ok).map(x=>x.kind)};
-  /* job C (sixteenth pass): the morph's pace is DWM's (the wait in DwmFlush), which a hidden run cannot gate; our own
-     code per step is reported beside it (median 0.17 ms, p95 0.29-0.59 ms on a quiet machine, p95 8.6 ms with other
-     apps busy), a warning only: under load it measures the machine, not the code */
-  fs.summary.ownWarn=fs.summary.ownP95Max>1.5;
-  fs.ok=fs.rounds.length===3&&fs.rounds.every(r=>r.ok)&&(!opt.chrome||fs.button)&&(!staged||(fs.animOff&&fs.animOff.ok&&fs.double&&fs.double.ok))&&fs.minimize.ok}
+  fs.ok=fs.summary.ownP95Max<=1.5&&fs.rounds.length===3&&fs.rounds.every(r=>r.ok)&&(!opt.chrome||fs.button)&&(!staged||(fs.animOff&&fs.animOff.ok&&fs.double&&fs.double.ok))&&fs.minimize.ok}
  catch(e){fs.error=String(e&&e.stack||e);fs.ok=false}finally{if(cel)cel.remove()}
  return fs}"""
 _WINDOW_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<150&&!(window.D&&D.entities);i++)await sleep(100);
@@ -798,8 +814,7 @@ _SELFTEST_JS = r"""(async()=>{
     if(!SWEEP.seen.has(key)){SWEEP.seen.add(key);out.push({at:label,el:k+" "+nm,bad})}}}
   SWEEP.problems.push(...out);return out};
  new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1&&n.classList.contains("oamodal"))setTimeout(async()=>{
-  /* not while the dialog (or anything) is still opening: two theme flips mid-animation were the 12-14 ms frame that the
-     frame gate (__popFrames) measured in every dialog opening of the full self-test (tenth pass) */
+  /* not while the dialog (or anything) is still opening: two theme flips mid-animation cost a 12-14 ms frame */
   for(let i=0;i<40&&document.getAnimations().some(a=>a.playState==="running"&&a.effect&&a.effect.getTiming().iterations!==Infinity);i++)await sleep(50);
   if(!n.isConnected)return;
   const t=(n.querySelector(".oamhead,h3,.oamtitle")||{}).textContent||"(untitled)";const was=document.documentElement.classList.contains("light");
@@ -842,7 +857,7 @@ _SELFTEST_JS = r"""(async()=>{
   {const lb=tb?tb.querySelector(".lights"):null,r=lb?lb.getBoundingClientRect():null;
    c.rightGap=r?Math.round(innerWidth-r.right):null;{const w=document.getElementById("wtitle"),q=w&&w.getBoundingClientRect();c.titleOff=q&&q.width?Math.abs((q.left+q.right)/2-innerWidth/2):99}c.lightsRight=!!r&&r.width>0&&c.rightGap<=20&&r.left>innerWidth/2;
    c.lightOrder=lb?[...lb.querySelectorAll("button")].sort((x,y)=>x.getBoundingClientRect().left-y.getBoundingClientRect().left).map(x=>x.id).join():""}
-  {/* the in-app mark is the open book and the blue dot only (the 2026-12-23 logo: two shapes): no tile (no <rect>, no shape covering the 1024 box) */
+  {/* the in-app mark is the open book and the blue dot only (two shapes): no tile (no <rect>, no shape covering the 1024 box) */
    const sym=document.getElementById("oamark"),tmp=document.createElementNS("http://www.w3.org/2000/svg","svg");
    tmp.setAttribute("viewBox","0 0 1024 1024");tmp.setAttribute("style","position:fixed;left:-3000px;top:0;width:1024px;height:1024px");tmp.innerHTML=sym?sym.innerHTML:"";document.body.appendChild(tmp);
    const o=tmp.getBoundingClientRect(),big=[...tmp.querySelectorAll("path,rect,circle,ellipse,polygon")].filter(e=>{const b=e.getBoundingClientRect();return b.left<=o.left+1&&b.top<=o.top+1&&b.right>=o.right-1&&b.bottom>=o.bottom-1}).length;
@@ -925,7 +940,9 @@ _SELFTEST_JS = r"""(async()=>{
    r.errors=errs.slice(e0);r.ok=!r.errors.length&&!r.viewError&&!r.left;if(r.clicked.length)sw.push(r)}
   render=r0;for(const t of["click","keydown"])window.removeEventListener(t,real,true);
   out.sections={views:sw.length,clicks:sw.reduce((a,r)=>a+r.clicked.length,0),bad:sw.filter(r=>!r.ok),ok:sw.every(r=>r.ok)};click("Overview");await sleep(60)}
-
+ /* motion (95-motion.js) in the real window: tab changes
+    morph in place, no running animation moves anything more than 41 px (shells and selection pills aside), the page
+    title only clips, toasts never slide, nothing is left running, no JS error */
  {const mo={};out.motion=mo;const MO=OA.motion,e0=errs.length;
   if(!MO){mo.ok=false;mo.error="no OA.motion"}else{mo.mode=MO.mode();const far=[],plans=[];
    const skip=t=>!t||!t.closest||!!t.closest("#oa-old,#oa-win,.oa-win,.oa-pill,#oa-under,#oa-shapes,#oa-flat,.oa-rims,#subtabs,#oa-subbar,.tabs,.seg2,#ddmenu,.titlerow");/* windows (.oa-win boxes) and pill windows (.oa-pill clippers, pillRun) move their edges, not content; the title row's items glide after the title *//* #oa-subbar: the second row's bar is placed by a translate from the row's left; it stays centred (unit test) */
@@ -945,9 +962,12 @@ _SELFTEST_JS = r"""(async()=>{
      const k=(t?t.tagName+"."+String(t.className||"").slice(0,30):"?")+" in "+(p?(p.id?"#"+p.id:"")+"."+String(p.className||p.tagName).slice(0,30):"?");by[k]=by[k]||{n:0,dur:a.effect.getTiming().duration,ct:Math.round(a.currentTime),pending:a.pending,start:a.startTime==null?null:Math.round(document.timeline.currentTime-a.startTime)};by[k].n++}
     mo.runningNow=by;mo.lastPlan=MO.lastPlan&&MO.lastPlan();mo.toastOn=!!document.querySelector("#oatoasts .oatoast.on")}mo.far=far.slice(0,6);mo.titleMoves=titleMoves;mo.plans=plans;mo.errors=errs.slice(e0);
    mo.ok=!far.length&&!titleMoves&&mo.toastTransform==="none"&&mo.leftovers.running===0&&mo.leftovers.ghostHosts===0&&mo.leftovers.closing===0
-    &&!mo.errors.length&&(mo.mode!=="full"||plans.length>0)}}
-
- {const eb={frames:0,shells:0,worst:0,fails:[],views:0,viewWorst:0,cut:{},pinBad:[]},ic={frames:0,checked:0,worst:0,fails:[]},co={checked:0,worst:0,fails:[]},e0=errs.length;
+    &&!mo.errors.length&&mo.mode==="full"&&plans.length>0}}
+ /* Sampled every frame while things open and close.
+    emboss: a rim shell (.oa-rims) and the body it outlines are never more than 1 px apart; no embossed box is cut by a
+    running clip (its rim would show up late); a body and its rim run on one clock (--oa-pin, same start).
+    icons: no small svg (nor a select's chevron) is drawn with a non-uniform scale (more than 5 % off), moving or at rest. */
+ {const eb={frames:0,shells:0,worst:0,fails:[],cut:{},pinBad:[]},ic={frames:0,checked:0,worst:0,fails:[]},co={checked:0,worst:0,fails:[]},e0=errs.length;
   const nm=e=>(e.tagName.toLowerCase()+(e.id?"#"+e.id:"")+(typeof e.className==="string"&&e.className.trim()?"."+e.className.trim().split(/\s+/).slice(0,2).join("."):"")).slice(0,60);
   const ins=(el,r)=>{const m=/inset\(\s*([-\d.]+)px(?:\s+([-\d.]+)px)?(?:\s+([-\d.]+)px)?(?:\s+([-\d.]+)px)?/.exec(getComputedStyle(el).clipPath||"");
    if(!m)return{l:r.left,t:r.top,r:r.right,b:r.bottom};const t=+m[1],ri=m[2]!=null?+m[2]:t,b=m[3]!=null?+m[3]:t,l=m[4]!=null?+m[4]:ri;return{l:r.left+l,t:r.top+t,r:r.right-ri,b:r.bottom-b}};
@@ -958,13 +978,13 @@ _SELFTEST_JS = r"""(async()=>{
   const SKIPI="#oa-old,#oa-under,#oa-shapes,#oa-flat,.oa-rims,.lchart,.oachart,.oaw-map,.oatl-ov,.stepw,.spk,.oaphqr,#gcv,.gcanvas";
   const sample=(label)=>{eb.frames++;ic.frames++;
    for(const sh of document.querySelectorAll(".oa-rims>div")){const el=sh._oaBody;if(!el||!el.isConnected)continue;const s=shellBox(sh);if(!s)continue;eb.shells++;
-    /* a panel shown through its corner windows (ninth pass): the body is the windows' rectangle, and the rim and the
+    /* a panel shown through its corner windows: the body is the windows' rectangle, and the rim and the
        windows run unpinned (compositor) from one start */
     const W=sh._oaWinBox;if(W){if(!W.wins||!W.A.isConnected)continue;eb.winShells=(eb.winShells||0)+1;const ra=W.wins[0].getBoundingClientRect(),rc=W.wins[2].getBoundingClientRect(),b={l:ra.left,t:ra.top,r:rc.right,b:rc.bottom};
      /* the copy lies exactly on the panel (its content never moves) */
      {const q=W.copy.getBoundingClientRect(),p=el.getBoundingClientRect(),g2=gapOf({l:q.left,t:q.top,r:q.right,b:q.bottom},{l:p.left,t:p.top,r:p.right,b:p.bottom});eb.copyWorst=Math.max(eb.copyWorst||0,g2);
       if(g2>1&&eb.fails.length<12)eb.fails.push({at:label,el:nm(el)+" (copy)",gap:Math.round(g2*10)/10,copy:[q.left,q.top,q.right,q.bottom].map(Math.round),body:[p.left,p.top,p.right,p.bottom].map(Math.round)})}
-     /* corners (tenth pass): the drawn outline is the four windows' rectangle, each window rounding its corner with its
+     /* corners: the drawn outline is the four windows' rectangle, each window rounding its corner with its
         radius times its drawn scale; no corner may be sharper (or squarer) than a rounded box of that size allows,
         min(R, w/2, h/2), in any frame, the first frames of an opening included (an outline under 2 px thick is a line
         with no corner to see: the windows' scale stops at .1 there) */
@@ -983,8 +1003,6 @@ _SELFTEST_JS = r"""(async()=>{
     if(!sh._pinChecked){sh._pinChecked=1;const ba=el.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.clipPath)),sa=sh.children[5].getAnimations()[0];
      const pin=a=>!!a&&a.effect.getKeyframes().some(k=>k["--oa-pin"]!=null);
      if(ba&&sa&&(!pin(ba)||!pin(sa)||(ba.startTime!=null&&sa.startTime!=null&&Math.abs(ba.startTime-sa.startTime)>.5))&&eb.pinBad.length<8)eb.pinBad.push({at:label,el:nm(el),body:pin(ba),rim:pin(sa),dt:ba.startTime!=null&&sa.startTime!=null?Math.round((ba.startTime-sa.startTime)*10)/10:null})}}
-   for(const sh of document.querySelectorAll("#oa-shapes>div")){const el=sh._oaPiece;if(!el||!el.isConnected)continue;const s=shellBox(sh);if(!s)continue;eb.views++;
-    const c=ins(el,el.getBoundingClientRect());eb.viewWorst=Math.max(eb.viewWorst,gapOf(s,c))}
    for(const a of document.getAnimations()){const t=a.effect&&a.effect.target;if(a.playState!=="running"||!t||a.effect.pseudoElement||t.closest("#oa-old,#oa-under,#oa-shapes,#oa-flat,.oa-rims")||t.classList.contains("oa-rim")||t.classList.contains("oa-bare"))continue;
     if(!a.effect.getKeyframes().some(k=>k.clipPath&&k.clipPath!=="none"))continue;const cs=getComputedStyle(t);if(!rimmed(cs))continue;
     const r=t.getBoundingClientRect(),c=ins(t,r);if(c.l>r.left+1||c.t>r.top+1||c.r<r.right-1||c.b<r.bottom-1){const k=nm(t);eb.cut[k]=(eb.cut[k]||0)+1}}
@@ -1009,11 +1027,12 @@ _SELFTEST_JS = r"""(async()=>{
    lab="toast";OA.toast("Selftest emboss toast");await sleep(3950);
    click("Overview");await waitLoad();await sleep(500)}catch(e){errs.push("emboss run: "+e.message)}
   go=false;lab="at rest";sample("at rest");
-  const cut=Object.entries(eb.cut).map(([k,v])=>({el:k,frames:v}));eb.cut=cut;eb.worst=Math.round(eb.worst*10)/10;eb.viewWorst=Math.round(eb.viewWorst*10)/10;ic.worst=Math.round(ic.worst*1000)/1000;eb.errors=errs.slice(e0);
-  eb.ok=eb.frames>100&&!eb.fails.length&&!cut.length&&!eb.pinBad.length&&!eb.errors.length&&(OA.motion.mode()!=="full"||eb.shells>0&&(eb.winShells||0)>0);ic.ok=ic.frames>100&&ic.checked>0&&!ic.fails.length;
-  co.worst=Math.round(co.worst*10)/10;co.ok=OA.motion.mode()!=="full"||co.checked>0&&!co.fails.length;
+  const cut=Object.entries(eb.cut).map(([k,v])=>({el:k,frames:v}));eb.cut=cut;eb.worst=Math.round(eb.worst*10)/10;ic.worst=Math.round(ic.worst*1000)/1000;eb.errors=errs.slice(e0);
+  eb.ok=eb.frames>100&&!eb.fails.length&&!cut.length&&!eb.pinBad.length&&!eb.errors.length&&OA.motion.mode()==="full"&&eb.shells>0&&(eb.winShells||0)>0;ic.ok=ic.frames>100&&ic.checked>0&&!ic.fails.length;
+  co.worst=Math.round(co.worst*10)/10;co.ok=OA.motion.mode()==="full"&&co.checked>0&&!co.fails.length;
   out.emboss=eb;out.icons=ic;out.corners=co}
-
+ /* the book picker's text never gets the browser's focus outline;
+    no control ever shows the browser's own ring (outline-style auto) */
  {const fr={},bk=document.getElementById("book"),pill=bk.closest(".pill"),ring=e=>{if(!e)return null;const c=getComputedStyle(e);return c.outlineStyle!=="none"&&parseFloat(c.outlineWidth)>0?c.outlineStyle+" "+c.outlineWidth:null};
   bk.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,cancelable:true,pointerType:"mouse"}));bk.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));await sleep(350);
   fr.open={sel:ring(bk),pill:ring(pill),fv:bk.matches(":focus-visible")};
@@ -1025,22 +1044,17 @@ _SELFTEST_JS = r"""(async()=>{
    e.focus();if(document.activeElement!==e)continue;const c=getComputedStyle(e);if(c.outlineStyle==="auto")auto.push(nm(e))}
   if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"mouse"}));
   fr.browserRing=auto;fr.ok=!fr.open.sel&&!fr.open.pill&&!fr.after.sel&&!fr.after.pill&&!fr.keys.sel&&fr.keys.pillOutline!=="auto"&&!auto.length;out.focusRing=fr}
- /* one cohesive morph (2026-12-19): every change starts on one frame with one curve and one duration, at most 8 shapes,
-    no own rim in flight, no jumps, ends at rest; also when a change is cut short */
+ /* one cohesive morph: every change starts on one frame with one curve and one duration, at most 8 shapes,
+    no own rim in flight, ends at rest; also when a change is cut short */
  try{out.cohere=await __cohere({})}catch(e){out.cohere={ok:false,why:String(e)}}
  try{out.hold=await __hold()}catch(e){out.hold={ok:false,why:String(e)}}
- /* frame times of screen changes at 1,400 and 2,560 px (2026-12-19, "it feels a little bit choppy"; the rule is smooth at
-    240 Hz): presented frames (DevTools trace of the GPU process's swaps) at 240 a second or more and no gap over 12 ms
-    while shapes move; requestAnimationFrame p95 within 17 ms as the main-thread gate */
+ /* frame times of screen changes at 1,400 and 2,560 px (the rule is smooth at 240 Hz): presented frames (DevTools trace of the GPU process's swaps) at 240 a second or more and no gap over 12 ms
+    while shapes move, and requestAnimationFrame p95 within half a millisecond of a 240 Hz frame */
  try{const W0=outerWidth,H0=outerHeight,fr={};await pywebview.api.selftest_resize(1400,900);await sleep(900);fr.w1400=await __frames({});fr.pop1400=await __popFrames();
   await pywebview.api.selftest_resize(2560,1300);await sleep(1100);fr.w2560=await __frames({});fr.pop2560=await __popFrames();await pywebview.api.selftest_resize(W0,H0);await sleep(900);
   fr.summary={p50:[fr.w1400.summary.p50,fr.w2560.summary.p50],p95:[fr.w1400.summary.p95,fr.w2560.summary.p95],max:[fr.w1400.summary.max,fr.w2560.summary.max],notCompositor:[...new Set(fr.w1400.summary.notCompositor.concat(fr.w2560.summary.notCompositor))],
-   warmOk:[fr.w1400.warmOk,fr.w2560.warmOk],firstOk:[fr.w1400.firstOk,fr.w2560.firstOk],firstCeilOk:[fr.w1400.firstCeilOk,fr.w2560.firstCeilOk],firstCeil:fr.w1400.firstCeil,first:[fr.w1400.summary.first,fr.w2560.summary.first],pop:[fr.pop1400.summary,fr.pop2560.summary],popOk:[fr.pop1400.ok,fr.pop2560.ok]};
-  /* the first visit's warning, never silent: one line per width that is over 50 / 12 */
-  {const w=[["1400",fr.w1400.firstWarn],["2560",fr.w2560.firstWarn]].filter(x=>x[1]).map(x=>x[0]+" px: "+x[1]);fr.firstWarn=w.length?w.join(" | "):null}
-  /* a warm change measured twice (load outside the app), with both attempts */
-  {const w=[["1400",fr.w1400.retried],["2560",fr.w2560.retried]].flatMap(x=>(x[1]||[]).map(t=>x[0]+" px: "+t));fr.warmRetried=w.length?w:null}
-  for(const k of["w1400","w2560"])fr[k]={ok:fr[k].ok,warmOk:fr[k].warmOk,firstOk:fr[k].firstOk,firstCeilOk:fr[k].firstCeilOk,firstWarn:fr[k].firstWarn,firstWorst:fr[k].firstWorst,retried:fr[k].retried,summary:fr[k].summary,idle:fr[k].idle,changes:fr[k].changes.map(c=>({name:c.name,ok:c.ok,rafOk:c.rafOk,retried:c.retried,attempts:c.attempts,at:c.at,bg:c.bg,firstMs:c.firstMs,anims:c.anims,frames:c.frames,p50:c.p50,p95:c.p95,max:c.max,renderP95:c.renderP95,present:c.present,loaf:c.loaf})),
+   warmOk:[fr.w1400.warmOk,fr.w2560.warmOk],firstOk:[fr.w1400.firstOk,fr.w2560.firstOk],first:[fr.w1400.summary.first,fr.w2560.summary.first],pop:[fr.pop1400.summary,fr.pop2560.summary],popOk:[fr.pop1400.ok,fr.pop2560.ok]};
+  for(const k of["w1400","w2560"])fr[k]={ok:fr[k].ok,warmOk:fr[k].warmOk,firstOk:fr[k].firstOk,summary:fr[k].summary,idle:fr[k].idle,changes:fr[k].changes.map(c=>({name:c.name,ok:c.ok,rafOk:c.rafOk,at:c.at,bg:c.bg,firstMs:c.firstMs,anims:c.anims,frames:c.frames,p50:c.p50,p95:c.p95,max:c.max,renderP95:c.renderP95,present:c.present,loaf:c.loaf})),
    first:(fr[k].first||[]).map(c=>({name:c.name,ok:c.ok,at:c.at,bg:c.bg,firstMs:c.firstMs,anims:c.anims,present:c.present}))};
   fr.ok=fr.w1400.ok&&fr.w2560.ok&&fr.pop1400.ok&&fr.pop2560.ok;out.frames=fr}catch(e){out.frames={ok:false,why:String(e)}}
  /* core helpers: toast, modal + confirm (Escape and OK), commands, charts, module errors, hooks */
@@ -1086,7 +1100,7 @@ _SELFTEST_JS = r"""(async()=>{
     cc.editOpens=/lin-feng/.test((document.querySelector(".oamodal #oaceTa")||{}).value||"");document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));await sleep(150);
     cc.editClosed=!document.querySelector(".oamodal")}
    OA.go("Overview",{book:home});for(let i=0;i<60&&cur!==home;i++)await sleep(100);at.value=at.max;at.dispatchEvent(new Event("input"));await sleep(100)}
-  cc.ok=!!other&&cc.portraitSaved&&cc.sheetBtn&&cc.depth&&cc.portrait&&cc.edit&&cc.noSheetChip&&cc.overlaps===0&&cc.depthOpens!==false&&cc.sheetOpens&&cc.editOpens&&cc.editClosed;out.characterCard=cc}
+  cc.ok=!!other&&cc.portraitSaved&&cc.sheetBtn&&cc.depth&&cc.portrait&&cc.edit&&cc.noSheetChip&&cc.overlaps===0&&cc.depthOpens===true&&cc.sheetOpens&&cc.editOpens&&cc.editClosed;out.characterCard=cc}
  click("Characters");const cardsMax=main.querySelectorAll(".card").length;
  at.value=1;at.dispatchEvent(new Event("input"));await sleep(80);const cards1=main.querySelectorAll(".card").length;
  out.charactersAtMaxVsCh1=[cardsMax,cards1];
@@ -1139,6 +1153,7 @@ _SELFTEST_JS = r"""(async()=>{
  {const th=D.graph.nodes.find(x=>x.group==="thread");if(th){G.focus=th.id;click("Graph");await sleep(200);main.querySelector('[data-gn="thread"]').click();await sleep(200);
    out.graph.hiddenFocus={focus:G.focus===undefined?null:G.focus,hint:!!document.getElementById("ghint")};
    out.graph.hiddenFocus.ok=out.graph.hiddenFocus.focus===null&&out.graph.hiddenFocus.hint===true;main.querySelector('[data-gn="thread"]').click();await sleep(150)}}
+ out.graph.ok=out.graph.hover===true&&out.graph.clickSelects!=null&&out.graph.nodesUnderPanelOrClipped===0&&!!out.graph.hiddenFocus&&out.graph.hiddenFocus.ok;
  {/* full bleed: the canvas fills the window width and everything under the top bar, before, during and after full screen */
   const gfx=()=>{const c=document.getElementById("gcv"),r=c?c.getBoundingClientRect():null,bar=document.getElementById("chromebar").getBoundingClientRect().height,sc=document.getElementById("scroller");
    const v={w:r?Math.round(r.width):0,h:r?Math.round(r.height):0,inner:[innerWidth,innerHeight],bar:Math.round(bar),pageScroll:sc.scrollHeight>sc.clientHeight,title:getComputedStyle(document.getElementById("pageTitle")).display,
@@ -1146,18 +1161,18 @@ _SELFTEST_JS = r"""(async()=>{
     controls:["refresh","book","at","gset"].every(id=>{const e=document.getElementById(id),b=e&&e.getBoundingClientRect();return!!b&&b.width>0&&r&&b.top>=r.top-1&&b.bottom<=r.top+(innerWidth>1600?80:110)})};
    v.ok=!!r&&v.w>=.98*innerWidth&&v.h>=innerHeight-bar-2&&!v.pageScroll&&v.title==="none"&&v.crisp&&v.controls;return v};
   /* starts from a plain window: full screen of a maximized window is no wider, which this check would read as a failure */
-  let unmax=false;if(window.pywebview&&APP){try{const s=await pywebview.api.win_state();if(s&&s.max&&!s.fullscreen){await pywebview.api.win_zoom();await sleep(600);unmax=true}}catch(e){}}
-  click("Graph");await sleep(300);const gf={before:gfx(),unmaximizedFirst:unmax};
+  let unmax=false,zoomError=null;if(window.pywebview&&APP){try{const s=await pywebview.api.win_state();if(s&&s.max&&!s.fullscreen){await pywebview.api.win_zoom();await sleep(600);unmax=true}}catch(e){zoomError=String(e)}}
+  click("Graph");await sleep(300);const gf={before:gfx(),unmaximizedFirst:unmax,zoomError};
   if(window.pywebview&&APP){await toggleFs();await sleep(350);gf.fullscreen=gfx();gf.centres=__centres("full screen");await sleep(250);await toggleFs();await sleep(350);gf.after=gfx()}
   click("Characters");await sleep(80);gf.otherTabCard=!document.body.classList.contains("gfull")&&getComputedStyle(document.getElementById("pageTitle")).display!=="none";
-  gf.centresOk=!gf.centres||(gf.centres.length>0&&gf.centres.every(c=>c.ok));gf.ok=gf.centresOk&&gf.before.ok&&(!gf.fullscreen||(gf.fullscreen.ok&&gf.after.ok&&gf.fullscreen.w>gf.before.w))&&gf.otherTabCard;out.graphFull=gf}
+  gf.centresOk=!!gf.centres&&gf.centres.length>0&&gf.centres.every(c=>c.ok);gf.ok=!gf.zoomError&&gf.centresOk&&gf.before.ok&&!!gf.fullscreen&&gf.fullscreen.ok&&gf.after.ok&&gf.fullscreen.w>gf.before.w&&gf.otherTabCard;out.graphFull=gf}
  click("Threads");await sleep(60);const gb=main.querySelector(".gbtn");if(gb){gb.click();await sleep(400);
   out.graphButton={tab:document.getElementById("pageTitle").textContent,focus:window.__graph.focus,nodes:window.__graph.nodes}}
  q.value="mei";q.dispatchEvent(new Event("input"));await sleep(80);q.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));await sleep(300);
  out.graphSearch={tab:document.getElementById("pageTitle").textContent,sel:G.sel};document.querySelector('[data-gunfocus]')&&document.querySelector('[data-gunfocus]').click();
  document.getElementById("refresh").click();await sleep(800);out.afterRefresh=document.getElementById("ttl").textContent;
  click("Chapters");await sleep(60);const row=main.querySelector("tr.clk");
- if(row){row.click();/* the chapter's text comes over the bridge: wait for it (a fixed 500 ms was too short on a loaded machine), then let the reader settle */
+ if(row){row.click();/* the chapter's text comes over the bridge: wait for it, then let the reader settle */
   {const t0=performance.now(),rdy=()=>document.getElementById("reader").classList.contains("on")&&document.getElementById("rtitle").textContent.startsWith("Chapter");while(!rdy()&&performance.now()-t0<10000)await sleep(50);await sleep(500)}
   out.reader={open:document.getElementById("reader").classList.contains("on"),
   title:document.getElementById("rtitle").textContent,chars:document.getElementById("rbody").textContent.length};
@@ -1277,7 +1292,7 @@ _SELFTEST_JS = r"""(async()=>{
   click("Overview");await sleep(60);
   document.documentElement.style.setProperty("--oa-zoom",z0||"1");
   out.gaps={list:gapRes,min:gapRes.length?Math.min(...gapRes.map(g=>g.gap)):null,ok:gapRes.length>0&&gapRes.every(g=>g.gap>=6)}}
- /* review finding 1: Ctrl+Shift+K "Chapter N" / "Continue reading" over unsaved edits asks first */
+ /* Ctrl+Shift+K "Chapter N" / "Continue reading" over unsaved edits asks first */
  {const ue={},rd=()=>document.getElementById("reader").classList.contains("on");click("Chapters");await sleep(100);
   const r1=main.querySelector('tr[data-ch="1"]');if(r1){r1.click();for(let i=0;i<40&&!rd();i++)await sleep(50);await sleep(200);
    const eb=[...document.querySelectorAll(".rbar .oatool")].find(b=>b.title==="Edit");ue.editTool=!!eb;if(eb){eb.click();for(let i=0;i<60&&!document.getElementById("oaedTa");i++)await sleep(50)}
@@ -1295,13 +1310,13 @@ _SELFTEST_JS = r"""(async()=>{
     ue.discardAsked=await ask(()=>openChapter(2),"yes");ue.movedOn=rd()&&rch===2&&!document.getElementById("oaedTa")}
    document.getElementById("rclose").click();await sleep(120)}
   ue.ok=ue.editTool&&ue.editor&&ue.appFontDark&&ue.appFontLight&&ue.chapterAsked&&ue.keptAfterNo&&ue.docAsked&&ue.keptAfterDocNo&&ue.discardAsked&&ue.movedOn;out.unsavedEdits=ue}
- /* keyboard and dialogs (audit 2026-12-21): Escape on an open list keeps the dialog, Tab stays inside it, typed text is asked about,
+ /* keyboard and dialogs: Escape on an open list keeps the dialog, Tab stays inside it, typed text is asked about,
     a double click opens one dialog, clickable rows work from the keyboard, quick Next presses all count */
  {const kb={},key=(k,t)=>t.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true})),n=()=>document.querySelectorAll(".oamodal").length;
   try{click("Overview");await sleep(80);const h='<select id="stkS"><option>a</option><option>b</option></select><input id="stkT">';
    const m=OA.modal(h,{title:"Selftest dialog"});OA.modal(h,{title:"Selftest dialog"});await sleep(150);kb.oneDialog=n()===1;
    document.getElementById("stkS").dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));await sleep(200);
-   if(DD.sel){key("Escape",document.body);await sleep(150);kb.escapeListOnly=n()===1&&!DD.sel}else kb.escapeListOnly="list closed by a focus change";
+   if(DD.sel){key("Escape",document.body);await sleep(150);kb.escapeListOnly=n()===1&&!DD.sel}else{kb.escapeListOnly=false;kb.why="list closed by a focus change"}
    document.activeElement&&document.activeElement.blur();key("Tab",document.body);kb.tabInside=!!document.activeElement.closest(".oamodal");
    const t=document.getElementById("stkT");t.value="typed";t.dispatchEvent(new Event("input",{bubbles:true}));key("Escape",document.body);await sleep(250);kb.typedKept=!!document.getElementById("stkT")&&n()===2;
    const no=document.querySelector('.oamodal [data-oaclose="no"]');if(no)no.click();await sleep(250);kb.typedStill=(document.getElementById("stkT")||{}).value==="typed";m.close();await sleep(250);
@@ -1313,14 +1328,14 @@ _SELFTEST_JS = r"""(async()=>{
  /* every view, in dark and light: the theme sweep; every visible dropdown: its list opens centred under the control */
  {const views=OA.views(),checked=[],unreach=[],ddc=[],overflow=[];
   const ddCheck=async(sel,label)=>{let by=[];const op=async()=>{let lost=false;const f=e=>{lost=true;by.push(e.type)};addEventListener("blur",f);addEventListener("resize",f);sel.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));await sleep(320);removeEventListener("blur",f);removeEventListener("resize",f);return lost};
-   for(let k=0;k<3&&await op()&&!DD.sel;k++); /* a list closes on purpose when another window takes the focus or the window changes size: open it again */
+   await op();
    const m=document.getElementById("ddmenu");if(!m||getComputedStyle(m).display==="none"){ddc.push({at:label,el:sel.id||sel.className,opened:false,closedBy:by,focus:document.hasFocus(),ok:false});return}
    const r=m.getBoundingClientRect(),a=(sel.closest(".pill")||sel).getBoundingClientRect(),pad=8;
    const diff=Math.round(((r.left+r.width/2)-(a.left+a.width/2))*10)/10,edge=r.left<=pad+.5||r.right>=innerWidth-pad-.5,inside=r.left>=-.5&&r.top>=-.5&&r.right<=innerWidth+.5&&r.bottom<=innerHeight+.5;
    ddc.push({at:label,el:sel.id||sel.className||"select",diff,edge,inside,ok:inside&&(edge||Math.abs(diff)<=1)});
    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));await sleep(120)};
-  for(const v of views){let ok=true;try{click(v.name);await waitLoad();await sleep(180)}catch(e){ok=false}
-   const shown=OA.tab()===v.name||pt()===v.name;if(!ok||!shown){unreach.push(v.name);continue}
+  for(const v of views){let bad=null;try{click(v.name);await waitLoad();await sleep(180)}catch(e){bad=String(e)}
+   const shown=OA.tab()===v.name||pt()===v.name;if(bad||!shown){unreach.push(v.name+(bad?": "+bad:""));continue}
    main.querySelectorAll("details").forEach(d=>d.open=true);await sleep(40);checked.push(v.name);
    const was=document.documentElement.classList.contains("light"),sc=document.getElementById("scroller");
    const side=lab=>{const w=sc.scrollWidth-sc.clientWidth;if(w>1){const r=sc.getBoundingClientRect();const wide=[...main.querySelectorAll("*")].filter(e=>e.getBoundingClientRect().right>r.right+1&&!e.closest(".gcanvas,#gcv"))
@@ -1333,7 +1348,7 @@ _SELFTEST_JS = r"""(async()=>{
   for(const side of ["left","right"]){const host=document.createElement("div");host.style.cssText=`position:fixed;top:120px;${side}:2px;z-index:150`;
    host.innerHTML='<select id="sted'+side+'"><option>A long option name that makes the list wider than the control</option><option>B</option></select>';document.body.appendChild(host);
    await ddCheck(host.firstChild,"window edge "+side);host.remove()}
-  {const dt=[...document.styleSheets].flatMap(sh=>{try{return[...sh.cssRules]}catch(e){return[]}}).some(r=>r.selectorText&&/calendar-picker-indicator/.test(r.selectorText)&&!/\.(oastin|pb|oaset)\b/.test(r.selectorText));
+  {const dt=[...document.styleSheets].flatMap(sh=>[...sh.cssRules]).some(r=>r.selectorText&&/calendar-picker-indicator/.test(r.selectorText)&&!/\.(oastin|pb|oaset)\b/.test(r.selectorText));
    if(!dt)SWEEP.problems.push({at:"global",el:"input:date/time",bad:["picker icon has no app rule"]})}
   click("Overview");await sleep(80);
   const dd2=ddc;out.themeSweep={views:checked.length,checkedViews:checked,unreachable:unreach,dialogs:[...new Set(SWEEP.modals)],controls:SWEEP.controls,problems:SWEEP.problems.slice(0,400),problemCount:SWEEP.problems.length,sideways:overflow,ok:SWEEP.problems.length===0&&unreach.length===0&&overflow.length===0};
@@ -1349,18 +1364,20 @@ _SELFTEST_JS = r"""(async()=>{
   const bk=document.getElementById("book");bk.value=bk.options[1].value;bk.dispatchEvent(new Event("change"));await waitLoad();click("Overview");await sleep(100);
   eb.newErrors=errs.slice(e0);eb.newModuleErrors=OA.errors().slice(m0).map(x=>x.module+": "+(x.error||x.message||""));
   eb.ok=eb.made&&eb.books.length===2&&eb.books.every(b=>b.listed&&b.loaded&&b.views>5&&!b.bad.length)&&!eb.newErrors.length&&!eb.newModuleErrors.length;out.emptyBooks=eb}
-
+ /* screen changes on the biggest real book (a copy): fast, interrupted, re-rendered mid-change, with the page stalled */
  {let pu={ok:false};try{const rb=await pywebview.api.selftest_real_books(),want=(rb.paths||[])[0];if(want&&window.__pileup){document.getElementById("refresh").click();
    for(let i=0;i<60&&![...document.getElementById("book").options].some(o=>o.value===want);i++)await sleep(100);await waitLoad();
    const bk=document.getElementById("book");bk.value=want;bk.dispatchEvent(new Event("change"));for(let i=0;i<100&&cur!==want;i++)await sleep(100);await waitLoad();await sleep(400);
-   pu=await __pileup({});pu.book=want;pu.runs=pu.runs.map(r=>({name:r.name,ok:r.ok,maxShells:r.maxShells,outsideCol:r.outsideCol,xMove:r.xMove,xMean:r.xMean,xMeanCalm:r.xMeanCalm||0,stallFrames:r.stallFrames||0,retried:r.retried||false,firstAttempt:r.firstAttempt,travelMax:r.travelMax,fails:(r.fails||[]).slice(0,4)}))}else pu.why="no real book or no probe"}
+   pu=await __pileup({});pu.book=want;pu.runs=pu.runs.map(r=>({name:r.name,ok:r.ok,maxShells:r.maxShells,outsideCol:r.outsideCol,xMove:r.xMove,xMean:r.xMean,travelMax:r.travelMax,fails:(r.fails||[]).slice(0,4)}))}else pu.why="no real book or no probe"}
   catch(e){pu={ok:false,why:String(e&&e.stack||e)}}out.pileup=pu}
-
+ /* the hand-over: the last drawn frame of each change against the first rest frame, text included, at 1 px, on the same
+    real book at 1,400 and 2,560 px; the window goes back to its size after */
  {let ho={ok:false};try{if(window.__handover&&D&&cur){const W0=outerWidth,H0=outerHeight;ho={book:cur};await pywebview.api.selftest_resize(1400,900);await sleep(900);ho.w1400=await __handover({});
    await pywebview.api.selftest_resize(2560,1300);await sleep(1200);ho.w2560=await __handover({});await pywebview.api.selftest_resize(W0,H0);await sleep(900);
    ho.bad=[...(ho.w1400.changes||[]),...(ho.w2560.changes||[])].filter(c=>!c.ok).map(c=>c.name);ho.ok=!!(ho.w1400.ok&&ho.w2560.ok)}else ho.why="no probe or no book"}
   catch(e){ho={ok:false,why:String(e&&e.stack||e)}}out.handover=ho}
-
+ /* old text never over a new panel, no panel changes brightness at the hand-over: the overlay suite at 1,400 and
+    2,560 px */
  {let ol={ok:false};try{if(window.__overlay&&D&&cur){const W0=outerWidth,H0=outerHeight;ol={book:cur};window.__overlayLim=(window.__selftest||{}).olim;
    await pywebview.api.selftest_resize(1400,900);await sleep(900);ol.w1400=await __overlay({});
    await pywebview.api.selftest_resize(2560,1300);await sleep(1200);ol.w2560=await __overlay({});await pywebview.api.selftest_resize(W0,H0);await sleep(900);
@@ -1370,6 +1387,10 @@ _SELFTEST_JS = r"""(async()=>{
  out.errors=errs;window.__result=out})().catch(e=>{window.__result={ok:false,why:"selftest script threw: "+String(e&&e.stack||e),partial:window.__partial||null}})"""
 
 
+# Screen changes under stress. __pileup(opt) runs fast repeated tab changes, changes started at many points of a
+# running one, re-renders mid-change, the main thread stalled by busy loops of 50-400 ms, and a scrolled page, sampling
+# every frame; after each run and a settle time it checks what is left and compares every box with a plain re-render
+# with motion off. Returns {ok, runs:[...]}.
 _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms)),main=document.getElementById("main"),sc=document.getElementById("scroller"),MO=OA.motion,errs=[],res={runs:[]};
  const onErr=e=>errs.push(String(e.message||e));window.addEventListener("error",onErr);
@@ -1391,16 +1412,15 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
  async function runOnce(name,act,o){o=o||{};const R={name,frames:0,travelMax:0,xMean:0,maxShells:0,maxRims:0,maxLeaving:0,maxSq:0,twoShellsOneBox:0,twoTitles:0,shellTooBig:0,shellOutsideBoth:0,outsideCol:0,xMove:0,fails:[],tabs:[]};
   const e0=errs.length,full=()=>OA.tab()==="Graph"||document.body.classList.contains("gfull");let on=true,stalls=[];
   const fail=(k,v)=>{if(R.fails.length<14)R.fails.push(Object.assign({k,tab:OA.tab(),f:R.frames},v))};
-  let lastT=0,gap=0,sinceStall=9,afterStall=false;
-  const sample=()=>{R.frames++;{const n=performance.now();gap=lastT?n-lastT:0;lastT=n;if(gap>=50){R.stallFrames=(R.stallFrames||0)+1;sinceStall=0}else sinceStall++;afterStall=sinceStall<=2}const shells=[...document.querySelectorAll("#oa-shapes>div:not(.oa-win),#oa-flat>div")],rims=[...document.querySelectorAll(".oa-rims>div")],lv=document.querySelectorAll(".oa-leaving").length;
+  let lastT=0,gap=0;
+  const sample=()=>{R.frames++;{const n=performance.now();gap=lastT?n-lastT:0;lastT=n}const shells=[...document.querySelectorAll("#oa-shapes>div:not(.oa-win),#oa-flat>div")],rims=[...document.querySelectorAll(".oa-rims>div")],lv=document.querySelectorAll(".oa-leaving").length;
    R.maxShells=Math.max(R.maxShells,shells.length);R.maxRims=Math.max(R.maxRims,rims.length);R.maxLeaving=Math.max(R.maxLeaving,lv);R.maxSq=Math.max(R.maxSq,shells.filter(s=>s.classList.contains("oa-sq")).length);
    const mr=main.getBoundingClientRect(),col={l:mr.left,r:mr.right},per=new Map();
    for(const sh of shells.concat(rims)){const p=sh._oaPiece||sh._oaBody;if(p&&sh.classList.contains("oa-shell")){per.set(p,(per.get(p)||0)+1)}
     const b=shellBox(sh),S=sh._S;if(!b||b.r-b.l<.5||b.b-b.t<.5)continue;
-    /* against every sample of its path, not only the ends (sixth pass): a tile of a group runs joined to its
+    /* against every sample of its path, not only the ends: a tile of a group runs joined to its
        neighbours (its box widened by half of each gap) until two thirds of the time, then divides, so in between it
-       lies up to half a gap outside both its start and its end box by design; that gave the full run's intermittent
-       "fast changes (stalled)" shellOutsideBoth 4-5 px (same in 4 runs of the fifth pass, 1 of 3 of the sixth) */
+       lies up to half a gap outside both its start and its end box by design */
     if(S&&S.length>1){const a={left:Math.min(...S.map(s=>s.left)),width:0},z={left:Math.max(...S.map(s=>s.left+s.width)),width:0};a.width=z.left-a.left;z.left=a.left;z.width=a.width;a.height=z.height=Math.max(...S.map(s=>s.height));
      const mw=Math.max(...S.map(s=>s.width)),mh=Math.max(...S.map(s=>s.height)),ow=b.r-b.l-mw,oh=b.b-b.t-mh;
      if(ow>1||oh>1){R.shellTooBig=Math.max(R.shellTooBig,ow,oh);fail("shellTooBig",{w:Math.round(b.r-b.l),h:Math.round(b.b-b.t),from:[a.width,a.height].map(Math.round),to:[z.width,z.height].map(Math.round),cls:sh.className})}
@@ -1408,23 +1428,22 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
      if(out>1){R.shellOutsideBoth=Math.max(R.shellOutsideBoth,out);fail("shellOutsideBoth",{by:Math.round(out),box:[b.l,b.r].map(Math.round),from:[a.left,a.left+a.width].map(Math.round),to:[z.left,z.left+z.width].map(Math.round),cls:sh.className})}}
     if(!full()&&!sh.closest(".oa-rims")){const out=Math.max(col.l-b.l,b.r-col.r);if(out>1){R.outsideCol=Math.max(R.outsideCol,out);fail("outsideCol",{by:Math.round(out),box:[b.l,b.r].map(Math.round),col:[col.l,col.r].map(Math.round),cls:sh.className,piece:sh._oaPiece?nm(sh._oaPiece):null})}}}
    for(const[p,n]of per)if(n>1){R.twoShellsOneBox++;fail("twoShellsOneBox",{piece:nm(p),n})}
-   /* the second row's labels shown as a copy in a pill window (sixth pass): every copied label on its real label (1 px) */
+   /* the second row's labels shown as a copy in a pill window: every copied label on its real label (1 px) */
    {const real=[...document.querySelectorAll("#subtabs>button")];for(const cl of document.querySelectorAll(".oa-pillc>.subtabs")){const bs=[...cl.querySelectorAll(":scope>button")];R.labelCopies=(R.labelCopies||0)+1;
      bs.forEach((b,i)=>{const q=b.getBoundingClientRect(),r=real[i]&&real[i].getBoundingClientRect();if(!r)return;const d=Math.max(Math.abs(q.left-r.left),Math.abs(q.top-r.top),Math.abs(q.width-r.width));
       if(d>(R.labelOff||0))R.labelOff=+d.toFixed(2);if(d>1)fail("labelOff",{by:+d.toFixed(1),label:b.textContent.slice(0,20)})})}}
-
-   /* eighteenth pass: each frame's gap to the one before is kept (gap). Every union hands over to its tiles in its own
-      timer task; after a stall those queued tasks can run between two frames, and a frame can then count some groups
-      as tiles and others as unions: a mix no calm frame shows (one full run met it: 4 shapes, mean 9.9 px). A frame up
-      to two frames after a gap of 50 ms or more counts as stalled; xMeanCalm is the worst mean over the other frames */
+   /* sideways: every
+      shape may move sideways like up and down, but (a) its centre travels at most 40 px beyond what its change of size
+      explains (growing out of its own edge is not travel) and (b) the shapes on screen together never lurch: the mean
+      signed sideways travel of all shapes in flight stays within 4 px of 0 in every frame */
    {let sum=0,k=0;const parts=[];for(const sh of shells){const S=sh._S;if(!S||S.length<2||!sh.classList.contains("oa-shell"))continue;const a=S[0],z=S[S.length-1];
      const ex=(c0,w0,c1,w1)=>{const d=c0-c1,q=Math.abs(w0-w1)/2;return Math.sign(d)*Math.max(0,Math.abs(d)-q)},tx=ex(a.left+a.width/2,a.width,z.left+z.width/2,z.width),ty=ex(a.top+a.height/2,a.height,z.top+z.height/2,z.height),tv=Math.hypot(tx,ty);
      if(tv>R.travelMax){R.travelMax=+tv.toFixed(1);if(tv>41)fail("travel",{by:Math.round(tv),cls:sh.className,piece:sh._oaPiece?nm(sh._oaPiece):null})}sum+=tx;k++;
      parts.push([Math.round(tx),sh.className.replace(/oa-/g,""),[a.left,a.width,z.left,z.width].map(Math.round)])}
-    if(k){const m=Math.abs(sum/k);if(!afterStall)R.xMeanCalm=Math.max(R.xMeanCalm||0,+m.toFixed(2));if(m>R.xMean){R.xMean=+m.toFixed(2);if(m>4)fail("xMean",{by:+m.toFixed(1),n:k,gap:+gap.toFixed(1),afterStall,parts})}}}
+    if(k){const m=Math.abs(sum/k);if(m>R.xMean){R.xMean=+m.toFixed(2);if(m>4)fail("xMean",{by:+m.toFixed(1),n:k,gap:+gap.toFixed(1),parts})}}}
    const winRect=e=>{const r=e.getBoundingClientRect();let l=r.left,t=r.top,R=r.right,B=r.bottom;for(let p=e.parentElement;p;p=p.parentElement){if(!p.classList.contains("oa-win")&&!p.classList.contains("oa-winb"))continue;const q=p.getBoundingClientRect();l=Math.max(l,q.left);t=Math.max(t,q.top);R=Math.min(R,q.right);B=Math.min(B,q.bottom)}return{l,t,R,B,f:r.width*r.height?Math.max(0,R-l)*Math.max(0,B-t)/(r.width*r.height):0}};
    const tShown=t=>t.id==="pageTitle"?(getComputedStyle(t).visibility!=="hidden"&&+getComputedStyle(t).opacity>.9&&ins(t,t.getBoundingClientRect())>.9):winRect(t).f>.9;
-   /* page titles fully visible at once (since 2026-12-19 a title in flight is a copy in a window: .oa-tclone) */
+   /* page titles fully visible at once (a title in flight is a copy in a window: .oa-tclone) */
    let tv=0;for(const t of[document.getElementById("pageTitle"),...document.querySelectorAll(".oa-tclone")]){if(!t||!t.isConnected)continue;const r=t.getBoundingClientRect();if(!r.width)continue;
     if(tShown(t))tv++}
    if(tv>1){R.twoTitles++;/* what each title is doing, so a failure says which path left two of them up */
@@ -1448,7 +1467,7 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
   try{await act(R)}catch(e){errs.push(name+": "+e.message)}
   const tEnd=performance.now();o.stall=false;on=false;await sleep(30);
   /* settle: load done, then 1 s (longest run 480 ms + its timer) */
-  await waitLoad();lastT=0;sinceStall=9;afterStall=false;on=true;requestAnimationFrame(tick);await sleep(1000);on=false;await sleep(20);
+  await waitLoad();lastT=0;on=true;requestAnimationFrame(tick);await sleep(1000);on=false;await sleep(20);
   R.stalls=stalls.length;R.settleMs=Math.round(performance.now()-tEnd);
   /* left at rest */
   const inlNow=()=>[...document.querySelectorAll("body *")].filter(e=>e.style&&(e.style.transform||e.style.translate||e.style.scale||e.style.clipPath||e.style.opacity)&&!e.closest("#oa-old,#oa-win,#oa-under,#oa-shapes,#oa-flat,.oa-rims")).map(e=>nm(e)+" {"+e.getAttribute("style").slice(0,60)+"}");
@@ -1467,17 +1486,8 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
   R.rectDiff=Math.round(diff*10)/10;R.rectDiffEl=diff>1?dEl:null;R.left=left;R.errors=errs.slice(e0);
   R.leftClean=!left.old&&!left.win&&!left.shells&&!left.rims&&!left.rimLayers&&!left.leaving&&!left.ghosts&&!left.ddshape&&!left.veil&&!left.classes.length&&!left.running&&!left.docRunning.length&&!left.mainAnims&&!left.inline.length&&!left.inlineOutside.length;
   R.outsideCol=Math.round(R.outsideCol);R.xMove=Math.round(R.xMove*10)/10;R.shellTooBig=Math.round(R.shellTooBig);R.shellOutsideBoth=Math.round(R.shellOutsideBoth);
-  R.okButXMean=R.leftClean&&R.rectDiff<=1&&!R.twoShellsOneBox&&!R.twoTitles&&!R.restEarly&&R.shellTooBig<=1&&R.shellOutsideBoth<=1&&R.outsideCol<=1&&R.xMove<=41&&R.travelMax<=41&&!(R.labelOff>1)&&!R.errors.length;
-  R.ok=R.okButXMean&&R.xMean<=4;return R}
- /* eighteenth pass: a run that fails only on the mean sideways move, and only in the two frames after a gap of 50 ms or
-    more (a stall: timers that queued up during it run between two frames), is measured once
-    more; both attempts are kept (res.retried) and the second decides. A real pile-up shows in calm frames too
-    (xMeanCalm), and is never re-measured */
- async function runOne(name,act,o){let R=await runOnce(name,act,Object.assign({},o||{}));
-  if(!R.ok&&R.okButXMean&&R.stallFrames&&!((R.xMeanCalm||0)>4)){const R1=R;R=await runOnce(name,act,Object.assign({},o||{}));R.retried=true;
-   R.firstAttempt={xMean:R1.xMean,xMeanCalm:R1.xMeanCalm||0,stallFrames:R1.stallFrames,fails:R1.fails.slice(0,3)};
-   (res.retried||(res.retried=[])).push(name+": xMean "+R1.xMean+" in a stalled frame (calm frames "+(R1.xMeanCalm||0)+"), again "+R.xMean+(R.ok?" ok":" failed"))}
-  res.runs.push(R);return R}
+  R.ok=R.leftClean&&R.rectDiff<=1&&!R.twoShellsOneBox&&!R.twoTitles&&!R.restEarly&&R.shellTooBig<=1&&R.shellOutsideBoth<=1&&R.outsideCol<=1&&R.xMove<=41&&R.travelMax<=41&&!(R.labelOff>1)&&!R.errors.length&&R.xMean<=4;return R}
+ async function runOne(name,act,o){const R=await runOnce(name,act,Object.assign({},o||{}));res.runs.push(R);return R}
  const A=opt.views||["Today","Overview","Characters","Overview","Today","Timeline","Overview"];
  const startAt=async v=>{go(v);await waitLoad();await sleep(700)};
  const fast=async(R,n)=>{for(let i=0;i<n;i++){const v=A[i%A.length];R.tabs.push(v);go(v);await sleep(30+Math.round(rnd()*230))}};
@@ -1492,10 +1502,9 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
    await runOne("interrupted Overview>Today"+tag,R=>interrupt(R,"Overview","Today",stall?[20,100,220,340]:[10,50,100,150,200,280,380]),{stall});
    await runOne("re-render mid-change"+tag,R=>reRender(R,[20,70,150,260,380]),{stall});
    await runOne("scrolled"+tag,async R=>{for(const[a,b]of[["Overview","Today"],["Today","Overview"],["Overview","Characters"]]){await startAt(a);sc.scrollTop=Math.min(260,sc.scrollHeight);await sleep(120);go(b);await sleep(150);go(a);await sleep(500);await waitLoad();await sleep(500)}sc.scrollTop=0},{stall})}
-  /* the page scrolled a few px sideways when a change starts (sixth pass, 2026-12-19): the change clips #main sideways
-     (xclip), which clamps that scroll to 0 at the next layout. A change that read the scroll before that clamp drew
-     every shell 3-4 px off its boxes; the full self-test met it after other tests left the page so, the narrow run never
-     did. Here a selftest-only rule makes #main 8 px too wide (clipped like any overflow while a change runs) */
+  /* the page scrolled a few px sideways when a change starts: the change clips #main sideways (xclip), which clamps that
+     scroll to 0 at the next layout; a change that reads the scroll before that clamp draws every shell off its boxes.
+     Here a selftest-only rule makes #main 8 px too wide (clipped like any overflow while a change runs) */
   if(!opt.quick){const R=await runOne("scrolled sideways",async R=>{const st=document.createElement("style");st.textContent="#main::after{content:'';display:block;width:calc(100vw + 8px);height:1px;margin-top:-1px}";
    document.head.appendChild(st);R.sideStart=0;
    try{for(const[a,b]of[["Today","Overview"],["Overview","Today"],["Overview","Characters"],["Characters","Today"]]){await startAt(a);sc.scrollLeft=3;await sleep(30);R.sideStart=Math.max(R.sideStart,sc.scrollLeft);go(b);await sleep(520);await waitLoad();await sleep(300)}}
@@ -1503,7 +1512,10 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
    if(!(R.sideStart>=2)){R.ok=false;R.fails.push({k:"sideNotScrolled",at:R.sideStart})}}
   if(opt.refresh!==false&&!opt.quick&&!opt.only)await runOne("data refresh mid-change",async R=>{for(const t of[40,160,300]){await startAt("Today");go("Overview");await sleep(t);document.getElementById("refresh").click();await sleep(900);await waitLoad()}})}
  catch(e){errs.push("pileup: "+e.message)}
-
+ /* the title row on a title change: every frame, the refresh button is never left
+    of the visible title text, at most one title is more than half open, no copy of a title lies outside the row, the
+    button glides (largest frame step at most a quarter of its whole trip, first frame at its old place) and nothing
+    pops when the animation ends (last animated frame within 1 px of rest) */
  const titleRun=async(name,seq)=>{const T={name,frames:0,cover:0,twoOpen:0,clone:0,pop:0,maxStep:0,span:0,first:0,fails:[]},pt=document.getElementById("pageTitle"),rf=document.getElementById("refresh");
   const tf=(k,v)=>{if(T.fails.length<8)T.fails.push(Object.assign({k,f:T.frames},v))};
   const textRight=el=>{const rg=document.createRange();rg.selectNodeContents(el);const q=rg.getBoundingClientRect();return q.width?q.right:-1e9};
@@ -1527,7 +1539,7 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
   for(let i=0;i<xs.length;i++){const st=Math.abs(xs[i]-(i?xs[i-1]:x0));if(st>T.maxStep)T.maxStep=Math.round(st*10)/10}
   T.first=Math.round(Math.abs((xs[0]??x0)-x0)*10)/10;T.last=lastAnim==null?0:Math.round(Math.abs(lastAnim-x1)*10)/10;T.trip=Math.round(Math.abs(x1-x0)*10)/10;
   T.ok=T.frames>5&&!T.cover&&!T.twoOpen&&!T.clone&&!T.pop&&T.first<=1&&T.maxStep<=Math.max(2,T.span/4+1);await sleep(300);return T};
- const M_running=()=>{try{return MO.running()>0}catch(e){return false}};
+ const M_running=()=>MO.running()>0;
  if(opt.only)res.title={ok:true,skipped:true};else try{const vs=OA.views().map(v=>v.name).filter(n=>!/^Selftest|Graph/.test(n)),long=vs.slice().sort((a,b)=>b.length-a.length)[0],tr=[];
   const has=n=>vs.includes(n)||n==="All novels";
   await startAt("Today");
@@ -1542,6 +1554,10 @@ _PILEUP_JS = r"""window.__pileup=async(opt)=>{opt=opt||{};
   twoShellsOneBox:mx("twoShellsOneBox"),twoTitles:mx("twoTitles"),restEarly:mx("restEarly"),rectDiff:mx("rectDiff"),labelOff:mx("labelOff"),labelCopies:res.runs.reduce((a,r)=>a+(r.labelCopies||0),0),notClean:res.runs.filter(r=>!r.leftClean).map(r=>r.name),bad:res.runs.filter(r=>!r.ok).map(r=>r.name)};
  res.errors=errs;res.ok=res.runs.length>=(opt.only?1:opt.quick?1:opt.refresh===false?10:11)&&res.runs.every(r=>r.ok)&&!!(res.title&&res.title.ok)&&!errs.length;return res}"""
 
+# One smooth, cohesive morph. __cohere(opt) runs tab changes among Today, Overview, a Stats view and a Story view
+# (also cut part-way) and records per change: shapes in flight (shells, and how many separate shapes they make where they
+# touch), the start times, easings and durations of everything that started, which techniques ran,
+# the last drawn frame against rest, shells with their own rim or shadow, and frame times.
 _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__hvN||0;
  const sleep=ms=>new Promise(r=>setTimeout(r,ms)),raf=()=>new Promise(r=>requestAnimationFrame(r)),main=document.getElementById("main"),MO=OA.motion,errs=[],out={changes:[]};
  const go=n=>{const g=OA.groupOf(n);const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
@@ -1553,14 +1569,16 @@ _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__
   const k=tl.width/z;return{l:tl.left+(sh._E||0)*k,t:tl.top+(sh._E||0)*k,r:br.left+(sh._R||2)*k,b:br.top+(sh._R||2)*k}};
  const comps=bs=>{const p=bs.map((_,i)=>i),f=i=>p[i]===i?i:(p[i]=f(p[i]));for(let i=0;i<bs.length;i++)for(let j=i+1;j<bs.length;j++){const a=bs[i],b=bs[j];
    if(a.l<=b.r+1&&b.l<=a.r+1&&a.t<=b.b+1&&b.t<=a.b+1||a.g!=null&&a.g===b.g)p[f(i)]=f(j)}return new Set(bs.map((_,i)=>f(i))).size};
- /* fourteenth pass: shapes of one group (the same _grp: a row dividing or merging along its seams) are one grouped shape;
+ /* shapes of one group (the same _grp: a row dividing or merging along its seams) are one grouped shape;
     the full self-test's own "Selftest view" (one card in Stats) is never taken for the Stats screen */
  const views=OA.views().map(v=>v.name),pick=g=>{try{return OA.leaves(g).find(n=>views.includes(n)&&n!=="Graph"&&!/^Selftest/.test(n))}catch(e){return null}};
  const stats=pick("Stats")||"Overview",story=views.includes("Characters")?"Characters":pick("Story")||"Today";
  async function change(name,from,to,o){o=o||{};await startAt(from);const D=(MO.tokens().warp||440);
-  const C={name,from,to,stepOld:0,appearMax:0,appearEl:null,frames:0,shellsMax:0,shapesMax:0,shapesMax23:0,ownRim:0,stepMax:0,stepEl:null,jumpMax:0,jumpRatio:0,lastDiff:0,lastEl:null,dts:[]};
-  const before=new Set(document.getAnimations()),tr=[],cur=new Map(),seenA=new Map();let seedA=false,fromOld=false,on=true,prevT=0,prevB=[],tStart=0;
-
+  const C={name,from,to,appearMax:0,appearEl:null,frames:0,shellsMax:0,shapesMax:0,shapesMax23:0,ownRim:0,lastDiff:0,lastEl:null,dts:[]};
+  const before=new Set(document.getAnimations()),tr=[],cur=new Map(),seenA=new Map();let seedA=false,fromOld=false,on=true,prevT=0,tStart=0;
+  /* what a person sees on each axis: per frame, on the drawn shapes, the movement of left/right edges against
+     top/bottom edges; and for shapes side by side (rows overlapping by half the smaller height, 0-64 px apart) the
+     seam between them: a sideways merge or split is on screen while that gap is open (over 0.5 px) and changing */
   const hv={h:0,v:0,prev:new Map(),pairs:new Map(),fr:[],sideMs:0,sideN:0,ts:0};
   /* where a shell is drawn now, from its samples and its run's progress (zero-size shapes too) */
   const sBox=sh=>{const S=sh._S,a=sh.children[0]&&sh.children[0].getAnimations()[0];if(!S||!S.length||!a)return null;const p=a.effect.getComputedTiming().progress;if(p==null)return null;
@@ -1587,16 +1605,15 @@ _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__
      const k=fromOld?"appear0":"appear";if(m>(C[k+"Max"]||0)){C[k+"Max"]=+m.toFixed(1);C[k+"El"]={cls:sh.className,at:Math.round(ts-tStart),b:[b.l,b.t,b.r,b.b].map(Math.round)}}}}
    fromOld=false;
    prevA=A.length?A:prevA;
-   const nb=[];for(const sh of shs){const b=shellBox(sh);if(!b)continue;b.g=sh._grp;bs.push(b);let e=cur.get(sh);if(!e||e.gen!==sh._gen){e={gen:sh._gen,S:sh._S,fr:[],ts:[],end:(sh._t0||0)+(sh._dur||0),cls:sh.className,rim:!!(sh._lk&&!sh._lk.solo&&((sh._lk.sh||[]).length||sh._lk.bw))}/* a solo shell (eighth pass) draws its rim on the layer's levels, under every fill: not a rim of its own */;cur.set(sh,e);tr.push(e)}if(!e.fr.length)nb.push([b,e]);e.fr.push(b);e.ts.push(ts)}
+   const nb=[];for(const sh of shs){const b=shellBox(sh);if(!b)continue;b.g=sh._grp;bs.push(b);let e=cur.get(sh);if(!e||e.gen!==sh._gen){e={gen:sh._gen,S:sh._S,fr:[],ts:[],end:(sh._t0||0)+(sh._dur||0),cls:sh.className,rim:!!(sh._lk&&!sh._lk.solo&&((sh._lk.sh||[]).length||sh._lk.bw))}/* a solo shell draws its rim on the layer's levels, under every fill: not a rim of its own */;cur.set(sh,e);tr.push(e)}if(!e.fr.length)nb.push([b,e]);e.fr.push(b);e.ts.push(ts)}
 
-   if(bs.length){const n=comps(bs);C.shapesMax=Math.max(C.shapesMax,n);if(ts-tStart<D*2/3)C.shapesMax23=Math.max(C.shapesMax23,n);if(ts-tStart>=D/3&&ts-tStart<=D*2/3)C.shapesMid=Math.max(C.shapesMid||0,n)}
-   if(prevB.length)for(const b of bs){if(b.r-b.l<4||b.b-b.t<4)continue;let m=1e9;for(const q of prevB)m=Math.min(m,Math.max(Math.abs(b.l-q.l),Math.abs(b.t-q.t),Math.abs(b.r-q.r),Math.abs(b.b-q.b)));if(m<1e9&&m>C.jumpMax)C.jumpMax=m}
+   if(bs.length){const n=comps(bs);C.shapesMax=Math.max(C.shapesMax,n);if(ts-tStart<=D*2/3)C.shapesMax23=Math.max(C.shapesMax23,n)}
    for(const u of document.querySelectorAll("#oa-under>div")){C.underMax=Math.max(C.underMax||0,1);if(!u._front||!u._front.isConnected)C.orphanUnder=(C.orphanUnder||0)+1}
-   prevB=bs;requestAnimationFrame(tick)};
+   requestAnimationFrame(tick)};
   /* design point 5: at the first animated frame the old content still shows where its shape still is (each old piece
      laid again in #oa-old, at most half of it cut away at its first keyframe, its run just started) */
   const oldProbe=()=>{const ol=document.getElementById("oa-old");if(ol&&ol._hold&&ol.children.length)return{pieces:1,held:true,minShown:1,progress:0};
-   /* old windows live in #oa-old, or among the shapes in #oa-shapes (solo surface, seventeenth pass) */
+   /* old windows live in #oa-old, or among the shapes in #oa-shapes (solo surface) */
    const els=[...(ol?ol.querySelectorAll("*"):[]),...document.querySelectorAll("#oa-shapes>.oa-win *")].filter(e=>e.style.visibility==="visible"&&e._oaShape0);let min=1,pmax=0,worst=null;
    for(const e of els){const a=e._oaWinA&&e._oaWinA.getAnimations()[0];if(!a){min=0;worst=String(e.className).slice(0,30)+" no run";continue}pmax=Math.max(pmax,a.effect.getComputedTiming().progress||0);
     const r=e._oaBase,w=e._oaWin0;if(!r||!w||!r.width||!r.height)continue;
@@ -1611,31 +1628,25 @@ _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__
   const an0=document.getAnimations().filter(a=>!before.has(a)&&a.effect&&a.effect.getTiming().iterations!==Infinity),colour=a=>a.transitionProperty&&/color|background|border|shadow|fill|stroke/.test(a.transitionProperty);
   const an=an0.filter(a=>!colour(a));C.colourTransitions=an0.length-an.length;
   C.odd=an.filter(a=>a.effect.getTiming().easing!==an[0].effect.getTiming().easing||Math.round(a.effect.getTiming().duration)!==D).slice(0,6).map(a=>{const t=a.effect.target;return(t?(t.id||t.className||t.tagName):"?").toString().slice(0,40)+" "+a.effect.getTiming().easing.slice(0,24)+" "+Math.round(a.effect.getTiming().duration)+" "+(a.transitionProperty||a.animationName||"")});
-  await Promise.race([Promise.all(an.map(a=>a.ready.catch(()=>0))),sleep(300)]);
+  await Promise.race([Promise.all(an.map(a=>a.ready.catch(e=>{if(e.name!=="AbortError")throw e}))),sleep(300)]);
   const st=an.map(a=>a.startTime).filter(x=>x!=null).map(Number);C.anims=an.length;C.startSpread=st.length?Math.round(Math.max(...st)-Math.min(...st)):null;
   C.starts=new Set(st.map(x=>Math.round(x))).size;
   const ez=new Set(),kz=new Set(),du=new Set();let baked=0;for(const a of an){const t=a.effect.getTiming();ez.add(t.easing);du.add(Math.round(+t.duration));
    const kf=a.effect.getKeyframes();if(kf.length>3)baked++;for(const k of kf)if(k.easing&&k.easing!=="linear")kz.add(k.easing)}
   C.easings=[...ez];C.kfEasings=[...kz];C.durations=[...du].sort((a,b)=>a-b);C.baked=baked;
   await waitLoad();await sleep(D+500);on=false;
-  /* thirteenth pass: a joined group's union shell hands over to its tiles; at that frame every outer corner of the union
+  /* a joined group's union shell hands over to its tiles; at that frame every outer corner of the union
      lies within 1 px of a tile's corner (handOver: the worst, px; hands: how many hand-overs ran) */
   {const hp=window.__oaHandProbe||[];window.__oaHandProbe=null;C.hands=hp.length;C.handOver=hp.length?Math.max(...hp.map(x=>x.max)):0;C.handAt=hp.map(x=>x.progress);C.handTiles=hp.map(x=>x.tiles+"/"+x.of)}
-  try{const lp=MO.lastPlan()||{};const k={};for(const a of lp.acts||[])k[a]=(k[a]||0)+1;C.plan={acts:k,squeeze:lp.squeeze,merge:lp.merge,open:lp.open,text:lp.text,groups:lp.groups,leaving:lp.leaving,unions:lp.unions};C.sideways=lp.sideways||0;C.widthMax=Math.round(lp.widthMax||0);C.meanShift=lp.meanShift||0}catch(e){}
+  {const lp=MO.lastPlan()||{};const k={};for(const a of lp.acts||[])k[a]=(k[a]||0)+1;C.plan={acts:k,squeeze:lp.squeeze,merge:lp.merge,open:lp.open,text:lp.text,groups:lp.groups,leaving:lp.leaving,unions:lp.unions};C.sideways=lp.sideways||0;C.widthMax=Math.round(lp.widthMax||0);C.meanShift=lp.meanShift||0}
   for(const e of tr){if(e.rim)C.ownRim++;const S=e.S;if(!S||S.length<2||e.fr.length<2)continue;const a=S[0],z=S[S.length-1];
    const ed=[["l",a.left,z.left],["t",a.top,z.top],["r",a.left+a.width,z.left+z.width],["b",a.top+a.height,z.top+z.height]];
-   /* a jump: an edge step bigger than 1/8 of its trip in one 60 Hz frame. A frame that took longer may move that much
-      more (the step is scaled by 16.7 ms / its time); slow frames themselves are counted in frameMs and animMs.
-      One pixel of each step is measuring tolerance (slice boxes land on whole pixels). stepOld: the first pass's rule (steps up to 3 px and frames over 20 ms
-      not counted), for comparison */
-   for(const[k,s0,s1]of ed){const trip=Math.abs(s1-s0);for(let i=1;i<e.fr.length;i++){const dt=e.ts[i]-e.ts[i-1],st=Math.abs(e.fr[i][k]-e.fr[i-1][k]),r=Math.max(0,st-1)/Math.max(trip,1)*Math.min(1,16.7/Math.max(dt,1)),ro=st<=3||dt>20?0:st/Math.max(trip,1);
-     if(ro>C.stepOld)C.stepOld=+ro.toFixed(3);if(r>C.stepMax){C.stepMax=+r.toFixed(3);C.stepEl={k,step:+st.toFixed(1),trip:+trip.toFixed(1),dt:+dt.toFixed(1),cls:e.cls}}}
-    const ld=Math.abs(e.fr[e.fr.length-1][k]-s1);if(e.cls.indexOf("oa-sq")<0&&e.ts[e.ts.length-1]>=e.end-25&&ld>C.lastDiff){C.lastDiff=+ld.toFixed(2);C.lastEl={k,cls:e.cls}}}}
+   for(const[k,s0,s1]of ed){const ld=Math.abs(e.fr[e.fr.length-1][k]-s1);if(e.cls.indexOf("oa-sq")<0&&e.ts[e.ts.length-1]>=e.end-25&&ld>C.lastDiff){C.lastDiff=+ld.toFixed(2);C.lastEl={k,cls:e.cls}}}}
   const d=C.dts.map(x=>x[0]).sort((a,b)=>a-b);C.frameMs={n:d.length,p50:d[Math.floor(d.length/2)]||0,p95:d[Math.floor(d.length*.95)]||0,max:d[d.length-1]||0,over20:d.filter(x=>x>20).length};
   /* the frames while shapes move (after the first, which holds the render itself, up to the end of the run) */
   {const a=C.dts.filter(x=>x[1]>x[0]+1&&x[1]<=D+17).map(x=>x[0]);C.animMs={n:a.length,over20:a.filter(x=>x>20).length,max:a.length?Math.max(...a):0}}delete C.dts;
   C.tracked=tr.length;const cut=o.cut!=null;
-  /* the two axes (fourteenth pass): side = boxes of the old and the new screen that have a box beside them (rows
+  /* the two axes: side = boxes of the old and the new screen that have a box beside them (rows
      overlapping by half the smaller height, not overlapping sideways), share = left/right edge movement over all edge
      movement, sideShare = the part of the duration a sideways merge or split is on screen, gapMax = the largest seam
      that opened or closed (px). The gate holds wherever either screen has two boxes side by side */
@@ -1645,29 +1656,27 @@ _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__
    C.axes={h:Math.round(hv.h),v:Math.round(hv.v),share:+(hv.h/Math.max(1,hv.h+hv.v)).toFixed(3),sideShare:+(hv.sideMs/D).toFixed(3),sideN:hv.sideN,gapMax:+amp.toFixed(1),oldSide:sb(lp.oldR),newSide:sb(lp.newR),groups:[lp.og,lp.ng],seams:[...hv.pairs.values()].filter(P=>P.max-P.min>=4).sort((x,y)=>(y.ms||0)-(x.ms||0)).slice(0,6).map(P=>[Math.round(P.ms||0),+P.min.toFixed(1),+P.max.toFixed(1),P.at,P.b])};
    C.axes.applies=!cut&&Math.max(C.axes.oldSide,C.axes.newSide)>=2}
   /* the design's checks: one start frame, one curve, one duration; at most 8 shapes until the last third; no shape with
-     its own rim or shadow; the last frame at rest (1 px); both axes (bothAxes, above). The old jump rule (an edge step
-     over 1/8 of its trip) is gone since the fourteenth pass: stepMax is still measured, and the hand-over is checked
-     by __handover (last drawn frame against the first rest frame, text included), which the full self-test runs */
+     its own rim or shadow; the last frame at rest (1 px); both axes (bothAxes, above). __handover checks the last drawn
+     frame against the first rest frame */
   C.checks={oneStart:C.startSpread==null||C.startSpread<=17,oneCurve:C.easings.length<=1&&!C.kfEasings.length,oneDuration:C.durations.length<=1,
-   fewShapes:(C.shapesMid||0)<=8,seamless:C.handOver<=1,noOwnRim:!C.ownRim,underJoined:!C.orphanUnder,bothAxes:!C.axes.applies||C.axes.share>=.3&&C.axes.sideShare>=1/3,atRest:cut||C.lastDiff<=1,nearDrawn:(C.appearMax||0)<=41,oldShown:cut||!C.oldAt0||!Object.keys((C.plan||{}).acts||{}).some(k=>!/^enter/.test(k))||C.oldAt0.pieces>0&&C.oldAt0.minShown>=.5&&C.oldAt0.progress<=.2};
+   fewShapes:C.shapesMax23<=8,seamless:C.handOver<=1,noOwnRim:!C.ownRim,underJoined:!C.orphanUnder,bothAxes:!C.axes.applies||C.axes.share>=.3&&C.axes.sideShare>=1/3,atRest:cut||C.lastDiff<=1,nearDrawn:(C.appearMax||0)<=41,oldShown:cut||!C.oldAt0||!Object.keys((C.plan||{}).acts||{}).some(k=>!/^enter/.test(k))||C.oldAt0.pieces>0&&C.oldAt0.minShown>=.5&&C.oldAt0.progress<=.2};
   C.ok=Object.values(C.checks).every(Boolean);out.changes.push(C);return C}
- /* fourteenth pass: every screen the user names (Today, Overview, Characters, Readers, All novels, a Stats view) and two
+ /* the screens (Today, Overview, Characters, Readers, All novels, a Stats view) and two
     second-row changes (a leaf to its neighbour in the same group) */
- const leaves=g=>{try{return OA.leaves(g).filter(n=>views.includes(n)&&n!=="Graph"&&!/^Selftest/.test(n))}catch(e){return[]}},st2=leaves(OA.groupOf(stats)).find(n=>n!==stats),sy2=leaves(OA.groupOf(story)).find(n=>n!==story);
+ const leaves=g=>OA.leaves(g).filter(n=>views.includes(n)&&n!=="Graph"&&!/^Selftest/.test(n)),st2=leaves(OA.groupOf(stats)).find(n=>n!==stats),sy2=leaves(OA.groupOf(story)).find(n=>n!==story);
  try{const seq=(opt.seq||[["Today","Overview"],["Overview",story],[story,"Readers"],["Readers","Today"],["Today","All novels"],["All novels","Overview"],["Overview",stats],[stats,story],[stats,st2],[story,sy2],["Overview","Today"]]).filter(([a,b])=>a&&b&&views.includes(a)&&views.includes(b));
   for(const[a,b]of seq)if(a!==b)await change(a+" > "+b,a,b);
   if(!opt.noCut)for(const t of opt.cuts||[60,160,280])await change("cut at "+t+" ms: Today > Overview > Today","Today","Overview",{cut:t})}
  catch(e){errs.push(String(e&&e.stack||e))}
- /* openings (review finding 6, twelfth pass): a dialog with its dim, a dropdown menu and the explore suggestions each
-    start on one clock: every run they start has the one duration and one curve (the dim's 280 ms against the panel's
-    440 ms, menus at 360 ms and a staged suggestions bar on three curves were the old state) */
+ /* openings: a dialog with its dim, a dropdown menu and the explore suggestions each start on one clock: every run they
+    start has the one duration and one curve */
  if(!opt.noOpen)try{const D=(MO.tokens().warp||440),nz=s=>String(s||"").replace(/\s+/g,"").replace(/(^|[,(])0\./g,"$1.");
   const opening=async(name,open,close)=>{const before=new Set(document.getAnimations());await open();await raf();await raf();
    const an=document.getAnimations().filter(a=>!before.has(a)&&a.effect&&a.effect.getTiming().iterations!==Infinity&&!(a.transitionProperty&&/color|background|border|shadow|fill|stroke/.test(a.transitionProperty)));
    const ez=new Set(),du=new Set(),kz=new Set(),who=[];for(const a of an){const t=a.effect.getTiming(),ks=new Set(a.effect.getKeyframes().slice(0,-1).map(k=>nz(k.easing||"linear")));
     /* a CSS animation carries its curve on its keyframes (animation-timing-function): one curve there is the run's curve */
     let e=nz(t.easing);if(e==="linear"&&a.animationName&&ks.size===1)e=[...ks][0];else for(const k of ks)if(k!=="linear")kz.add(k);ez.add(e);du.add(Math.round(+t.duration));const g=a.effect.target;who.push(((g&&(g.id||g.className))||"?").toString().slice(0,24)+" "+e.slice(0,26)+" "+Math.round(+t.duration))}
-   await sleep(D+150);try{await close()}catch(e){}await sleep(D+150);
+   await sleep(D+150);await close();await sleep(D+150);
    const O={name,anims:an.length,easings:[...ez],kfEasings:[...kz],durations:[...du].sort((a,b)=>a-b),who:who.slice(0,8)};
    O.ok=an.length>0&&du.size===1&&du.has(D)&&ez.size===1&&kz.size===0;return O};
   await startAt("Overview");const op=out.openings=[];
@@ -1679,14 +1688,13 @@ _COHERE_JS = r"""window.__cohere=async(opt)=>{opt=opt||{};window.__hvN=window.__
   op.push(await opening("explore suggestions",()=>{qi.value="a";suggest()},()=>{qi.value="";hideSugs()}));
   out.openingsOk=op.every(o=>o.ok);if(!out.openingsOk)out.badOpenings=op.filter(o=>!o.ok).map(o=>o.name)}catch(e){errs.push("openings: "+String(e&&e.stack||e))}
  const cs=out.changes,mx=k=>Math.max(0,...cs.map(c=>+c[k]||0));
- out.summary={stepOld:mx("stepOld"),stepEl:(cs.slice().sort((x,y)=>y.stepMax-x.stepMax)[0]||{}).stepEl,appearMax:mx("appearMax"),appear0Max:mx("appear0Max"),appearEl:(cs.slice().sort((x,y)=>y.appearMax-x.appearMax)[0]||{}).appearEl,shapesMid:mx("shapesMid"),shellsMax:mx("shellsMax"),shapesMax:mx("shapesMax"),shapesMax23:mx("shapesMax23"),ownRim:mx("ownRim"),stepMax:mx("stepMax"),jumpMax:+mx("jumpMax").toFixed(1),lastDiff:mx("lastDiff"),
+ out.summary={appearMax:mx("appearMax"),appear0Max:mx("appear0Max"),appearEl:(cs.slice().sort((x,y)=>y.appearMax-x.appearMax)[0]||{}).appearEl,shellsMax:mx("shellsMax"),shapesMax:mx("shapesMax"),shapesMax23:mx("shapesMax23"),ownRim:mx("ownRim"),lastDiff:mx("lastDiff"),
   startSpread:mx("startSpread"),easings:[...new Set(cs.flatMap(c=>c.easings))],kfEasings:[...new Set(cs.flatMap(c=>c.kfEasings))],durations:[...new Set(cs.flatMap(c=>c.durations))].sort((a,b)=>a-b),
   animFrames:cs.reduce((a,c)=>a+c.animMs.n,0),animOver20:cs.reduce((a,c)=>a+c.animMs.over20,0),animMax:Math.max(0,...cs.map(c=>c.animMs.max)),
   frameP95:mx("frameP95"),over20:cs.reduce((a,c)=>a+c.frameMs.over20,0),frameMax:Math.max(0,...cs.map(c=>c.frameMs.max)),frameP95:Math.max(0,...cs.map(c=>c.frameMs.p95))};
- /* the widest width change and the sideways merge count, kept as numbers (they were the gate before the fourteenth pass) */
+ /* the widest width change and the sideways merge count, kept as numbers */
  out.summary.widthMax=mx("widthMax");out.summary.sideways=cs.reduce((a,c)=>a+(c.sideways||0),0);out.summary.meanShiftMax=Math.max(0,...cs.map(c=>Math.abs(c.meanShift||0)));
- /* fourteenth pass: per change, not per run (the old rule, some width change of 20 px and one sideways merge anywhere in
-    the run, passed while the user saw none): every change where either screen has two boxes side by side moves at
+ /* per change, not per run: every change where either screen has two boxes side by side moves at
     least 30 % of its edge movement sideways and shows a sideways merge or split for a third of its duration */
  out.horizontal={ok:cs.every(c=>c.checks.bothAxes),widthMax:out.summary.widthMax,sideways:out.summary.sideways,
   table:cs.filter(c=>c.axes).map(c=>[c.name,c.axes.share,c.axes.sideShare,c.axes.gapMax,c.axes.oldSide+"/"+c.axes.newSide,c.axes.applies?(c.checks.bothAxes?"ok":"FAIL"):"n/a"])};
@@ -1700,15 +1708,28 @@ _COHERE_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)
   await pywebview.api.selftest_resize(1400,900);await sleep(900);r.w1400=await __cohere({});mark("w1400");
   await pywebview.api.selftest_resize(2560,1300);await sleep(1200);r.w2560=await __cohere({noCut:true});mark("w2560");
   /* the same changes with the one-surface filter off: what the joined rim and shadow cost per frame */
-  /* the same changes with the first pass's layer filter, and with no rim at all: what each way of drawing one surface
-     costs per frame (a second round of each, as frame counts per round are small) */
+  /* the same changes with the layer filter, and with no rim at all: what each way of drawing one surface
+     costs per frame. Measures only, about 80 s a round: NOVELKIT_SURF_REPS=2 runs two rounds */
   const cmp={};r.surfaces=cmp;
   for(const w of[2560,1400]){if(w===1400){await pywebview.api.selftest_resize(1400,900);await sleep(900)}
-   for(let k=0;k<(window.__selftest.reps!=null?window.__selftest.reps:2);k++)for(const m of["solo","under","filter","none"]){window.__oaSurface=m;let x;try{x=await __cohere({noCut:true,noOpen:true})}finally{window.__oaSurface=null}
-    const c=cmp[w+" "+m]||(cmp[w+" "+m]={frames:0,over20:0,max:0,stepMax:0,ok:true});c.frames+=x.summary.animFrames;c.over20+=x.summary.animOver20;c.max=Math.max(c.max,x.summary.animMax);c.stepMax=Math.max(c.stepMax,x.summary.stepMax);c.ok=c.ok&&x.ok;mark(w+" "+m)}}
+   for(let k=0;k<window.__selftest.reps;k++)for(const m of["solo","under","filter","none"]){window.__oaSurface=m;let x;try{x=await __cohere({noCut:true,noOpen:true})}finally{window.__oaSurface=null}
+    const c=cmp[w+" "+m]||(cmp[w+" "+m]={frames:0,over20:0,max:0,ok:true});c.frames+=x.summary.animFrames;c.over20+=x.summary.animOver20;c.max=Math.max(c.max,x.summary.animMax);c.ok=c.ok&&x.ok;mark(w+" "+m)}}
   for(const c of Object.values(cmp))c.share=+(100*c.over20/Math.max(1,c.frames)).toFixed(2);
   window.__result=r}catch(e){window.__result={ok:false,why:String(e&&e.stack||e)}}})()"""
 
+# A change that meets "Loading", with views whose data comes late. __hold() adds four
+# probe views to the Stats group and visits each from Overview, sampling every frame:
+#   "slow 900"   the old screen is held, and once the content comes its old copy is never wiped while its windows run;
+#   "slow 1400"  the hold expires, "Loading" shows, and the old screen never comes back when the content arrives;
+#   "slow many"  20 pieces side by side (one block: morphScreen's early return) end the hold at once;
+#   "slow title" content arriving mid-change never cuts the title's glide (channel "chrome").
+# Also alone: python -m tools.novelkit.app --selftest hold
+# The hand-over of a screen change. Every rAF while a change runs it keeps, per content window, the boxes of its
+# copy's elements and the lines of its text (from 85 % of the run on), and per shell its drawn box; in the first frame
+# after a window or shell is gone it measures the real piece the same way. A jump is any edge or size that differs by
+# more than 1 px between the last drawn frame and the first frame at rest; text that wraps differently counts too.
+# Also: frames that show a piece twice (its window and the real piece) or not at all, and pieces that still move 400 ms
+# after the change ended (late content).
 _HANDOVER_JS = r"""window.__handover=async(opt)=>{opt=opt||{};const sleep=ms=>new Promise(r=>setTimeout(r,ms)),MO=OA.motion,errs=[],out={changes:[]};
  const click=n=>{const g=OA.groupOf(n);const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
   const b=document.querySelector(`#subtabs button[data-t="${CSS.escape(n)}"]`);if(b)b.click();else if(OA.tab()!==n)OA.go(n)};
@@ -1740,20 +1761,22 @@ _HANDOVER_JS = r"""window.__handover=async(opt)=>{opt=opt||{};const sleep=ms=>ne
  /* what can be seen of a box: cut to the scroller's visible area (a shell is drawn only there) */
  const vis=r=>{const s=document.getElementById("scroller"),v=s?s.getBoundingClientRect():{left:0,top:0,right:innerWidth,bottom:innerHeight};const l=Math.max(r[0],v.left),t=Math.max(r[1],v.top),rr=Math.min(r[0]+r[2],v.right),b=Math.min(r[1]+r[3],v.bottom);return[l,t,Math.max(0,rr-l),Math.max(0,b-t)]};
  const change=async(name,a,b,late)=>{click(a);await settle();await sleep(300);
-  const C={name,frames:0,wins:0,shells:0,both:0,neither:0,noLast:0,win:[],sh:[],drift:[]};const W=new Map(),S=new Map(),UN=new Map(),done=[];let go=true;
+  const C={name,frames:0,wins:0,shells:0,both:0,neither:0,noLast:0,lost:[],win:[],sh:[],drift:[]};const W=new Map(),S=new Map(),UN=new Map(),done=[];let go=true;
   const tick=()=>{if(!go)return;try{C.frames++;
     for(const A of document.querySelectorAll("#oa-win>div")){const ow=A._oaOwner,cp=A._oaCopy;if(!ow||!cp)continue;let e=W.get(A);if(!e){W.set(A,e={ow,cp,s:null,p:null,r0:snap(ow),c0:null,f:C.frames});C.wins++}else if(!e.c0){e.c0=snap(cp);const k=cmp(e.c0,snap(ow));e.k0=[k.edge,k.size,k.worst,k.wd,k.why]}
      if(!ow.classList.contains("oa-winhide"))C.both++;
-     const an=A.getAnimations()[0],p=an?an.effect.getComputedTiming().progress:null;if(p!=null&&p>=.85){e.s=snap(cp);e.p=p}}
+     const an=A.getAnimations()[0],p=an?an.effect.getComputedTiming().progress:null;if(p!=null){e.at=+p.toFixed(3);e.n=(e.n||0)+1}if(p!=null&&p>=.85){e.s=snap(cp);e.p=p}}
     for(const sh of document.querySelectorAll("#oa-shapes>.oa-shell,#oa-flat>.oa-shell")){if(sh._pend&&(!UN.has(sh)||UN.get(sh).gen!==sh._gen))UN.set(sh,{f:C.frames,gen:sh._gen});const ow=sh._oaPiece;if(!ow||sh._pend)continue;let e=S.get(sh);if(!e||e.gen!==sh._gen){if(e&&e.gen!==sh._gen)S.set({},e);S.set(sh,e={ow,gen:sh._gen,box:null,p:null,rad:null,f:C.frames});C.shells++}
-     const an=sh.children[0]&&sh.children[0].getAnimations()[0],p=an?an.effect.getComputedTiming().progress:null;if(p!=null&&p>=.85){e.box=fill(sh);e.p=p}}
+     const an=sh.children[0]&&sh.children[0].getAnimations()[0],p=an?an.effect.getComputedTiming().progress:null;if(p!=null){e.at=+p.toFixed(3);e.n=(e.n||0)+1}if(p!=null&&p>=.85){e.box=fill(sh);e.p=p}}
     /* a run re-aimed (content that grew mid-change) hands its piece to a new window or shell, not to the real piece: only
        the last one's end is a hand-over */
+    /* a piece that ended before its last stretch was seen: where it was last (at), after how many frames (n) */
+    const lost=(kind,e)=>{C.noLast++;if(C.lost.length<8)C.lost.push({kind,piece:cls(e.ow),at:e.at??null,n:e.n||0,frame:C.frames,there:e.ow.isConnected})};
     const later=(M,e)=>{for(const[x,f]of M)if(x!==e&&f.ow===e.ow&&f.f>e.f&&(x.isConnected&&(f.gen==null||x._gen===f.gen)))return true;
      if(M===S)for(const[u,f]of UN)if(f.f>e.f&&u._gen===f.gen&&u.isConnected&&u._pend&&u._pend.some(x=>x.el===e.ow))return true;return false};
-    for(const[A,e]of[...W])if(!A.isConnected){W.delete(A);if(later(W,e)){C.reaimed=(C.reaimed||0)+1;continue}if(!e.s){C.noLast++;continue}
+    for(const[A,e]of[...W])if(!A.isConnected){W.delete(A);if(later(W,e)){C.reaimed=(C.reaimed||0)+1;continue}if(!e.s){lost("window",e);continue}
      const hid=e.ow.classList.contains("oa-winhide")||!e.ow.isConnected;if(hid)C.neither++;const s=snap(e.ow),r=cmp(e.s,s);r.piece=cls(e.ow);{const g=cmp(e.r0,s);r.late=[g.edge,g.size,g.worst,g.wd];r.copy0=e.k0;delete r.why}r.p=+(e.p||0).toFixed(3);C.win.push(r);done.push([e.ow,s])}
-    for(const[sh,e]of[...S])if(!sh.isConnected||sh._gen!==e.gen){S.delete(sh);if(later(S,e)){C.reaimed=(C.reaimed||0)+1;continue}if(!e.box||!e.ow.isConnected)continue;const d=ed(vis(e.box),vis(R(e.ow)));const J={piece:cls(e.ow),edge:+d.e.toFixed(2),size:+d.s.toFixed(2),d:d.d,p:+(e.p||0).toFixed(3)};C.sh.push(J);
+    for(const[sh,e]of[...S])if(!sh.isConnected||sh._gen!==e.gen){S.delete(sh);if(later(S,e)){C.reaimed=(C.reaimed||0)+1;continue}if(!e.ow.isConnected)continue;if(!e.box){lost("shell",e);continue}const d=ed(vis(e.box),vis(R(e.ow)));const J={piece:cls(e.ow),edge:+d.e.toFixed(2),size:+d.s.toFixed(2),d:d.d,p:+(e.p||0).toFixed(3)};C.sh.push(J);
      if(J.edge>1&&(window.__selftest||{}).hoDiag){const ow=e.ow,look=()=>({sh:[...document.querySelectorAll("#oa-shapes>div,#oa-flat>div,#oa-under>div")].filter(x=>x._oaPiece===ow||x._pend&&x._pend.some(y=>y.el===ow)).map(x=>x.className+(x._pend?"(pend)":"")),
        win:[...document.querySelectorAll("#oa-win>div")].filter(x=>x._oaOwner===ow).length,cls:ow.className,run:MO.running?[MO.running("view"),MO.running("view-sh"),MO.running("view-sq")]:null});J.at=look();requestAnimationFrame(()=>requestAnimationFrame(()=>{J.at2=look()}))}}
    }catch(err){errs.push(name+": "+err.message);go=false;return}requestAnimationFrame(tick)};
@@ -1768,18 +1791,18 @@ _HANDOVER_JS = r"""window.__handover=async(opt)=>{opt=opt||{};const sleep=ms=>ne
   C.max={winEdge:mx(C.win,"edge"),winSize:mx(C.win,"size"),text:mx(C.win,"text"),rewrap:C.win.reduce((n,x)=>n+x.rewrap,0),shEdge:mx(C.sh,"edge"),shSize:mx(C.sh,"size"),
    over1:C.win.reduce((n,x)=>n+x.over1,0),mismatch:C.win.filter(x=>x.mis).length};
   C.win.sort((x,y)=>y.edge-x.edge);C.sh.sort((x,y)=>y.edge-x.edge);C.win=C.win.slice(0,6);C.sh=C.sh.slice(0,6);C.drift=C.drift.slice(0,6);
-  C.ok=C.max.winEdge<=1&&C.max.winSize<=1&&!C.max.rewrap&&C.max.shEdge<=1&&C.max.shSize<=1&&!C.both&&!C.neither&&!C.drift.length&&C.wins>0;
+  C.ok=C.max.winEdge<=1&&C.max.winSize<=1&&!C.max.rewrap&&C.max.shEdge<=1&&C.max.shSize<=1&&!C.both&&!C.neither&&!C.noLast&&!C.drift.length&&C.wins>0;
   out.changes.push(C);return C};
- if(!MO||MO.mode()!=="full"){out.ok=true;out.skipped=MO?MO.mode():"no motion";return out}
+ if(!MO||MO.mode()!=="full"){out.ok=false;out.skipped=MO?MO.mode():"no motion";return out}
  const names=new Set(OA.views().map(v=>v.name));
  const seq=(opt.seq||[["Today","Overview"],["Overview","Characters"],["Characters","Readers"],["Readers","Today"],["Today","All novels"],["All novels","Overview"],["Overview","Today"]]).filter(([a,b])=>names.has(a)&&names.has(b));
- out.missing=(opt.seq||[]).length?[]:["Today","Overview","Characters","Readers","All novels"].filter(n=>!names.has(n));
+ out.missing=(opt.seq||[]).length?[]:["Today","Overview","Characters","Readers","All novels"].filter(n=>!names.has(n));if(out.missing.length)errs.push("no such view: "+out.missing.join(", "));
  /* narrowing (measuring only): NOVELKIT_HANDOVER_ONLY=pops, late or fonts runs that part alone */
  const only=((window.__selftest||{}).hoOnly||"");
- /* the tab rows' fonts first, so its first change is the page's first change after start-up (2026-12-21) */
+ /* the tab rows' fonts first, so its first change is the page's first change after start-up */
  if(!opt.seq&&(!only||only==="fonts")&&window.__fontHand){try{out.fonts=await __fontHand({});if(out.fonts.error)errs.push("fonts: "+out.fonts.error)}catch(e){errs.push("fonts: "+String(e&&e.stack||e))}}
  if(!only)for(const[a,b]of seq){try{await change(a+" > "+b,a,b)}catch(e){errs.push(String(e&&e.stack||e))}}
- /* sixteenth pass: content that grows while a change runs (a late section, a list that fills in) must be re-aimed, not
+ /* content that grows while a change runs (a late section, a list that fills in) must be re-aimed, not
     snapped to at the end: a line is added to the first card of the new screen 120 ms and 330 ms after the click */
  if(!opt.seq&&only!=="pops"&&only!=="fonts"&&names.has("Today")&&names.has("Overview"))for(const ms of[120,330]){try{
    const C=await change("late "+ms+" ms: Today > Overview","Today","Overview",ms);C.late=ms}catch(e){errs.push(String(e&&e.stack||e))}}
@@ -1788,6 +1811,11 @@ _HANDOVER_JS = r"""window.__handover=async(opt)=>{opt=opt||{};const sleep=ms=>ne
  out.errors=errs;out.ok=!errs.length&&(out.changes.length>0||only==="pops"||only==="fonts")&&out.changes.every(c=>c.ok)&&(opt.seq||only==="late"||only==="fonts"||!window.__popHand||!!(out.pops&&out.pops.ok))&&!(only==="pops"&&!out.pops)
   &&(opt.seq||(only&&only!=="fonts")||!window.__fontHand||!!(out.fonts&&out.fonts.ok));if(only)out.only=only;return out};"""
 
+# Openings and closings at the hand-over. Every rAF it keeps, from 85 % of each run, what the motion layer draws for a
+# panel: a fixed panel's copy in its corner windows (painted boxes and text lines) and the windows' cut, a rim shell's
+# box, a pill's two clippers (and the copy of the second row's labels); in the first frame after a stand-in is gone the
+# real thing must sit within 1 px (opening), or the closing must end unseen (opacity <= .05) or exactly on what it closed
+# into. Content that grows while a panel opens (a line added 120 ms in) counts too, and nothing may move 400 ms later.
 _POPHAND_JS = r"""window.__popHand=async(opt)=>{opt=opt||{};const sleep=ms=>new Promise(r=>setTimeout(r,ms)),errs=[],out={items:[]},main=document.getElementById("main");
  const R=e=>{const r=e.getBoundingClientRect();return[r.left,r.top,r.width,r.height]};
  const rg=document.createRange(),lines=t=>{rg.selectNodeContents(t);return[...rg.getClientRects()].filter(r=>r.width>0).map(r=>[r.left,r.top,r.width,r.height])};
@@ -1817,21 +1845,24 @@ _POPHAND_JS = r"""window.__popHand=async(opt)=>{opt=opt||{};const sleep=ms=>new 
  const busy=()=>!!document.querySelector(".oa-pwin,.oa-rims>div,.oa-pill,.oa-ddshape,#oa-win>div,#oa-shapes>div,#oa-old>div")||document.getAnimations().some(a=>a.playState==="running"&&a.effect&&a.effect.getTiming().iterations!==Infinity);
  const settle=async(ms)=>{await sleep(ms||60);for(let i=0;i<120&&(busy()||OA.loading());i++)await sleep(50);await sleep(120)};
  async function one(name,act,o){o=o||{};await settle(250);
-  const G=new Map(),Rm=new Map(),P=new Map(),res={name,ghosts:0,rims:0,pills:0,frames:0,both:0,jumps:[],closes:[],done:[]};let go=true;
+  const G=new Map(),Rm=new Map(),P=new Map(),res={name,ghosts:0,rims:0,pills:0,frames:0,both:0,noLast:0,lost:[],reaimed:0,jumps:[],closes:[],done:[]};let go=true;
+  /* a run re-aimed (content that grew) hands its piece to a newer window or rim: only the last one's end is a hand-over */
+  const newer=(M,e)=>[...M].some(([x,f])=>f!==e&&f.el===e.el&&f.f>e.f&&x.isConnected&&(f.gen==null||x._gen===f.gen)),
+   gone=(kind,M,e)=>{if(newer(M,e)){res.reaimed++;return}res.noLast++;if(res.lost.length<8)res.lost.push({kind,piece:cls(e.el),at:e.at??null,frame:res.frames})};
   const fin=(kind,e,box,s)=>{const el=e.el;if(shown(el)){const d=ed(box,R(el)),j={kind,piece:cls(el),edge:+Math.max(d.e,d.s).toFixed(2),wd:d.d,p:+(e.p||0).toFixed(3)};
      if(s){const c=cmp(s,snap(el));j.content=c.edge;j.text=c.text;j.rewrap=c.rewrap;j.mis=c.mis;j.cworst=c.worst;j.cwd=c.wd}res.jumps.push(j);res.done.push([el,snap(el)]);return}
    const op=e.op==null?1:e.op,on=op>.05?onSomething(box):null;res.closes.push({kind,piece:cls(el),w:+box[2].toFixed(1),h:+box[3].toFixed(1),op:+op.toFixed(3),into:on,trail:e.trail||null,ok:op<=.05||!!on||box[2]<.5||box[3]<.5})};
   const tick=()=>{if(!go)return;try{res.frames++;
-    for(const host of document.querySelectorAll(".oa-pwin")){const W=host._oaW;if(!W||!W.el)continue;let e=G.get(host);if(!e){G.set(host,e={el:W.el});res.ghosts++}
-     if(shown(W.el))res.both++;const p=prog(W.anims[0]);if(p!=null&&p>=.85){e.box=inter(W.wins);e.s=snap(W.copy);e.op=+getComputedStyle(W.copy).opacity;e.p=p}if(p!=null)e.trail=(e.trail||[]).slice(-3).concat([[+p.toFixed(3),...inter(W.wins).map(v=>+v.toFixed(1)),+getComputedStyle(W.copy).opacity]])}
-    for(const sh of document.querySelectorAll(".oa-rims>div")){const b=sh._oaBody;if(!b)continue;let e=Rm.get(sh);if(!e||e.gen!==sh._gen){Rm.set(sh,e={el:b,gen:sh._gen});res.rims++}
-     const p=prog(sh.children[5]&&sh.children[5].getAnimations()[0]);if(p!=null&&p>=.85){const bx=shellBox(sh);if(bx){e.box=bx;e.op=+getComputedStyle(sh).opacity;e.p=p}}}
-    for(const A of document.querySelectorAll(".oa-pill")){const ow=A._oaOwner;if(!ow)continue;let e=P.get(A);if(!e){P.set(A,e={el:ow,node:A._oaCopy});res.pills++}
-     const p=prog(A.getAnimations()[0]);if(p!=null&&p>=.85){e.box=inter([A,A._oaB]);e.s=e.node?snap(e.node):null;e.op=+getComputedStyle(A).opacity*(A._oaB?+getComputedStyle(A._oaB).opacity:1);e.p=p}}
-    for(const[h,e]of[...G])if(!h.isConnected){G.delete(h);if(e.box)fin("window",e,e.box,e.s);else res.noLast=(res.noLast||0)+1}
-    for(const[sh,e]of[...Rm])if(!sh.isConnected||sh._gen!==e.gen){Rm.delete(sh);if(e.box)fin("rim",e,e.box,null)}
+    for(const host of document.querySelectorAll(".oa-pwin")){const W=host._oaW;if(!W||!W.el)continue;let e=G.get(host);if(!e){G.set(host,e={el:W.el,f:res.frames});res.ghosts++}
+     if(shown(W.el))res.both++;const p=prog(W.anims[0]);if(p!=null)e.at=+p.toFixed(3);if(p!=null&&p>=.85){e.box=inter(W.wins);e.s=snap(W.copy);e.op=+getComputedStyle(W.copy).opacity;e.p=p}if(p!=null)e.trail=(e.trail||[]).slice(-3).concat([[+p.toFixed(3),...inter(W.wins).map(v=>+v.toFixed(1)),+getComputedStyle(W.copy).opacity]])}
+    for(const sh of document.querySelectorAll(".oa-rims>div")){const b=sh._oaBody;if(!b)continue;let e=Rm.get(sh);if(!e||e.gen!==sh._gen){Rm.set(sh,e={el:b,gen:sh._gen,f:res.frames});res.rims++}
+     const p=prog(sh.children[5]&&sh.children[5].getAnimations()[0]);if(p!=null)e.at=+p.toFixed(3);if(p!=null&&p>=.85){const bx=shellBox(sh);if(bx){e.box=bx;e.op=+getComputedStyle(sh).opacity;e.p=p}}}
+    for(const A of document.querySelectorAll(".oa-pill")){const ow=A._oaOwner;if(!ow)continue;let e=P.get(A);if(!e){P.set(A,e={el:ow,node:A._oaCopy,f:res.frames});res.pills++}
+     const p=prog(A.getAnimations()[0]);if(p!=null)e.at=+p.toFixed(3);if(p!=null&&p>=.85){e.box=inter([A,A._oaB]);e.s=e.node?snap(e.node):null;e.op=+getComputedStyle(A).opacity*(A._oaB?+getComputedStyle(A._oaB).opacity:1);e.p=p}}
+    for(const[h,e]of[...G])if(!h.isConnected){G.delete(h);if(e.box)fin("window",e,e.box,e.s);else gone("window",G,e)}
+    for(const[sh,e]of[...Rm])if(!sh.isConnected||sh._gen!==e.gen){Rm.delete(sh);if(e.box)fin("rim",e,e.box,null);else if(!sh.isConnected)gone("rim",Rm,e)}
     /* the second row's bar is a stand-in removed at its end: the row itself is what it must match */
-    for(const[A,e]of[...P])if(!A.isConnected){P.delete(A);if(!e.box)continue;if(e.el.id==="oa-subbar"||!e.el.isConnected&&e.el.id==="oa-subbar"){const st=document.getElementById("subtabs");if(st)fin("pill",{el:st,p:e.p,op:e.op},e.box,null);continue}
+    for(const[A,e]of[...P])if(!A.isConnected){P.delete(A);if(!e.box){gone("pill",P,e);continue}if(e.el.id==="oa-subbar"||!e.el.isConnected&&e.el.id==="oa-subbar"){const st=document.getElementById("subtabs");if(st)fin("pill",{el:st,p:e.p,op:e.op},e.box,null);continue}
      fin(e.node?"labels":"pill",e,e.box,e.s)}
    }catch(err){errs.push(name+": "+err.message);go=false;return}requestAnimationFrame(tick)};
   requestAnimationFrame(tick);try{await act()}catch(e){errs.push(name+" act: "+String(e&&e.message||e))}await settle(o.wait||120);go=false;
@@ -1839,13 +1870,13 @@ _POPHAND_JS = r"""window.__popHand=async(opt)=>{opt=opt||{};const sleep=ms=>new 
   await sleep(400);res.drift=[];for(const[el,s]of res.done)if(el.isConnected&&shown(el)){const c=cmp(s,snap(el));if(c.edge>1||c.rewrap||c.mis)res.drift.push({piece:cls(el),edge:c.edge,mis:c.mis,worst:c.worst})}
   delete res.done;const jm=res.jumps.reduce((m,j)=>Math.max(m,j.edge,j.content||0),0);res.max=+jm.toFixed(2);
   res.badJumps=res.jumps.filter(j=>j.edge>1||(j.content||0)>1||j.rewrap||j.mis);res.badCloses=res.closes.filter(c=>!c.ok);
-  res.ok=!res.badJumps.length&&!res.badCloses.length&&!res.drift.length&&!res.both&&(o.none||res.ghosts+res.rims+res.pills>0);
+  res.ok=!res.badJumps.length&&!res.badCloses.length&&!res.drift.length&&!res.both&&!res.noLast&&(o.none||res.ghosts+res.rims+res.pills>0);
   res.jumps=res.jumps.sort((a,b)=>Math.max(b.edge,b.content||0)-Math.max(a.edge,a.content||0)).slice(0,6);res.closes=res.closes.slice(0,6);out.items.push(res);return res}
  const esc=()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));
  const click=n=>{const g=OA.groupOf(n);const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
   const b=document.querySelector(`#subtabs button[data-t="${CSS.escape(n)}"]`);if(b)b.click();else if(OA.tab()!==n)OA.go(n)};
  const names=new Set(OA.views().map(v=>v.name));
- if(!OA.motion||OA.motion.mode()!=="full"){out.ok=true;out.skipped="motion off";return out}
+ if(!OA.motion||OA.motion.mode()!=="full"){out.ok=false;out.skipped="motion off";return out}
  try{if(names.has("Overview")){click("Overview");await settle(300)}
   const bk=document.getElementById("book");
   if(bk){await one("menu open",()=>bk.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true})));await one("menu close",esc)}
@@ -1870,6 +1901,10 @@ _POPHAND_JS = r"""window.__popHand=async(opt)=>{opt=opt||{};const sleep=ms=>new 
  out.errors=errs;out.bad=out.items.filter(x=>!x.ok).map(x=>x.name);out.max=out.items.reduce((m,x)=>Math.max(m,x.max||0),0);out.ok=!errs.length&&out.items.length>=8&&!out.bad.length;return out};"""
 _HANDOVER_JS = _HANDOVER_JS + "\n" + _POPHAND_JS
 
+# The tab rows' fonts during changes. On every frame of a group change and a second-row change, every label of #tabs and
+# #subtabs, and every copy of one the motion engine draws (a pill's copy of the row, window and shell layers), must have
+# the computed font of that label at rest (style, family, weight, synthesis, variation settings, stretch), never italic,
+# and no font may be loading.
 _FONTHAND_JS = r"""window.__fontHand=async(opt)=>{opt=opt||{};const sleep=ms=>new Promise(r=>setTimeout(r,ms)),out={changes:0,frames:0,copyFrames:0,loadingFrames:0,faces:[],bad:[]};
  const P=["font-style","font-family","font-weight","font-synthesis","font-variation-settings","font-stretch"];
  const NAMES=new Set([...OA.views().map(v=>v.name),...OA.groups()]),LAY=".oa-pill,.oa-pillbox,.oa-pillc,#oa-win,#oa-shapes,#oa-old,#oa-flat,.oa-ddshape";
@@ -1880,7 +1915,7 @@ _FONTHAND_JS = r"""window.__fontHand=async(opt)=>{opt=opt||{};const sleep=ms=>ne
  const REF=new Map(),rest=()=>{for(const[b,t,c]of els())if(!c){if(!REF.has(t))REF.set(t,new Set());REF.get(t).add(sig(b))}};
  const busy=()=>!!document.querySelector("#oa-win>div,#oa-shapes>div,#oa-flat>div,#oa-old>div,.oa-pill,.oa-pillbox,#oa-subbar");
  const settle=async()=>{for(let i=0;i<100&&OA.loading();i++)await sleep(50);for(let i=0;i<80&&busy();i++)await sleep(50);await sleep(250)};
- const ff=e=>{try{for(const f of e.fontfaces||[])out.faces.push(f.family+" "+f.style+" "+f.weight+" "+f.status)}catch(_){}};
+ const ff=e=>{for(const f of e.fontfaces||[])out.faces.push(f.family+" "+f.style+" "+f.weight+" "+f.status)};
  document.fonts.addEventListener("loading",ff);out.fontsAtStart={status:document.fonts.status,faces:[...document.fonts].map(f=>f.family+" "+f.style+" "+f.status).slice(0,12)};
  const SEEN=new Map();let go=0,gen=0,cur=null;
  const tick=my=>{if(go!==my)return;out.frames++;if(document.fonts.status==="loading"){out.loadingFrames++;cur.loading++}let cp=0;
@@ -1911,12 +1946,25 @@ _HANDOVER_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,m
   await pywebview.api.selftest_resize(2560,1300);await sleep(1200);r.w2560=await __handover({});window.__result=r}
  catch(e){window.__result={ok:false,why:String(e&&e.stack||e)}}})();"""
 
+# Old text over new panels, and the panels' brightness at the hand-over. Every first-row tab change in tab order (Plan from three sides),
+# and the first two views of each second row (all of Plan's), each twice:
+#   overlay  every rAF of the first run: where the old screen's text, as its windows show it, is painted above a new
+#            panel's drawn shape, or lies under the new screen's visible text. Counted on a 3 px grid, 9 px2 a point;
+#            the gate is OVERLAY_MAX px2 in any frame (under the box of one 13 px letter, about 8 x 16 = 128 px2). Not
+#            gated, reported as `own`: old text inside the shape its own box morphs into (the top shape there is of its
+#            own group), below that shape's line, where the morph shows it by design (old and new split by the line).
+#   bright   the second run is frozen (every running animation paused) 0.5 ms before its end, the page captured through
+#            DevTools (Page.captureScreenshot, in memory, decoded in the page, never written or looked at), then played
+#            to its end and captured again at rest. Per panel (inside its rounded corners) the fill's luminance (0-255:
+#            the mean of its pixels outside its children's boxes, or with fewer than 40 of those the mean within 12 of
+#            the median, so text that lands a fraction of a pixel apart does not count) and the spread; the gate is BRIGHT_MAX on the fill and BRIGHT_SPREAD on the spread.
+#            And for 450 ms after the end no CSS transition of a look property (shadow, opacity, colours, filter) may run in the view.
 OVERLAY_MAX = 60
 BRIGHT_MAX = 1.0
 BRIGHT_SPREAD = 2.0
 _OVERLAY_JS = r"""window.__overlay=async(opt)=>{opt=opt||{};const sleep=ms=>new Promise(r=>setTimeout(r,ms)),raf=()=>new Promise(r=>requestAnimationFrame(r)),MO=OA.motion,errs=[],out={changes:[]},main=document.getElementById("main");
  const LIM=window.__overlayLim||{area:60,bright:1,spread:2};
- if(!MO||MO.mode()!=="full"){out.ok=true;out.skipped=MO?MO.mode():"no motion";return out}
+ if(!MO||MO.mode()!=="full"){out.ok=false;out.skipped=MO?MO.mode():"no motion";return out}
  const busy=()=>!!document.querySelector("#oa-win>div,#oa-shapes>div,#oa-flat>div,#oa-old>div");
  const settle=async()=>{for(let i=0;i<100&&OA.loading();i++)await sleep(50);for(let i=0;i<80&&busy();i++)await sleep(50);await sleep(400)};
  const cls=e=>!e?"?":(e.tagName+"."+String(e.className&&e.className.baseVal!=null?e.className.baseVal:e.className||"").replace(/\boa-\S+/g,"").trim().replace(/\s+/g,".")).slice(0,40);
@@ -1985,7 +2033,7 @@ _OVERLAY_JS = r"""window.__overlay=async(opt)=>{opt=opt||{};const sleep=ms=>new 
    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const X=x+.5,Y=y+.5;if(sk.some(r=>X>=r.l&&X<r.r&&Y>=r.t&&Y<r.b))continue;const i=(y*W+x)*4;ps+=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];pn++}
    if(pn>=40){f=ps/pn;own=pn}}
   return{m,sd:Math.sqrt(Math.max(0,s2/n-m*m)),n,f,own}};
- const change=async(a,b,name)=>{const C={name,from:a};try{await goA(a);if(OA.tab()!==a){C.skipped="could not reach "+a;return C}
+ const change=async(a,b,name)=>{const C={name,from:a};try{await goA(a);if(OA.tab()!==a){C.skipped="could not reach "+a;C.ok=false;return C}
   /* run 1: overlay, every frame */
   let go=true,f0=null,last=performance.now();C.frames=0;C.maxArea=0;C.maxOwn=0;C.maxOther=0;C.msOver=0;C.framesOver=0;C.kinds={};const tick=()=>{if(!go)return;try{const now=performance.now(),dt=now-last;last=now;
     if(busy()){if(f0==null)f0=now;C.frames++;const F=frame();C.maxOwn=Math.max(C.maxOwn,F.own);C.maxArea=Math.max(C.maxArea,F.area);const oth=F.area-F.own;if(oth>C.maxOther||C.worst==null&&F.worst){if(oth>C.maxOther){C.maxOther=oth;C.worstAt=Math.round(now-f0)}C.worst=F.worst}for(const[k,v]of Object.entries(F.kinds))C.kinds[k]=Math.max(C.kinds[k]||0,v);
@@ -1999,11 +2047,11 @@ _OVERLAY_JS = r"""window.__overlay=async(opt)=>{opt=opt||{};const sleep=ms=>new 
     /* frozen FRZ ms before its end: every shape and window within a hair of its last place (a frame earlier, the last
        hundredths of a pixel of travel read as a brightness change on a small bright chip's text) */
     const FRZ=+(opt.frz||.5);
-    for(const x of all){const t=x.effect.getTiming();try{x.pause();x.currentTime=Math.max(0,(+t.delay||0)+(+t.duration)-FRZ)}catch(e){}}
+    for(const x of all){const t=x.effect.getTiming();try{x.pause();x.currentTime=Math.max(0,(+t.delay||0)+(+t.duration)-FRZ)}catch(e){errs.push(name+" pause: "+e.message)}}
     await raf();await raf();let E=null,why=null;try{E=await capture()}catch(e){why=String(e.message||e)}
     const DG=(window.__selftest||{}).olDiag,dg=sel=>[...document.querySelectorAll(sel)].filter(e=>{const q=e.getBoundingClientRect();return q.bottom>780&&q.top<innerHeight}).slice(0,6).map(e=>{const q=e.getBoundingClientRect();return[e.textContent.replace(/\s+/g," ").trim().slice(0,70),Math.round(q.left),Math.round(q.top),Math.round(q.width),Math.round(q.height),e.closest("#oa-win,#oa-shapes,#oa-old,#main")?.id,getComputedStyle(e).color,getComputedStyle(e).font.slice(0,40),+getComputedStyle(e).opacity,q.top.toFixed(2)]});
     if(DG)C.diagEnd={win:dg("#oa-win "+DG),old:dg("#oa-shapes "+DG+",#oa-old "+DG),real:dg("#main "+DG)};
-    const held=all.every(x=>x.playState==="paused");for(const x of all)try{x.play()}catch(e){}
+    const held=all.every(x=>x.playState==="paused");for(const x of all)try{x.play()}catch(e){errs.push(name+" play: "+e.message)}
     /* after the hand-over: no CSS transition may run on the new screen's boxes (a shadow, colour or opacity fading in
        once the shapes are gone reads as the panels' brightness changing after the animation) */
     const trs=new Map(),LOOKP=/^(box-shadow|opacity|background|background-color|color|filter|border|border-color|outline|outline-color)$/;
@@ -2030,12 +2078,12 @@ _OVERLAY_JS = r"""window.__overlay=async(opt)=>{opt=opt||{};const sleep=ms=>new 
     if(P.length&&Math.abs(P[0].dm)>LIM.bright&&P[0].el)try{const pr=[];for(const d of P[0].el.querySelectorAll("*")){const q=I(RB(d),V);if(!q||q.r-q.l<4||q.b-q.t<4)continue;const e1=lum(E,q),r1=lum(Rr,q);if(!e1||!r1)continue;
       pr.push({el:cls(d),dm:+(r1.m-e1.m).toFixed(1),w:Math.round((q.r-q.l)*(q.b-q.t)),end:+e1.m.toFixed(0),rest:+r1.m.toFixed(0)})}pr.sort((x,y)=>Math.abs(y.dm)*y.w-Math.abs(x.dm)*x.w);P[0].parts=pr.slice(0,5);
       const q0=I(RB(P[0].el),V),bands=[];for(let y=q0.t;y<q0.b;y+=6){const z={l:q0.l,r:q0.r,t:y,b:Math.min(q0.b,y+6)},e1=lum(E,z),r1=lum(Rr,z);if(e1&&r1&&Math.abs(r1.m-e1.m)>2)bands.push([Math.round(y),+(r1.m-e1.m).toFixed(1)])}P[0].bands=bands.slice(0,30);if(DG){const rows=[];for(let y=q0.b-30;y<Math.min(innerHeight,q0.b+8);y+=2){const z={l:q0.l,r:q0.r,t:y,b:y+2},e1=lum(E,z),r1=lum(Rr,z);rows.push([y,e1&&+e1.m.toFixed(1),r1&&+r1.m.toFixed(1)])}P[0].rows=rows;
-       const sc=document.getElementById("scroller");P[0].sc=sc&&[RB(sc).t,RB(sc).b,sc.clientHeight,sc.scrollTop];P[0].V=V}if(bands.length){const wb=bands.reduce((a,b)=>Math.abs(b[1])>Math.abs(a[1])?b:a);P[0].atRest=document.elementsFromPoint((q0.l+q0.r)/2,wb[0]+3).slice(0,6).map(e=>cls(e)+(getComputedStyle(e).position!=="static"?"@"+getComputedStyle(e).position:""))}P[0].rect=[q0.l,q0.t,q0.r,q0.b].map(Math.round)}catch(e){}
+       const sc=document.getElementById("scroller");P[0].sc=sc&&[RB(sc).t,RB(sc).b,sc.clientHeight,sc.scrollTop];P[0].V=V}if(bands.length){const wb=bands.reduce((a,b)=>Math.abs(b[1])>Math.abs(a[1])?b:a);P[0].atRest=document.elementsFromPoint((q0.l+q0.r)/2,wb[0]+3).slice(0,6).map(e=>cls(e)+(getComputedStyle(e).position!=="static"?"@"+getComputedStyle(e).position:""))}P[0].rect=[q0.l,q0.t,q0.r,q0.b].map(Math.round)}catch(e){errs.push(name+" parts: "+e.message)}
     for(const p of P)delete p.el;
     C.bright={held,why,trans:[...trs.keys()].slice(0,8),maxDr:Math.max(0,...P.map(p=>Math.abs(p.dr||0))),worstRim:P.slice().sort((x,y)=>Math.abs(y.dr||0)-Math.abs(x.dr||0)).slice(0,2).map(p=>({piece:p.piece,dr:p.dr})),panels:P.length,maxDm:P.length?Math.abs(P[0].dm):0,maxDsd:Math.max(0,...P.map(p=>Math.abs(p.dsd))),worst:P.slice(0,3),ms:E&&[E.ms,Rr&&Rr.ms]};
-    C.bright.ok=!why&&held&&!trs.size&&C.bright.maxDm<=LIM.bright&&C.bright.maxDsd<=LIM.spread}}
-  C.ok=C.maxOther<=LIM.area&&(!C.bright||C.bright.skipped!=null||C.bright.ok)}catch(e){errs.push(name+": "+String(e&&e.stack||e));C.ok=false}return C};
- const gs=[...document.querySelectorAll("#tabs button[data-g]")].map(b=>b.dataset.g).filter(g=>g!=="Settings"),first=g=>{try{return OA.leaves(g).filter(n=>n!=="Graph"&&!/^Selftest/.test(n))}catch(e){return[]}};
+    C.bright.ok=!why&&held&&P.length>0&&!trs.size&&C.bright.maxDm<=LIM.bright&&C.bright.maxDsd<=LIM.spread}}
+  C.ok=C.frames>0&&C.maxOther<=LIM.area&&(!!opt.noBright||!!(C.bright&&C.bright.ok))}catch(e){errs.push(name+": "+String(e&&e.stack||e));C.ok=false}return C};
+ const gs=[...document.querySelectorAll("#tabs button[data-g]")].map(b=>b.dataset.g).filter(g=>g!=="Settings"),first=g=>OA.leaves(g).filter(n=>n!=="Graph"&&!/^Selftest/.test(n));
  const seq=[];if(opt.seq)seq.push(...opt.seq);else{
   /* first row, in tab order and back; Plan also from Today and Overview */
   for(let i=0;i+1<gs.length;i++){const a=first(gs[i])[0];if(a)seq.push([a,{g:gs[i+1]},gs[i]+" > "+gs[i+1]])}
@@ -2045,9 +2093,9 @@ _OVERLAY_JS = r"""window.__overlay=async(opt)=>{opt=opt||{};const sleep=ms=>new 
   /* second row: the first two views of every group, all of Plan's in order */
   if(!opt.firstOnly)for(const g of gs){const L=first(g);if(g==="Plan"){for(let i=0;i+1<L.length;i++)seq.push([L[i],{v:L[i+1]},L[i]+" > "+L[i+1]])}else if(L.length>1)seq.push([L[0],{v:L[1]},L[0]+" > "+L[1]])}}
  for(const[a,b,name]of seq){if(!a)continue;out.changes.push(await change(a,b,name||(a+" > "+(b.g||b.v))))}
- const cs=out.changes.filter(c=>!c.skipped);out.errors=errs;
+ const cs=out.changes;out.errors=errs;
  out.summary={changes:cs.length,maxArea:Math.max(0,...cs.map(c=>c.maxArea||0)),maxOwn:Math.max(0,...cs.map(c=>c.maxOwn||0)),maxOther:Math.max(0,...cs.map(c=>c.maxOther||0)),withOverlay:cs.filter(c=>(c.maxOther||0)>LIM.area).length,msOver:cs.reduce((t,c)=>t+(c.msOver||0),0),maxDm:Math.max(0,...cs.map(c=>c.bright&&c.bright.maxDm||0)),maxDsd:Math.max(0,...cs.map(c=>c.bright&&c.bright.maxDsd||0)),
-  overlayBad:cs.filter(c=>(c.maxOther||0)>LIM.area).map(c=>c.name),brightBad:cs.filter(c=>c.bright&&c.bright.skipped==null&&!c.bright.ok).map(c=>c.name)};
+  overlayBad:cs.filter(c=>(c.maxOther||0)>LIM.area).map(c=>c.name),brightBad:cs.filter(c=>c.bright&&!c.bright.ok).map(c=>c.name)};
  out.table=cs.map(c=>[c.name,c.maxOther,c.maxOwn,c.msOver,c.bright?(c.bright.skipped?"-":c.bright.maxDm+"/"+c.bright.maxDsd):"-",c.ok?"ok":"FAIL"]);
  out.ok=cs.length>=8&&!errs.length&&cs.every(c=>c.ok);return out};"""
 _OVERLAY_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<150&&!(window.D&&D.entities);i++)await sleep(100);
@@ -2063,7 +2111,7 @@ _HOLD_JS = r"""window.__hold=async()=>{const sleep=ms=>new Promise(r=>setTimeout
  const click=n=>{const g=OA.groupOf(n);const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
   const b=document.querySelector(`#subtabs button[data-t="${CSS.escape(n)}"]`);if(b)b.click();else if(OA.tab()!==n)OA.go(n)};
  const waitLoad=async()=>{for(let i=0;i<100&&OA.loading();i++)await sleep(50);await sleep(60)};
- if(!MO||MO.mode()!=="full"){ho.ok=true;ho.skipped=MO?MO.mode():"no motion";return ho}
+ if(!MO||MO.mode()!=="full"){ho.ok=false;ho.skipped=MO?MO.mode():"no motion";return ho}
  const mk=(name,ms,many)=>{if(OA.views().some(v=>v.name===name))return;OA.view({name,group:"Stats",order:90,load:()=>new Promise(r=>setTimeout(()=>r({ok:1}),window.__holdFast?0:ms)),
   render:()=>many?Array.from({length:20},(_,i)=>`<div class="card" style="display:inline-block;width:56px;height:28px;margin:3px;padding:4px">${i+1}</div>`).join("")
    :`<div class="card"><h3>${OA.esc(name)}</h3><p class="mute">Slow view probe</p></div><div class="card"><p>Second card</p></div>`})};
@@ -2081,12 +2129,11 @@ _HOLD_JS = r"""window.__hold=async()=>{const sleep=ms=>new Promise(r=>setTimeout
  for(const[name,ms,many]of[["Selftest slow 900",900,0],["Selftest slow 1400",1400,0],["Selftest slow many",900,1],["Selftest slow title",150,0]]){
   try{ho.cases.push(await run(name,ms,many))}catch(e){errs.push("hold run: "+e.message)}}
  window.__holdFast=1;click("Overview");await waitLoad();await sleep(500);
- /* scale (review finding 5): a 2,000-row list is copied into its window and laid again as the old screen with only what
-    is on screen (about 21,000 elements per 1,200 chapters were copied in full before) */
+ /* scale: a 2,000-row list is copied into its window and laid again as the old screen with only what is on screen */
  {const sc={};ho.scale=sc;if(!OA.views().some(v=>v.name==="Selftest big"))OA.view({name:"Selftest big",group:"Stats",order:91,
    render:()=>`<div class="card"><h3>Selftest big</h3><table class="tbl"><tbody>${Array.from({length:2000},(_,i)=>`<tr><td>${i+1}</td><td><button class="pbtn" id="stb${i}" data-stp="${i}">Row ${i+1}</button></td></tr>`).join("")}</tbody></table></div>`});
   click("Selftest big");await sleep(120);const a=(MO.lastCost()||{}).nodes||{};sc.into={main:a.main,win:a["oa-win"],old:a["oa-old"]};
-  /* review finding 8: mid-change the copies hold no id and nothing focusable, and a lookup in #main (30-planning.js
+  /* mid-change the copies hold no id and nothing focusable, and a lookup in #main (30-planning.js
      refocus) finds and focuses the real control */
   {const L=[...document.querySelectorAll("#oa-win,#oa-old,#oa-shapes")];sc.copies=L.reduce((n,l)=>n+l.querySelectorAll("button").length,0);
    sc.copyIds=L.reduce((n,l)=>n+l.querySelectorAll("[id]").length,0);sc.copyInert=L.every(l=>l.inert);
@@ -2108,15 +2155,11 @@ _HOLD_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  for(let i=0;i<100&&OA.loading();i++)await sleep(50);await sleep(800);
  try{const r={book:cur};r.hold=await __hold();window.__result=r}catch(e){window.__result={ok:false,why:String(e&&e.stack||e)}}})()"""
 
-FIRST_VISIT_CEILING = {"firstMoved": 100, "maxAll": 30, "fps": 240}
-_FIRST_VERDICT_JS = r"""window.__firstVerdict=(first,ceil)=>{const v={ceil,over:[],ceilOk:true,worst:null};
- for(const c of first||[]){const p=c.present||{},fm=p.firstMoved,mx=p.maxAll,nm=c.name;
-  if(fm==null||mx==null){v.ceilOk=false;v.over.push(nm+": not measured ("+(p.why||"no swaps")+")");continue}
-  if(!v.worst||fm>v.worst.firstMoved)v.worst={name:nm,firstMoved:fm,maxAll:mx,fps:p.fps};
-  const hit=fm>ceil.firstMoved||mx>ceil.maxAll||(p.fps||0)<ceil.fps;if(hit)v.ceilOk=false;
-  if(!c.ok||hit)v.over.push(nm+" "+fm+" / "+mx+" ms, "+p.fps+" fps"+(hit?" (OVER THE CEILING)":""))}
- v.warn=v.over.length?"first visit after start over the 50 / 12 ms gate (a warning; fails only over "+ceil.firstMoved+" / "+ceil.maxAll+" ms or under "+ceil.fps+" fps): "+v.over.join("; "):null;return v};
-"""
+# Frame times of screen changes (the rule is smooth at 240 Hz, 4.2 ms a frame). __frames(opt) does no DOM reads while a change runs: per change it keeps only the
+# requestAnimationFrame deltas, and per frame the main thread's rendering cost after the rAF callback (a message posted
+# in rAF runs once style, layout and paint of that frame are done: renderMs), plus long-animation-frame entries and the
+# properties every started animation animates. The first frame after the click holds the render and the plan (the
+# app's work, reported as firstMs); the gate is on the frames after it, while the shapes move.
 _FRAMES_JS = r"""window.__frames=async(opt)=>{opt=opt||{};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms)),raf=()=>new Promise(r=>requestAnimationFrame(r)),MO=OA.motion,out={changes:[]},errs=[];
  const go=n=>{const g=OA.groupOf(n);const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
@@ -2132,28 +2175,25 @@ _FRAMES_JS = r"""window.__frames=async(opt)=>{opt=opt||{};
   const ch=new MessageChannel();let pend=0;ch.port1.onmessage=()=>{if(pend){ren.push(performance.now()-pend);pend=0}};
   const po=hasLoaf?new PerformanceObserver(l=>{for(const e of l.getEntries())loaf.push({start:e.startTime,dur:+e.duration.toFixed(1),block:+(e.blockingDuration||0).toFixed(1),
    style:e.styleAndLayoutStart?+(e.startTime+e.duration-e.styleAndLayoutStart).toFixed(1):null,scripts:(e.scripts||[]).slice(0,3).map(s=>(s.sourceFunctionName||s.invoker||"?").slice(0,40)+" "+Math.round(s.duration))})}):null;
-  if(po)try{po.observe({type:"long-animation-frame",buffered:false})}catch(e){}
+  if(po)po.observe({type:"long-animation-frame",buffered:false});
   const tick=ts=>{if(!on)return;if(prev)dts.push([ts-prev,ts-t0]);prev=ts;pend=performance.now();ch.port2.postMessage(0);requestAnimationFrame(tick)};
   const api=window.pywebview&&pywebview.api,tr=opt.present!==false&&api&&api.selftest_trace?await api.selftest_trace(true,!!(window.__selftest||{}).detail).catch(e=>({ok:false,why:String(e)})):null;if(tr&&tr.ok)await sleep(120);
   await raf();t0=performance.now();performance.mark("oa-fr-click",{startTime:t0});if(!opt.noRaf)requestAnimationFrame(tick);go(to);await raf();
-  /* eighteenth pass: the change's animations are listed 0.4 of the run after the click, not two frames after it.
-     document.getAnimations() recalculates the style of every animated element, and run in the second frame it put the
-     probe's own main-thread work (a forced style pass over ~200 animated elements, then a main frame and a commit) right
-     between the first presented frame and the first moved one (detail trace: a 4 ms main frame at 62 ms, the first moved
-     frame 14 ms after the first). The user's app never calls it. Every run of the change has started by then (one clock,
-     one duration; a union's tiles take over at HAND = 90 ms on the union's start time) */
+  /* the change's animations are listed 0.4 of the run after the click: document.getAnimations() recalculates the style of
+     every animated element, and in the first frames that puts the probe's own main-thread work inside what is measured.
+     Every run of the change has started by then (one clock, one duration; a union's tiles take over at HAND = 90 ms on
+     the union's start time) */
   await sleep(Math.round(D*.4));
   const an=document.getAnimations().filter(a=>!before.has(a)&&a.effect&&a.effect.getTiming().iterations!==Infinity&&!(a.transitionProperty&&/color|background|border|shadow|fill|stroke/.test(a.transitionProperty)));
   const lay=an.map(a=>{const t=a.effect.target;return t&&t.closest?t.closest("#oa-shapes,#oa-flat,#oa-under,#oa-win,#oa-old,.oa-rims,.titlerow,#subrow,#tabs,.tabs"):null});
   await waitLoad();await sleep(Math.round(D*.6)+250);on=false;if(po)po.disconnect();
-  /* what the animations animate is read after the run, not while it starts (eleventh pass: reading the keyframes of
-     229-268 animations two frames after the click put the self-test's own main-thread work inside the change; warm
-     Today > Overview at 1,400 px missed 3 of 6 full runs before, 1 of 5 after (by 0.01 ms)) */
-  const props={},odd=[],byLayer={};for(const[i,a]of an.entries()){let ks=[];try{ks=[...new Set(a.effect.getKeyframes().flatMap(k=>Object.keys(k)))].filter(k=>!COMP.has(k))}catch(e){}
+  /* what the animations animate is read after the run, not while it starts: reading the keyframes of every animation puts
+     the self-test's own main-thread work inside the change */
+  const props={},odd=[],byLayer={};for(const[i,a]of an.entries()){let ks=[];ks=[...new Set(a.effect.getKeyframes().flatMap(k=>Object.keys(k)))].filter(k=>!COMP.has(k));
    const t=a.effect.target,who=t?(t.id||(typeof t.className==="string"?t.className:"")||t.tagName).toString().slice(0,40):"?";
    const k=ks.length?ks.join("+"):"transform/opacity";props[k]=(props[k]||0)+1;{const L=lay[i],lk=L?(L.id?"#"+L.id:"."+String(L.className).split(" ")[0]):"other";byLayer[lk]=(byLayer[lk]||0)+1}if(ks.length&&odd.length<12)odd.push(who+": "+ks.join("+")+(a.transitionProperty?" (transition)":""))}
   const st0=Math.min(...an.map(a=>a.startTime).filter(x=>x!=null))-t0;
-  const sw=tr&&tr.ok?await api.selftest_trace(false).catch(e=>({ok:false,why:String(e)})):tr;try{performance.clearMarks("oa-fr-click")}catch(e){}
+  const sw=tr&&tr.ok?await api.selftest_trace(false).catch(e=>({ok:false,why:String(e)})):tr;performance.clearMarks("oa-fr-click");
   /* the change's frames: the first one (render + plan) apart, then every frame up to the end of the run */
   const fi=dts.findIndex(x=>x[1]>0),first=fi>=0?dts[fi][0]:0,anim=dts.filter((x,i)=>i>fi&&x[1]<=first+D+20).map(x=>+x[0].toFixed(2)),s=anim.slice().sort((a,b)=>a-b);
   const rs=ren.slice(fi+1,fi+1+anim.length).sort((a,b)=>a-b);
@@ -2165,12 +2205,12 @@ _FRAMES_JS = r"""window.__frames=async(opt)=>{opt=opt||{};
   if(sw&&sw.ok&&isFinite(st0)){const s0=sw.swaps.filter(x=>x>=st0&&x<=st0+D),g=s0.slice(1).map((x,i)=>+(x-s0[i]).toFixed(2)),gs=g.slice(1).sort((a,b)=>a-b);
    const pre=sw.swaps.filter(x=>x<st0),sg=g.length?g[0]:null;
    C.present={frames:gs.length,fps:+(1000*s0.length/D).toFixed(0),p50:+q(gs,.5).toFixed(2),p95:+q(gs,.95).toFixed(2),max:+(gs[gs.length-1]||0).toFixed(2),over12:gs.filter(x=>x>12).length,
-    startMs:+st0.toFixed(1),startGap:sg,sw0:sw.swaps.filter(x=>x>=-3&&x<=st0+40).map(x=>+x.toFixed(1)),clickGap:pre.length?+(s0[0]-pre[pre.length-1]).toFixed(2):null};if(sw.detail)C.detail=sw.detail;if(sw.dump)C.dump=sw.dump;try{C.cost=MO.lastCost&&MO.lastCost();const P=MO.lastPlan&&MO.lastPlan();if(P)C.plan={acts:P.acts,tiles:P.tiles,unions:P.unions,unionMiss:P.unionMiss,groups:P.groups,leaving:P.leaving,still:P.still,text:P.text,open:P.open,js:P.js}}catch(e){}
+    startMs:+st0.toFixed(1),startGap:sg,sw0:sw.swaps.filter(x=>x>=-3&&x<=st0+40).map(x=>+x.toFixed(1)),clickGap:pre.length?+(s0[0]-pre[pre.length-1]).toFixed(2):null};if(sw.detail)C.detail=sw.detail;if(sw.dump)C.dump=sw.dump;{C.cost=MO.lastCost();const P=MO.lastPlan();if(P)C.plan={acts:P.acts,tiles:P.tiles,unions:P.unions,unionMiss:P.unionMiss,groups:P.groups,leaving:P.leaving,still:P.still,text:P.text,open:P.open,js:P.js}}
    /* 240 Hz on any screen: at least 240 presented frames a second while the shapes move, and no gap over 12 ms. (A p95
       of 4.2 ms would ask for 360 Hz on a 360 Hz screen: its gaps come in steps of 2.78 ms, so one missed refresh is 5.6) */
-   /* the whole change from the click (fourth pass, 2026-12-19): the first moved frame (the swap after the one that shows
+   /* the whole change from the click: the first moved frame (the swap after the one that shows
       the shapes at their start) on screen within 50 ms of the click, and no gap between presented frames over 12 ms
-      from there to rest, the start stall included (before, the gate began after it and passed while the user felt it) */
+      from there to rest, the start stall included */
    C.present.firstMoved=s0.length>1?s0[1]:null;C.present.maxAll=g.length?Math.max(...g):null;
    C.present.wholeOk=C.present.firstMoved!=null&&C.present.firstMoved<=50&&C.present.maxAll<=12;
    C.present.ok=gs.length>0&&C.present.fps>=240&&C.present.max<=12&&C.present.wholeOk;
@@ -2179,43 +2219,31 @@ _FRAMES_JS = r"""window.__frames=async(opt)=>{opt=opt||{};
    /* wall against CPU time of the frame-making threads in the first 120 ms (where a miss's time went) */
    C.present.cpu=sw.cpu}
   else C.present={ok:false,why:sw?sw.why||(isFinite(st0)?"no swaps":"no start time"):"not measured",names:sw&&sw.names};
-
+  /* the gate is on presented frames, what the user sees (the shapes move on the compositor and the main thread is not
+     needed for them), and on the main thread: 95 % of its frames within one 240 Hz frame + 0.5 ms */
   C.at=Date.now();C.bg=[...before].filter(a=>a.playState==="running").length;
-  C.rafOk=C.frames>0&&C.p95<=17;C.ok=C.present.ok&&C.rafOk;out.changes.push(C);return C}
+  C.rafOk=C.frames>0&&C.p95<=1000/240+.5;C.ok=C.present.ok&&C.rafOk;out.changes.push(C);return C}
  /* idle: the same probe for 600 ms with nothing moving (what the window gives at rest) */
  {go("Today");await waitLoad();await sleep(600);const d=[];let p=0,on=true;const t=ts=>{if(!on)return;if(p)d.push(ts-p);p=ts;requestAnimationFrame(t)};requestAnimationFrame(t);await sleep(600);on=false;d.sort((a,b)=>a-b);
   out.idle={frames:d.length,p50:+q(d,.5).toFixed(2),p95:+q(d,.95).toFixed(2),max:+(d[d.length-1]||0).toFixed(2)}}
- /* ninth pass (2026-12-20): the sequence runs twice. The first pass (out.first: every screen's first visit at this
+ /* the sequence runs twice. The first pass (out.first: every screen's first visit at this
     width) is measured on its own; the gate's set (out.changes) is the second, warm pass. A first visit compiles GPU
     programs on a cold shader cache (first start ever: self-tests use a fresh profile) and, even with the cache warm,
     loads 6 of them from it on the first change of every app start (3 for the page's MSAA tiles, 3 for the title
-    row's pill windows) and runs the change's script cold: 20-35 ms more. That part is not fixed (a full-opacity warm
-    page under the page is never rastered: it is covered), so out.firstOk stays in the gate */
+    row's pill windows) and runs the change's script cold. Both sets are held to the same limits */
  try{const seq=opt.seq||[["Today","Overview"],["Overview",stats],[stats,story],[story,"Today"],["Overview","Today"]];
   if(opt.first!==false){for(const[a,b]of seq)if(a!==b){const c=await change(a+" > "+b,a,b);out.changes.pop();c.first=true;(out.first||(out.first=[])).push(c)}}
-  /* eleventh pass: a warm change that misses only on presented frames (rAF fine) while the renderer's main thread lost
-     >= 4 ms to not running in its first 120 ms (trace: wall minus thread CPU time of its tasks; 1-3 ms in passing
-     changes) was slowed by load outside the app (other programs on the CPU), so it is measured once more. Both
-     attempts are kept (attempts, out.retried, frames.warmRetried): a retry never passes silently */
-  const wait=(x,th)=>{const r=((x.present||{}).cpu||{})[th];return r?+(r.wall-r.cpu).toFixed(1):null};
-  const att=x=>({firstMoved:x.present.firstMoved,maxAll:x.present.maxAll,fps:x.present.fps,startMs:x.present.startMs,startGap:x.present.startGap,rendererWaitMs:wait(x,"CrRendererMain"),gpuWaitMs:wait(x,"CrGpuMain"),ok:x.ok});
-  out.retried=[];
-  for(const[a,b]of seq)if(a!==b){const nm=a+" > "+b,c=await change(nm,a,b),w=wait(c,"CrRendererMain");
-   if(!c.ok&&c.rafOk&&opt.retry!==false&&w!=null&&w>=4){out.changes.pop();const r=await change(nm,a,b);r.retried=true;r.attempts=[att(c),att(r)];
-    out.retried.push(nm+": "+r.attempts.map((x,i)=>"attempt "+(i+1)+" "+x.firstMoved+" / "+x.maxAll+" ms (renderer waited "+x.rendererWaitMs+" ms)"+(x.ok?" ok":" missed")).join(", "))}}}
+  for(const[a,b]of seq)if(a!==b)await change(a+" > "+b,a,b)}
  catch(e){errs.push(String(e&&e.stack||e))}
  const cs=out.changes,all=cs.flatMap(c=>[c]);out.summary={p50:Math.max(0,...cs.map(c=>c.p50)),p95:Math.max(0,...cs.map(c=>c.p95)),max:Math.max(0,...cs.map(c=>c.max)),
   renderP95:Math.max(0,...cs.map(c=>c.renderP95)),idleP95:out.idle?out.idle.p95:null,firstMax:Math.max(0,...cs.map(c=>c.firstMs)),present:{p50:Math.max(0,...cs.map(c=>c.present.p50||0)),p95:Math.max(0,...cs.map(c=>c.present.p95||0)),max:Math.max(0,...cs.map(c=>c.present.max||0)),
    minFps:Math.min(...cs.map(c=>c.present.fps||0)),startGapMax:Math.max(0,...cs.map(c=>c.present.startGap||0)),firstMovedMax:Math.max(0,...cs.map(c=>c.present.firstMoved||0)),maxAll:Math.max(0,...cs.map(c=>c.present.maxAll||0)),wholeOk:cs.every(c=>c.present.wholeOk),ok:cs.every(c=>c.present.ok)},rafOk:cs.every(c=>c.rafOk),notCompositor:[...new Set(all.flatMap(c=>c.notCompositor.map(x=>x.replace(/^[^:]*: /,""))))]};
  out.width=innerWidth;out.loafSupported=hasLoaf;out.errors=errs;out.warmOk=cs.length>=4&&cs.every(c=>c.ok)&&!errs.length;
- out.firstOk=!out.first||out.first.every(c=>c.ok);if(out.first)out.summary.first=out.first.map(c=>[c.name,c.present.firstMoved,c.present.maxAll,c.present.fps,!!c.ok]);
- /* thirteenth pass (measuring): per warm change [name, first moved, largest gap, fps, animations, start ms, motion script ms] */
+ out.firstOk=opt.first===false||(out.first||[]).length>=4&&out.first.every(c=>c.ok);if(out.first)out.summary.first=out.first.map(c=>[c.name,c.present.firstMoved,c.present.maxAll,c.present.fps,!!c.ok]);
+ /* measuring only: per warm change [name, first moved, largest gap, fps, animations, start ms, motion script ms] */
  out.summary.warm=cs.map(c=>[c.name,c.present.firstMoved,c.present.maxAll,c.present.fps,c.anims,c.present.startMs,c.cost?+((c.cost.before||0)+(c.cost.after||0)).toFixed(1):null]);
- /* eleventh pass: the first visit is a warning under a regression ceiling (FIRST_VISIT_CEILING in app.py); the warm
-    pass keeps the 50 / 12 gate */
- const fv=__firstVerdict(out.first,window.__firstCeil);out.firstCeilOk=fv.ceilOk;out.firstWarn=fv.warn;out.firstWorst=fv.worst;out.firstCeil=fv.ceil;
- out.ok=out.warmOk&&out.firstCeilOk;return out}
-/* menus and dialogs (ninth pass, 2026-12-20): the book picker's menu and a dialog, each opened and closed, measured like
+ out.ok=out.warmOk&&out.firstOk;return out}
+/* menus and dialogs: the book picker's menu and a dialog, each opened and closed, measured like
    a screen change: presented frames from the press (DevTools trace) at 240 a second or more, the first moved frame within
    50 ms of the press and no gap over 12 ms to rest; plus every animated property that is not transform or opacity */
 window.__popFrames=async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),raf=()=>new Promise(r=>requestAnimationFrame(r)),api=window.pywebview&&pywebview.api,out={items:[]},errs=[];
@@ -2232,8 +2260,8 @@ window.__popFrames=async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),ra
   if(window.__oaDiag){const d=[];for(const sh of document.querySelectorAll(".oa-rims>div")){const W=sh._oaWinBox;if(!W)continue;const rr=e=>{const b=e.getBoundingClientRect();return[b.left,b.top,b.right,b.bottom].map(Math.round)};
     const k=W.copy.parentElement;d.push({el:sh._oaBody.className,body:rr(sh._oaBody),copy:rr(W.copy),wins:W.wins.map(rr),K:rr(k),kt:k.style.transform,wt:W.wins.map(w=>w.style.transform+"|"+getComputedStyle(w).transform),pos:getComputedStyle(W.copy).position,op:W.copy.offsetParent&&W.copy.offsetParent.className,anims:W.anims.map(a=>a.playState)})}(out.diag||(out.diag=[])).push({name,d})}
   const an=document.getAnimations().filter(a=>!before.has(a)&&a.effect&&a.effect.getTiming().iterations!==Infinity),D=Math.max(0,...an.map(a=>+a.effect.getTiming().duration||0));
-  const props={};for(const a of an){let ks=[];try{ks=[...new Set(a.effect.getKeyframes().flatMap(k=>Object.keys(k)))].filter(k=>!COMP.has(k))}catch(e){}const k=ks.length?ks.join("+"):"transform/opacity";props[k]=(props[k]||0)+1}
-  await sleep(D+250);if(PD)window.setTimeout=st0_;const sw=tr&&tr.ok?await api.selftest_trace(false).catch(e=>({ok:false,why:String(e)})):tr;try{performance.clearMarks("oa-fr-click")}catch(e){}
+  const props={};for(const a of an){const ks=[...new Set(a.effect.getKeyframes().flatMap(k=>Object.keys(k)))].filter(k=>!COMP.has(k)),k=ks.length?ks.join("+"):"transform/opacity";props[k]=(props[k]||0)+1}
+  await sleep(D+250);if(PD)window.setTimeout=st0_;const sw=tr&&tr.ok?await api.selftest_trace(false).catch(e=>({ok:false,why:String(e)})):tr;performance.clearMarks("oa-fr-click");
   const st0=Math.min(...an.map(a=>a.startTime).filter(x=>x!=null))-t0,C={name,anims:an.length,dur:D,props};
   if(sw&&sw.ok&&isFinite(st0)&&D>0){const s0=sw.swaps.filter(x=>x>=st0&&x<=st0+D),g=s0.slice(1).map((x,i)=>+(x-s0[i]).toFixed(2)),gs=g.slice(1).sort((a,b)=>a-b);
    C.present={frames:gs.length,fps:+(1000*s0.length/D).toFixed(0),p95:+q(gs,.95).toFixed(2),max:+(gs[gs.length-1]||0).toFixed(2),startMs:+st0.toFixed(1),startGap:g.length?g[0]:null,
@@ -2243,33 +2271,30 @@ window.__popFrames=async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),ra
    if(sw.detail&&C.present.maxAll>6){C.present.swaps=s0.map(x=>+x.toFixed(1));C.detail=sw.detail;C.timers=TM.filter(e=>e.fired!=null&&e.fired<D)}}
   else C.present={ok:false,why:sw?sw.why||(D>0?"no start time":"nothing animated"):"not measured"};
   C.ok=!!C.present.ok;out.items.push(C);return C}
- /* twice, like the screen changes: the first pass (first opening in this window: GPU programs) is out.first, the gate's
-    set the second */
+ /* twice, like the screen changes: out.first is the first opening in this window (GPU programs), out.items the second */
  try{const bk=document.getElementById("book");
   for(let k=0;k<2;k++){if(k===1){out.first=out.items;out.items=[]}
    if(bk){await one("menu open",()=>bk.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true})));await one("menu close",esc)}
    let p=null;await one("dialog open",()=>{p=OA.confirm("Selftest frames?")});await one("dialog close",esc);if(p)await p;
    await one("toast open",()=>OA.toast("Selftest frames toast"));
-   /* thirteenth pass: the toast closes by itself a few seconds later; that close (9 runs) fell inside the next pass's
-      "menu close" (start -83 to -97 ms, 150-245 fps) once openings took 440 ms. Wait until it is gone */
+   /* the toast closes by itself a few seconds later: wait until it is gone, or its close falls inside a later run */
    for(let i=0;i<100&&document.querySelector("#oatoasts .oatoast");i++)await sleep(100);await sleep(300)}}
  catch(e){errs.push(String(e&&e.stack||e))}
- const it=out.items;out.firstSummary=(out.first||[]).map(c=>[c.name,c.present.firstMoved,c.present.maxAll,c.present.fps,!!c.ok]);out.firstOk=(out.first||[]).every(c=>c.ok);out.summary=Object.fromEntries(it.map(c=>[c.name,c.present.ok!==undefined&&c.present.firstMoved!==undefined?[c.present.firstMoved,c.present.maxAll,c.present.fps]:c.present.why]));
- out.notCompositor=[...new Set(it.flatMap(c=>Object.keys(c.props).filter(k=>k!=="transform/opacity")))];out.errors=errs;out.ok=it.length>=4&&it.every(c=>c.ok)&&!errs.length;return out}"""
-_FRAMES_JS = (_FIRST_VERDICT_JS + "window.__firstCeil=" + "{" + ",".join(f'"{k}":{v}' for k, v in FIRST_VISIT_CEILING.items())
-              + "};\n" + _FRAMES_JS)
+ const it=out.items;out.firstSummary=(out.first||[]).map(c=>[c.name,c.present.firstMoved,c.present.maxAll,c.present.fps,!!c.ok]);out.firstOk=(out.first||[]).length>=4&&out.first.every(c=>c.ok);out.summary=Object.fromEntries(it.map(c=>[c.name,c.present.ok!==undefined&&c.present.firstMoved!==undefined?[c.present.firstMoved,c.present.maxAll,c.present.fps]:c.present.why]));
+ out.notCompositor=[...new Set(it.flatMap(c=>Object.keys(c.props).filter(k=>k!=="transform/opacity")))];out.errors=errs;out.ok=it.length>=4&&it.every(c=>c.ok)&&out.firstOk&&!errs.length;return out}"""
 
 _FRAMES_ONLY_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<150&&!(window.D&&D.entities);i++)await sleep(100);
  for(let i=0;i<100&&OA.loading();i++)await sleep(50);await sleep(800);
  try{const bk=document.getElementById("book"),want=(window.__selftest||{}).book;if(want&&bk.value!==want){bk.value=want;bk.dispatchEvent(new Event("change"));for(let i=0;i<100&&cur!==want;i++)await sleep(100);await sleep(500)}
   /* the app's own warm-up after start (preload: data, pages, GPU pipelines) is done first, as for a user a few seconds in */
-  const pw=performance.now();for(let i=0;i<120&&!(OA.preload&&OA.preload().drawn);i++)await sleep(100);await sleep(300);
+  const pw=performance.now();for(let i=0;i<120&&!OA.preload().drawn;i++)await sleep(100);await sleep(300);
+  if(!OA.preload().drawn)throw new Error("preload did not finish");
   const r={book:cur,variants:{},warmWaitMs:Math.round(performance.now()-pw),preload:OA.preload&&OA.preload()},vs=(window.__selftest||{}).variants||[""];
   /* NOVELKIT_WARM_PROBES (measuring only): JS expressions run at idle on Today, each under a detail trace, so the GPU
      programs each one makes the GPU process load are listed (r.probes) before the screen changes run */
   for(const p of(window.__selftest||{}).probes||[]){const tr=await pywebview.api.selftest_trace(true,true,1500).catch(e=>({ok:false}));await sleep(150);performance.mark("oa-fr-click",{startTime:performance.now()});
    let ret;try{ret=await(0,eval)(p)}catch(e){ret="error "+String(e)}await sleep(500);const sw=tr&&tr.ok?await pywebview.api.selftest_trace(false).catch(e=>({ok:false})):{};
-   (r.probes||(r.probes=[])).push({p:p.slice(0,80),ret,fxc:sw.detail&&sw.detail.fxc,pipes:sw.detail&&sw.detail.pipes});try{performance.clearMarks("oa-fr-click")}catch(e){}await sleep(300)}
+   (r.probes||(r.probes=[])).push({p:p.slice(0,80),ret,fxc:sw.detail&&sw.detail.fxc,pipes:sw.detail&&sw.detail.pipes});performance.clearMarks("oa-fr-click");await sleep(300)}
   for(const[w,h]of[[1400,900],[2560,1300]]){await pywebview.api.selftest_resize(w,h);await sleep(1000);
    for(const v of vs){window.__oaVariant=v||null;try{for(let k=0;k<((window.__selftest||{}).reps||1);k++){const x=await __frames({seq:(window.__selftest||{}).seq||undefined,noRaf:!!(window.__selftest||{}).noRaf});const key=w+(v?" "+v:"");(r.variants[key]||(r.variants[key]=[])).push(x.summary);if(!v)r["w"+w]=x;else r["w"+w+" "+v]=x}}finally{window.__oaVariant=null}}
    if(r["w"+w]){const P=await __popFrames();r["w"+w].pop=P;r["w"+w].ok=r["w"+w].ok&&P.ok}}
@@ -2303,7 +2328,7 @@ def _selftest_real_books(tmp: Path) -> list[Path]:
     import shutil
     from .book import list_books as real_list  # the book module's own: the self-test patches this module's name
     out = []
-    # measuring only (twelfth pass, scale): NOVELKIT_SELFTEST_BOOK names a book folder (gen_big_book.py output) that
+    # NOVELKIT_SELFTEST_BOOK names a book folder (gen_big_book.py output) that
     # the pileup / cohere / frames / hold modes copy and open first
     extra = os.environ.get("NOVELKIT_SELFTEST_BOOK")
     if extra and (Path(extra) / "book.yaml").is_file():
@@ -2321,16 +2346,26 @@ def _selftest_real_books(tmp: Path) -> list[Path]:
 _ST_PREFIX = "novelkit-selftest-"
 
 
+def _rm_tree(path) -> None:
+    """Delete a folder the self-test made; what cannot be deleted goes to app.log."""
+    import shutil
+
+    def failed(_f, p, exc):
+        if not isinstance(exc[1], FileNotFoundError):
+            _log(f"a self-test file could not be deleted: {p}: {exc[1]}")
+    shutil.rmtree(path, onerror=failed)
+
+
 def _sweep_old_selftest_dirs(max_age_s: float = 86400.0) -> list[str]:
     """Delete self-test temp folders left by a run that was killed (exactly the prefix, only in the temp folder, only
     folders older than max_age_s, so a self-test running right now in another process is never touched)."""
-    import shutil
     import tempfile
     gone = []
     root = Path(tempfile.gettempdir())
     try:
         entries = list(os.scandir(root))
-    except OSError:
+    except OSError as exc:
+        _log(f"the temp folder {root} could not be read: {exc}")
         return gone
     now = time.time()
     for e in entries:
@@ -2339,11 +2374,13 @@ def _sweep_old_selftest_dirs(max_age_s: float = 86400.0) -> list[str]:
                 continue
             if now - e.stat(follow_symlinks=False).st_mtime < max_age_s:
                 continue
-            shutil.rmtree(e.path, ignore_errors=True)
+            _rm_tree(e.path)
             if not os.path.exists(e.path):
                 gone.append(e.name)
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError as exc:
+            _log(f"an old self-test folder could not be checked: {e.path}: {exc}")
     return gone
 
 
@@ -2353,10 +2390,9 @@ def _guard_tmp(tmp: Path) -> None:
     closing (a console control handler, which Windows calls on its own thread even while the window's message loop
     holds the main thread). A hard kill runs nothing: the next self-test deletes that folder once it is a day old."""
     import atexit
-    import shutil
 
     def clean(*_a):
-        shutil.rmtree(tmp, ignore_errors=True)
+        _rm_tree(tmp)
         return 0
 
     atexit.register(clean)
@@ -2379,7 +2415,6 @@ def selftest(mode: str = "", show: bool = False) -> int:
     """Open the real window, drive the page with JS, print a JSON report, close the window. Uses temp copies of the
     demo book (books/ is never touched) and a dry-run scraper (Chrome is never opened). mode "pileup": only the
     screen-change stress run (__pileup), on copies of the real books, at 1280 and 1393 px wide."""
-    import shutil
     import tempfile
     from unittest import mock
 
@@ -2408,10 +2443,10 @@ def selftest(mode: str = "", show: bool = False) -> int:
             return _selftest_smoke() if mode == "smoke" else _selftest(books[0])
     finally:
         feat_store.configure(**old)
-        shutil.rmtree(tmp, ignore_errors=True)
+        _rm_tree(tmp)
         if shell:
             os.environ.pop("OVERARCH_SHELL", None)
-            shutil.rmtree(shell, ignore_errors=True)
+            _rm_tree(shell)
 
 
 # The figures of the frames, overlay and perf modes (presented frames, main-thread time, the page as it is drawn) come from
@@ -2445,7 +2480,7 @@ def _check_runtime() -> Path | None:
     top = ROOT / ".cache"
     for old in top.glob("shell-check-*"):  # left by a run that was killed
         if time.time() - old.stat().st_mtime > 86400:
-            shutil.rmtree(old, ignore_errors=True)
+            _rm_tree(old)
     dst = top / f"shell-check-{os.getpid()}"
     shutil.copytree(src, dst)
     os.utime(dst)
@@ -2525,7 +2560,7 @@ class _SelftestApi(Api):
         if not empty.exists():
             shutil.copytree(DEMO, empty, ignore=shutil.ignore_patterns(".cache", "briefs", "bible.html"))
             for sub in ("chapters", "facts", "summaries", "reader", "metrics"):
-                shutil.rmtree(empty / sub, ignore_errors=True)
+                _rm_tree(empty / sub)
                 (empty / sub).mkdir()
             for f in ("outline/plan.yaml",):
                 (empty / f).unlink(missing_ok=True)
@@ -2549,8 +2584,7 @@ class _SelftestApi(Api):
         return {"paths": [str(b) for b in real]}
 
     def selftest_resize(self, w: int, h: int) -> dict:
-        """Resize the self-test window without activating it (it took the user's keyboard focus in frames, cohere and pileup
-        runs, 2026-12-19): NOMOVE | NOZORDER | NOACTIVATE | NOOWNERZORDER."""
+        """Resize the self-test window without activating it: NOMOVE | NOZORDER | NOACTIVATE | NOOWNERZORDER."""
         keywin._u.SetWindowPos(_ST["window"].hwnd, None, 0, 0, int(w), int(h), 0x0002 | 0x0004 | 0x0010 | 0x0200)
         return {"ok": True}
 
@@ -2558,7 +2592,7 @@ class _SelftestApi(Api):
         return _ST["window"].shell.do("cdp", timeout, method=method, params=params or {})
 
     def selftest_trace(self, on: bool, detail: bool = False, upto: float = 260.0) -> dict:
-        """Presented frames, for the frames gate (third pass, 2026-12-19). on: start a DevTools trace of the window
+        """Presented frames, for the frames gate. on: start a DevTools trace of the window
         (only the compositor's frame events and the page's marks). off: stop it and return the times the GPU process
         swapped a frame to the screen, in ms after the page's last `oa-fr-click` mark. The trace stays in memory and
         is dropped here; nothing is written. {"ok": False} where the DevTools protocol can't be reached."""
@@ -2567,7 +2601,7 @@ class _SelftestApi(Api):
         try:
             if on:
                 cats = (os.environ.get("NOVELKIT_TRACE_CATS") or "viz,gpu,toplevel,blink.user_timing").split(",")
-                if detail:  # where the start stall goes (fourth pass): raster per layer, main-thread phases
+                if detail:  # where the start stall goes: raster per layer, main-thread phases
                     cats += ["cc", "devtools.timeline", "blink", "disabled-by-default-devtools.timeline", "benchmark", "gpu.dawn", "skia", "skia.gpu", "gpu.angle", "shaders", "gpu.graphite", "disabled-by-default-skia.gpu", "disabled-by-default-gpu.dawn", "disabled-by-default-skia"]
                 st["detail"] = bool(detail)
                 self._cdp("Tracing.start", {"traceConfig": {"recordMode": "recordUntilFull", "includedCategories": cats},
@@ -2580,7 +2614,7 @@ class _SelftestApi(Api):
         if not marks:
             return {"ok": False, "why": "no click mark in the trace", "events": len(ev)}
         t0 = marks[-1]
-        dump = os.environ.get("NOVELKIT_TRACE_DUMP")  # measuring only (nineteenth pass): the raw events of each change
+        dump = os.environ.get("NOVELKIT_TRACE_DUMP")  # measuring only: the raw events of each change
         if dump:
             n = self.__dict__["_dumps"] = self.__dict__.get("_dumps", 0) + 1
             keep = [e for e in ev if e.get("ph") in ("M", "P") or -20000 <= e.get("ts", t0) - t0 <= upto * 1000]
@@ -2596,7 +2630,7 @@ class _SelftestApi(Api):
             out["detail"] = _trace_detail(ev, t0, upto)
         return out
 
-    # ---- measuring only (perf mode, 2026-12-21): every bridge call's time and answer size, and DevTools metrics ----
+    # ---- measuring only (perf mode): every bridge call's time and answer size, and DevTools metrics ----
     def _plog(self, name: str, fn, *a):
         log = _ST.get("perflog")
         if log is None:
@@ -2607,7 +2641,8 @@ class _SelftestApi(Api):
         ms = (time.perf_counter() - t) * 1000
         try:
             size = len(json.dumps(r, ensure_ascii=False, default=str).encode("utf-8"))
-        except Exception:  # noqa: BLE001
+        except (TypeError, ValueError):
+            _log()
             size = -1
         log.append((name, round(ms, 2), size, a))
         return r
@@ -2643,7 +2678,7 @@ class _SelftestApi(Api):
 
     def selftest_capture(self, w: float, h: float, scale: float = 0.5) -> dict:
         """The self-test window's page as a PNG (base64), through DevTools' Page.captureScreenshot, for the `overlay`
-        mode's brightness check (seventeenth pass). Only this hidden window's own page is captured (never the screen);
+        mode's brightness check. Only this hidden window's own page is captured (never the screen);
         the picture is returned to the page, decoded there into numbers and dropped; nothing is written."""
         try:
             t0 = time.perf_counter()
@@ -2688,7 +2723,7 @@ class _SelftestApi(Api):
             self._probe = {"stop": stop, "rows": rows, "thread": t}
             t.start()
             # the switch's events are told apart by seq, not by time: the page's clock (timeOrigin + now) and Python's
-            # time.time() can be a few ms apart, which once dropped a switch's "cloak" event (a false `fullscreen` fail)
+            # time.time() can be a few ms apart
             return {"ok": True, "seq": fs.seq}
         p, self._probe = self._probe, {}
         if p:
@@ -2743,7 +2778,7 @@ class _SelftestApi(Api):
         return {"ok": True, "anim": winmotion.anim_settings()}
 
 
-# Four page fixes of 2026-12-21, tried in the setup check on the temp copies. Waits for states, never for a time.
+# Four checks of the page on the temp copies. Waits for states, never for a time.
 _FIXES_JS = r"""window.__fixGate=async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),o={ok:false},q=s=>document.querySelector(s);
  const until=async f=>{for(let i=0;i<200;i++){const v=await f();if(v)return v;await sleep(50)}return null};
  const open=async n=>{OA.invalidate(n);OA.go(n);await sleep(60);return until(()=>OA.tab()===n&&!OA.loading())};
@@ -2781,19 +2816,19 @@ _SMOKE_JS = r"""(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),errs
  window.addEventListener("unhandledrejection",e=>errs.push("unhandled promise: "+String(e.reason&&e.reason.message||e.reason)));
  try{for(let i=0;i<300&&!(typeof D!=="undefined"&&D&&D.entities&&window.OA&&OA.views);i++)await sleep(100);
   if(!(typeof D!=="undefined"&&D&&D.entities&&window.OA&&OA.views)){window.__result={ok:false,why:"the page did not load a book in 30 s",errors:errs};return}
-  await sleep(600);const main=document.getElementById("main"),seen=[],failed=[],late=[];
+  await sleep(600);const main=document.getElementById("main"),seen=[],failed=[];
   const click=n=>{const g=OA.groupOf(n);if(g==="Settings"){if(OA.tab()!==n)document.getElementById("oagear").click();return}
    const gb=document.querySelector(`#tabs button[data-g="${CSS.escape(g)}"]`);if(gb&&OA.groupOf(OA.tab())!==g)gb.click();
    const b=document.querySelector(`#subtabs button[data-t="${CSS.escape(n)}"]`);if(b)b.click();else if(OA.tab()!==n)OA.go(n)};
-  const waitLoad=async()=>{for(let i=0;i<200&&OA.loading();i++)await sleep(50);await sleep(120)};
+  /* some views fetch their own data, which OA.loading() does not know; while they do, they say "Loading" or #main is hidden behind the view before */
+  const ready=()=>!OA.loading()&&!main.classList.contains("oa-hold")&&!main.querySelector(".oa-loading")&&![...main.querySelectorAll(".empty")].some(e=>/^Loading/.test(e.textContent));
+  const waitLoad=async()=>{for(let i=0;i<200&&!ready();i++)await sleep(50);await sleep(120)};
   out.landing=OA.tab();out.book=(D.book&&D.book.title)||D.title||null;out.chapters=(D.chapters||[]).length;out.entities=D.entities.length;
   for(const v of OA.views()){const e0=errs.length;click(v.name);await sleep(60);await waitLoad();if(OA.tab()!==v.name){OA.go(v.name);await sleep(60);await waitLoad()}
-   /* a loaded PC can be between two pages at this moment: wait up to 5 s for text (a screen that stays empty still fails) */
-   const w0=performance.now();for(let i=0;i<100&&!main.innerText.trim();i++)await sleep(50);const waited=Math.round(performance.now()-w0);if(waited>40)late.push([v.name,waited]);
-   const r={name:v.name,opened:OA.tab()===v.name,chars:main.innerText.trim().length,errors:errs.slice(e0),viewError:!!main.querySelector(".oa-verr,.oaw-verr")};
-   seen.push(v.name);if(!(r.opened&&r.chars>0&&!r.errors.length&&!r.viewError))failed.push(r)}
+   const r={name:v.name,opened:OA.tab()===v.name,ready:ready(),chars:main.innerText.trim().length,errors:errs.slice(e0),viewError:!!main.querySelector(".oa-verr,.oaw-verr")};
+   seen.push(v.name);if(!(r.opened&&r.ready&&r.chars>0&&!r.errors.length&&!r.viewError))failed.push(r)}
   out.fixes=await window.__fixGate();
-  out.views=seen.length;out.failed=failed;out.late=late;out.moduleErrors=OA.errors().map(e=>e.module+": "+(e.error||e.message||""));out.errors=errs;
+  out.views=seen.length;out.failed=failed;out.moduleErrors=OA.errors().map(e=>e.module+": "+(e.error||e.message||""));out.errors=errs;
   out.ok=seen.length>0&&out.fixes.ok&&!failed.length&&!out.moduleErrors.length&&!errs.length;window.__result=out
  }catch(e){window.__result={ok:false,why:"the check script threw: "+String(e&&e.stack||e),errors:errs}}})()"""
 
@@ -2822,7 +2857,7 @@ def _await_window(window, secs: float = WINDOW_WAIT) -> None:
 
 
 def _close_selftest(window, result) -> None:
-    """Close the self-test's window. When it does not answer, run() would wait for it: then print the report and end the process with an error (2026-12-22: `frames` hung until its caller's time limit)."""
+    """Close the self-test's window. When it does not answer, run() would wait for it: then print the report and end the process with an error."""
     import json
     try:
         window.destroy()
@@ -2831,8 +2866,7 @@ def _close_selftest(window, result) -> None:
         _log()
     print(json.dumps(result if isinstance(result, dict) else {"ok": False, "why": "the window did not open"}, indent=1), flush=True)
     if _ST.get("tmp"):
-        import shutil
-        shutil.rmtree(_ST["tmp"], ignore_errors=True)
+        _rm_tree(_ST["tmp"])
     os._exit(1)
 
 
@@ -2886,7 +2920,7 @@ def _selftest_pileup(book: Path) -> int:
             time.sleep(1.0)
             _await_window(window)
             hid = _hidden_check(window, {})
-            window.evaluate_js("window.__selftest=" + json.dumps({"book": str(book), "wide": not _ST.get("quick"), "quick": bool(_ST.get("quick")), "only": os.environ.get("NOVELKIT_PILEUP_ONLY") or "", "hoOnly": os.environ.get("NOVELKIT_HANDOVER_ONLY") or "", "hoDiag": bool(os.environ.get("NOVELKIT_HANDOVER_DIAG")), "reps": int(os.environ.get("NOVELKIT_SURF_REPS") or 2)}))
+            window.evaluate_js("window.__selftest=" + json.dumps({"book": str(book), "wide": not _ST.get("quick"), "quick": bool(_ST.get("quick")), "only": os.environ.get("NOVELKIT_PILEUP_ONLY") or "", "hoOnly": os.environ.get("NOVELKIT_HANDOVER_ONLY") or "", "hoDiag": bool(os.environ.get("NOVELKIT_HANDOVER_DIAG")), "reps": int(os.environ.get("NOVELKIT_SURF_REPS") or 0)}))
             if _ST.get("frames"):
                 variants = [v for v in (os.environ.get("NOVELKIT_FRAME_VARIANTS") or "").split(",")]
                 window.evaluate_js("Object.assign(window.__selftest," + json.dumps({"variants": variants or [""], "reps": int(os.environ.get("NOVELKIT_FRAME_REPS") or 1), "detail": os.environ.get("NOVELKIT_FRAME_DETAIL") == "1", "noRaf": os.environ.get("NOVELKIT_FRAME_NORAF") == "1", "seq": json.loads(os.environ.get("NOVELKIT_FRAME_SEQ") or "null"),
@@ -2914,9 +2948,8 @@ def _selftest_pileup(book: Path) -> int:
             else:
                 window.evaluate_js(_PILEUP_JS)
                 window.evaluate_js(_PILEUP_ONLY_JS)
-            # the budget: 300 s, 600 s for cohere (two widths plus 16 surface rounds took 341 s and more on a loaded
-            # machine, 2026-12-20: the run timed out with no data). On a timeout the steps reached come back.
-            t_end = time.time() + (600 if _ST.get("cohere") or _ST.get("overlay") else 480 if _ST.get("handover") else 900 if _ST.get("frames") and "," in (os.environ.get("NOVELKIT_FRAME_VARIANTS") or "") else 300)
+            # Time budget per block, s. On a timeout the steps reached come back.
+            t_end = time.time() + (480 if _ST.get("handover") else 600 if _ST.get("cohere") and os.environ.get("NOVELKIT_SURF_REPS") else 900 if _ST.get("frames") and "," in (os.environ.get("NOVELKIT_FRAME_VARIANTS") or "") else 300)
             while time.time() < t_end:
                 time.sleep(0.2)
                 got = window.evaluate_js("window.__result||null")
@@ -2949,15 +2982,15 @@ def _selftest_pileup(book: Path) -> int:
     return 0 if ok and seen else 1
 
 
-# Measuring only (`--selftest perf`, 2026-12-21 optimization pass): start-up, the page's own load (main script,
+# Measuring only (`--selftest perf`): start-up, the page's own load (main script,
 # each module), every screen's change (first visit after the preload and warm), the bridge calls behind them (time
 # and answer size, logged in _SelftestApi), main-thread CPU while the app sits idle, memory after every screen, and
-# the reader's scrolling and the chapter editor's typing. No gates: the numbers depend on the PC. Real-book copies
+# the reader's scrolling and the chapter editor's typing. Measures only. Real-book copies
 # (NOVELKIT_SELFTEST_BOOK adds a gen_big_book.py book and opens it first). Hidden like every self-test.
 _PERF_JS = r"""(async()=>{const ST=window.setTimeout.bind(window),sleep=ms=>new Promise(r=>ST(r,ms)),api=pywebview.api,out={ok:false},P=window.__partial={steps:[]};
  const oR=window.requestAnimationFrame.bind(window),frame=()=>new Promise(r=>oR(t=>r(t)));
  const busy=()=>!!document.querySelector("#oa-win>div,#oa-shapes>div,#oa-flat>div,#oa-old>div,.oa-pill,.oa-pillbox,#oa-subbar");
- const met=async()=>{try{const r=await api.selftest_metrics();return r&&r.ok?r.m:null}catch(e){return null}};
+ const met=async()=>{const r=await api.selftest_metrics();if(!r.ok)throw new Error("no metrics: "+r.why);return r.m};
  const K=["TaskDuration","ScriptDuration","LayoutDuration","RecalcStyleDuration","LayoutCount","RecalcStyleCount"];
  const delta=(a,b)=>{const o={};if(!a||!b)return null;for(const k of K)o[k.replace("Duration","Ms")]=+((b[k]-a[k])*(/Duration$/.test(k)?1000:1)).toFixed(1);return o};
  const mem=m=>m?{heapMB:+(m.JSHeapUsedSize/1048576).toFixed(1),heapTotalMB:+(m.JSHeapTotalSize/1048576).toFixed(1),nodes:m.Nodes,listeners:m.JSEventListeners,layoutObjects:m.LayoutObjects,documents:m.Documents}:null;
@@ -2997,7 +3030,7 @@ _PERF_JS = r"""(async()=>{const ST=window.setTimeout.bind(window),sleep=ms=>new 
   out.memAfterFirst=mem(await met());
   out.warm=[];for(const n of order){out.warm.push(await visit(n));P.steps.push("warm "+n)}
   OA.go("Today");await settle();await sleep(1500);out.memAfterAll=mem(await met());
-  try{if(window.gc)gc()}catch(e){}
+  if(window.gc)gc();
   /* reader: open the first chapter row, scroll it 90 frames, open the next chapter, type 40 characters in its editor */
   if(names.has("Chapters")){OA.go("Chapters");await settle();const rows=[...main.querySelectorAll("tr.clk")];const row=rows[rows.length>1?rows.length-1:0];
    if(row){const t0=performance.now();row.click();for(let i=0;i<200&&!document.querySelector("#reader.on #rbody")?.textContent.trim();i++)await frame();
@@ -3040,7 +3073,7 @@ def _perf_calls(log: list) -> dict:
 
 
 def _selftest_perf(book: Path) -> int:
-    """The perf mode (see _PERF_JS). Prints JSON, closes the window; 0 when the run finished."""
+    """The perf mode (see _PERF_JS). Prints JSON, closes the window; 0 when the run finished and no block of it says that it is not ok."""
     import json
     _ST["perflog"] = []
     t_open = time.time() * 1000
@@ -3088,12 +3121,10 @@ def _selftest_perf(book: Path) -> int:
 
     window.run(st_api, then=lambda _w: drive())
     print(json.dumps(result, indent=1))
-    return 0 if isinstance(result, dict) and result.get("ok") else 1
+    return 0 if isinstance(result, dict) and result.get("ok") and all(v.get("ok", True) for v in result.values() if isinstance(v, dict)) else 1
 
 
-# Startup, split into phases (self-test `startup` block). Only the app's own parts are gated, with limits taken from
-# hidden runs on this machine under load (2026-12-19) plus modest headroom; the window program's start between them is not the
-# app's work and varies with machine load, so a total over 5 s that comes from it alone is a warning, not a fail.
+# Startup limits, ms: the app's own parts and the whole wait are gated (self-test `startup` block).
 #   prepMs     Python builds the page and creates the window object (_page_text, _open_window): the app's.
 #   formMs     the window program starts and makes its window: not the app's.
 #   webviewMs  Chromium starts the page's process (window -> the page's text begins to arrive): not the app's. The page's
@@ -3101,9 +3132,9 @@ def _selftest_perf(book: Path) -> int:
 #   domMs      the page parses and runs its scripts (its text begins to arrive -> DOMContentLoaded): the app's.
 #   bridgeWaitMs  the page is told that it can call Python (DOMContentLoaded -> pywebviewready): not the app's.
 #   dataPaintMs   bridge ready -> Today painted with its data (the Python loaders and the first render): the app's.
-#   pageMs     domMs + dataPaintMs; openToTodayMs the whole wait (reported, warned over 5 s).
+#   pageMs     domMs + dataPaintMs; openToTodayMs the whole wait.
 STARTUP_LIMITS = {"prepMs": 250, "pageMs": 1500}
-STARTUP_TOTAL_WARN = 5000
+STARTUP_TOTAL_LIMIT = 5000
 
 
 def _startup_phases(su: dict, t_open: float) -> dict:
@@ -3132,10 +3163,7 @@ def _startup_phases(su: dict, t_open: float) -> dict:
     gated = {k: ph.get(k) is not None and ph[k] <= lim for k, lim in STARTUP_LIMITS.items()}
     su["gated"] = gated
     total = su["openToTodayMs"]
-    su["warning"] = (f"open to Today {total} ms (over {STARTUP_TOTAL_WARN} ms) from the window program's start "
-                     f"({ph.get('formMs')} + {ph.get('webviewMs')} ms), not the app's parts"
-                     if total is not None and total >= STARTUP_TOTAL_WARN and all(gated.values()) else None)
-    su["ok"] = total is not None and all(gated.values())
+    su["ok"] = total is not None and total < STARTUP_TOTAL_LIMIT and all(gated.values())
     return su
 
 
@@ -3243,7 +3271,8 @@ def _selftest(book: Path) -> int:
                      and result.get("cohere", {}).get("ok") and result.get("frames", {}).get("ok")
                      and result.get("handover", {}).get("ok") and result.get("overlay", {}).get("ok")
                      and result.get("hidden", {}).get("ok") and result.get("foreground", {}).get("ok")
-                     and result.get("landing") == "Today") else 1
+                     and result.get("graph", {}).get("ok") and result.get("landing") == "Today"
+                     and all(v["ok"] for v in result.values() if isinstance(v, dict) and "ok" in v)) else 1
 
 
 def _warm(api: Api) -> threading.Thread:
@@ -3273,8 +3302,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and "--selftest" in argv:
         code = selftest("smoke" if "smoke" in argv else "pileup-quick" if "quick" in argv else "pileup" if "pileup" in argv else "cohere" if "cohere" in argv else "frames" if "frames" in argv else "hold" if "hold" in argv else "handover" if "handover" in argv else "window" if "window" in argv else "overlay" if "overlay" in argv else "perf" if "perf" in argv else "",
                         show="--show" in argv)
-        # The exit code is the result's, and nothing after this may change it: a run that timed out exited 0 and a run
-        # that passed exited 1 (2026-12-20), so the process ends here, after its temp folders are gone (selftest's
+        # The exit code is the result's, and nothing after this may change it: the process ends here, after its temp folders are gone (selftest's
         # finally), without the interpreter's teardown.
         code = 0 if code == 0 else 1
         print(f"selftest exit code {code}", file=sys.stderr)

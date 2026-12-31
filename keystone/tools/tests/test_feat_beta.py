@@ -108,6 +108,8 @@ class Beta(unittest.TestCase):
             while beta._HELD:
                 beta._HELD.pop().close()
         self.assertFalse(beta.running(self.beta))
+        with mock.patch.object(beta, "_lock", side_effect=OSError(5, "device error")):
+            self.assertTrue(beta.running(self.beta), "a lock that can't be tested counts as running")
 
     def test_mirror_stays_inside_the_beta(self):
         self.make()

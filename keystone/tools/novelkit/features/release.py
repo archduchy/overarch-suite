@@ -24,7 +24,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import _log, action, publishing as P, store
+from . import _log, log_unless_gone, action, publishing as P, store
 from .settings import load as load_settings
 from .. import window
 from ..model import Story
@@ -72,8 +72,8 @@ def _sigs(folders) -> dict[str, str]:
                 for e in it:
                     st = e.stat()
                     out[os.path.normcase(e.path)] = f"{st.st_mtime_ns}:{st.st_size}"
-        except OSError:
-            continue
+        except OSError as exc:
+            log_unless_gone("_sigs", exc)
     return out
 
 
