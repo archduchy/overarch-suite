@@ -1,6 +1,8 @@
 """Everything that moves: sheet_make, sheet_split, sheet_check, filmstrip, frames_to_video, anim_compare."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
@@ -52,13 +54,21 @@ def sheet_make(a: dict, out) -> dict:
     if margin * 2 >= cell * 0.7:
         raise Bad(f"A margin of {margin} px leaves too little of a {cell} px cell.")
     room, seam, notes = cell - 2 * margin, a.get("hide_seam", 0), []
-    want = cells + seam
+    want, still = cells + seam, a.get("animation", True) is False
+    if still:
+        if seam:
+            raise Bad("hide_seam is for an animation; with animation: false there is none.")
+        if clip.n > cells:
+            raise Bad(f"There are {clip.n} pictures and only {cells} cells. Take a finer `layout`, or make two sheets.")
     if seam and seam > cells // 2:
         raise Bad(f"hide_seam can be {cells // 2} at most for {cells} frames.")
-    if clip.n >= want:
+    if clip.n >= want and not still:
         picks = [int(i * clip.n / want) for i in range(want)] if a.get("loop", True) else [round(i * (clip.n - 1) / (want - 1)) for i in range(want)]
         if clip.n > want:
             notes.append(f"{want} of its {clip.n} frames were taken, evenly.")
+    elif still:
+        picks = list(range(clip.n))
+        notes.append(f"{many(clip.n, 'picture')}, {many(cells - clip.n, 'cell')} stay empty." if clip.n < cells else "Every cell is filled.")
     elif a.get("fill") == "empty" and not seam:
         picks = list(range(clip.n))
         notes.append(f"Only {clip.n} frames for {cells} cells: the last {cells - clip.n} are empty.")
@@ -129,12 +139,33 @@ def sheet_make(a: dict, out) -> dict:
     if not see_through:
         notes.append("The frames have no see-through ground, so there was nothing to bleed or to crop. For an additive effect that is fine; otherwise cut the ground out first.")
     out.picture(sheet)
+    if still:
+        return _stills(clip, sheet, n_side, margin, notes, a)
     look = judge(Clip_of(sheet, n_side), a.get("loop", True))
+    if clip.kind == "frames" and (look["data"]["faults"] or look["usual"] < 0.02):
+        notes.append("If these are single pictures (icons) and no animation: `animation: false` leaves out what only matters for one and says where each picture lies.")
     text = [f"{a.get('layout', '4x4')} sheet, {size} x {size} px: {cells} cells of {cell} px with {margin} px margin, from {clip.about()}.", *notes, "Checked: " + look["verdict"]]
     lines = [f"- {r}" for r in look["rows"]]
     return {"text": "\n".join(text + listed(lines, a.get("detail", False), 8)),
             "data": {"layout": a.get("layout", "4x4"), "size": size, "cell": cell, "margin": margin, "frames": cells, "picked": picks[:cells],
                      "roblox": {"FlipbookLayout": f"Grid{n_side}x{n_side}"}, "check": look["data"]}, "problems": []}
+
+
+def _stills(clip: Clip, sheet: Image.Image, n: int, margin: int, notes: list, a: dict) -> dict:
+    """The answer for pictures that only share a sheet: what can be wrong in one cell, and where each picture lies."""
+    cell = sheet.width // n
+    look = judge(Clip_of(sheet, n, clip.n), False)["data"]
+    rows = [f"Touches its cell's edge: cell {runs(look['touching'])}. The neighbour can show there; give more margin."] if look["touching"] else []
+    rows += [f"Empty: cell {runs(look['empty'])}."] if look["empty"] else []
+    rows += [f"Too thin to see at 56 px: cell {runs(look['thin'])}."] if look["thin"] else []
+    names = [Path(p).stem for p in clip.paths] if clip.kind == "frames" else [str(i + 1) for i in range(clip.n)]
+    places = [{"name": m, "x": i % n * cell, "y": i // n * cell, "w": cell, "h": cell} for i, m in enumerate(names)]
+    text = [f"{n}x{n} sheet of single pictures, {sheet.width} x {sheet.height} px: cells of {cell} px with {margin} px margin, left to right, top to bottom.", *notes,
+            "Checked: " + (f"{many(len(rows), 'kind')} of fault found." if rows else "no fault found."),
+            "Where each picture lies is in the data (`cells`: name, x, y, w, h in pixels): in Roblox, ImageRectOffset is x, y and ImageRectSize is w, h."]
+    return {"text": "\n".join(text + [f"- {r}" for r in rows]), "problems": [],
+            "data": {"layout": f"{n}x{n}", "size": sheet.width, "cell": cell, "margin": margin, "cells": places,
+                     "check": {"faults": len(rows), "touching": look["touching"], "empty": look["empty"], "thin": look["thin"]}}}
 
 
 def Clip_of(sheet: Image.Image, n: int, count=0) -> Clip:

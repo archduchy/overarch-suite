@@ -21,9 +21,9 @@ WORDS = {
     "armature": "frames from marker name pin props pull shake stop t to weapon where",
     "commons": "at",
     "easel": "area bend blend clip cup drift ease end erase fill fold front layer layer_b like opacity picture pivot scale shade_from smudge spin start stroke turn twist via view wave waves",
-    "emboss": "agent_name designs document_id dropped formula not_shown not_written page_id path",
+    "emboss": "agent_name designs document_id dropped formula not_shown not_written page_id path transparent",
     "news": "batch serve",
-    "overarch": "data key ok plus problems serve",
+    "overarch": "cells data key ok plus problems serve",
     "formats": "a c characters concepts date day duration_ms e f factions facts files fl folder_notes folders frame id ignored img influence initial inputs is items k length line location mentioned name "
                "new next note null o objs ok parent pics places places_note pov precomp problems quote quotes relationships root schema section shape src st stands starts state statics summary systems t take "
                "text title tracks tx u universe v w weapon x y z zoom also about answers camera changes file h look start",

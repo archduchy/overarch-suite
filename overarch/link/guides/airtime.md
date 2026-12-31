@@ -18,7 +18,7 @@ Command line: `python <Overarch>/link/cli.py run airtime <tool> --json '{...}'`;
 ## 2. What worked
 `figures` {"hours": 48}: all videos at the same age, the best third against the worst. {"id": "..."}: one video. "by": "avg_watch_seconds", "hook_hold_pct" ...
 `used_before` {"text": "whoosh"}: effects, music, hooks and clips of earlier videos. `ideas` {"brand": "my-brand"}.
-`calendar` {}: planned and posted. `results` {}: followers, posts, the review.
+`calendar` {}: planned and posted, the last 60 (more with `limit`), and whether posting is paused. `results` {}: followers, posts, the review.
 
     cli.py run airtime figures --json '{"hours": 48, "platform": "youtube"}'
 

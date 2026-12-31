@@ -30,6 +30,19 @@ publish, upload or share. Stock photos, web search and picture generation go onl
 
 To change a layer later: `get_jsx` {"id": "<id>"}, edit the text, `render` {"jsx": "...", "replace_id": "<id>"}.
 
+## Icons for a game
+This way worked for a set of 16 (tried 2026-12-31):
+1. Write each icon as an SVG by hand, `viewBox="0 0 256 256"`, one closed outline round the whole. No text, no filters other than blur.
+2. `import_svg` {"svg_path": "coin.svg", "name": "coin", "transparent": true, "x": 0, "y": 0}: one file a call, each at its own place.
+   Without `transparent` it gets a white ground.
+3. `export_set` {"folder": "icons-v1", "sizes": [64, 256]}: every top layer of the page to its own file.
+4. overarch's `icon_check` {"folder": "icons-v1"}, and look at its sheet, at 64 px too. It only counts: a set without a fault can still look
+   bad or be hard to tell apart, so look again after every repair, or ask a fresh eye (`blind_make`).
+5. One sheet for the game: overarch's `sheet_make` {"source": {"folder": "icons-256"}, "animation": false, "crop": false, "margin": 0}, with one size in the folder.
+
+To repair one: `import_svg` can't replace a layer. `find_nodes` finds the old one, `delete_nodes` takes it away, then import again and export into a new folder.
+`get_authoring_reference` is about 40,000 characters and is about `render`; this way doesn't need it.
+
 ## Which tool for what (new in 1.7.0 to 1.9.0)
 - **Lines and shading:** `draw_ink` (curves through points, width follows the light, pressure, wobble), `shade_shape` (shadow, bounce
   light, rim), `outline_group` (one outline round a group), `draw_inside` (keeps drawing inside a shape), `map_colors` (hard steps, recolour).
@@ -53,7 +66,7 @@ To change a layer later: `get_jsx` {"id": "<id>"}, edit the text, `render` {"jsx
   and names what lies under the thumbstick or is too small. Nothing is uploaded: a published game still needs the pictures uploaded.
 
 ## Watch out
-- An export never replaces a file by itself. The connector takes `overwrite: true`; the link refuses, so take a new name there.
+- An export never replaces a file by itself. The connector takes `overwrite: true`; the link refuses it, so take a new name or folder there.
 - Exports and imports say what they lost (`dropped`, `not_shown`, `not_written`, warnings in the zip): read it.
 - `analyze_overlaps` calls a layer that sticks far out of its parent "critical". If you meant it: `allow_overhang`.
 - `outline_group`, `shade_shape` and `warp_layers` don't follow later changes: run them again. `mirror_layers` does follow.

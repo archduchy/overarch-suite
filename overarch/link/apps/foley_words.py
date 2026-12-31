@@ -59,7 +59,7 @@ UNITS = {"span": "s", "attack": "s", "ring": "s", "bright": "Hz", "pitch": "Hz",
 
 def value(m: dict, k: str):
     if k == "span":
-        return max(0.0, m["seconds"] - (m.get("lead") or 0) - (m.get("tail") or 0))
+        return max(0.0, m["seconds"] - (m.get("bed") or m.get("lead") or 0) - (m.get("tail") or 0))
     if k == "seam":  # 0 clean, 1 fine, 2 a click or a gap
         return seam(m)[0]
     return m.get(k)
@@ -143,6 +143,8 @@ def words(m: dict) -> str:
         out.append(f"pitch {m['pitch']:.0f} Hz ({note(m['pitch'])})")
     if m["lead"] > 0.03:
         out.append(f"{span(m['lead'])} of silence before it")
+    if m.get("bed"):
+        out.append(f"the first hit begins at {m['bed']:.2f} s, after a quiet, steady background")
     if m["clipped"] > 0.0005:
         out.append("distorted: samples stand at the limit")
     if m["width"] > 1.2:

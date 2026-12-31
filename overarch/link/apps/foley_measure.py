@@ -7,6 +7,8 @@ What one sound becomes (all times in seconds, all levels in dB below full scale)
   ring           from its last loud moment until it is 40 dB quieter (or the file ends: ring_cut)
   held           share of its time that stays within 12 dB of the loudest moment: 1 = goes on evenly, 0 = one short hit
   hits           separate hits
+  hit_at         when each of them begins (at most 60; only when the whole sound was read)
+  bed, bed_db    only when it begins with a quiet, steady background (hum, hiss): when the first hit ends it, and how far below the peak it lies
   peak, rms, lufs (whole, BS.1770 with gating), lufs_max (its loudest 0.4 s), clipped (share of samples at the limit)
   bright         where the middle of its spectrum lies, Hz
   noise          0 = tones only, 1 = noise only
@@ -239,16 +241,33 @@ def _attack(e: np.ndarray) -> float:
     return int(np.argmax(held[a:] >= high * 0.9)) / 1000
 
 
-def _hits(e: np.ndarray) -> int:
-    top, n, quiet = e.max(), 0, 99
+def _hits(e: np.ndarray) -> list[float]:
+    """When each separate hit begins, in seconds. What rings into the next one, or follows within 50 ms, counts as one."""
+    top, at, quiet = e.max(), [], 99
     k = len(e) // 10
-    for v in (e[:k * 10].reshape(k, 10).max(axis=1) if k else [top]):
+    for i, v in enumerate(e[:k * 10].reshape(k, 10).max(axis=1) if k else []):
         if v >= top * 0.2:
-            n += quiet >= 5
+            if quiet >= 5:
+                at.append((i * 10 + int(np.argmax(e[i * 10:i * 10 + 10] >= top * 0.2))) / 1000)
             quiet = 0
         elif v < top * 0.05:
             quiet += 1
-    return max(1, n)
+    return at or [int(np.argmax(e)) / 1000]
+
+
+def bed(e: np.ndarray) -> tuple[float, float]:
+    """(when the first hit begins, how many dB the quiet background before it lies below the peak), or (0, 0). e: 1 ms peaks.
+    Only a steady one, 35 dB or more below the peak, that a sudden hit ends: what swells up, or plays softly, belongs to the sound."""
+    k = len(e) // 40
+    if k < 4:
+        return 0.0, 0.0
+    w = 20 * np.log10(np.maximum(e[:k * 40].reshape(k, 40).max(axis=1), 1e-6))   # 40 ms hold one swing of 25 Hz
+    usual, top = float(np.median(w[:3])), float(w.max())
+    n = int(np.argmax(w > usual + 8)) if (w > usual + 8).any() else 0
+    if n < 2 or usual > top - 35 or w[n:n + 3].max() < usual + 25:
+        return 0.0, 0.0
+    high = e[:n * 40].max() * 1.5
+    return (n * 40 + int(np.argmax(e[n * 40:] > high))) / 1000, round(top - usual, 1)
 
 
 def _frames(m: np.ndarray, most=160) -> np.ndarray:
@@ -350,10 +369,15 @@ def measure(some: list[np.ndarray], rate: int, seconds: float) -> dict:
     lufs, top = loudness(power)
     out.update(lead=round(lead, 3), tail=round(tail, 3), attack=round(_attack(e[0][int(lead * 1000):] if len(a) else e[0]), 3), ring=round(ring, 3),
                ring_cut=bool(len(still) and tail < 0.003 and z[-1] > z.max() * 0.03), held=round(float((tens >= body.max() * 0.25).mean()), 3),
-               hits=sum(_hits(v) for v in e) if len(e) == 1 else _hits(e[0]), peak=round(20 * np.log10(peak), 2) + 0.0,
+               hits=len(at := _hits(e[0])), peak=round(20 * np.log10(peak), 2) + 0.0,
                rms=round(10 * np.log10(max(np.mean([float(np.square(x, dtype=np.float32).mean()) for x in some]), TINY)), 2),
                lufs=round(lufs, 2), lufs_max=round(top, 2),
                clipped=round(float(np.mean([(np.abs(x) >= 0.9995).mean() for x in some])), 6))
+    if len(e) == 1:
+        out["hit_at"] = [round(v, 3) for v in at[:60]]
+    begins, below = bed(e[0])
+    if begins > lead + 0.03:
+        out.update(bed=round(begins, 3), bed_db=below)
     mono = [x[:, :2].mean(axis=1) for x in some]
     if first.shape[1] > 1 and max(np.abs(m).max() for m in mono) < peak * 0.02:
         mono = [x[:, 0] for x in some]   # the sides cancel each other: one of them, or there is nothing to measure

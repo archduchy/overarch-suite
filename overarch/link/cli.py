@@ -1,7 +1,7 @@
 """Overarch's link on the command line, for scripts: the same tools as over MCP, without Claude in between.
 
     python cli.py apps
-    python cli.py tools <app> [word]
+    python cli.py tools <app> [word]        many: only their names; tools <app> <name> gives the inputs of one
     python cli.py guide [app]
     python cli.py run <app> <tool> [--in file.json | --json '{...}' | -] [--project folder]
     python cli.py batch <file.jsonl | -> [--project folder]
@@ -28,6 +28,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(os.path.realpath(__file__)).parent.parent
 CAP = 48_000_000  # bytes of one input file, or of one line
@@ -36,6 +37,10 @@ HOW = __doc__.split("\n\n")[1]
 
 class Wrong(Exception):
     """The command line itself is not right."""
+
+
+class Gone(Exception):
+    """Whoever reads the answers has stopped (`| head -1`): the end, with exit code 1 because not everything was read."""
 
 
 def answer(ok: bool, text="", data=None, files=(), problems=(), **more) -> dict:
@@ -100,19 +105,23 @@ class Line:
         self.tools = Tools(ROOT, project=project, way="cli", strict=project is not None)
 
     def say(self, d: dict) -> bool:
-        self.out.write(json.dumps(d, ensure_ascii=True, default=str).encode("ascii") + b"\n")
-        self.out.flush()
+        raw = json.dumps(d, ensure_ascii=True, default=str).encode("ascii") + b"\n"
+        try:
+            self.out.write(raw)
+            self.out.flush()
+        except OSError as e:
+            raise Gone from e
         return d["ok"]
 
-    def pictures(self, r: dict, tool: str) -> None:
-        """What Emboss sends as a picture goes into a file: a script can't use it in the middle of a text."""
+    def pictures(self, r: dict, app: str, tool: str) -> None:
+        """What an app (Emboss, Armature) sends as a picture goes into a file: a script can't use it in the middle of a text."""
         import base64
 
         from . import folders
         for c in r.pop("content", []):
             if c.get("type") == "image" and isinstance(c.get("data"), str):
                 end = {"image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}.get(c.get("mimeType"), ".png")
-                r["files"].append(folders.write(None, base64.b64decode(c["data"]), name=f"emboss-{tool}{end}"))
+                r["files"].append(folders.write(None, base64.b64decode(c["data"]), name=f"{app}-{tool}{end}"))
 
     def run(self, app, tool, args, **more) -> dict:
         from .safe import Refused, hide
@@ -124,7 +133,7 @@ class Line:
             if not isinstance(args, dict):
                 raise Refused("arguments has to be an object, {...}.")
             r = self.tools.do(app, tool, args)
-            self.pictures(r, tool)
+            self.pictures(r, app, tool)
             return {**more, **self.tools.cleaned(app, r)}
         except Refused as e:
             why = hide(str(e), app not in WORKS and not isinstance(e, folders.NotHere))
@@ -148,8 +157,14 @@ class Line:
             if what == "tools":
                 x = t.app(app)
                 every, note = t.tools_of(x)
-                some = [i for i in every if i["name"] == word] or [i for i in every if word.lower() in (i["name"] + " " + i["description"]).lower()]
-                return answer(True, f"{len(some)} of {len(every)} tools of {x.name}." + (f" {note}" if note else ""), {"tools": some})
+                from .tools import FULL, by_name, shorten
+                exact = [i for i in every if i["name"] == word]
+                some = exact or by_name([i for i in every if word.lower() in (i["name"] + " " + i["description"]).lower()], word)
+                says = f"{len(some)} of {len(every)} tools of {x.name}"
+                if not exact and len(json.dumps(some)) > FULL:
+                    says += f", without their inputs: `tools {x.id} <name>` gives those of one"
+                    some = [{"name": i["name"], "changes": bool(i.get("changes")), "description": shorten(i["description"])} for i in some]
+                return answer(True, says + "." + (f" {note}" if note else ""), {"tools": some})
             if what == "guide":
                 return self.run("overarch", "guide", {"app": app} if app else {})
             r = self.run("overarch", "health", {})
@@ -225,6 +240,8 @@ def watch(rest) -> None:
 
 
 def work(argv: list[str], out) -> int:
+    if not argv:
+        return 0 if Line.say(SimpleNamespace(out=out), answer(True, "This is how:\n" + HOW)) else 1
     words, opts = options(argv)
     cmd = words.pop(0) if words else ""
     counts = {"apps": (0, 0), "tools": (1, 2), "guide": (0, 1), "run": (2, 3), "batch": (1, 1), "check": (0, 0), "serve": (0, 0)}
@@ -273,6 +290,8 @@ def main() -> int:
     os.dup2(2, 1)
     try:
         return work(sys.argv[1:], out)
+    except Gone:
+        return 1
     except Exception as e:
         plain = isinstance(e, Wrong) or type(e).__name__ == "Refused"
         if not plain:

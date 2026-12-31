@@ -1,4 +1,6 @@
 """The last look at every answer: what is hidden, and what stays readable."""
+import random
+import re
 import sys
 import threading
 import time
@@ -21,7 +23,10 @@ TYPED = {
     "Password: hunter2": "hunter2", 'password="a b"': '"a', "passphrase was correct-horse": "horse", "password hunter2": "hunter2",
     "secret " + "Zx9k" * 8: "Zx9k"}
 STAYS = ("the password is not needed", "password is wrong", "pins 4 and 5 on the board", "Chapter 12, 2026-12-28 10:15 PM", "a 1920x1080 picture",
-         "11111111-2222-4333-8444-555555555555", "http://x/b/k3x9#~thing12345", "UPPERCASE WORDS STAY HERE", "2026-01-01_demo_v1_known-draft-of-a-video")
+         "11111111-2222-4333-8444-555555555555", "http://x/b/k3x9#~thing12345", "UPPERCASE WORDS STAY HERE", "2026-01-01_demo_v1_known-draft-of-a-video",
+         "name: 347142_Knocking_on_Door_Rattle_knob.wav", "0019_Mountain_Bike_Brake_Skid_on_Wet_Dirt_1", "8BitRetroSFXPack1_Contemporary_Explosion03.wav",
+         "D:/sounds/AMBPubl_ShopAmbience04_InMotionAudio_UKShopSamples.wav", "Fabric-Sofa-Rubbing-Wooshes-Stereo-96000.wav")
+MIXED = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 
 class HideTest(unittest.TestCase):
@@ -30,6 +35,27 @@ class HideTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertNotIn(secret, hide(text))
                 self.assertIn(HIDDEN, hide(text))
+
+    def test_a_long_name_is_no_way_out(self):
+        """What a file name may show, a token next to words or inside a file name may not."""
+        r = random.Random(7)
+        some = [r.choice(("", "service_token_", "my-app-Secret-", "Relay_session_", "the_Upload_folder_")) + "".join(r.choice(MIXED + more) for _ in range(r.randint(32, 64)))
+                + r.choice(("", ".txt", ".wav")) for more in ("", "-_") for _ in range(4000)]
+        some += [j.join("".join(r.choice(MIXED) for _ in range(5)) for _ in range(6)) for j in "-_" for _ in range(4000)]
+        some = [x for x in some if re.search(r"\d", x) and re.search("[a-z]", x) and re.search("[A-Z]", x)]
+        self.assertGreater(len(some), 15000)
+        self.assertEqual([x for x in some if HIDDEN not in hide(x)], [])
+        for text in ("Correct-Horse-Battery-Staple-Orange-42", "password: 347142_Knocking_on_Door_Rattle_knob.wav", "Api_Key_for_the_server_73ef19edd649eba1.txt"):
+            self.assertIn(HIDDEN, hide(text), text)
+
+    def test_random_keys(self):
+        """Of 300,000 keys that are nothing but chance, as good as none may pass for a name."""
+        r, shown = random.Random(11), 0
+        for _ in range(300_000):
+            key = "".join(r.choices(MIXED + "-_", k=32))
+            if re.search(r"\d", key) and re.search("[a-z]", key) and re.search("[A-Z]", key):
+                shown += HIDDEN not in hide(key)
+        self.assertLessEqual(shown, 2)
 
     def test_stays(self):
         for text in STAYS:
@@ -44,7 +70,7 @@ class HideTest(unittest.TestCase):
 
     def test_quick(self):
         for text in ("PIN " * 100_000, "PIN" + " " * 400_000, "a" * 400_000, "ABCD " * 80_000, "password is " * 30_000, "/b/" * 130_000, "aA1-" * 100_000,
-                     "1234 " * 80_000, "password" + " " * 400_000):
+                     "1234 " * 80_000, "Door_1_" * 60_000, "Ab1-" * 100_000 + ".wav", "password" + " " * 400_000):
             t = time.monotonic()
             hide(text)
             self.assertLess(time.monotonic() - t, 3, text[:12])

@@ -8,10 +8,11 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .. import gamenotes
 from ..safe import Refused, choice, flag, line, number, obj, read_json, text, when
 from ..tool import Tool
 from .marquee_places import DOES, GAME, PLACE, held_places, own_locks_or_why
-from .marquee_store import Turn, ago, clock, game_of, listed, load, place_of, save, store, words
+from .marquee_store import Turn, ago, clock, game_of, games, listed, load, place_of, save, store, words
 
 KINDS = ("order", "saved", "live", "next", "waits")
 TITLES = {"order": "Orders", "saved": "Saved", "live": "Live", "next": "Next", "waits": "Waits for the owner"}
@@ -173,13 +174,16 @@ def game_state(app, a, cancel) -> dict:
     reading, mine = _checkpoint(app, g)
     d = book(g)
     parts = [f"{g['name']} ({g['id']})"]
+    since = gamenotes.about(games(app)[0], g, reading.get("read"))
     if mine:
         parts.append("The owner's own entries in Checkpoint (these win over everything below)\n" + "\n".join(f"- {k}: {v}" for k, v in mine.items()))
     st = reading.get("status") if isinstance(reading.get("status"), dict) else {}
     status = mine.get("status") or line(st.get("is"), 30) or "not known"
     if not mine.get("status"):
         parts.append(f"Status: {status}, as Checkpoint read it from the game's notes" + (f" {when(reading['read'])}" if isinstance(reading.get("read"), (int, float)) else "")
-                     + (f": “{line(st.get('quote'), 160)}”" if st.get("quote") else "") + (". That reading is old; the notes below or the game's CLAUDE.md may know better" if time.time() - (reading.get("read") or 0) > 2 * FRESH else "") + (f". {line(st['doubt'], 150)}" if st.get("doubt") else ""))
+                     + (f": “{line(st.get('quote'), 160)}”" if st.get("quote") else "") + (f". {line(st['doubt'], 150)}" if st.get("doubt") else "") + ".")
+    if since["text"]:
+        parts.append(since["text"])
     open_ = [x for x in d["notes"] if not x.get("done")]
     for k in KINDS:
         some = [x for x in open_ if x["kind"] == k]
@@ -208,7 +212,7 @@ def game_state(app, a, cancel) -> dict:
             parts.append("Closed before\n" + "\n".join(f"- {_note(g, x)}" for x in reversed(old)))
     if d.get("damaged"):
         parts.append(f"The notes file was damaged once and put aside: {d['damaged']}.")
-    return {"text": "\n\n".join(parts), "data": {"game": g["id"], "status": status, "owner": mine, "notes": open_, "open_faults": len(bad)}}
+    return {"text": "\n\n".join(parts), "data": {"game": g["id"], "status": status, "owner": mine, "notes": open_, "open_faults": len(bad), "changed_since": since["changed_since"], "paused_file": since["paused_file"]}}
 
 
 def game_note(app, a, cancel) -> dict:

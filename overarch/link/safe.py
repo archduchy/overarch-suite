@@ -23,9 +23,28 @@ KEYS = (  # what opens something: a board link's secret, Commons' host key, a si
     (re.compile(r"(/b/[\w-]{1,80}#)[\w-]{4,}"), rf"\1{HIDDEN}"), (re.compile(r"(#host=)[\w-]{4,}"), rf"\1{HIDDEN}"),
     (re.compile(r"\botpauth://\S+", re.I), HIDDEN),
     (re.compile(r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}\b)"), HIDDEN))
+WORD, PIECE = re.compile(r"[A-Z]?[a-z]{3,}"), re.compile(r"\d{0,3}[A-Za-z]+\d{0,4}")
+OPENS = re.compile(r"token|secret|api|auth|session|passw|credential|bearer|licen[cs]e", re.I)
+
+
+def _a_name(m) -> bool:
+    """347142_Knocking_on_Door_Rattle_knob.wav is a file's name, not a token: pieces of different length, mostly made of words
+    that can be spoken. Where digits stand inside a piece, a long piece is no word, or the name itself speaks of a key, it stays hidden."""
+    pieces = [p for p in re.split(r"[_-]+", m[0]) if p]
+    if len({len(p) for p in pieces}) < 3 or OPENS.search(m[0]) or not ("_" in m[0] or re.match(r"\.[A-Za-z0-9]{2,5}\b", m.string[m.end():m.end() + 8])):
+        return False
+    if not all(p.isdigit() or PIECE.fullmatch(p) for p in pieces):
+        return False
+
+    def words(s):
+        return sum(len(w) for w in WORD.findall(s) if re.search("[aeiouyAEIOUY]", w) and not re.search("[^aeiouyAEIOUY]{5}", w))
+    return all(len(p) < 9 or (p.isupper() or 5 * words(p) >= 3 * sum(map(str.isalpha, p))) for p in pieces) \
+        and 1.6 * words(m[0]) >= sum(len(p) for p in pieces if not p.isdigit())
+
+
 SECRETS = (  # and what people write down in a chat or on a board
     (re.compile(r"\b[A-Z2-7]{26,}\b"), HIDDEN), (re.compile(r"\b(?:[A-Z2-7]{4}[ -]){6,15}[A-Z2-7]{2,4}\b"), HIDDEN),
-    (re.compile(r"(?<![\w-])(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[a-z])(?=[\w-]{0,200}[A-Z])[\w-]{32,}"), HIDDEN),
+    (re.compile(r"(?<![\w-])(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[a-z])(?=[\w-]{0,200}[A-Z])[\w-]{32,}"), lambda m: m[0] if _a_name(m) else HIDDEN),
     (re.compile(r"(\bPIN\b(?:\W{1,5}[a-z]{1,20}){0,3}\W{1,5})\d(?:[ -]?\d){3,11}\b", re.I), rf"\1{HIDDEN}"),
     (re.compile(r"\b\d{4,12}(?=\W{1,5}(?:is|=)\W{1,5}(?:[a-z]{1,20}\W{1,5}){0,2}PIN\b)", re.I), HIDDEN),
     (re.compile(r"\b((?:password|passcode|passphrase|passwort|pwd)\b[\"'”’]?\s{0,5}(?:is\b|was\b|[:=])\s{0,5})"

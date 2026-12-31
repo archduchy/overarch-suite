@@ -420,7 +420,7 @@ class Tools:
             return f"{app.name} has no tools of its own here yet. It can be opened and closed.{note}"
         f = find.lower().strip()
         exact = [t for t in every if t["name"] == f]
-        some = exact or [t for t in every if all(w in f"{t['name']} {t['description']}".lower() for w in f.split())]
+        some = exact or by_name([t for t in every if all(w in f"{t['name']} {t['description']}".lower() for w in f.split())], f)
         if not some:
             return f"No tool of {app.name} matches “{line(find, 60)}”. Its tools: {', '.join(t['name'] for t in every)}{note}"
         full = "\n".join(json.dumps({**t, "runs_with": "change_app" if t["changes"] else "read_app"}, ensure_ascii=False) for t in some)
@@ -432,7 +432,7 @@ class Tools:
             if last is not None and (group := GROUPS.get(of.get(t["name"]), "Everywhere")) != last:
                 rows.append(f"\n{(last := group)}")
             rows.append(f"- {t['name']}{' (change_app)' if t['changes'] else ' (read_app)'}: {shorten(t['description'])}")
-        return f"{len(some)} tools. For the inputs, ask again with `find` set to a name or a word.\n" + "\n".join(rows) + note
+        return f"{len(some)} tools. For the inputs of one, ask again with `find` set to its name.\n" + "\n".join(rows) + note
 
     def _run(self, app, name: str, inner: dict, may_change: bool, cancel) -> tuple[list, bool]:
         r = self.do(app.id, name, inner, may_change, cancel)
@@ -460,6 +460,11 @@ class Tools:
             self._control.quit.set()
         if "emboss" in self._through:
             self._through["emboss"].close()
+
+
+def by_name(tools: list[dict], word: str) -> list[dict]:
+    """Those with the word in their name first; a description may only mention it."""
+    return sorted(tools, key=lambda t: not all(w in t["name"].lower() for w in word.lower().split())) if word else tools
 
 
 def shorten(about: str, most=90) -> str:

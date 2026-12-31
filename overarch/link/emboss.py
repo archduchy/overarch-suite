@@ -71,6 +71,15 @@ def changes(tool: dict) -> bool:
     return tool["name"] not in READS or (tool.get("annotations") or {}).get("readOnlyHint") is not True
 
 
+def shown(tool: dict) -> dict:
+    """One tool as a session sees it. `overwrite` is left out: `call` and `new_file` refuse to replace a file, so it would only mislead."""
+    about, schema = str(tool.get("description", "")), tool.get("inputSchema", {})
+    if "overwrite" in (props := schema.get("properties") or {}):
+        schema = {**schema, "properties": {k: v for k, v in props.items() if k != "overwrite"}}
+        about = f"{about.replace(' without overwrite: true', '')} Over the link no file is ever replaced: take a new name or folder."
+    return {"name": tool["name"], "changes": changes(tool), "description": about, "inputSchema": schema}
+
+
 def far(x, key="") -> bool:
     """A path to another computer anywhere in the inputs. Only looking whether such a file is there already makes Windows
     sign in to that computer."""
@@ -216,8 +225,7 @@ class Emboss:
         return kept
 
     def listed(self, app) -> list[dict]:
-        return [{"name": t["name"], "changes": changes(t), "description": str(t.get("description", "")),
-                 "inputSchema": t.get("inputSchema", {})} for t in self.list(app) if not left_out(t)]
+        return [shown(t) for t in self.list(app) if not left_out(t)]
 
     def call(self, app, name: str, args: dict, may_change: bool, cancel) -> tuple[list, bool]:
         """(content, is_error) as Emboss gives them."""

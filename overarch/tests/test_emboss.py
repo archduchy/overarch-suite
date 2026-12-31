@@ -123,6 +123,17 @@ class EmbossTest(unittest.TestCase):
         self.assertTrue(emboss.left_out({"name": "a_tool_of_tomorrow", "annotations": {"readOnlyHint": True}}))
         self.assertTrue(emboss.changes({"name": "describe", "annotations": {"readOnlyHint": False}}))  # Emboss turned it into a changing one
 
+    def test_what_the_link_refuses_is_not_offered(self):
+        t = {"name": "export_set", "description": "Many files. Never replaces a file without overwrite: true.", "annotations": {},
+             "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}, "overwrite": {"type": "boolean"}}}}
+        shown = emboss.shown(t)
+        self.assertEqual(list(shown["inputSchema"]["properties"]), ["folder"])
+        self.assertIn("Over the link no file is ever replaced", shown["description"])
+        self.assertNotIn("overwrite: true", shown["description"])
+        self.assertIn("overwrite", t["inputSchema"]["properties"])   # Emboss's own list stays whole
+        other = {"name": "paint", "description": "Paints.", "annotations": {}, "inputSchema": {"type": "object"}}
+        self.assertEqual((emboss.shown(other)["description"], emboss.shown(other)["inputSchema"]), ("Paints.", {"type": "object"}))
+
     def test_no_file_is_written_over(self):
         designs = self.w.root / "designs"
         for tool, path in (("export_svg", "logo.fig"), ("export_svg", str(designs / "logo.fig")), ("export_svg", "old.svg"), ("export_svg", "OLD.SVG"),

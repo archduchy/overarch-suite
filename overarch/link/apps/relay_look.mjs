@@ -305,7 +305,8 @@ async function tokens() {
       out.push({ ...x, link: links[x.sid] || null, title: a ? one(a.title, 100) : '', project: a ? one(a.project, 60) : x.folder, models: models.map((m) => [m.model, m.n]) });
     }
     const t = all.reduce((s, x) => ({ i: s.i + x.i, o: s.o + x.o, w: s.w + x.w, r: s.r + x.r }), { i: 0, o: 0, w: 0, r: 0 });
-    return { rows: out, all: all.length, total: t, counted: Number(db.prepare("SELECT v FROM meta WHERE k = 'countedAt'").get()?.v) || null };
+    return { rows: out, all: all.length, total: t, counted: Number(db.prepare("SELECT v FROM meta WHERE k = 'countedAt'").get()?.v) || null,
+      newest: db.prepare('SELECT max(day) d FROM totals').get()?.d || '' };
   } finally { db.close(); }
 }
 

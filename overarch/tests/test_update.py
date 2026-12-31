@@ -7,15 +7,19 @@ come over it instead.
 Takes: today's link takes over a next version by itself, between two calls."""
 import ast
 import json
+import math
 import os
 import re
 import shutil
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -61,6 +65,21 @@ class AllApps(World):
         self.board, self.armature = self.holders[1].board, self.holders[3]("test_list")
         self.work = self.over / "data/link/out/work"  # the only place in the temp folder that the link may use
         test_armature.put(self.armature.key, test_armature.KEY + "\n")
+        db = sqlite3.connect(self.root / "foley/data/index.db")   # what Foley's own list has besides: its tools for sounds ask for it
+        for c in ("dir", "ext", "size", "mtime"):
+            db.execute(f"ALTER TABLE files ADD COLUMN {c}")
+        db.execute("ALTER TABLE uses ADD COLUMN kind")
+        db.execute("CREATE TABLE hashes(path TEXT PRIMARY KEY COLLATE NOCASE, size, mtime, sha1)")
+        db.commit()
+        db.close()
+        (self.root / "relay/data").mkdir(exist_ok=True)
+        db = sqlite3.connect(self.root / "relay/data/tokens.db")
+        db.executescript("CREATE TABLE meta(k TEXT PRIMARY KEY, v) WITHOUT ROWID; CREATE TABLE totals(id INTEGER PRIMARY KEY, day TEXT, sid TEXT, folder TEXT, model TEXT, account TEXT, "
+                         "input INTEGER, output INTEGER, cache_write INTEGER, cache_read INTEGER, replies INTEGER);")
+        db.execute("INSERT INTO totals VALUES(NULL,?,?,'D--claude-my-game','opus','',1000,2000,3000,4000,5)", (time.strftime("%Y-%m-%d"), test_real.SESSION))
+        db.execute("INSERT INTO meta VALUES('countedAt',?)", (int(time.time() * 1000),))
+        db.commit()
+        db.close()
 
     def app(self, id, name=None, **more):
         self.apps = [a for a in self.apps if a["id"] != id]
@@ -84,6 +103,9 @@ class AllApps(World):
         put(self.work / "puff.json", effect())
         put(self.work / "box.obj", OBJ)
         put(self.work / "towers.csv", "name,cost\nArcher,100\nMage,250\n")
+        with wave.open(str(self.work / "knock.wav"), "wb") as s:   # a quiet hum, then a hit
+            s.setparams((1, 2, 48000, 0, "NONE", ""))
+            s.writeframes(b"".join(struct.pack("<h", round(60 * math.sin(i / 60) + (18000 * math.exp(-(i - 14400) / 2400) * math.sin(i / 20) if i >= 14400 else 0))) for i in range(33600)))
         put(self.work / "words.json", {"title": "Helo wrld", "start": "Start"})
 
     def lay(self, of: Path, clear=False) -> None:
@@ -113,6 +135,8 @@ def calls(w: AllApps) -> list[tuple]:
     return [
         ("overarch", "measure", {"pictures": [{"path": a}]}, "64"),
         ("overarch", "compare", {"pictures": [{"path": a}, {"path": b}]}, "side by side"),
+        ("overarch", "icon_check", {"icons": [{"path": a}, {"path": b}]}, "2"),
+        ("overarch", "sheet_make", {"source": {"path": at("walk.png"), "grid": "4x1"}, "to": at("sheet.png"), "overwrite": True}, "sheet", True),
         ("overarch", "taste_boards", {"project": "try"}, ""),
         ("overarch", "taste_ask", {"project": "try", "title": "Which", "question": "Which one?", "pictures": [{"path": a, "label": "one"}, {"path": b, "label": "two"}]}, "", True),
         ("overarch", "shelf_put", {"project": w.work.as_posix(), "path": a, "name": "Red", "source": "made here"}, "", True),
@@ -130,11 +154,15 @@ def calls(w: AllApps) -> list[tuple]:
         ("easel", "sim", {"kind": "smoke", "frames": 4, "size": 32}, ".png", True),
         ("keystone", "books", {}, "red-tower"), ("keystone", "who", B, "Mara Venn"), ("keystone", "notes", B, ""),
         ("marquee", "games", {}, "mygame"), ("marquee", "faults", {"game": "mygame"}, ""), ("marquee", "places_now", {}, ""), ("marquee", "same_rules", {"game": "mygame"}, ""),
+        ("marquee", "game", {"game": "mygame"}, ""), ("marquee", "game_state", {"game": "mygame"}, ""),
         ("marquee", "fault_note", {"game": "mygame", "kind": "fault", "text": "The door sticks", "who": "session", "source": "a try"}, "of Mygame", True),
         ("foley", "search", {"text": "door"}, "1 found"), ("foley", "collections", {}, "Doors"),
-        ("airtime", "drafts", {}, test_real.DRAFT), ("airtime", "ideas", {}, ""),
+        ("foley", "item", {"id": 1}, "licence"), ("foley", "sound_facts", {"sounds": [at("knock.wav")]}, "LUFS"),
+        ("foley", "sound_edit", {"sound": at("knock.wav"), "trim": True, "to": at("cut.wav"), "overwrite": True}, "Written", True),
+        ("foley", "match_loudness", {"sounds": [at("knock.wav")], "target": -20, "to": at("even"), "overwrite": True}, "LUFS", True),
+        ("airtime", "drafts", {}, test_real.DRAFT), ("airtime", "ideas", {}, ""), ("airtime", "calendar", {}, ""),
         ("commons", "boards", {}, "Castle plans"), ("commons", "board_map", {"board": w.board}, "dragon gate"),
-        ("relay", "usage", {}, "41 % used"), ("relay", "sizes", {}, ""), ("relay", "orders", {}, ""),
+        ("relay", "usage", {}, "41 % used"), ("relay", "sizes", {}, ""), ("relay", "orders", {}, ""), ("relay", "tokens", {}, "10k"),
         ("tether", "status", {}, "Tether"),
         ("emboss", "list_documents", {}, "list_documents"), ("armature", "status", {}, "status")]
 
@@ -211,11 +239,61 @@ class Sessions(unittest.TestCase):
         self.good("2.3.0")
 
     def test_the_real_versions(self):
-        for v in ("2.1.0", "2.2.0", "2.3.0"):
+        for v in ("2.1.0", "2.2.0", "2.3.0", "2.3.1"):
             if real(v):
                 self.good(v, True)
             else:
                 print(f"NOTE  the real {v} is not kept on this PC; only its stand-in was tried", file=sys.stderr)
+
+    def test_a_call_and_a_job_over_the_swap(self):
+        """Opened with the real 2.3.1: a call runs and a job runs while today's files come. Both end with the code they began with, the job is
+        found afterwards, and from the next call on the session has today's version by itself."""
+        if not real("2.3.1"):
+            print("NOTE  the real 2.3.1 is not kept on this PC; a call and a job over the swap were not tried with it", file=sys.stderr)
+            return
+        self.old("2.3.1", True)
+        w = self.w
+        w.app("planted")
+        self.addCleanup(lambda: setattr(w, "apps", [a for a in w.apps if a["id"] != "planted"]))
+        put(w.over / "link/apps/planted.py", OVER)
+        self.addCleanup((w.over / "link/apps/planted.py").unlink)
+        c = w.start()
+        self.addCleanup(c.p.kill)
+        which = lambda: c.tool("read_app", app="planted", tool="which")[1]  # noqa: E731
+        icons = lambda: c.tool("read_app", app="overarch", tool="use_for", arguments={"find": "icon sheet"})[1]  # noqa: E731
+        self.assertIn("runs 2.3.1", which())
+        self.assertIn("No app fits", icons())
+        job_go, go = w.work / "job-go", w.work / "go"
+        bad, t = c.tool("read_app", app="planted", tool="slow", arguments={"go": job_go.as_posix(), "background": True})
+        self.assertFalse(bad, t)
+        job = re.search(r"j[0-9a-f]{8}", t)[0]
+        c.n += 1
+        slow = c.n
+        c.raw(json.dumps({"jsonrpc": "2.0", "id": slow, "method": "tools/call", "params": {"name": "read_app", "arguments": {
+            "app": "planted", "tool": "slow", "arguments": {"go": go.as_posix()}}}}).encode())
+        end = time.monotonic() + 30
+        while not (Path(f"{go}.begun").exists() and Path(f"{job_go}.begun").exists()) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(Path(f"{go}.begun").exists() and Path(f"{job_go}.begun").exists())
+        w.lay(NEW)
+        self.assertIn("runs 2.3.1", which())  # one that begins meanwhile: the old code too
+        go.touch()
+        r = c.next()
+        self.assertEqual(r["id"], slow)
+        self.assertIn("ended with 2.3.1", "".join(x["text"] for x in r["result"]["content"]))
+        self.assertIn("runs later", which())
+        self.assertNotIn("No app fits", icons())
+        self.assertNotIn("this session goes on with", c.tool("read_app", app="overarch", tool="health")[1])
+        bad, t = c.tool("read_app", app="overarch", tool="job_result", arguments={"job": job})
+        self.assertIn(f"{job}: slow (planted), running", t)   # it is found
+        job_go.touch()
+        bad, t = c.tool("read_app", app="overarch", tool="job_result", arguments={"job": job, "wait": 30})
+        self.assertFalse(bad, t)
+        self.assertIn("ended with 2.3.1", t)
+        self.assertEqual(used(c, w), {})
+        bad, t = c.tool("change_app", app="overarch", tool="sheet_make", arguments={"source": {"path": (w.work / "walk.png").as_posix(), "grid": "4x1"}, "animation": False})
+        self.assertIn("single pictures", t)   # an input that 2.3.1 hadn't
+        self.assertEqual(c.end(), 0)
 
     def test_what_had_failed_already(self):
         """2.2.0 in memory, 2.3.0 came over it, every app was asked and failed, then today's files come. What isn't kept in such a
@@ -298,6 +376,20 @@ def slow(app, a, cancel):
 def which(app, a, cancel): return "the next one" if hasattr(safe, "NEXT") else "the first one"
 def boom(app, a, cancel): return {}["gone"]
 TOOLS = [Tool("slow", "Waits for a file.", obj(("go",), go=path("the file")), slow), Tool("which", "Which version runs.", obj(), which), Tool("boom", "Breaks.", obj(), boom)]
+"""
+
+
+OVER = """
+import os, time
+from .. import tools
+from ..safe import obj, path
+from ..tool import Tool
+code = lambda: "later" if hasattr(tools, "by_name") else "2.3.1"
+def slow(app, a, cancel):
+    open(a["go"] + ".begun", "w").close()
+    while not os.path.exists(a["go"]): time.sleep(0.05)
+    return "ended with " + code()
+TOOLS = [Tool("slow", "Waits for a file.", obj(("go",), go=path("the file")), slow, long=60), Tool("which", "Which version runs.", obj(), lambda app, a, cancel: "runs " + code())]
 """
 
 

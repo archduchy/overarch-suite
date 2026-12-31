@@ -48,7 +48,7 @@ can do that, on purpose. Usage limits come from files on this PC (`usage`); no C
 - `messages` calls only those `the owner` whose history proves it; another session's words carry its name.
 - `waiting`: "gives no sign" is a guess (a permission prompt or a long job).
 - `sizes`: a session compacts at 300k tokens and hands over after its second compact.
-- `tokens` is a count made while Relay runs, never a share of a limit.
+- `tokens` is a count made while Relay runs, never a share of a limit. It says when the last count finished; later work is not in it, or only in part.
 - `orders` are written by sessions. When it matters, look up the message itself with `decisions`.
 - `queue`: 240 minutes at most, a ticket ends by itself, the next in line has 10 minutes to come. It stops nobody who doesn't ask.
   Roblox Studio places are not in it: they have Checkpoint's locks.

@@ -237,7 +237,12 @@ class ArmatureTest(unittest.TestCase):
         self.run_(False, "read_app", "status")  # and nothing comes for 9001: run_ would have taken it
 
     def test_ends_in_the_middle(self):
-        threading.Timer(1, self.p.kill).start()
+        def end():
+            until = time.monotonic() + 15
+            while not self.asked() and time.monotonic() < until:   # on a busy PC the call takes a while to get there
+                time.sleep(0.05)
+            self.p.kill()
+        threading.Thread(target=end).start()
         self.assertIn("connection has ended", self.run_(True, "change_app", "new_animation", name="X", sleep=20))
 
 

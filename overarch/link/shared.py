@@ -17,7 +17,7 @@ from .tool import Tool
 
 ME = "overarch"
 USE = {  # the one list "use this app for ...": apps, the guides, use_for and Claude's instructions all take it from here
-    ME: "comparing, checking, measuring and packing pictures, 3D models and Roblox effects from files, a game's numbers, texts, references and settings, "
+    ME: "comparing, checking and measuring pictures (game icons too) and packing them into one (atlas, sprite or icon sheet), 3D models and Roblox effects from files, a game's numbers, texts, references and settings, "
         "asking the owner's taste, a blind look by a fresh helper, guides, long jobs",
     "emboss": "designing screens, menus, icons, logos and vector art",
     "easel": "pixel art, animations and sprite sheets, and the owner's review notes on them",
@@ -40,6 +40,7 @@ NEEDS = {  # what an app's tools read or start: (path in its folder, what to do 
 }
 SEARCH_SECONDS = 15  # for one app
 FOUND = 8            # lines of one app
+LOOKED = {"easel": " (only the names of its finished animations and its notes were looked at)"}
 NODE = ("emboss", "commons", "relay")
 HISTORY_CAP, FEEDBACK_CAP = 2_000_000, 5_000_000
 PAGE = 30
@@ -124,8 +125,10 @@ def make(t) -> list[Tool]:
     def use_for(app, a, cancel) -> str:
         words = a.get("find", "").lower().split()
         every = [(x.id, x.name, USE.get(x.id, x.about)) for x in t.every()] + [(k, k.capitalize(), u) for k, u in outside().items()]
-        some = [(i, n, u) for i, n, u in every if all(w in f"{i} {n} {u}".lower() for w in words)]
-        head = "" if some else f"No app fits “{line(a['find'], 60)}”. All of them:\n"
+        hits = {i: sum(w in f"{i} {n} {u}".lower() for w in words) for i, n, u in every}
+        some, best = [e for e in every if hits[e[0]] == len(words)], max(hits.values(), default=0)
+        head = "" if some else f"No app has all of these words: “{line(a['find'], 60)}”. " + ("The nearest:\n" if best else "All of them:\n")
+        some = some or [e for e in every if best and hits[e[0]] == best]
         return head + "\n".join(f"- {i} ({n}): {u}" for i, n, u in some or every)
 
     def guide(app, a, cancel) -> str:
@@ -206,11 +209,13 @@ def make(t) -> list[Tool]:
     def search(app, a, cancel) -> str:
         want = [t.app(x).id for x in a.get("apps", [])]
         some = [x for x in t.every() if not want or x.id in want]
-        flags, got, threads = {}, {}, []
+        flags, got, threads, many_ = {}, {}, [], {}
 
         def work(x, f):
             try:
-                got[x.id] = [line(s, 260) for s in _search(t, x, a["text"], f) if str(s).strip()]
+                rows, all_ = _search(t, x, a["text"], f)
+                got[x.id] = [line(s, 260) for s in rows if str(s).strip()]
+                many_[x.id] = max(all_, len(got[x.id]))
             except Refused as e:
                 got[x.id] = str(e)
             except Exception as e:
@@ -231,8 +236,8 @@ def make(t) -> list[Tool]:
             if isinstance(r, str):
                 left.append(f"{x.id} ({r.rstrip('.')})")
             elif r:
-                out.append(f"{x.name} ({x.id})\n" + "\n".join("  " + s for s in r[:FOUND]) + (f"\n  ... {len(r)} lines in all; its own tools give the rest" if len(r) > FOUND else ""))
-        none = [x.id for x in some if done.get(x.id) == []]
+                out.append(f"{x.name} ({x.id})\n" + "\n".join("  " + s for s in r[:FOUND]) + (f"\n  ... {many_[x.id]} in all; its own tools give the rest" if len(r) > FOUND else ""))
+        none = [x.id + LOOKED.get(x.id, "") for x in some if done.get(x.id) == []]
         return "\n".join(out or ["Nothing found."]) + (f"\nNothing in: {', '.join(none)}" if none and out else "") + (f"\nNot searched: {'; '.join(left)}" if left else "")
 
     def news(app, a, cancel) -> str:
@@ -311,8 +316,9 @@ def make(t) -> list[Tool]:
     ]
 
 
-def _search(t, x, words: str, cancel) -> list:
-    """The lines one app has for these words, through its own tools. Refused says why it can't be searched."""
+def _search(t, x, words: str, cancel) -> tuple[list, int]:
+    """(the lines one app has for these words, how many there are in all as far as it says so), through its own tools. Refused
+    says why it can't be searched."""
     if x.missing():
         raise Refused("not installed")
     own = {i.name: i for i in t.own(x.id)}
@@ -325,24 +331,25 @@ def _search(t, x, words: str, cancel) -> list:
         out += f(x, words, cancel)
     if x.id in ("foley", "commons") and "search" in own:
         rows_ = ask("search", text=words)
-        return out + (rows_[1:] if x.id == "foley" else [] if len(rows_) == 1 and rows_[0].lower().startswith(("no", "0 ")) else rows_)
+        n = int(m[1]) if (m := re.match(r"(\d+)", rows_[0] if rows_ else "")) and x.id == "foley" else 0
+        return out + (rows_[1:] if x.id == "foley" else [] if len(rows_) == 1 and rows_[0].lower().startswith(("no", "0 ")) else rows_), len(out) + n
     if x.id == "keystone" and "books" in own:
         for b in ask("books")[0].removeprefix("Books: ").split(", "):
             if re.fullmatch(r"[a-z0-9][a-z0-9-]*", b) and not cancel.is_set():
                 out += [f"{b}: {s}" for s in ask("search", book=b, text=words, limit=20) if words.lower() in s.lower()]
-        return out
+        return out, 0
     if x.id == "easel" and "animations" in own:
-        return out + [s for s in ask("animations", find=words) if s.startswith("- ")]
+        return out + [s for s in ask("animations", find=words) if s.startswith("- ")], 0
     if x.id == "marquee" and "games" in own:
         for s in ask("games")[1:]:
             g = s[2:].split(":")[0]
             hits = [r for r in ask("game", game=g) if words.lower() in r.lower()]
             out += [f"{g}: {r}" for r in hits] or ([s] if words.lower() in s.lower() else [])
-        return out
+        return out, 0
     if not able:
         raise Refused({"emboss": "it searches one open document: its find_nodes", "armature": "its list_animations",
                        "relay": "its sessions and messages are read one by one"}.get(x.id, "it has no search"))
-    return out
+    return out, 0
 
 
 def _look(t, x) -> dict:

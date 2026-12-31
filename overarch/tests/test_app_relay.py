@@ -338,6 +338,11 @@ class Reading(Base):
         self.assertIn("[Lobby builder](#local_lobby-1), my game: 10k (2k written, 4k new input, 4k read again", t)
         self.assertIn("never a share of a limit", t)
         self.assertIn("haiku 5.0M", self.do("tokens", session=OLD))
+        self.assertIn(f"the last count finished {safe.when(time.time())[:10]}", t)
+        self.assertIn(f"newest day in it {today}", t)
+        self.assertIn("isn't in here yet, or only in part", t)
+        d = TOOLS["tokens"].fn(self.app, {}, threading.Event())["data"]
+        self.assertEqual((d["sessions"][0]["session"], d["sessions"][0]["tokens"], d["sessions"][0]["written"], d["all"], d["newest_day"]), (A, 10000, 2000, 2, today))
 
     def test_a_history_that_cannot_be_read_is_not_looked_at(self):
         said = []

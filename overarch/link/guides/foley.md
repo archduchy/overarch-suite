@@ -18,7 +18,8 @@ Command line: `python <Overarch>/link/cli.py run foley <tool> --json '{...}'`; e
 
     cli.py run foley find_sounds --json '{"mood": "deep boom", "limit": 5}'
 
-Only measured sounds can be found by how they sound; the answer says how many are (also `sound_coverage`). `find_sounds` measures some of the name matches by itself.
+Only measured sounds can be found by how they sound, and most are not measured until someone does it; the answer says how many are (also `sound_coverage`).
+So a mood or a length can miss a fitting sound. `find_sounds` measures some of the name matches by itself and keeps the numbers in Overarch's own list.
 Everything: `sound_index` {"minutes": 300, "background": true}, at a time when the PC is free. It goes on where it stopped.
 
 ## 2. Make one from it
@@ -27,8 +28,17 @@ Everything: `sound_index` {"minutes": 300, "background": true}, at a time when t
 
     cli.py run foley sound_edit --json '{"sound": "127", "trim": true, "to": "sounds/ice.wav"}'
 
+- **One knock out of several:** `sound_facts` says when each hit starts. Cut from 0.02 s before the one you want to 0.05 s before the next, with a short
+  fade: {"start": 0.38, "end": 0.86, "fade_out": 0.05}. Hits that ring into each other count as one: look at the picture and listen.
+- **A low hum or hiss before the sound:** `trim` cuts it away too when it is quiet and even, and says so. To keep it, leave `trim` out and give `start`.
+
 ## 3. The same loudness for a set
 `match_loudness` {"sounds": ["a.wav", "b.wav"], "dry_run": true}, then again with "to": "sounds/even".
+- Cut first, then match. The loudest 0.4 s is found in steps of 0.1 s, so the same knock measures 1 to 2 dB differently when the file starts elsewhere.
+- How loud: Roblox sets no loudness. The game's own sounds are the measure: take what they have (`sound_facts`). With none yet, start at -16 LUFS.
+- The answer says the sample rate and mono or stereo, before and after. "mono": true makes one channel, which is enough for a sound that comes from a place in the world.
+- What Roblox takes (create.roblox.com/docs/audio/assets, read 2026-12-31): .mp3, .ogg, .wav, .flac; under 20 MB and under 7 minutes; 48 kHz at most;
+  mono, stereo or up to 5.1. Free uploads in 30 days: 2,000 with a verified ID, 100 without.
 
 Let the owner choose by ear: overarch's `taste_ask` with the sounds as "pictures" (WAV, MP3 or OGG, up to 24, 3 minutes each), after `match_loudness`.
 
@@ -46,6 +56,7 @@ Pictures, textures, models: `find_assets` {"text": "oak", "kind": "texture"}, wi
 ## Licences
 - What we may not use, or whose licence nobody knows, is left out. "all_licences" shows it, marked. Editing it needs "any_licence", and the result is marked too.
 - Every new file gets its sources and licences written into `sound-sources.json` beside it. Keep that file with the sounds. "credit" means: name the author.
+- `item` says for one file whether it may be used and whether a credit is needed. Foley knows the name of a licence, not its text: for special terms read the licence itself.
 - "Unknown" is not a yes. Uploading is the owner's step.
 
 ## Only in the window

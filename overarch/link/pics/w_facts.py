@@ -112,6 +112,8 @@ def facts(im: Image.Image, grounds=(LIGHT, DARK)) -> dict:
         gy = float(luminance(np.array(rgb_of(g), dtype=np.float32)))
         r = ratio(y, gy)
         f["contrast"][{DARK: "dark", LIGHT: "light"}.get(g, g)] = round(max(float(np.median(r[rim])), float(np.median(r[m]))), 1)
+    f["dark_part"] = round(100 * float((light[m] < 30).mean()))
+    f["light_contrast"] = {g: round(float(np.quantile(ratio(y, float(luminance(np.array(rgb_of(c), dtype=np.float32))))[m], 0.8)), 1) for g, c in zip(f["contrast"], grounds)}
     f["light_from"], f["light_strength"] = light_side(light, m & (d > max(1, dark)))
     return f
 
@@ -217,6 +219,13 @@ def against_rules(f: dict, im: Image.Image, rules: dict) -> list[str]:
     return out
 
 
+def _why(f: dict, g: str) -> str:
+    """The usual case on a dark ground: more dark outline than fill. The middle pixel is outline then, although the fills may be easy to see."""
+    if g != "dark" or f["dark_part"] < 50:
+        return ""
+    return f": {f['dark_part']} % of what is drawn is dark, its light parts have {num(f['light_contrast'][g])} to 1; larger light fills or a thinner outline help, a light rim too"
+
+
 def faults(f: dict) -> list[str]:
     """Wrong with this picture on its own."""
     if f.get("empty"):
@@ -226,7 +235,7 @@ def faults(f: dict) -> list[str]:
         out.append("cut off at the " + ", ".join(f"{s} border ({p} % of it)" for s, p in f["cut"].items()))
     for g, c in f["contrast"].items():
         if c < 1.8:
-            out.append(f"hard to see on {g} (contrast {num(c)} to 1)")
+            out.append(f"hard to see on {g} (contrast {num(c)} to 1, at least 1.8 is asked; measured is the middle value of all its drawn pixels, or of its rim if that is better)" + _why(f, g))
     if not f["transparent"]:
         out.append("it has no see-through ground")
     return out

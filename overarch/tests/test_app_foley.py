@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 
-from link import folders, safe  # noqa: E402
+from link import folders, safe, small  # noqa: E402
 from link.apps import foley, foley_measure as fm, foley_store as st, foley_words as fw  # noqa: E402
 
 RATE = 44100
@@ -276,6 +276,89 @@ class Find(Base):
         finally:
             oak.write_bytes(whole)
             os.utime(oak, ns=(kept.st_atime_ns, kept.st_mtime_ns))
+
+
+def humming(first=0.4, hum=0.004, gaps=(0.0, 0.5, 1.0), end=0.6):
+    """Knocks over a low hum: the first after `first` seconds."""
+    knock = sounds()["wood knock.wav"]
+    x = hum * np.sin(2 * np.pi * 50 * t(first + gaps[-1] + end))
+    for g in gaps:
+        a = int(RATE * (first + g))
+        x[a:a + len(knock)] += knock
+    return x
+
+
+class Asked(Base):
+    """What three helpers without prior knowledge got wrong answers to, or none (2.4.0)."""
+    def one(self, name, x, rate=RATE, **a):
+        write(self.proj / name, x, rate)
+        r = self.go("sound_facts", sounds=[name], picture=False, **a)
+        return r["data"]["sounds"][0], r["text"]
+
+    def test_a_hum_is_no_first_hit(self):
+        m, said = self.one("hum.wav", humming())
+        self.assertAlmostEqual(m["bed"], 0.4, delta=0.012)
+        self.assertRegex(said, r"the first hit begins at 0\.(39|40) s.*quiet, steady background")
+        r = self.go("sound_edit", sound="hum.wav", trim=True, to="hum-cut.wav")
+        self.assertLess(r["data"]["values"]["lead"], 0.02)
+        self.assertAlmostEqual(r["data"]["values"]["hit_at"][0], 0, delta=0.02)
+        self.assertRegex(r["text"], r"0\.(39|40)\d? s of quiet background before the first hit cut off")
+
+    def test_what_belongs_to_the_sound_stays(self):
+        swell = np.linspace(0, 1, RATE) ** 3 * np.sin(2 * np.pi * 300 * t(1.0)) * 0.6
+        steps = np.concatenate([0.05 * np.sin(2 * np.pi * 300 * t(0.5)), 0.7 * sounds()["wood knock.wav"]])     # 23 dB below: a part of it
+        for name, x in (("swell.wav", swell), ("intro.wav", steps), ("plain.wav", sounds()["wood knock.wav"]), ("tone.wav", sounds()["sine tone.wav"])):
+            m, said = self.one(name, x)
+            self.assertNotIn("bed", m, name)
+            r = self.go("sound_edit", sound=name, trim=True, to=f"cut-{name}")
+            self.assertNotIn("background", said + r["text"], name)
+        self.assertAlmostEqual(self.one("intro.wav", steps)[0]["seconds"], 0.75, delta=0.01)
+        self.assertGreater(self.go("sound_edit", sound="intro.wav", trim=True, to="intro-2.wav")["data"]["values"]["seconds"], 0.6)
+
+    def test_when_the_hits_are(self):
+        m, said = self.one("three.wav", humming())
+        for a, b in zip(m["hit_at"], (0.4, 0.9, 1.4), strict=True):
+            self.assertAlmostEqual(a, b, delta=0.02)
+        self.assertRegex(said, r"hits begin at about 0\.\d\d, 0\.\d\d, 1\.\d\d s")
+        m, said = self.one("long.wav", np.concatenate([humming(), np.zeros(RATE * 62)]))
+        self.assertNotIn("hit_at", m)
+        self.assertIn("their times only in a piece of up to a minute", said)
+
+    def test_match_says_what_became_of_the_format(self):
+        write(self.proj / "high.wav", np.stack([np.repeat(humming(), 2)] * 2, 1), RATE * 2)
+        write(self.proj / "low.wav", humming())
+        r = self.go("match_loudness", sounds=["high.wav", "low.wav"], target=-24, to="even")
+        self.assertIn("88.2 kHz became 48 kHz", r["text"])
+        self.assertEqual([(x["rate"], x["channels"]) for x in r["data"]["sounds"]], [(48000, 2), (44100, 1)])
+        self.assertIn("mono: true", r["text"])
+        self.assertIn("88.2 kHz would become 48 kHz", self.go("match_loudness", sounds=["high.wav", "low.wav"], target=-24, dry_run=True)["text"])
+
+    def test_credit_yes_or_no(self):
+        item = next(x for x in small.FOLEY if x.name == "item")
+
+        def ask(name):
+            r = item.fn(self.app, {"id": int(self.id[name])}, threading.Event())
+            return r["text"], r["data"]
+        said, d = ask("metal bell")
+        self.assertRegex(said, r"may it be used: yes, with the credit line\ncredit needed: yes\ncredit line: ")
+        self.assertEqual((d["credit_needed"], Path(d["file"]).name), (True, "metal bell.wav"))
+        said, d = ask("wood knock")
+        self.assertRegex(said, r"may it be used: yes\ncredit needed: no")
+        self.assertNotIn("\ncredit line:", said)
+        self.assertFalse(d["credit_needed"])
+        said, d = ask("bought knock")
+        self.assertRegex(said, r"may it be used: no, its licence is unknown")
+        self.assertIsNone(d["credit_needed"])
+
+    def test_one_common_word_is_no_similar_name(self):
+        write(self.proj / "Wood Hits Heavy Stone.wav", humming())
+        r = self.go("roblox_sounds", sound="Wood Hits Heavy Stone.wav")
+        self.assertIn("no upload has a similar name", r["text"])
+        write(self.proj / "Knocking Wood.wav", humming(first=0.2))
+        self.assertIn("woodKnock", self.go("roblox_sounds", sound="Knocking Wood.wav")["text"])
+
+    def test_find_says_that_it_saves(self):
+        self.assertIn("saved in Overarch's own list", T["find_sounds"].about)
 
 
 class Make(Base):

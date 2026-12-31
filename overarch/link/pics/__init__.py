@@ -286,6 +286,9 @@ def anim_compare(app, a, cancel):
 def video_check(app, a, cancel):
     problems, vids = [], []
     for p in a["videos"]:
+        if str(p).lower().endswith(".gif"):
+            problems.append(f"{Path(p).name} is a GIF, which has no sound and no fixed size to check: `filmstrip` shows its frames and times, `anim_compare` compares two, and `frames_to_video` makes an MP4 of it for this check.")
+            continue
         try:
             vids.append(str(folders.read_path(p, VIDEO)))
         except Refused as e:
@@ -326,7 +329,7 @@ def particles(app, a, cancel):
 
 # ---- what they take ------------------------------------------------------------------------------------------------------
 GROUND = 'a colour (#rrggbb), "dark", "light", "checker", or the path of a screenshot'
-TO = path("where the result picture goes, a new .png; left out: Overarch's results folder")
+TO = path("where the result picture goes, a new .png (several pages: x-p1.png, x-p2.png ...); left out: Overarch's results folder")
 OVER = flag("true: replace what is there; the old file is kept")
 TITLE = text("a heading on the picture", 120)
 DETAIL = flag("true: every row in the text, not only the first ones")
@@ -375,10 +378,11 @@ TOOLS = [
          obj((), pictures=many("the pictures", PICTURE, 100), folder=FOLDER, find=FIND, backgrounds=many("colours to count the contrast against", text("#rrggbb, dark or light", 20), 4),
              boxes=many("parts of the picture, in pixels", obj(("name", "x", "y", "w", "h"), name=text("what it is", 80), x=number("left", -20000, 40000), y=number("top", -20000, 40000),
                                                                 w=number("width", 1, 40000), h=number("height", 1, 40000)), 100), detail=DETAIL), measure),
-    Tool("sheet_make", "Frames, a GIF or a video into a Roblox flipbook sheet: 2x2, 4x4 or 8x8, up to 1024 px, the same crop for every frame, a margin, and colour carried into the see-through edges so "
+    Tool("sheet_make", "Frames, a GIF or a video into a Roblox flipbook sheet, or single pictures into an atlas, sprite sheet or icon sheet (animation: false): 2x2, 4x4 or 8x8, up to 1024 px, the same crop for every frame, a margin, and colour carried into the see-through edges so "
          "no dark or white rim shows. Can hide the seam of a loop. The finished sheet is checked at once.",
          obj(("source",), source=SOURCE, layout=choice("cells (4x4)", "2x2", "4x4", "8x8"), size=SHEET_SIZE, margin=number("empty pixels round each frame; left out: 3 % of the cell", 0, 200),
-             loop=flag("false: it plays once (first and last frame are both kept)"), hide_seam=number("fade this many frames after the end into the first ones", 0, 32),
+             loop=flag("false: it plays once (first and last frame are both kept)"),
+             animation=flag("false: single pictures (icons) that only share a sheet: nothing about jumps or a loop, and data.cells says where each lies"), hide_seam=number("fade this many frames after the end into the first ones", 0, 32),
              fill=choice("too few frames: show some twice evenly (spread), repeat the last (hold), or leave cells empty", "spread", "hold", "empty"), crop=flag("false: keep each frame's own empty edge"),
              bleed=flag("false: leave the colour under see-through pixels as it is"), pixel=flag("true: pixel art, no smoothing"), source_fps=decimal("a video: frames a second to take", 0.1, 60),
              to=path("the new .png"), overwrite=OVER, detail=DETAIL), sheet_make, changes=True, long=LONG, now=WRITTEN),

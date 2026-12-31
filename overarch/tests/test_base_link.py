@@ -92,7 +92,7 @@ class Base(unittest.TestCase):
         self.assertTrue(p.stdout.isascii())
         for r in rows:
             self.assertLessEqual({"ok", "text", "data", "files", "problems"}, set(r))
-        return rows if a[0] == "batch" else rows[0]
+        return rows if a[:1] == ("batch",) else rows[0]
 
     def serve(self, app, tool, ok=True, /, **args):
         """One call in the process that stays open, not a new one for each."""
@@ -146,10 +146,50 @@ class Base(unittest.TestCase):
         self.cli("run", "lab", "echo", "--json", '{"text":"x"}', "--project", str(Path.home()), code=1)
         self.cli("run", "lab", "echo", "--json", "{text:1}", code=2)
         from link import cli
-        for a in ((), ("run", "lab"), ("fly",), ("run", "lab", "echo", "--in", "no.json"), ("run", "lab", "echo", "--fast"), ("batch",), ("batch", "no.jsonl"),
+        for a in (("run", "lab"), ("fly",), ("run", "lab", "echo", "--in", "no.json"), ("run", "lab", "echo", "--fast"), ("batch",), ("batch", "no.jsonl"),
                   ("apps", "--json", "{}"), ("run", "lab", "echo", "-", "--json", "{}"), ("run", "lab", "echo", "--in")):
             with self.assertRaises(cli.Wrong, msg=a):
                 cli.work(list(a), None)
+
+    def test_no_words_shows_how(self):
+        """Asking what it can do is no mistake."""
+        r = self.cli()
+        self.assertTrue(r["ok"])
+        self.assertIn("run <app> <tool>", r["text"])
+        self.assertIn("tools <app> <name>", r["text"])
+
+    def test_tools_by_name_and_by_word(self):
+        """Few: with their inputs, as before. Many: only names and what they do; a name gives its inputs."""
+        r = self.cli("tools", "lab", "echo")
+        self.assertEqual([(t["name"], "inputSchema" in t) for t in r["data"]["tools"]], [("echo", True)])
+        real = str(Path(__file__).resolve().parent.parent / "link/cli.py")   # the made-up Overarch has only a few
+        with mock.patch.object(self, "cmd", [sys.executable, real]):
+            r = self.cli("tools", "overarch")
+            named = self.cli("tools", "overarch", "icon")
+        self.assertEqual(named["data"]["tools"][0]["name"], "icon_check")
+        self.assertLess(len(json.dumps(r)), 20_000)
+        self.assertGreater(len(r["data"]["tools"]), 40)
+        self.assertTrue(all(set(t) == {"name", "changes", "description"} for t in r["data"]["tools"]))
+        self.assertIn("without their inputs", r["text"])
+        r = self.cli("tools", "overarch", "guide")
+        self.assertEqual((len(r["data"]["tools"]), "inputSchema" in r["data"]["tools"][0]), (1, True))
+
+    def test_a_reader_that_stops_early_is_no_fault(self):
+        p = subprocess.Popen([*self.cmd, "tools", "lab"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.game, creationflags=0x08000000)
+        p.stdout.close()
+        said = p.stderr.read().decode()
+        p.stderr.close()
+        self.assertEqual((p.wait(timeout=60), said), (1, ""))
+
+    def test_a_picture_carries_the_name_of_its_app(self):
+        import base64
+        from link import cli
+        line = cli.Line.__new__(cli.Line)
+        with mock.patch.object(folders, "write", lambda p, raw, name: {"path": name}):
+            for app in ("armature", "emboss"):
+                r = {"files": [], "content": [{"type": "image", "mimeType": "image/png", "data": base64.b64encode(b"x").decode()}]}
+                line.pictures(r, app, "render_frames")
+                self.assertEqual(r["files"], [{"path": f"{app}-render_frames.png"}])
 
     def test_batch(self):
         put(self.game / "b.jsonl", '{"id":"a","app":"lab","tool":"echo","arguments":{"text":"1"}}\n\n{broken\n{"app":"lab","tool":"echo"}\n'

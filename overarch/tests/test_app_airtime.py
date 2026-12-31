@@ -9,6 +9,7 @@ import unittest
 import wave
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -248,6 +249,21 @@ class Tools(unittest.TestCase):
         self.assertIn("“side”", r["text"])
         self.no("platform_preview", file="raw/tall.mp4", film=True)
         self.no("platform_preview")
+
+    def test_calendar_says_what_it_leaves_out_and_that_posting_rests(self):
+        rows = [{"video_id": f"v{k}", "brand": "zap" if k % 2 else "vox", "platform": "youtube", "state": "posted", "at": f"2026-11-{k // 24 + 1:02d}T{k % 24:02d}:00:00-05:00"} for k in range(71)]
+        with mock.patch.object(small, "_air", lambda *a: {"schedule": rows, "mode": {"mode": "auto_after_qa", "paused": True}, "hold": {"until_at": "2027-11-21T18:14", "note": "the owner: stop for now"}}):
+            r = self.go("calendar")
+            self.assertIn("71 entries, the last 60 of them here; limit: 71 gives all", r["text"])
+            self.assertIn("Posting is paused in Airtime", r["text"])
+            self.assertIn("the owner: stop for now", r["text"])
+            self.assertEqual((len(r["data"]["entries"]), r["data"]["all"], r["data"]["posting_paused"]), (60, 71, True))
+            self.assertEqual(r["data"]["entries"][-1]["video_id"], "v70")
+            r = self.go("calendar", brand="zap")
+            self.assertEqual((r["data"]["all"], len(r["data"]["entries"])), (35, 35))
+            self.assertRegex(r["text"], "(?m)^35 entries:$")
+        with mock.patch.object(small, "_air", lambda *a: {"schedule": rows[:2], "mode": {"paused": False}}):
+            self.assertNotIn("paused in Airtime", self.go("calendar")["text"])
 
     def test_list(self):
         names = [t.name for t in airtime.TOOLS]

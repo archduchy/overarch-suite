@@ -1,3 +1,12 @@
+## Overarch 2.4.0, 2026-12-31
+- Mended: normal long file names came back as `[hidden]`. Only what looks like a key is hidden now.
+- Foley: `sound_facts` says when each hit starts, and `trim` cuts a quiet hum before the sound away too. `item` says whether a credit is needed. `match_loudness` says sample rate and mono or stereo, and can make mono. How to cut one knock, and how loud: guide `foley`.
+- Icons on one sheet: `sheet_make` with `"animation": false` says where each icon lies and no longer looks for a loop. `icon_check` says what "hard to see on dark" measures and what helps. How to make a set of game icons: guide `emboss`.
+- Checkpoint: `games` says when each game was last worked on; `game_state` names notes that are newer than its reading, and a `PAUSED.md`.
+- Answers that show only a part say how much there is (`search`, `calendar`), and `tokens` says when the last count finished.
+- `cli.py tools <app>` gives the names first when the list is long, and `tools <app> <name>` the inputs of one. A tool whose name fits comes first.
+- `export_set` no longer offers `overwrite` over the link, which was always refused. `video_check` names the tools that take a GIF.
+
 ## Overarch 2.3.1, 2026-12-31
 - Mended: a session that was open while Overarch was updated said that Overarch's own tools (pictures, effects, models, shelf ...) can't be loaded. Such a session works again. If it said so already, those tools come back only in a new session or on the command line (`link/cli.py`).
 - An open session now takes over an update by itself, between two calls. If that isn't possible it goes on with the old version, and `health` says why.

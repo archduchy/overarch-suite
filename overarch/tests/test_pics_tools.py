@@ -189,6 +189,42 @@ class Pics(unittest.TestCase):
         once = self.go("sheet_check", sheets=[{"path": drift, "grid": "4x4"}], loop=False)["data"]["sheets"][0]
         self.assertEqual(once["faults"], 0, once)
 
+    def test_icon_sheet(self):
+        """Pictures that are no animation: nothing about jumps, steps or a loop, and where each one lies."""
+        d = self.p / "coins"
+        for i in range(14):
+            self.save(disc(128, 64, 64, 30 + 2 * (i % 5), [(240, 80, 60, 255), (30, 40, 160, 255), (250, 250, 200, 255)][i % 3]), f"coins/icon-{i:02d}.png")
+        r = self.go("sheet_make", source={"folder": str(d)}, layout="4x4", size=512, animation=False, crop=False, margin=0, to="icons.png")
+        for word in ("jump", "differ", "loop", "fault found", "taken"):
+            self.assertNotIn(word, r["text"].replace("no fault found", ""))
+        self.assertIn("14 pictures, 2 cells stay empty", r["text"])
+        self.assertEqual(len(r["data"]["cells"]), 14)
+        self.assertEqual(r["data"]["cells"][5], {"name": "icon-05", "x": 128, "y": 128, "w": 128, "h": 128})
+        self.assertNotIn("roblox", r["data"])
+        with Image.open(self.p / "icons.png") as im:
+            self.assertGreater(im.getpixel((128 + 64, 128 + 64))[3], 250)
+            self.assertEqual(im.getpixel((3 * 128 + 64, 3 * 128 + 64))[3], 0)
+        with self.assertRaisesRegex(Refused, "14 pictures and only 4 cells"):
+            self.go("sheet_make", source={"folder": str(d)}, layout="2x2", animation=False)
+        with self.assertRaisesRegex(Refused, "hide_seam"):
+            self.go("sheet_make", source={"folder": str(d)}, animation=False, hide_seam=3)
+        self.assertIn("animation: false", self.go("sheet_make", source={"folder": str(d)}, layout="4x4", size=512, fill="empty")["text"])
+
+    def test_icon_check_says_what_it_measures(self):
+        """A light body in a thick dark outline: the middle pixel is outline."""
+        thick, thin = (self.save(disc(256, 128, 128, 96, (250, 220, 90, 255), rim), f"rims/{n}.png") for n, rim in (("thick", 34), ("thin", 12)))
+        by = {x["label"]: x for x in self.go("icon_check", icons=[{"path": thick}, {"path": thin}])["data"]["icons"]}
+        said = next(w for w in by["thick"]["faults"] if "hard to see on dark" in w)
+        for part in ("at least 1.8", "middle value of all its drawn pixels", "% of what is drawn is dark", "thinner outline", "its light parts have"):
+            self.assertIn(part, said)
+        self.assertFalse([w for w in by["thin"]["faults"] if "hard to see" in w])
+
+    def test_a_gif_is_sent_to_the_right_tool(self):
+        p = self.p / "a.gif"
+        disc(32, 16, 16, 9).convert("P").save(p, save_all=True, append_images=[disc(32, 12, 16, 9).convert("P")])
+        with self.assertRaisesRegex(Refused, "a.gif is a GIF.*filmstrip.*frames_to_video"):
+            self.go("video_check", videos=[str(p)])
+
     def test_sheet_make_and_split(self):
         folder = self.frames("walk", 20, lambda i: disc(200, 100 + 30 * math.cos(i / 20 * math.tau), 100, 40, (255, 255, 255, 255)))
         r = self.go("sheet_make", source={"folder": folder}, layout="4x4", size=512, to="walk.png")

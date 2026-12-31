@@ -260,9 +260,13 @@ def tokens(app, a, cancel):
     out = [f"- {_ref({**x, 'id': x['sid']})}, {x['project']}: {parts(x)}, {x['n']} replies, {x['a']}{'' if x['a'] == x['z'] else ' to ' + x['z']}"
            + (", " + ", ".join(f"{m[0]} {big(m[1])}" for m in x["models"][:4]) if a.get("detail") or a.get("session") else "") for x in d["rows"]]
     last = -(-d["all"] // PAGE)
-    return (f"{'Since ' + ask['day'] if ask['day'] else 'All days'}: {d['all']} sessions, {parts(d['total'])}.\n" + "\n".join(out)
+    text_ = (f"{'Since ' + ask['day'] if ask['day'] else 'All days'}: {d['all']} sessions, {parts(d['total'])}.\n" + "\n".join(out)
             + (f"\nPage {a.get('page', 1)} of {last}." if last > 1 else "")
-            + f"\nCounted by Relay from the histories, last {when(d['counted']) or 'at an unknown time'}; helpers count under their session. It is a count, never a share of a limit: for that, `usage`.")
+            + f"\nCounted by Relay from the histories; the last count finished {when(d['counted']) or 'at an unknown time'}, the newest day in it {d.get('newest') or 'not known'}. Work after that isn't in here yet, or only in part: Relay counts while it runs."
+              " Helpers count under their session. It is a count, never a share of a limit: for that, `usage`.")
+    return {"text": text_, "data": {"since": ask["day"], "all": d["all"], "counted": when(d["counted"]), "newest_day": d.get("newest") or "", "sessions": [
+        {"session": x["sid"], "title": x.get("title") or "", "project": x["project"], "tokens": x["i"] + x["o"] + x["w"] + x["r"], "written": x["o"], "new_input": x["i"] + x["w"],
+         "from_cache": x["r"], "replies": x["n"], "first_day": x["a"], "last_day": x["z"]} for x in d["rows"]]}}
 
 
 def _project_key(a: dict) -> str:

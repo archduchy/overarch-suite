@@ -37,9 +37,23 @@ def _values(m: dict) -> str:
     if m.get("silent"):
         return f"length {fw.span(m['seconds'])}, silent"
     sides = "mono" if m["channels"] == 1 else "stereo, " + ("both sides the same" if m["width"] < 0.02 else f"width {m['width']:.2f} (0 the same, 1 independent, 2 opposite)")
-    return (f"length {fw.span(m['seconds'])} (silence: {fw.span(m['lead'])} before, {fw.span(m['tail'])} after); attack {fw.span(m['attack'])}; ring {fw.span(m['ring'])}{' and then cut off' if m['ring_cut'] else ''}; "
+    return (f"length {fw.span(m['seconds'])} (silence: {fw.span(m['lead'])} before, {fw.span(m['tail'])} after{_before(m)}){_when(m)}; attack {fw.span(m['attack'])}; ring {fw.span(m['ring'])}{' and then cut off' if m['ring_cut'] else ''}; "
             f"loudness {m['lufs']:.1f} LUFS, loudest moment {m['lufs_max']:.1f}, peak {m['peak']:.1f} dB, RMS {m['rms']:.1f} dB; brightness {m['bright'] or 0:,.0f} Hz; noise {m['noise'] or 0:.2f} (0 tones, 1 noise); "
             f"{f'''pitch {m['pitch']:.1f} Hz ({fw.note(m['pitch'])})''' if m['pitch'] else 'no clear pitch'}; {sides}; as a loop: {fw.seam(m)[1]}")
+
+
+def _before(m: dict) -> str:
+    return f"; what lies before {m['bed']:.2f} s is no silence but a quiet hum or hiss, {m['bed_db']:.0f} dB below the peak: trim cuts it too" if m.get("bed") else ""
+
+
+def _when(m: dict) -> str:
+    """When its hits begin: the numbers for `start` and `end`."""
+    at = m.get("hit_at") or []
+    if m["hits"] < 2:
+        return ""
+    if not at:
+        return f"; {m['hits']} hits in its first 20 s, their times only in a piece of up to a minute (cut one with start and end)"
+    return f"; its {m['hits']} hits begin at about " + ", ".join(f"{v:.2f}" for v in at[:24]) + " s" + (f" and {m['hits'] - 24} more (data: hit_at)" if m["hits"] > 24 else "")
 
 
 def _brief(m: dict) -> str:
@@ -238,7 +252,7 @@ def _told(app, a, found, rows, left, out, now, head: str) -> dict:
     lines = [head] + [_row(r, m, uses, up) for _, r, m in some]
     if left:
         lines.append(f"Only a part was looked at: {left:,} of {len(rows):,} sounds that could fit are not measured yet"
-                     + (f" ({now} were measured just now)" if now else "") + ". sound_index measures them" + ("." if a.get("text") else "; or give text, then the best 40 name matches are measured at once."))
+                     + (f" ({now} were measured just now)" if now else "") + ", so a fitting one may be missing here. sound_index measures them" + ("." if a.get("text") else "; or give text, then the best 40 name matches are measured at once."))
     if out:
         lines.append(f"Left out: {len(out):,} we may not use (all_licences: true shows them, marked).")
     if any(m for _, _, m in some):
@@ -322,8 +336,12 @@ def roblox(app, a, cancel):
             if hit:
                 return {"text": f"A copy of {s['name']} is in Roblox already:\n" + "\n".join(_up(u) for u in hit), "data": {"uploaded": hit}}
         words = {w for w in re.findall(r"[a-z]{3,}", re.sub(r"([a-z])([A-Z])", r"\1 \2", Path(s["path"]).stem + " " + s["name"]).lower())} - {"freesound", "wav", "ogg", "the", "sound"}
-        near = [u for u in rows if words & set(re.findall(r"[a-z]{3,}", re.sub(r"([a-z])([A-Z])", r"\1 \2", u["name"]).lower()))]
-        near.sort(key=lambda u: -len(words & set(re.findall(r"[a-z]{3,}", re.sub(r"([a-z])([A-Z])", r"\1 \2", u["name"]).lower()))))
+
+        def shared(u) -> int:
+            """How many of its words the upload's name has too, "knocking" and "knock" as one."""
+            other = set(re.findall(r"[a-z]{3,}", re.sub(r"([a-z])([A-Z])", r"\1 \2", u["name"]).lower()))
+            return sum(any(w == o or min(len(w), len(o)) > 3 and (w.startswith(o) or o.startswith(w)) for o in other) for w in words)
+        near = sorted((u for u in rows if 0 < shared(u) * 2 >= len(words)), key=lambda u: -shared(u))   # one word out of many says nothing
         return {"text": "This file was not uploaded: neither its content nor its place is in the list. A cut or converted copy can't be recognised by that"
                 + (", so look at these with a similar name first:\n" + "\n".join(_up(u) for u in near[:8]) if near else "; no upload has a similar name.") + tail, "data": {"uploaded": [], "similar_name": near[:8]}}
     words = re.findall(r"[a-z0-9]+", (a.get("text") or "").lower())
@@ -449,22 +467,26 @@ def match(app, a, cancel):
                 folders.write_path(top / x["name"], over, dry=True)
         else:
             top = folders.write_folder(None, "loudness")
-    r = st.work(app, "match", {"sounds": sounds, "by": by, "target": a.get("target"), "dry_run": dry, "overwrite": over}, cancel, LONG, lambda f: folders.write_path(top / sounds[int(f["key"])]["name"], over))
+    r = st.work(app, "match", {"sounds": sounds, "by": by, "target": a.get("target"), "dry_run": dry, "overwrite": over, "mono": a.get("mono", False)}, cancel, LONG, lambda f: folders.write_path(top / sounds[int(f["key"])]["name"], over))
     lines, good = [], []
     for i, (s, x) in enumerate(zip(some, r["rows"])):
         if "error" in x:
             problems.append(x["error"])
             continue
         good.append(i)
-        lines.append(f"- {s['name']}: {x['now']:.1f} → {x['then']:.1f} LUFS ({x['gain']:+.1f} dB)" + (f"; {x['short']:.1f} dB short of the target: louder than that its peaks would clip" if x["short"] >= 0.1 else ""))
+        lines.append(f"- {s['name']}: {x['now']:.1f} → {x['then']:.1f} LUFS ({x['gain']:+.1f} dB)" + (f"; {x['short']:.1f} dB short of the target: louder than that its peaks would clip" if x["short"] >= 0.1 else "")
+                     + (f"; {x['was_rate'] / 1000:g} kHz {'would become' if dry else 'became'} {x['rate'] / 1000:g} kHz, the most these tools write" if x["was_rate"] != x["rate"] else "")
+                     + (f"; {x['was_channels']} channels {'would become' if dry else 'became'} {'one' if x['channels'] == 1 else 'two'}" if x["was_channels"] != x["channels"] else ""))
     if not lines:
         raise Refused(" ".join(problems[:3]))
     papers = "" if dry else st.note_sources(top, {sounds[i]["name"]: {"how": f"loudness {r['rows'][i]['gain']:+.1f} dB", "from": some[i]["from"]} for i in good if str(i) in r["to"]})
     short = [x for x in r["rows"] if x.get("short", 0) >= 0.1]
     reach = min((x["then"] for x in r["rows"] if "then" in x), default=0)
+    two = sum(x.get("channels") == 2 for x in r["rows"])
     return {"text": "\n".join([f"{'Would bring' if dry else 'Brought'} {len(good)} sounds to {r['target']:.1f} LUFS, measured {'at the loudest 0.4 s of each' if by == 'loudest' else 'over the whole of each'}."
                                + ("" if dry else f" In {top.as_posix()}."), *lines]
                               + ([f"All of them reach {reach:.1f} LUFS: target {reach:.1f} would make the set even."] if short else [])
+                              + ([f"{two} of them {'would stay' if dry else 'are'} stereo; mono: true makes one channel of each."] if two else [])
                               + ([_licence_line([some[i] for i in good]) + f"Where they come from is in {papers}."] if papers else [])),
             "data": {"target": r["target"], "sounds": [{**x, "to": r["to"].get(str(i))} for i, x in enumerate(r["rows"])]}, "problems": problems}
 
@@ -597,12 +619,12 @@ _by = choice("loudness measured at the loudest 0.4 s (right for effects) or over
 _ask_for = {"kind": choice("only this kind", "sound", "music", "any"), "all_licences": flag("true: also those we may not use, marked"), "limit": number("how many", 1, 60), "skip": number("leave out the first ones")}
 
 TOOLS = [
-    Tool("sound_facts", "How sounds are, in numbers and in plain words: length, silence, attack, ring, loudness, brightness, tone or noise, pitch, width, loop seam; with a picture of the wave and the spectrum.",
+    Tool("sound_facts", "How sounds are, in numbers and in plain words: length, silence, when its hits begin, attack, ring, loudness, brightness, tone or noise, pitch, width, loop seam; with a picture of the wave and the spectrum.",
          obj(("sounds",), sounds=many("up to 12 sounds: Foley's numbers as text, or paths", _sound, 12), picture=flag("false: no picture"), to=_pic), facts, long=True),
-    Tool("find_sounds", "Find sounds by words from their names, by how they should sound (mood words) and by ranges. Shows licence, where used, and the Roblox id. Leaves out what we may not use.",
+    Tool("find_sounds", "Find sounds by words from their names, by how they should sound (mood words) and by ranges. Shows licence, where used, and the Roblox id. Leaves out what we may not use. Name matches nobody measured yet are measured first and saved in Overarch's own list; the sounds stay as they are.",
          obj(text=text("words from the name or tags, such as “door wood”"), mood=text("how it sounds: “short dark wooden no ring”, “soft whoosh”, “deep boom”"),
              **{f"{k}_{e}": decimal({"seconds": "length without its silence, s", "loudness": "its loudest 0.4 s, LUFS", "pitch": "Hz", "brightness": "middle of its spectrum, Hz", "ring": "s"}[k] + (", at least" if e == "min" else ", at most"), lo, hi)
-                for k, (_, lo, hi) in RANGES.items() for e in ("min", "max")}, near=flag("true: show the nearest others after those that fit"), measure=flag("false: don't measure name matches that are not measured yet"), **_ask_for), find, long=True),
+                for k, (_, lo, hi) in RANGES.items() for e in ("min", "max")}, near=flag("true: show the nearest others after those that fit"), measure=flag("false: don't measure name matches that are not measured yet (without it, up to 40 are measured now)"), **_ask_for), find, long=True),
     Tool("sounds_like", "Sounds like this one, or like a description (“short dark wooden knock, no ring”), the nearest first, with what differs most.",
          obj(sound=_sound, description=text("how it should sound"), text=text("only those with these words in the name or tags"), **_ask_for), like, long=True),
     Tool("find_assets", "Find icons, textures, models and effects Foley knows, with a sheet of small pictures, licence and where used.",
@@ -620,7 +642,7 @@ TOOLS = [
                                                          low_cut=number("Hz", 10, 20000), high_cut=number("Hz", 20, 20000), trim=flag("true: cut silence off both ends")), 16),
              overwrite=_over, any_licence=_any), edit, changes=True, long=True, now=WRITTEN),
     Tool("match_loudness", "Bring a set of sounds to the same loudness, as new files. dry_run first shows by how much each would change.",
-         obj(("sounds",), sounds=many("Foley's numbers as text, or paths", _sound, 60), target=decimal("LUFS (without: the middle of the set)", -60, -5), by=_by, dry_run=flag("true: only say what would happen"),
+         obj(("sounds",), sounds=many("Foley's numbers as text, or paths", _sound, 60), target=decimal("LUFS (without: the middle of the set)", -60, -5), by=_by, dry_run=flag("true: only say what would happen"), mono=flag("true: one channel"),
              to=_to_folder, format=choice("format of the new files", "same", "wav", "ogg", "mp3", "flac"), overwrite=_over, any_licence=_any), match, changes=True, long=True, now=WRITTEN),
     Tool("variations", "Several slightly different versions of one step or hit, so it doesn't sound the same every time.",
          obj(("sound",), sound=_sound, count=number("how many (without: 5)", 1, 20), strength=choice("how different", "small", "medium", "large"), seed=number("another number gives another set"), to=_to_folder,

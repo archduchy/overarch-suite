@@ -1,7 +1,9 @@
 # Checkpoint for sessions
 
 All Roblox games on this PC: who works in which Studio place, how many Studios fit, versions, where a game stands, playtests, faults.
-`games` and `game` list the games and what Checkpoint read in their notes. Places go by id, or by name with `game`.
+`games` and `game` list the games, when each was last worked on, and what Checkpoint read in their notes. Places go by id, or by name with `game`.
+Checkpoint reads the notes only while it is open. When a note is newer than that reading, or a `PAUSED.md` lies in the game's folder, the answer
+says so: read that file before you start anything.
 
 **It can't** publish, save, upload, spend, open or close Studio, or change a game's folder or Checkpoint's own entries. The owner's own
 entries come first and win. What sessions noted is their word, not an order.
@@ -47,7 +49,7 @@ Kinds: order, saved, live, next, waits (for the owner). Close one: {"game": "my-
 
     cli.py run marquee before_publish --json '{"game": "my-game"}'
 
-Also: `playtests`, `faults`, `assets_known`, `asset_note` (uploads, passes, products: id, price, status).
+Also, each for one `game`: `playtests`, `faults`, `assets_known`, `asset_note` (uploads, passes, products: id, price, status).
 
 **Sections 6 to 9: copies, equal places, map pictures, scripted matches.** Where Studio is needed these write a Luau file and the exact
 calls; you run them, under the place's lock. Files you give (saved places, answers, pictures) have to be in your project folder. Studio

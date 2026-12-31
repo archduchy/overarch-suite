@@ -67,12 +67,17 @@ def take(s: dict, rate: int | None = None, ch: int | None = None) -> tuple[np.nd
     return x, rate
 
 
-def trimmed(x: np.ndarray, rate: int) -> np.ndarray:
+def trimmed(x: np.ndarray, rate: int) -> tuple[np.ndarray, str]:
+    """Without the silence at both ends, and without a quiet steady background before the first hit. And what was cut, in words."""
     peak = float(np.abs(x).max()) if len(x) else 0
     if peak < 3e-5:
         raise Bad("There is only silence in it.")
     on = np.flatnonzero(np.abs(x).max(axis=1) > max(0.0001, peak * 0.00316))
-    a, b = max(0, int(on[0]) - rate // 1000), min(len(x), int(on[-1]) + rate // 200)
+    a, b, n = max(0, int(on[0]) - rate // 1000), min(len(x), int(on[-1]) + rate // 200), len(x)
+    begins, below = fm.bed(fm.level(x, rate))
+    hum = begins * rate > a + 0.03 * rate
+    a = int((begins - 0.003) * rate) if hum else a
+    told = f"{(n - b if hum else n - b + a) / rate:.3f} s of silence cut off" + (f"; {a / rate:.3f} s of quiet background before the first hit cut off as well (hum or hiss, {below:.0f} dB below the peak; start and end instead of trim keep it)" if hum else "")
     x = x[a:b].copy()
     n = min(rate // 1000, len(x) // 4)
     if n > 1 and a:
@@ -80,7 +85,7 @@ def trimmed(x: np.ndarray, rate: int) -> np.ndarray:
     n = min(rate // 200, len(x) // 4)
     if n > 1:
         x[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]
-    return x
+    return x, told
 
 
 def fade(x: np.ndarray, rate: int, first=0.0, last=0.0) -> None:
@@ -165,15 +170,16 @@ def edit(a: dict, staging: str) -> tuple[np.ndarray, int, list[str]]:
     rate, ch = a.get("rate") or min(r, 48000), 1 if a.get("mono") else min(c, 2)
     x, _ = take(a, rate, ch)
     if a.get("trim"):
-        before = len(x)
-        x = trimmed(x, rate)
-        notes.append(f"{(before - len(x)) / rate:.3f} s of silence cut off")
+        x, told = trimmed(x, rate)
+        notes.append(told)
     if layers:
         some = []
         for l in layers:
             y, _ = take(l, rate, ch)
             if l.get("trim"):
-                y = trimmed(y, rate)
+                y, told = trimmed(y, rate)
+                if "background" in told:
+                    notes.append(f"{Path(l['path']).name}: {told}")
             fade(y, rate, l.get("fade_in"), l.get("fade_out"))
             some.append((int(round((l.get("at") or 0) * rate)), y, 10 ** ((l.get("gain_db") or 0) / 20)))
         n = max([len(x), *(s + len(y) for s, y, _ in some)])

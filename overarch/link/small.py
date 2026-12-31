@@ -10,6 +10,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from . import gamenotes
 from .safe import (Refused, choice, flag, inside, line, number, obj, python_exe, read_json, read_text, run, text, when)
 from .tool import Tool
 
@@ -37,6 +38,7 @@ def easel_review(app, a, cancel) -> str:
 
 def easel_animations(app, a, cancel) -> str:
     out = inside(app.folder, "output")
+    where = out.as_posix()
     want, rows = a.get("find", "").lower(), []
     marks = _d(_easel_store(app).get("marks"))
     said = {}
@@ -48,10 +50,10 @@ def easel_animations(app, a, cancel) -> str:
             if e.is_dir(follow_symlinks=False) and want in e.name.lower() and not e.name.startswith("prev"):
                 rows.append((e.stat().st_mtime, e.name))
     except FileNotFoundError:
-        return "There are no animations yet."
+        return f"There are no animations yet: {where} is not there."
     rows.sort(reverse=True)
     n = a.get("limit", 60)
-    return f"{len(rows)} folders in output/, newest first:\n" + "\n".join(
+    return f"{len(rows)} folder{'s' * (len(rows) != 1)}{f' with “{line(want, 80)}” in their name' if want else ''} in {where}, newest first:\n" + "\n".join(
         f"- {name}, changed {when(t)}" + (f", {said[name]}" if said.get(name) else "") for t, name in rows[:n])
 
 
@@ -177,14 +179,25 @@ def _say(v, deep=0) -> str:
     return line(v, 1500) if v not in (None, "", False) else ""
 
 
-def checkpoint_games(app, a, cancel) -> str:
+def _root(app) -> str:
+    """The folder all games lie in, as Checkpoint has it."""
+    return str(_d(read_json(app.folder, "games.json")).get("root") or app.folder.parent)
+
+
+def checkpoint_games(app, a, cancel) -> dict:
     games, kept = _games(app)
-    rows = []
+    rows, data, root = [], [], _root(app)
     for g in games:
         r = _reading(kept, g["id"])
         st = _d(r.get("status")).get("is") or _d(g.get("status")).get("is") or "no status"
-        rows.append(f"- {g['id']}: {line(g.get('name'), 80)}, {line(st, 30)}. {line(g.get('about'), 200)}")
-    return f"{len(rows)} games:\n" + "\n".join(rows)
+        n = gamenotes.about(root, g, r.get("read"))
+        rows.append(f"- {g['id']}: {line(g.get('name'), 80)}, {line(st, 30)}. {line(g.get('about'), 200)}"
+                    + (f" Notes last changed {n['changed']} ({line(n['last_note'], 120)})." if n["changed"] else "") + (" It has a PAUSED.md: `game` tells more." if n["paused_file"] else ""))
+        data.append({"id": g["id"], "name": g.get("name"), "status": st, "status_read": when(r["read"]) if isinstance(r.get("read"), (int, float)) else "",
+                     "notes_changed": n["changed"], "last_note": n["last_note"], "notes_newer_than_status": len(n["changed_since"]), "paused_file": n["paused_file"]})
+    old = sum(d["notes_newer_than_status"] > 0 for d in data)
+    return {"text": f"{len(rows)} games:\n" + "\n".join(rows) + "\nThe status is what Checkpoint last read in the notes; “last changed” is about the notes, work that left no note isn't seen."
+            + (f" In {old} of them notes changed after the reading: `game` names them." if old else ""), "data": {"games": data}}
 
 
 def checkpoint_game(app, a, cancel) -> str:
@@ -201,13 +214,14 @@ def checkpoint_game(app, a, cancel) -> str:
             parts.append(f"{title}\n{s}")
     if own := "\n".join(f"- {k}: {line(_d(x).get('v'), 600)}" for k, x in mine.items() if isinstance(x, dict)):
         parts.append("The owner's own entries\n" + own)
-    if isinstance(r.get("read"), (int, float)):
-        parts.append(f"Read by Checkpoint {when(r['read'])}.")
+    n = gamenotes.about(_root(app), g, r.get("read"))
+    if isinstance(r.get("read"), (int, float)) or n["text"]:
+        parts.append((f"Read by Checkpoint {when(r['read'])}. " if isinstance(r.get("read"), (int, float)) else "") + n["text"])
     return "\n\n".join(p for p in parts if p)
 
 
 CHECKPOINT = [
-    Tool("games", "Every game with its status.", obj(), checkpoint_games),
+    Tool("games", "Every game with its status, when its notes last changed, and whether it has a PAUSED.md.", obj(), checkpoint_games),
     Tool("game", "One game: where it stands, what is next, problems, places.",
          obj(("game",), game=text("the game's id, from `games`", 41, pattern=r"[a-z][a-z0-9-]{0,40}")), checkpoint_game),
 ]
@@ -217,6 +231,8 @@ CHECKPOINT = [
 # Left out: scanning, sending files to a project, stars and collections.
 TYPES = ("sound", "music", "icon", "texture", "model", "effect", "other")
 LICENCES = ("cc0", "free", "own", "credit", "other", "limited", "unknown")
+MAY = {"cc0": "yes", "free": "yes", "own": "yes", "credit": "yes, with the credit line", "limited": "no, only in some cases",
+       "other": "no, its licence doesn't fit", "unknown": "no, its licence is unknown"}
 
 
 def _foley(app):
@@ -269,7 +285,7 @@ def foley_search(app, a, cancel) -> str:
     return "\n".join(out)
 
 
-def foley_item(app, a, cancel) -> str:
+def foley_item(app, a, cancel) -> dict:
     rows, uses = _ask(app, ("SELECT * FROM files WHERE id=? AND hidden=0", (a["id"],)),
                       ("SELECT project, path FROM uses WHERE file=? ORDER BY project LIMIT 20", (a["id"],)))
     if not rows:
@@ -278,12 +294,17 @@ def foley_item(app, a, cancel) -> str:
     out = [f"{k}: {line(r[c], 500)}" for k, c in (("name", "name"), ("title", "title"), ("type", "type"), ("file", "path"), ("from", "source"),
            ("tags", "tags"), ("author", "author"), ("link", "url"), ("licence", "lic"), ("licence group", "grp"), ("licence known from", "lic_from"),
            ("licence note", "lic_note")) if r[c]]
+    credit = {"cc0": False, "free": False, "own": False, "credit": True}.get(r["grp"])
+    out += [f"may it be used: {MAY.get(r['grp'], MAY['unknown'])}"] + ([f"credit needed: {'yes' if credit else 'no'}"] if credit is not None else [])
+    if r["grp"] == "free":
+        out.append("the licence text itself is not in Foley: these are the words of its list")
     if r["lic"] and (r["author"] or r["url"]):
-        out.append("credit line: " + line(f"\"{r['title'] or r['name']}\"{' by ' + r['author'] if r['author'] else ''}"
+        out.append(("credit line: " if credit is not False else "if you want to name the author all the same: ") + line(f"\"{r['title'] or r['name']}\"{' by ' + r['author'] if r['author'] else ''}"
                                           f"{', ' + r['url'] if r['url'] else ''} ({r['lic']})", 700))
     if uses:
         out.append("used in: " + "; ".join(f"{line(u['project'], 80)}: {line(u['path'], 200)}" for u in uses))
-    return "\n".join(out)
+    return {"text": "\n".join(out), "data": {"id": r["id"], "file": Path(r["path"]).as_posix(), "licence": r["lic"] or "", "licence_group": r["grp"],
+                                           "may_be_used": MAY.get(r["grp"], MAY["unknown"]), "credit_needed": credit}}
 
 
 def foley_collections(app, a, cancel) -> str:
@@ -301,7 +322,7 @@ FOLEY = [
          obj(("text",), text=text("words to look for"), type=choice("only this kind", *TYPES), licence=choice("only this licence group", *LICENCES),
              longest=number("at most this many seconds", 1, 36000), limit=number("how many", 1, 100), skip=number("leave out the first ones")),
          foley_search),
-    Tool("item", "One of them: file, author, licence, credit line, where it is used.", obj(("id",), id=number("its number", 1, 10 ** 9)), foley_item),
+    Tool("item", "One of them: file, author, licence, whether credit is needed and the credit line, where it is used.", obj(("id",), id=number("its number", 1, 10 ** 9)), foley_item),
     Tool("collections", "The owner's collections, or what is in one.", obj(collection=text("a collection's name", 60)), foley_collections),
 ]
 
@@ -354,10 +375,19 @@ def airtime_video(app, a, cancel) -> str:
     return "\n".join(out)
 
 
-def airtime_calendar(app, a, cancel) -> str:
-    rows = [r for r in _l(_air(app, cancel).get("schedule")) if isinstance(r, dict) and (not a.get("brand") or r.get("brand") == a["brand"])]
+def airtime_calendar(app, a, cancel) -> dict:
+    d = _air(app, cancel)
+    rows = [r for r in _l(d.get("schedule")) if isinstance(r, dict) and (not a.get("brand") or r.get("brand") == a["brand"])]
     keys = ("at", "when", "date", "brand", "platform", "video_id", "title", "state", "status", "url")
-    return f"{len(rows)} entries:\n" + "\n".join("- " + ", ".join(line(r[k], 160) for k in keys if r.get(k)) for r in rows[-a.get("limit", 60):])
+    some, all_, hold = rows[-a.get("limit", 60):], len(rows), _d(d.get("hold"))
+    head = f"{all_} entries" + (f", the last {len(some)} of them here" + (f"; limit: {all_} gives all" if all_ <= 300 else "") if len(some) < all_ else "") + ":"
+    rests = _d(d.get("mode")).get("paused") is True
+    text_ = "\n".join([head, *("- " + ", ".join(line(r[k], 160) for k in keys if r.get(k)) for r in some)])
+    if rests:
+        text_ += "\nPosting is paused in Airtime: nothing goes out until the owner goes on."
+    if hold.get("note"):
+        text_ += f"\nMaking new videos is on hold: {line(hold['note'], 300)}"
+    return {"text": text_, "data": {"entries": [{k: r[k] for k in keys if r.get(k)} for r in some], "all": all_, "posting_paused": rests}}
 
 
 def airtime_results(app, a, cancel) -> str:
@@ -382,7 +412,7 @@ BRAND = text("only this brand", 40)
 AIRTIME = [
     Tool("drafts", "Finished videos that wait for the owner's OK. Only the owner decides, in Airtime.", obj(brand=BRAND), airtime_drafts),
     Tool("video", "One video: status, what holds it up, captions.", obj(("id",), id=text("its id", 80)), airtime_video),
-    Tool("calendar", "What is planned and what was posted.", obj(brand=BRAND, limit=number("how many", 1, 300)), airtime_calendar),
+    Tool("calendar", "What is planned and what was posted, and whether posting is paused.", obj(brand=BRAND, limit=number("how many", 1, 300)), airtime_calendar),
     Tool("results", "Followers, posts and their figures.", obj(brand=BRAND, limit=number("how many posts", 1, 200)), airtime_results),
 ]
 

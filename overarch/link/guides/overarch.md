@@ -9,6 +9,7 @@ measure, pack), effects and 3D models from files, a game's numbers and texts, re
 | You want | Tools |
 |---|---|
 | see pictures, compare, find faults | `compare` `icon_check` `difference` `measure` `palette` |
+| icons on one sheet (atlas, sprite sheet) | `sheet_make` with `"animation": false`: `cells` in the data says where each one lies |
 | sheets, frames, clips | `sheet_make` `sheet_split` `sheet_check` `filmstrip` `frames_to_video` `anim_compare` `video_check` |
 | a particle texture | `texture_search` `texture_similar` `texture_used`, one emitter: `particles` |
 | a Roblox effect out of a file (guide `effects`) | `effect_read` `effect_sheet` `effect_check` `effect_cost` `effect_align` `effect_write`; 2D: `gui_effect_sheet` `gui_effect_write`; a clip: `clip_motion` |
@@ -22,6 +23,10 @@ measure, pack), effects and 3D models from files, a game's numbers and texts, re
 | an open Studio place, a copy of a game's scripts, a scripted match | app `marquee`: its guide |
 
 All names with one line each: `app_tools` for `overarch`. The inputs of some: the same with `find`, a name or a word.
+In a script: `tools <app>` for the names, `tools <app> <name>` for the inputs of one.
+
+`icon_check` and `sheet_check` only measure. No fault found is no proof of a good picture: look at it after every repair, or let a fresh eye look
+(`blind_make`). A sheet of several pages with `"to": "x.png"` becomes `x-p1.png`, `x-p2.png`; `files` in the answer names them.
 
 ## How to call
 - In a session: `read_app` or `change_app` with app `overarch`, a tool, and its `arguments`. `app_tools` shows the inputs.

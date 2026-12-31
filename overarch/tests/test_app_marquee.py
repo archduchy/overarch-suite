@@ -473,6 +473,35 @@ class Records(Base):
         self.assertNotIn("Make it blue", self.run_("game_state", game="tower")["text"])
         self.assertEqual({k for k in self.tree() if k not in self.before}, {str(Path("checkpoint/data/read.json")), str(Path("checkpoint/data/mine.json"))})
 
+    def test_a_reading_older_than_the_notes(self):
+        """Which notes changed after Checkpoint read them, and that a PAUSED.md is there; the list says when a game's notes last changed."""
+        from link import small
+        t0 = time.time()
+        for name, words_, at in (("CLAUDE.md", "# Tower", t0 - 9 * 86400), ("HANDOFF-walls.md", "# Walls", t0 - 3600), ("PAUSED.md", "# TOWER IS PAUSED (the owner)\n\nStart nothing.", t0 - 60)):
+            put(self.root / "tower" / name, words_)
+            os.utime(self.root / "tower" / name, (at, at))
+        put(self.cp / "data/read.json", {"games": {"tower": {"reading": {"status": {"is": "in progress"}, "read": t0 - 6 * 86400}}}})
+        r = self.run_("game_state", game="tower")
+        self.assertRegex(r["text"], r"2 notes changed after that: tower/PAUSED\.md \(20.*\), tower/HANDOFF-walls\.md \(")
+        self.assertIn("There is a tower/PAUSED.md", r["text"])
+        self.assertIn("“TOWER IS PAUSED (the owner)”", r["text"])
+        self.assertEqual(r["data"]["paused_file"], "tower/PAUSED.md")
+        self.assertEqual(r["data"]["changed_since"], ["tower/PAUSED.md", "tower/HANDOFF-walls.md"])
+        small_ = {t.name: t for t in small.CHECKPOINT}
+        t = small_["game"].fn(self.app, {"game": "tower"}, threading.Event())
+        self.assertIn("2 notes changed after that", t)
+        self.assertIn("There is a tower/PAUSED.md", t)
+        r = small_["games"].fn(self.app, {}, threading.Event())
+        self.assertRegex(r["text"], r"- tower: Tower Game, in progress.*Notes last changed 20\S+ \S+ [AP]M \(tower/PAUSED\.md\).*PAUSED\.md")
+        row = {x["id"]: x for x in r["data"]["games"]}
+        self.assertEqual((row["tower"]["status"], row["tower"]["paused_file"], row["tower"]["last_note"]), ("in progress", "tower/PAUSED.md", "tower/PAUSED.md"))
+        self.assertEqual((row["tiny"]["last_note"], row["tiny"]["notes_changed"]), ("", ""))
+        os.utime(self.root / "tower/HANDOFF-walls.md", (t0 - 8 * 86400,) * 2)
+        (self.root / "tower/PAUSED.md").unlink()
+        r = self.run_("game_state", game="tower")
+        self.assertIn("None of its notes changed after that", r["text"])
+        self.assertNotIn("PAUSED", r["text"])
+
     def test_figures(self):
         db = sqlite3.connect(self.t / "a.db")
         db.executescript("create table games(game, universe_id); create table daily(game, date, metric, dim, value); insert into games values('t','5');"

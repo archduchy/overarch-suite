@@ -116,11 +116,13 @@ def edit(a, staging):
 def match(a, staging):
     import foley_make as mk
     import foley_measure as fm
-    rows, files = [], []
+    rows, files, ch = [], [], 1 if a.get("mono") else None
     for i, s in enumerate(a["sounds"]):
         row = {"path": s["path"]}
         try:
-            x, rate = mk.take({"path": s["path"]})
+            was = mk.about(s["path"])
+            x, rate = mk.take({"path": s["path"]}, ch=ch)
+            row.update(was_rate=was[0], was_channels=was[1], rate=rate, channels=x.shape[1])
             row.update(now=round(mk.loud(x, rate, a["by"]), 1), peak=round(mk.peak_db(x), 1))
             if row["peak"] < -89:
                 raise fm.Bad(f"{os.path.basename(s['path'])} is silent.")
@@ -140,7 +142,7 @@ def match(a, staging):
         row.update(gain=round(gain, 1), then=round(row["now"] + gain, 1), short=round(max(0, want - gain), 1))
         if not a["dry_run"]:
             try:
-                x, rate = mk.take({"path": s["path"]})
+                x, rate = mk.take({"path": s["path"]}, ch=ch)
                 p = os.path.join(staging, f"{i:04d}{s['ext']}")
                 mk.save(x * 10 ** (gain / 20), rate, p, staging)
                 files.append({"staged": p, "key": str(i)})
