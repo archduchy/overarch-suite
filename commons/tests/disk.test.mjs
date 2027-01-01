@@ -44,3 +44,9 @@ test('the way in from the internet: only on the button, with a stand-in program'
   const h = await new Host().start(); let st = await h.api('reach'); assert.equal(st.tunnel.state, 'off'); await h.api('reach', { internet: true }); await until(async () => (st = await h.api('reach')).tunnel.state === 'on', 'the address'); assert.ok(st.at.some((a) => a.url === 'https://some-words-here.trycloudflare.com')); const child = h.server.tunnel.child; await h.api('reach', { internet: false }); await until(() => child.killed || child.exitCode !== null); assert.equal((await h.api('reach')).tunnel.state, 'off');
   assert.equal((await h.api('reach', { address: 'my.example.org/' })).address, 'https://my.example.org'); await h.stop();
 });
+
+test('a new board is in the list when everything is on it, not before', async () => {
+  const h = await new Host().start(), B = h.server.boards, listed = async () => (await h.api('state')).boards.map((x) => `${x.name} ${x.objects}`); let go, there; const wait = new Promise((r) => { go = r; }), open = new Promise((r) => { there = r; });
+  const made = B.make('Slow', async (r) => { there(); await wait; await r.replace([{ ...note(0, 0), by: 'host' }]); }); await open; assert.deepEqual(await listed(), []); go(); await made; assert.deepEqual(await listed(), ['Slow 1']);
+  await assert.rejects(B.make('Broken off', async () => { throw new Error('no room'); }), /no room/); assert.equal((await listed()).length, 2, 'one that broke off can be seen and deleted'); await h.stop();
+});

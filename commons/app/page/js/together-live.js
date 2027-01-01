@@ -2,7 +2,6 @@
 import { $, B, S, colorOf, el, me, nameOf, on, say, toBoard, toScreen } from './core.js';
 import { overlays, paint, stage } from './view.js';
 import { FONT } from './draw.js';
-import { ON_BOARD } from './actions.js';
 import { TOOLS, setTool } from './tools.js';
 import { act } from './together-keys.js';
 import { may } from './together-rights.js';
@@ -52,7 +51,6 @@ export function reactions(at) {
   const g = el('div', 'six'); for (const e of SIX) { const b = off(el('button', 'tool emo', e)); b.type = 'button'; b.setAttribute('aria-label', 'Send ' + e); b.onclick = () => fly(e); g.append(b); }
   const h = off(S.btn(myHand() ? 'Lower my hand' : 'Raise hand', 'small', () => { closePop(); raise(); })); h.prepend(S.icon('hand')); pop(at?.nodeType ? at : smile.isConnected && smile.offsetWidth ? smile : $('#title'), may('react') ? [g, h] : [h], { label: 'Reactions' });
 }
-export const smile = iconBtn('smile', 'Reactions and raising a hand', () => reactions(smile), 'iconbtn');
+export const smile = iconBtn('party', 'Reactions and raising a hand', () => reactions(smile), 'iconbtn');
 act('words', { text: 'Words at your mouse', icon: 'type', keys: ['/', ','], when: () => matchMedia('(any-pointer: fine)').matches, run: () => setTimeout(words, 0) });
-act('react', { text: 'Reactions', icon: 'smile', run: reactions }); act('hand', { text: 'Raise or lower your hand', icon: 'hand', run: () => raise() });
-ON_BOARD.splice(ON_BOARD.indexOf('search'), 0, 'words', '-');
+act('reactions', { text: 'Reactions', icon: 'party', run: reactions }); act('hand', { text: 'Raise or lower your hand', icon: 'hand', run: () => raise() });

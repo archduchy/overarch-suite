@@ -30,7 +30,7 @@ try {
   });
   await step('phone: folders and groups of templates stand in rows, nothing to push aside', async () => {
     for (const n of ['Garden and balcony', 'Work', 'School projects', 'Travel plans', 'Recipes']) await host.api('folders', { name: n }); await host.board('In no folder'); const q = await home(PHONE); await until(() => q.js('document.querySelectorAll("#folders .fchip").length>=5'), 'the folders'); const a = await aside(q, '#folders'); assert.ok(a.n > 5); assert.deepEqual([a.wider, a.out], [0, 0]);
-    await q.press('#new'); await q.press('#begin'); await q.press('Browse templates…'); await until(() => q.js('!!document.querySelector(".pcats button")'), 'the groups'); await sleep(400); const b = await aside(q, '.pcats'); assert.ok(b.n > 3); assert.deepEqual([b.wider, b.out], [0, 0]);
+    await q.press('#new'); await q.press('#begin [data-v=pick]'); await until(() => q.js('!!document.querySelector(".pcats button")'), 'the groups'); await sleep(400); const b = await aside(q, '.pcats'); assert.ok(b.n > 3); assert.deepEqual([b.wider, b.out], [0, 0]);
   });
   await step('phone: undo can be pressed while a vote is set up, runs and has its result', async () => {
     for (const [w, h] of [[390, 844], [390, 664], [360, 640]]) {

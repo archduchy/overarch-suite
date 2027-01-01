@@ -40,4 +40,4 @@ function setTimer(at) {
   pop(spot(at), [el('p', 'tip', 'Everyone on the board sees the timer.'), g, f, S.row('Sound at the end', S.toggle(soundOn(), setSound, 'Sound at the end'), 'Only for you.'), S.btn(music.piece ? 'Music: ' + PIECES.find((p) => p[0] === music.piece)[1] : 'Music while it runs', 'small', () => { closePop(); musicBox(at); })], { label: 'Timer', side: at?.closest?.('header') ? '' : 'right' });
 }
 on('clock', draw); on('live', draw); document.addEventListener('visibilitychange', () => { if (B.sync?.me) draw(); });
-act('timer', { text: 'Timer', icon: 'timer', when: leads, run: timer });
+act('timer', { text: 'Timer', icon: 'timer', also: 'clock countdown', when: leads, run: timer });

@@ -56,7 +56,7 @@ on('templates', () => open(false));
 const start = el('div', 'start'); start.hidden = true; stage.append(start); let first = true;
 const bare = () => !!B.sync?.me && B.sync.state === 'live' && !B.sync.view.size && canEdit();
 function begin() { // once for each visit: what the home page chose, or the picker on a board that has never had anything on it
-  if (!first || B.sync?.state !== 'live' || !B.sync.me) return; first = false; const k = 'start:' + B.id, id = keep.get(k, null); if (id) { keep.drop(k); if (bare() && typeof id === 'string') { put(id); return; } }
+  if (!first || B.sync?.state !== 'live' || !B.sync.me) return; first = false; const k = 'start:' + B.id, id = keep.get(k, null); if (id) { keep.drop(k); if (id === 'none') return; if (bare() && typeof id === 'string') { put(id); return; } }
   if (bare() && host() && B.set.picker !== false && !B.sync.rev && !document.querySelector('.veil')) open(true);
 }
 function empty() {

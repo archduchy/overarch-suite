@@ -22,7 +22,7 @@ const entry = (e) => { // one line of the list, read from the disk
 };
 
 export class Joined {
-  constructor({ data, log = () => {}, isHost, own }) { Object.assign(this, { data, log, isHost, own, file: path.join(data, 'joined.json'), list: [], links: new Set(), sessions: new Map(), flows: new WeakMap(), ending: new Set() }); }
+  constructor({ data, log = () => {}, isHost, own, licence = () => false }) { Object.assign(this, { data, log, isHost, own, licence, file: path.join(data, 'joined.json'), list: [], links: new Set(), sessions: new Map(), flows: new WeakMap(), ending: new Set() }); }
   // What one board may cost, kept over a new connection: bytes their messages bring, and how often its program is started (a host that hangs up each time)
   costs(e) { let b = this.flows.get(e); if (!b) this.flows.set(e, b = { flow: new Bucket(5_000_000, 20_000_000), starts: new Bucket(0.1, 10) }); return b; }
   // A file that is there and can't be read is never written over: until the next start nothing can be joined then. A damaged one is kept beside it.
@@ -63,7 +63,7 @@ export class Joined {
   // ---- /api/host/joined/..., asked for with the host key (server.mjs has looked at it)
   async hosts(q, a, [id, act], { json, small }) {
     const post = q.method === 'POST'; if (!id) return json(a, 200, post ? await this.add(await small()) : { joined: this.shown() });
-    if (act === 'remove' && post) { await this.remove(id); return json(a, 200, { ok: true }); } if (act === 'link' && !post) return json(a, 200, this.link(id)); if (act === 'door' && post) return json(a, 200, await this.door(id));
+    if (act === 'remove' && post) { await this.remove(id); return json(a, 200, { ok: true }); } if (act === 'link' && !post) return json(a, 200, this.link(id)); if (act === 'door' && post) return json(a, 200, { ...(await this.door(id)), ...(await this.licence() ? { licence: 1 } : {}) });
     return json(a, 404, { why: 'none' });
   }
   // ---- /api/j/<id>/..., asked for with the session of a live connection, as on an own board

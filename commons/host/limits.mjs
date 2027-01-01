@@ -24,5 +24,6 @@ export const HOST = {
   behind: 12_000_000,      // a guest who doesn't read is let go; coming back gives a fresh copy
   members: 400, joinsPerMinute: 60,
   openBoards: 30, keepOpenMs: 45_000,
+  licence: 100_000,        // bytes of the licence text that guests can read
   freeDisk: 1_000_000_000, // guests' edits and pictures stop when the disk has less left
 };

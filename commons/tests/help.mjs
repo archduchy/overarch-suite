@@ -22,7 +22,7 @@ export async function until(f, what = 'something', ms = 20_000) {
 export class Host {
   constructor(o = {}) { this.o = o; this.data = o.data || folder(); this.logs = []; }
   async start(port = this.port || 0) {
-    this.server = new Server({ root, data: this.data, key: KEY, brand: { name: 'Test' }, version: '0.0.0', settings: {}, port, log: (s) => this.logs.push(s), keepOpenMs: this.o.keepOpenMs ?? 60_000, room: { freeDisk: 0, ...this.o.room } });
+    this.server = new Server({ root, data: this.data, key: KEY, brand: { name: 'Test' }, version: '0.0.0', settings: {}, port, log: (s) => this.logs.push(s), keepOpenMs: this.o.keepOpenMs ?? 60_000, room: { freeDisk: 0, ...this.o.room }, licence: this.o.licence || path.join(this.data, 'no-licence.txt') });
     this.port = await this.server.start(); return this;
   }
   async stop() { await this.server.stop(); }

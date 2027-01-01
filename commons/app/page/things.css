@@ -22,6 +22,7 @@ div.write[hidden]{display:none}
 #strokes button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:46px;height:46px;padding:4px 6px;border:0;color:var(--ink);font:600 11.5px/1 var(--sans);font-variant-numeric:tabular-nums;cursor:pointer}
 :is(#strokes,#edge)[hidden]{display:none!important}
 #edge i,.edged{display:block;flex:none;width:24px;height:8px;margin:3px;border-radius:99px;background:var(--c);box-shadow:0 0 0 3px var(--o),0 0 0 4px color-mix(in srgb,var(--ink) 25%,transparent)}
+.edged.ring{width:15px;height:15px;margin:4px;border-radius:5px;background:none;border:2.5px solid var(--c)}
 #edge:not(.on) i,.edged.off{box-shadow:0 0 0 2px var(--panel,transparent),0 0 0 3px color-mix(in srgb,var(--ink) 30%,transparent);opacity:.75}
 #edge.on span{color:var(--blue)}
 .edges{display:flex;flex-direction:column;gap:10px}
@@ -37,6 +38,7 @@ div.write[hidden]{display:none}
 .quick{display:grid;grid-template-columns:repeat(4,44px);gap:4px;justify-content:center}
 .tmore{display:none}
 /* ---- the tool bar's own order, the zoom number, a picture shown large */
+.body:has(>.toolset){display:flex;flex-direction:column;overflow:hidden}.body>.toolset{flex:0 1 auto;min-height:0;overflow:hidden auto}.body:has(>.toolset)>:not(.toolset){flex:none}
 .toolrow{display:flex;align-items:center;gap:8px;min-height:36px}.toolrow>span{flex:1}.toolrow .ic{flex:none}.toolrow input{flex:none;width:18px;height:18px}
 .zoomat{display:flex;align-items:center;gap:6px}.zoomat input{width:84px}.zoomat + .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
 .shapefind{width:100%}

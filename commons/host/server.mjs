@@ -30,10 +30,10 @@ export function cameFrom(q) {
 export const homeAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)).map((a) => a.address);
 
 export class Server {
-  constructor({ root, data, key, brand, version, settings, saveSettings = async () => {}, listen = '127.0.0.1', port = 0, names = [], log = () => {}, room, keepOpenMs }) {
-    Object.assign(this, { root, key, brand, version, settings, saveSettings, listen, port, names, log });
+  constructor({ root, data, key, brand, version, settings, saveSettings = async () => {}, listen = '127.0.0.1', port = 0, names = [], log = () => {}, room, keepOpenMs, licence = path.join(root, 'LICENSE.txt') }) {
+    Object.assign(this, { licenceFile: licence, root, key, brand, version, settings, saveSettings, listen, port, names, log });
     this.boards = new Boards(data, { log, room, keepOpenMs }); this.my = new Home(this.boards, data); this.searches = new Bucket(5, 20); this.sessions = new Map(); this.peers = new Set(); this.uploads = 0; this.homeServers = [];
-    this.tunnel = new Tunnel(root, () => this.port); this.joined = new Joined({ data, log, isHost: (k) => this.isHost(k), own: (L) => this.ownBoard(L) }); this.wrong = new Bucket(2, 20); this.doors = new Bucket(5, 60);
+    this.tunnel = new Tunnel(root, () => this.port); this.joined = new Joined({ data, log, isHost: (k) => this.isHost(k), own: (L) => this.ownBoard(L), licence: () => this.licence() }); this.wrong = new Bucket(2, 20); this.doors = new Bucket(5, 60);
     for (const u of names) if (!nameOf(u)) log(`--name ${u} is not an address: left out`);
     this.page = path.join(root, 'app', 'page'); this.files = new Map();
     const take = (d, at) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) take(p, at + e.name + '/'); else if (MIME[path.extname(e.name)]) this.files.set(at + e.name, p); } };
@@ -139,6 +139,12 @@ export class Server {
     a.writeHead(code, { 'Content-Type': c.type, 'Cache-Control': 'no-cache', ETag: c.tag, 'Content-Length': b.length, Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }); a.end(q.method === 'HEAD' ? undefined : b);
   }
 
+  // The text of the licence: null when the file is missing, empty, too big or no plain file
+  async licence(read = false) {
+    const s = await fs.promises.lstat(this.licenceFile).catch(miss()); if (!s?.isFile() || !s.size || s.size > HOST.licence) return null;
+    if (!read) return true; const b = await fs.promises.readFile(this.licenceFile).catch(miss()); return b && b.length <= HOST.licence ? b : null;
+  }
+
   async answer(q, a) {
     this.heads(a, q.headers.host);
     if (!this.known(q.headers.host)) { a.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' }); return a.end('This address is not known here yet. The host can add it under Sharing, "Your own address".'); }
@@ -148,6 +154,10 @@ export class Server {
     if (get && /^\/[bj]\/[A-Za-z0-9_-]{6,24}$/.test(p)) return this.file(q, a, '/p/board.html');
     if (get && p === '/favicon.ico') return this.file(q, a, '/p/icon.svg');
     if (get && p === '/robots.txt') { a.writeHead(200, { 'Content-Type': 'text/plain' }); return a.end('User-agent: *\nDisallow: /\n'); }
+    if (get && p === '/licence') { // for everybody, without a link or a key: always this one file, whatever the address says
+      const b = await this.licence(true); if (!b) return this.json(a, 404, { why: 'none' });
+      a.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': b.length }); return a.end(q.method === 'HEAD' ? undefined : b);
+    }
     if (get && p.startsWith('/p/')) return this.file(q, a, p);
     if (p.startsWith('/api/b/')) return this.guest(q, a, p.slice(7).split('/'));
     if (p.startsWith('/api/j/')) return this.joined.guest(q, a, p.slice(7).split('/'), (...x) => this.json(...x));
@@ -188,11 +198,12 @@ export class Server {
   }
 
   // Before anybody comes in: does this board want a name, does it have a password? Only for who holds one of its links.
+  // cloud: this guest came through the internet tunnel; licence: there is a text at /licence
   async door(q, a, id) {
     let m; try { m = JSON.parse((await this.body(q, 1000)).toString('utf8')); } catch (e) { throw e instanceof Refused ? e : new Refused('bad'); }
     const d = isId(id) ? await this.boards.door(id) : null, t = m?.token;
     if (!d || typeof t !== 'string' || t.length > 100 || !Object.entries(d.links).some(([r, l]) => !d.shut?.includes(r) && same(l, t))) return this.doors.take(1) ? this.json(a, 429, { why: 'wait', ms: 1000 }) : this.json(a, 403, { why: 'link' }); // only wrong ones are counted: strangers can't keep the others out
-    return this.json(a, 200, { name: allMay(d.may).name, pass: d.pass ? 1 : 0 });
+    return this.json(a, 200, { name: allMay(d.may).name, pass: d.pass ? 1 : 0, ...(this.tunnel.state === 'on' && nameOf('http://' + q.headers.host) === nameOf(this.tunnel.url) ? { cloud: 1 } : {}), ...(await this.licence() ? { licence: 1 } : {}) });
   }
 
   // Does this link lead to one of the boards here? Its id, true when it leads here but to no board, false when it leads away.

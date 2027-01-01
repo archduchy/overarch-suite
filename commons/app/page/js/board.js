@@ -65,6 +65,13 @@ function secretFromAddress() {
   const m = /^#([A-Za-z0-9_-]*)(?:~([\w-]+))?$/.exec(location.hash); if (location.hash) history.replaceState(null, '', location.pathname); if (!m) return ''; if (isId(m[2])) goal = m[2]; return m[1];
 }
 addEventListener('hashchange', () => { const m = /^#([A-Za-z0-9_-]*)(?:~([\w-]+))?$/.exec(location.hash), had = goal, s = secretFromAddress(); if (s) { keep.set('link:' + id, s); sess.set('how:' + id, 'guest'); location.reload(); } else if (m && goal && goal !== had) point(); });
+// The question for a name, with what a guest should know first: what the host's PC keeps, who carries the connection, and the licence when the host has its text
+async function askWho(door, buttons = []) {
+  document.documentElement.classList.add('outside'); const box = el('div'), form = el('div'); box.append(form);
+  if (door?.licence) { const p = el('p', 'fine', 'Free app, no warranty. '), a = el('a', '', 'Licence'); a.href = '/licence'; a.target = '_blank'; a.rel = 'noopener'; p.append(a); box.append(p); }
+  screen('Join the board', "This board is on the host's own PC. It keeps the name you type, what you do here and when." + (door?.cloud ? ' The connection runs through Cloudflare.' : ''), buttons, box);
+  const who = await askName({ ok: 'Join', inside: form }); screen(); document.documentElement.classList.remove('outside'); return who;
+}
 async function enter() {
   if (!isId(id)) { screen('There is no board here', 'The address is not complete. Ask for the link again.'); return; }
   if (joined) B.own = keep.raw('hostkey') || ''; // also for a page that only says why it ended: a new link is saved with it
@@ -73,9 +80,9 @@ async function enter() {
   const key = keep.raw('hostkey'), link = fresh || keep.get('link:' + id, ''), mine = keep.get('me:' + id, null), guest = sess.get('how:' + id) === 'guest' || !key;
   if (guest && !link) { needLink('You need a link', 'This board can only be opened with a link from its host. Put it in here, or open it from the message you got.'); return; }
   if (guest) {
-    let who = keep.get('name', '') ? { name: keep.get('name', ''), color: boardColor() } : null;
-    if (!who) { const door = await Sync.door({ http: location.origin, board: id, token: link }).catch((e) => { console.error(e); }); if (door === null || door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; } } // the board asks for no name, or the link is no good: the host says which
-    if (!who) { document.documentElement.classList.add('outside'); const box = el('div'); screen('Join the board', '', [], box); who = await askName({ ok: 'Join', inside: box }); screen(); document.documentElement.classList.remove('outside'); }
+    let who = keep.get('name', '') ? { name: keep.get('name', ''), color: boardColor() } : null, door;
+    if (!who) { door = await Sync.door({ http: location.origin, board: id, token: link }).catch((e) => { console.error(e); }); if (door === null || door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; } } // the board asks for no name, or the link is no good: the host says which
+    if (!who) who = await askWho(door);
     start({ token: link, member: mine?.member, secret: mine?.secret, ...who }, 'g/');
   } else { B.key = key; start({ key, name: keep.get('name', '') || 'Host', color: boardColor() }, 'h/'); }
 }
@@ -85,7 +92,7 @@ async function enterTheirs() { // somebody else's board: the own host goes there
   let who = keep.get('name', '') ? { name: keep.get('name', ''), color: boardColor() } : null, door = null;
   try { await findHome(); if (!who) door = await askOwn(`/${id}/door`, {}); } catch (e) { if (['key', 'unjoined'].includes(e.why)) { over('g/', e.why); return; } if (e.why === 'refused') door = { name: 0 }; else if (!AWAY[e.why]) console.error(e); } // the others are said once more when the board is opened
   if (!who && door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; }
-  if (!who) { document.documentElement.classList.add('outside'); const box = el('div'); screen('Join the board', '', [back()], box); who = await askName({ ok: 'Join', inside: box }); screen(); document.documentElement.classList.remove('outside'); }
+  if (!who) who = await askWho(door, [back()]);
   start({ key: B.own, ...who }, 'g/');
 }
 // Not there yet, and nothing to show: why, and it goes on trying
@@ -105,7 +112,7 @@ function start(who, pre) {
   s.on('welcome', () => { title.textContent = s.name; document.title = `${s.name} - ${app}`; drawTools(); chrome(); say('welcome'); say('members'); });
   s.on('change', (ids) => { changed(ids); paint(); say('change', ids); pillSoon(); });
   s.on('left', () => S.toast('Some things on this board cannot be shown here. The other side may have a newer version of Commons.', { kind: 'warn', ms: 12_000 }));
-  s.on('state', () => { notThere(s); if (s.state === 'live') { document.documentElement.classList.remove('outside'); arrived(); say('live'); } else if (s.state === 'out') out(); pill(); line(); paint(false); });
+  s.on('state', () => { notThere(s); if (s.state === 'live') { changed(null); /* what was asked before the things came is out of date */ document.documentElement.classList.remove('outside'); arrived(); say('live'); } else if (s.state === 'out') out(); pill(); line(); paint(false); });
   s.on('saved', pillSoon); s.on('trouble', pill); s.on('members', () => say('members')); s.on('peers', () => say('peers')); for (const n of ['past', 'fly', 'revived', 'may', 'follow', 'missed']) s.on(n, (v) => say(n === 'follow' ? 'threads' : n, v)); s.on('side', () => say('clock')); s.on('come', (m) => say('come', m));
   s.on('name', () => { title.textContent = s.name; document.title = `${s.name} - ${app}`; });
   s.on('ask', (m) => say('ask', m.m)); let had = ''; s.on('welcome', () => { had = role(); }); s.on('role', () => { drawTools(); chrome(); say('role'); if (had === role()) return; had = role(); S.toast({ edit: 'You can edit now', comment: 'You can comment now, but not change things', view: 'You can only look now' }[role()] || 'Your rights changed'); });
@@ -165,7 +172,7 @@ const badge = el('button', 'badge askrole'); badge.type = 'button'; badge.title 
 const presentBtn = iconBtn('present', 'Present the frames', () => (document.documentElement.classList.contains('showing') ? endShow() : present()), 'iconbtn hidesmall');
 function chrome() {
   $('#home').hidden = !B.key && !joined; title.classList.toggle('still', !isHost()); title.title = isHost() ? 'Change the name' : ''; badge.hidden = canEdit(); badge.replaceChildren(canTalk() ? 'Comment only' : 'View only', el('span', 'askword', '· Ask to edit'));
-  if (!right.childElementCount) { const f = iconBtn('search', 'Search (Ctrl+F)', () => say('search', f), 'iconbtn hidesmall'), g = iconBtn('gear', 'Settings', () => settings(), 'iconbtn hidesmall'), sh = S.btn('Share', 'primary', () => share()); sh.prepend(icon('share')); sh.classList.add('sharebtn'); sh.title = 'Share'; smile.classList.add('hidesmall'); right.append(faces, peopleButton, smile, f, talkBtn, chatBtn, bellBtn, presentBtn, g, sh); peopleButton.classList.add('hidesmall'); right.hidden = false; } presentBtn.hidden = !canEdit(); counts();
+  if (!right.childElementCount) { const f = iconBtn('search', 'Search (Ctrl+F)', () => say('search', f), 'iconbtn hidesmall'), g = iconBtn('gear', 'My settings', () => settings(), 'iconbtn hidesmall'), sh = S.btn('Share', 'primary', () => share()); sh.prepend(icon('share')); sh.classList.add('sharebtn'); sh.title = 'Share'; smile.classList.add('hidesmall'); right.append(f, talkBtn, chatBtn, bellBtn, smile, presentBtn, g, faces, peopleButton, sh); for (const b of [talkBtn, smile, g]) b.classList.add('apart'); for (const [b, t] of [[talkBtn, 'Comments'], [chatBtn, 'Chat'], [presentBtn, 'Present']]) { b.classList.add('worded'); b.querySelector('.ic').after(el('span', 'word', t)); } for (const [b, a] of [[f, 'search'], [peopleButton, 'people'], [talkBtn, 'talklist'], [chatBtn, 'chat'], [bellBtn, 'bell'], [smile, 'reactions'], [presentBtn, 'present'], [g, 'settings']]) b.dataset.act = a; right.hidden = false; } presentBtn.hidden = !canEdit(); counts();
 }
 function counts() { if (!B.sync?.me) return; const n = freshCount(), all = openCount(); num.hidden = !n; num.textContent = n > 99 ? '99+' : n; talkBtn.title = `Comments: ${all} open${n ? `, ${n} new` : ''}`; talkBtn.setAttribute('aria-label', talkBtn.title); }
 on('change', (ids) => { if (!ids || [...ids].some((i) => ['cmt', 'msg', undefined].includes(B.sync.view.get(i)?.t))) counts(); }); on('read', counts);

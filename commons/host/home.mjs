@@ -88,5 +88,5 @@ export class Home {
   pic(id) { return async (src) => { for (const ext of ['png', 'jpg', 'webp']) { const file = this.at(id, 'pics', `${src}.${ext}`), s = await fs.stat(file).catch(miss()); if (s) return { file, ext, size: s.size }; } return null; }; }
   // Its things for a page to put on a board, like something pasted; its pictures are on that board already then
   async use(id, board) { const objs = await this.things(id), R = isId(board) ? await this.boards.open(board) : null; if (!R) no('board'); try { await this.boards.bring(R, objs, this.pic(id)); } finally { this.boards.left(R); } return { objs }; }
-  async board(id, name) { const a = await this.about(id), objs = await this.things(id), to = await this.boards.create(cleanBoardName(name) || a.name), R = await this.boards.open(to); try { await this.boards.bring(R, objs, this.pic(id)); await R.replace(objs.map((o) => ({ ...o, by: HOST_ID }))); } finally { this.boards.left(R); } return to; }
+  async board(id, name) { const a = await this.about(id), objs = await this.things(id); return this.boards.make(cleanBoardName(name) || a.name, async (R) => { await this.boards.bring(R, objs, this.pic(id)); await R.replace(objs.map((o) => ({ ...o, by: HOST_ID }))); }); }
 }

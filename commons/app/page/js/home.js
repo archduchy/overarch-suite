@@ -3,6 +3,7 @@ import * as folders from './home-folders.js';
 import * as finds from './home-search.js';
 import * as own from './home-templates.js';
 import * as joins from './home-join.js';
+import { LET_IN, LINKS as ROLES, LOCK_OUT, NEW_LINKS, ONLY_HERE, WHERE as KIND, WITH, passWord } from './links.js';
 const S = window.Suite, { el, icon, btn } = S, $ = (s, n = document) => n.querySelector(s);
 
 // ---- the key: it comes once in the address and is taken out of it at once; the board page reads it from the same place
@@ -17,7 +18,10 @@ takeKey();
 let oldOf = ''; // the board whose older versions the board page sent us here for: /#old=<id>
 function takeOld() { const m = /^#old=([\w-]{6,24})$/.exec(location.hash); if (m) { oldOf = m[1]; history.replaceState(null, '', '/'); } return !!m; }
 takeOld();
-addEventListener('hashchange', () => { if (takeKey() || takeOld()) load(); });
+let shareOf = '', cameFrom = ''; // the board whose Share window sent us here for the ways in: /#sharing=<id>
+function takeShare() { const m = /^#sharing=([\w-]{6,24})$/.exec(location.hash); if (m) { shareOf = m[1]; history.replaceState(null, '', '/'); } return !!m; }
+takeShare();
+addEventListener('hashchange', () => { if (takeKey() || takeOld() || takeShare()) load(); });
 
 // ---- asking the host
 const SAY = {
@@ -79,10 +83,11 @@ async function load() {
     const first = !state; state = s; lost = 0;
     if (first) show(INSIDE.includes(view) ? view : 'boards');
     draw(); if (oldOf) { const b = s.boards.find((x) => x.id === oldOf); oldOf = ''; if (b) versions(b, null); }
+    if (shareOf) { cameFrom = s.boards.some((x) => x.id === shareOf) ? shareOf : ''; shareOf = ''; go('sharing'); }
   } catch (e) {
     if (mine !== turn) return;
     if (e.why === 'key') return locked('This page is locked', 'The key kept in this browser does not fit any more. Open the app again, or use the address that the start window shows.');
-    if (++lost > 1 || !state) { note([['bad', 'The host does not answer. Your boards are safe; this page tries again by itself.']]); if (!state) $('#v-wait .empty').textContent = 'Waiting for the host…'; }
+    if (++lost > 1 || !state) { note([['bad', 'The host does not answer. This page tries again by itself.']]); if (!state) $('#v-wait .empty').textContent = 'Waiting for the host…'; }
   }
   timer = setTimeout(load, lost ? 1500 : state?.tunnel.state === 'starting' ? 1000 : document.hidden ? 15_000 : 4000);
 }
@@ -213,15 +218,15 @@ $('#file').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   await busy($('#import'), async () => { if (f.size > 260_000_000) throw new Trouble('big'); const { missing } = await ask('put-in', f); await load(); toast(`“${f.name}” is now a board of its own` + (missing ? `. ${missing === 1 ? 'One picture is' : missing + ' pictures are'} missing: damaged in the file, or too big` : ''), missing ? { kind: 'warn', ms: 12_000 } : { kind: 'ok' }); });
 };
-// A long menu that fits neither above nor below slides until all of it is seen
-function whole(p) { const m = [...document.querySelectorAll('.menu')].pop(); if (m && m.scrollHeight > m.clientHeight + 1) { m.style.maxHeight = innerHeight - 16 + 'px'; m.style.top = Math.round(Math.max(8, Math.min(m.getBoundingClientRect().top, innerHeight - 8 - m.offsetHeight))) + 'px'; } return p; }
+// A long menu that fits neither above nor below its button stands beside it, as high as it has to be: all of it is seen, and the button too
+function whole(p, at) { const m = [...document.querySelectorAll('.menu')].pop(); if (m && m.scrollHeight > m.clientHeight + 1) { m.style.maxHeight = innerHeight - 16 + 'px'; m.style.top = Math.round(Math.max(8, Math.min(m.getBoundingClientRect().top, innerHeight - 8 - m.offsetHeight))) + 'px'; if (at instanceof Element) { const A = at.getBoundingClientRect(), w = m.offsetWidth, right = A.right + 6; m.style.left = Math.round(right + w <= innerWidth - 8 ? right : Math.max(8, A.left - 6 - w)) + 'px'; } m.dispatchEvent(new Event('scroll')); /* it looks again whether more rows are below */ } return p; }
 async function more(b, at) {
   const tab = document.documentElement.classList.contains('inwin') ? [] : [{ text: 'Open in a new tab', value: 'tab', icon: 'openlink' }];
   const what = await whole(S.menu(at, b.broken || b.unread ? [...(b.broken ? [] : [{ text: 'Try to open it', value: 'open', icon: 'right' }]), { text: 'Older versions', value: 'old', icon: 'history' }, '-', { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }] : [
     { text: 'Open', value: 'open', icon: 'right' }, ...tab, '-', { text: 'Rename', value: 'name', icon: 'edit' }, { text: b.star ? 'Take the star away' : 'Star', value: 'star', icon: 'star' }, { text: 'Duplicate', value: 'copy', icon: 'copy' }, { text: 'Move to a folder', value: 'folder', icon: 'folder' }, { text: 'Make a template', value: 'tpl', icon: 'template' }, { text: 'Change the picture', value: 'cover', icon: 'picture' }, ...(b.cover ? [{ text: 'Use the board’s own picture', value: 'uncover', icon: 'undo' }] : []), '-',
     { text: 'Share', value: 'share', icon: 'share' }, { text: 'Copy link to edit', value: 'link', icon: 'link' }, '-',
     { text: 'Older versions', value: 'old', icon: 'history' }, { text: 'Save as a file', value: 'file', icon: 'download' }, { text: 'Details', value: 'info', icon: 'note' }, '-',
-    { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }], { label: b.name }));
+    { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }], { label: b.name }), at);
   const ctl = at instanceof Element ? at : null;
   if (what === 'open') location.href = '/b/' + b.id;
   if (what === 'tab') open('/b/' + b.id, '_blank', 'noopener');
@@ -284,21 +289,21 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* a page without https may not: the old way */ }
   const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; (document.querySelector('.dialog') || document.body).append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
 }
-const KIND = { internet: 'Internet', own: 'Your own address', home: 'Home network', pc: 'This PC only' }, BEST = ['internet', 'own', 'home', 'pc'];
-const ROLES = [['edit', 'Can edit', 'Draw, write, move and delete.'], ['comment', 'Can comment', 'Look and comment.'], ['view', 'Can only look', 'Look around, change nothing.']];
+const BEST = ['internet', 'own', 'home', 'pc'];
 const best = (at) => [...at].sort((x, y) => BEST.indexOf(x.kind) - BEST.indexOf(y.kind)), copied = (ok, text) => toast(ok ? text : 'Could not copy. Mark the link and press Ctrl+C.', { kind: ok ? 'ok' : 'error' });
 async function share(b, ctl) {
   let got = await busy(ctl, () => ask(`boards/${b.id}/links`)); if (!got) return;
   const L = `boards/${b.id}/links`, ats = best(got.at); let at = ats[0];
   const box = el('div'), pick = el('div', 'from'), boxes = {};
-  const fill = () => { for (const [r] of ROLES) { const x = boxes[r], off = got.shut.includes(r); x.box.textContent = `${at.url}/b/${b.id}#${got.links[r]}`; x.l.classList.toggle('off', off); x.copy.disabled = off; x.on.setAttribute('aria-checked', String(!off)); x.on.title = off ? 'Switched off: nobody new can come in with it' : 'Switched on'; } word(); };
-  if (at.kind === 'pc') { const n = el('div', 'notice', 'These links work on this PC only. To let others in, choose something under Sharing first.'); n.dataset.k = 'info'; box.append(n); }
+  const fill = () => { only.hidden = at.kind !== 'pc'; boxes.edit.copy.classList.toggle('primary', at.kind !== 'pc'); for (const [r] of ROLES) { const x = boxes[r], off = got.shut.includes(r); x.box.textContent = `${at.url}/b/${b.id}#${got.links[r]}`; x.l.classList.toggle('off', off); x.copy.disabled = off; x.on.setAttribute('aria-checked', String(!off)); x.on.title = off ? 'Switched off: nobody new can come in with it' : 'Switched on'; } word(); };
+  const only = el('div', 'notice', ONLY_HERE); only.dataset.k = 'info'; box.append(only); if (ats.every((x) => x.kind === 'pc')) { const r = el('div', 'btns'); r.append(btn(LET_IN, 'primary', () => { d.close(); cameFrom = ''; go('sharing'); })); only.append(r); }
   if (ats.length > 1) {
     const c = btn('', '', async () => { const v = await S.menu(c, ats.map((x) => ({ text: `${KIND[x.kind]}: ${x.url}`, value: x.url, on: x === at })), { list: true }); const x = ats.find((y) => y.url === v); if (x) { at = x; name(); fill(); } });
     const name = () => c.replaceChildren(KIND[at.kind] + (ats.filter((x) => x.kind === at.kind).length > 1 ? ' ' + new URL(at.url).host : ''), S.arrow()); name(); pick.append('Links for', c); box.append(pick);
   }
+  box.append(el('h3', 'sect', WITH));
   for (const [r, title, hint] of ROLES) {
-    const l = el('div', 'linkrow'), h = el('div', 'hd'), t = el('div'), c = btn('Copy link', r === 'edit' ? 'primary' : '', async () => copied(await copy(boxes[r].box.textContent), `Link copied: ${title.toLowerCase()}`));
+    const l = el('div', 'linkrow'), h = el('div', 'hd'), t = el('div'), c = btn('Copy link', '', async () => copied(await copy(boxes[r].box.textContent), `Link copied: ${title.toLowerCase()}`));
     const on = S.toggle(true, () => {}, `Link “${title}” works`); on.onclick = () => busy(on, async () => { const off = !got.shut.includes(r); got = await ask(L, { shut: off ? [...got.shut, r] : got.shut.filter((x) => x !== r) }); fill(); toast(off ? 'Link switched off. People who were here can still come back' : 'Link switched on', { kind: 'ok' }); });
     t.append(el('b', '', title), el('small', '', hint)); h.append(t, c, on); const box2 = el('div', 'linkbox copyable'); box2.dataset.role = r; boxes[r] = { box: box2, l, copy: c, on }; l.append(h, box2); box.append(l);
   }
@@ -307,16 +312,16 @@ async function share(b, ctl) {
   const setPass = (pass, text, c) => busy(c, async () => { got = await ask(L, { pass }); changing = false; fill(); toast(text, { kind: 'ok' }); load(); });
   function word() {
     if (pw.firstChild && pw.contains(document.activeElement) && document.activeElement.value && !changing) return;
-    const l = el('div', 'line'), i = el('input'); pw.replaceChildren(el('b', '', 'Password'), el('small', '', got.pass ? 'On. Whoever opens a link is asked for it.' : 'None. Set one, and everybody is asked for it, also the people on the board now.'), l);
+    const l = el('div', 'line'), i = el('input'); pw.replaceChildren(el('b', '', 'Password'), el('small', '', passWord(got.pass)), l);
     if (got.pass && !changing) { const c = btn('Change', '', () => { changing = true; word(); $('input', pw).focus(); }), n = btn('Remove', '', () => setPass('', 'Password removed', n)); l.append(c, n); return; }
     const set = () => { const v = i.value; if (!v.trim()) { i.focus(); return; } i.value = ''; setPass(v, 'Password set', c); }, c = btn('Set', '', set);
     i.type = 'password'; i.maxLength = 200; i.autocomplete = 'new-password'; i.placeholder = 'New password'; i.setAttribute('aria-label', 'Password for this board'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); set(); } }); l.append(i, c); if (changing) l.append(btn('Cancel', '', () => { changing = false; word(); }));
   }
   box.append(pw);
   const foot = el('div', 'foot'), again = async (q, all, done) => { if (!(await S.confirm(q))) return; await busy(null, async () => { got = await ask(L, all ? { all: true } : {}); fill(); toast(done, { kind: 'ok' }); }); };
-  foot.append(btn('Make new links', '', () => again({ title: 'Make new links?', text: 'The links you gave out so far stop working for new people. Whoever has been on the board already can still come back.', ok: 'Make new links' }, false, 'New links are ready')),
-    btn('Lock everybody out', '', () => again({ title: 'Lock everybody out?', text: 'Everybody leaves the board, and all old links stop working. Only people you give a new link can come in.', ok: 'Lock everybody out', danger: true }, true, 'Everybody is out. New links are ready')));
-  box.append(foot); fill(); S.dialog({ title: `Share “${b.name}”`, quick: true, body: box });
+  foot.append(btn('Make new links', '', () => again(NEW_LINKS, false, 'New links are ready')),
+    btn('Lock everybody out', '', () => again(LOCK_OUT, true, 'Everybody is out. New links are ready')));
+  box.append(foot); fill(); const d = S.dialog({ title: `Share “${b.name}”`, quick: true, body: box });
 }
 
 // ---- sharing
@@ -328,7 +333,13 @@ function flip(on, label, q, name) { // a switch that asks before it goes on, and
   b.onclick = async () => { if (!on && !(await S.confirm(q))) return; b.disabled = true; await reach({ [name]: !on }, on ? 'Switched off' : ''); b.disabled = false; };
   return b;
 }
+// The way back to the board somebody came from; blue once its links open somewhere else too
+function drawBack() {
+  const b = state.boards.find((x) => x.id === cameFrom), box = $('#waysback'), ready = state.at.some((a) => a.kind !== 'pc'); if (!fresh('waysback', [b?.id, b?.name, ready])) return; box.hidden = !b; box.replaceChildren(); if (!b) return;
+  const k = btn('', ready ? 'primary' : '', () => { try { sessionStorage.setItem('view', 'boards'); } catch (e) { console.error(e); } location.href = '/b/' + b.id; }); k.append(icon('back'), el('span', '', `Back to “${b.name}”`)); box.append(k);
+}
 function drawWays() {
+  drawBack();
   const { at, home, homeWhy, address, tunnel: t, listen } = state, box = $('#ways'); if (box.contains(document.activeElement) && document.activeElement.type === 'text') return; // somebody is typing the address
   if (!fresh('ways', [at, home, homeWhy, address, t, listen])) return;
   const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '', urls = (k) => at.filter((a) => a.kind === k).map((a) => el('div', 'at copyable', a.url)), always = el('span', 'badge', 'Always on'); always.dataset.k = 'ok';
@@ -364,7 +375,7 @@ $('#settings').onclick = () => {
   if (!state) return;
   const where = el('span', 'path copyable', state.data), text = (s) => el('span', 'mute', s);
   S.dialog({ title: 'Settings', quick: true, body: [
-    S.row('Look', S.seg([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], Look.wish(), (v) => Look.set(v), 'Look'), 'Automatic follows your system.'),
+    S.row('Look', S.seg(Look.ways(), Look.now(), (v) => Look.set(v), 'Look'), Look.ways().length > 2 ? 'Automatic follows your system.' : ''),
     S.row('Less motion', S.toggle(Look.calm(), (on) => { Look.setCalm(on); dispatchEvent(new Event('look')); }, 'Less motion'), 'Nothing slides or grows.'), ...(window.wordsRow?.() || []),
     S.row('Your boards take up', text(size(state.size))), S.row('Where they are', where, 'Copy this folder to back everything up.'), S.row('Version', text(state.version || '?'))] });
 };

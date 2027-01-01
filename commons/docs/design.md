@@ -23,8 +23,8 @@ Written 2026-12-26 from `research.md`.
   (c = this page, n = its count). The host checks the whole edit (all or nothing), gives it the next number `r`, writes it to the disk and sends
   the same message to everybody, the sender too. So everybody replays one list in one order.
 - **The page keeps two boards:** `base` (what the host said) and `view` (base plus own edits still on their way).
-- **Nothing is lost:** the page keeps an edit until the host says it is *on the disk* (`safe r`). After a lost connection or a host crash it sends the
-  rest again; `c` and `n` stop doubles. Unsent work also lies in the browser's storage, so a closed tab doesn't lose it.
+- **Unsent edits:** the page keeps an edit until the host says it is *on the disk* (`safe r`). After a lost connection or a host crash it sends the
+  rest again; `c` and `n` stop doubles. Unsent work also lies in the browser's storage, and goes out when the board is opened in that browser again.
 - **Late joiner:** fetch the whole board (packed, over http) at number r, then `from {e, r}`: the host sends everything after r, then live. `e` (epoch) changes when the
   host starts or restores: then a whole copy.
 - **Undo** per person: the opposite of the own edit, worked out against the board of now. Something another person deleted stays deleted.

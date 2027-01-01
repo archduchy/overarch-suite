@@ -29,12 +29,14 @@ async function menu(t, at) {
 
 // ---- a new board: its name, and with what it begins
 export async function fresh(ctl) {
-  let from1 = null; const own = await load(), b = btn('', '', async () => { const v = await S.menu(b, [{ text: 'An empty board', value: '', on: !from1 }, { text: 'Browse templates…', value: 'pick', icon: 'template' }, ...(own.length ? ['-', ...own.map((t) => ({ text: t.name, value: 'own:' + t.id, icon: 'folder', on: from1?.id === 'own:' + t.id }))] : [])], { label: 'Begin with' }); if (v === undefined || v === null) return; if (v === 'pick') { picker(own, (id, title) => { from1 = { id, name: title }; word(); }); return; } from1 = v ? { id: v, name: own.find((t) => t.id === v.slice(4)).name } : null; word(); }), word = () => { b.replaceChildren(el('span', 'cut', from1 ? from1.name : 'An empty board'), S.arrow()); }; word(); b.id = 'begin';
-  const name = await H.line('New board', 'Name', '', 'Create', [S.row('Begin with', b)]); if (!name) return;
+  let from1 = null; const own = await load(), two = S.seg([['', 'Empty board'], ['pick', 'From a template…']], '', () => { from1 = null; word(); }, 'Begin with'), b = two.querySelector('[data-v=pick]');
+  const word = () => { b.textContent = b.title = from1 ? from1.name : 'From a template…'; }; word(); two.id = 'begin'; // the second one always opens the templates, also to take another one
+  b.onclick = () => picker(own, (id, name) => { from1 = { id, name }; word(); S.pick(two, b); });
+  const name = await H.line('New board', 'Name', '', 'Create', [S.row('Begin with', two)]); if (!name) return;
   await H.busy(ctl, () => begin(name, from1));
 }
-// The board page puts a ready-made one on the new board when it opens it
-async function begin(name, t) { const own = t?.id.startsWith('own:'), { id } = await H.ask(own ? `templates/${t.id.slice(4)}/board` : 'boards', { name }); if (t && !own) try { localStorage.setItem('start:' + id, JSON.stringify(t.id)); } catch (e) { console.error(e); } await H.settle(id); location.href = '/b/' + id; }
+// The board page puts a ready-made one on the new board when it opens it; 'none': that question is answered, it does not ask again
+async function begin(name, t) { const own = t?.id.startsWith('own:'), { id } = await H.ask(own ? `templates/${t.id.slice(4)}/board` : 'boards', { name }); try { localStorage.setItem('start:' + id, JSON.stringify(t && !own ? t.id : 'none')); } catch (e) { console.error(e); } await H.settle(id); location.href = '/b/' + id; }
 const picker = (own, onPick) => H.busy(null, async () => { const { openPicker } = await import('./pick.js'); let d = null; const list = (l) => l.map((t) => ({ id: t.id, name: t.name, about: t.about, src: () => address(t), menu: async (at) => { await menu(t, at); d.fresh(list(await load())); } })); d = openPicker({ own: list(own), onPick }); });
 
 // ---- the picture of a board

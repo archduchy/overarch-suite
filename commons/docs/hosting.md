@@ -23,6 +23,10 @@ New boards work on this PC only. Under **Sharing** you choose who else can reach
 
 In every case a person needs the link of a board. Whoever has a link can pass it on. In the Share window, **Make new links** stops the old links for new people, and **Lock everybody out** throws everybody out and stops all old links.
 
+You are the host: what people put on your board is on your PC, and you are responsible for it. Give the link only to people you know. If somebody puts up something illegal or something that isn't theirs, delete it and send the person away. Older versions of a board stay on your PC, some of them for as long as the board is there. To remove something from those too, move the whole board to the bin and delete it there for good.
+
+If you turn on "Internet", the connection runs through Cloudflare and Cloudflare's own terms apply. Quick tunnels are for trying things out. For a board that stays online, use your own Cloudflare tunnel.
+
 Two more ways to be careful, in the same window:
 
 - **Switch one link off** with the switch beside it. Nobody new can come in with it. People who have been on the board can still come back.
@@ -48,14 +52,12 @@ Measured on 2026-12-27: the address came after 6 to 7 seconds, a board was ready
 
 ## B. Somebody else hosts
 
-They need the app's folder and Node.js 22.13 or newer (https://nodejs.org).
-
-**Before you give the folder away, leave out `data` and `window-data`.** They hold your boards and your host key.
+They download Commons themselves from its page on GitHub (you can send them the link), and need Node.js 22.13 or newer (https://nodejs.org). Give them only your board file, never your app folder: `data` and `window-data` hold your boards and your host key.
 
 ### Windows
 Double-click `start-host.cmd`. The first start fetches one small package (`ws`). The browser opens with the host's page. Keep the black window open; Ctrl+C in it stops the host.
 
-The app's own window (`Commons.pyw`) is extra. It runs on the owner's PC only: it needs Python 3.10 and the window program all of the owner's apps share (`D:\claude\overarch\shell\runtime`), which is not in this folder. Everybody else uses `start-host.cmd` and their browser.
+The app's own window (`Commons.pyw`) is extra: it needs Python 3.10 and a window program, which is not in this folder. Everybody else uses `start-host.cmd` and their browser.
 
 ### Mac and Linux
 ```

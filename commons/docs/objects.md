@@ -77,7 +77,7 @@ State `out` with `why: 'pass'`: ask for the board's password, set `sync.who.pass
 | `back` | 1 0 | guests may bring back things (`revive`; without it `lately('gone')` is refused too) |
 | `react` | 1 0 | reactions, stuck on (`rea`) and flying (`fly`) |
 | `priv` | 0 1 | others than their starter may end private notes |
-| `name` | 1 0 | visitors are asked for a name. Before joining: `await Sync.door({http, board, token})` gives `{name, pass}` or null when the link is not good |
+| `name` | 1 0 | visitors are asked for a name. Before joining: `await Sync.door({http, board, token})` gives `{name, pass}` or null when the link is not good; also `cloud: 1` for who came through the internet tunnel, and `licence: 1` while the host has a `LICENSE.txt`, which is then at `/licence` for everybody |
 
 ## Co-hosts and people
 

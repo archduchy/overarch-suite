@@ -26,6 +26,7 @@ export function setTool(t, keep) { // keep: what is selected stays selected. B.s
   if (!mayUse(t)) t = 'select'; if (t === 'select') B.stay = false; if (B.editing) finish(); stop(true); if (t === 'pen' && B.tool !== 'pen' && !keep) drawn = []; B.tool = t; if (t !== 'select' && !keep) select([]); say('tool'); cursor(); paint(false); }
 
 export const toolList = () => { const off = B.style.off || [], own = (B.style.order || []).filter((t) => TOOLS[t]); return [...own, ...Object.keys(TOOLS).filter((t) => !own.includes(t))].filter((t) => !TOOLS[t].hidden && (t === 'select' || !off.includes(t))); }; // the tools in the bar, in the order this person gave them
+const GROUPS = [['select', 'hand'], ['note', 'text', 'shape', 'line'], ['pen', 'marker', 'eraser'], ['card', 'tab', 'kan', 'node'], ['frame', 'comment']]; export const groupOf = (t) => GROUPS.findIndex((g) => g.includes(t)); // thin lines stand between them
 let drawn = []; export const lastDrawn = () => drawn.filter((id) => get(id)); // what the pen drew since it was taken up
 let act = null, lastE = null, space = false, ghost = null, tag = null, lines = [], gaps = [], hover = null, target = null; // ghost: a thing that is just being drawn; lines: where a move snaps to
 export const hands = new Map(); // pointers that are down
@@ -224,20 +225,20 @@ function arrow(e, x, y, sx, sy) {
 Object.assign(TOOLS, {
   select: { key: 'V', icon: 'cursor', name: 'Select', stays: true, start: arrow },
   hand: { key: 'H', icon: 'hand', name: 'Move the board', stays: true, cursor: 'grab', start: (e, x, y) => slide(e, pick(e, x, y)) },
-  note: { key: 'N', icon: 'sticky', name: 'Note', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => newNote(x, y)) },
+  note: { key: 'N', icon: 'sticky', name: 'Note', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { if (e.shiftKey && !B.stay) { B.stay = true; say('tool'); } newNote(x, y); }) },
   text: { key: 'T', icon: 'type', name: 'Text', need: 'edit', cursor: 'text', start(e, x, y) { let w = 0; const put = (X) => { const wide = w * B.cam.z > 20; again(); newText(round(Math.min(x, wide ? X : x)), round(wide ? y : y - B.style.text.fs * 0.66), wide ? round(w) : 0); }; return { move(ev, X) { w = Math.abs(X - x); this.box = { x: Math.min(x, X), y, w, h: B.style.text.fs * 1.32 }; paint(false); }, up: (ev, X) => put(X), tap: () => put(x) }; } },
   shape: { key: 'S', icon: 'shapes', name: 'Shapes', need: 'edit', cursor: 'crosshair', start() { return pull(shapeOf(B.style.kind), 100, 100, (o) => { if (add([o]).length) again(); }); } },
-  card: { key: 'D', icon: 'card', name: 'Card', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { if (dropNew(x, y)) return; const g = gesture(), [o] = add([newCard({ x: toGrid(round(x - 140)), y: toGrid(round(y - 36)) })], { gesture: g }); if (o) { again(); write(o.id, { gesture: g }); } }) },
-  kan: { key: 'Shift+K', icon: 'kanban', name: 'Kanban', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { const [o] = add([newKan({ x: toGrid(round(x - 480)), y: toGrid(round(y - 23)) })]); if (o) { again(); showBox(boxOf(o), 60, B.cam.z); } }) },
-  tab: { key: 'Shift+T', icon: 'table', name: 'Table', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { const [r, c] = B.style.table || [3, 3], T = newTable(r, c, { hd: 1 }), [o] = add([{ ...T, x: toGrid(round(x - T.w / 2)), y: toGrid(round(y - T.h / 2)) }]); if (o) { again(); showBox(boxOf(o), 80, B.cam.z); } }) },
-  node: { key: 'Shift+M', icon: 'mindmap', name: 'Mind map', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { again(); startMap(toGrid(round(x)), toGrid(round(y))); }) },
   line: { key: 'L', icon: 'connector', name: 'Line', need: 'edit', cursor: 'crosshair', start(e, x, y) { const g = grip(x, y); return newLine(g.p, g.o?.id); } },
   pen: { key: 'P', icon: 'pen', name: 'Pen', need: 'edit', stays: true, cursor: 'crosshair', start: () => draw(false) },
   marker: { key: 'Shift+P', icon: 'marker', name: 'Marker', need: 'edit', stays: true, cursor: 'crosshair', start: () => draw(true) },
   eraser: { key: 'E', icon: 'eraser', name: 'Eraser for drawings', need: 'edit', stays: true, cursor: 'cell', start: () => (B.style.rub === 'part' ? rubber() : erase()) },
   lasso: { key: 'Shift+L', icon: 'lasso', name: 'Select with a drawn line', need: 'edit', hidden: true, stays: true, cursor: 'crosshair', start: (e, x, y) => loop(x, y, e.shiftKey) },
+  card: { key: 'D', icon: 'card', name: 'Card', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { if (dropNew(x, y)) return; const g = gesture(), [o] = add([newCard({ x: toGrid(round(x - 140)), y: toGrid(round(y - 36)) })], { gesture: g }); if (o) { again(); write(o.id, { gesture: g }); } }) },
+  tab: { key: 'Shift+T', icon: 'table', name: 'Table', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { const [r, c] = B.style.table || [3, 3], T = newTable(r, c, { hd: 1 }), [o] = add([{ ...T, x: toGrid(round(x - T.w / 2)), y: toGrid(round(y - T.h / 2)) }]); if (o) { again(); showBox(boxOf(o), 80, B.cam.z); } }) },
+  kan: { key: 'Shift+K', icon: 'kanban', name: 'Kanban', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { const [o] = add([newKan({ x: toGrid(round(x - 480)), y: toGrid(round(y - 23)) })]); if (o) { again(); showBox(boxOf(o), 60, B.cam.z); } }) },
+  node: { key: 'Shift+M', icon: 'mindmap', name: 'Mind map', need: 'edit', cursor: 'crosshair', start: (e, x, y) => once(() => { again(); startMap(toGrid(round(x)), toGrid(round(y))); }) },
   frame: { key: 'F', icon: 'frame', name: 'Frame', need: 'edit', cursor: 'crosshair', start: () => pull({ t: 'frame', ...(B.style.frame ? { ra: Math.round((B.style.frame[0] / B.style.frame[1]) * 1000) / 1000 } : {}), tx: 'Frame ' + (frames().length + 1), fl: 'none' }, ...(B.style.frame || [800, 600]), (o) => { const g = gesture(), [n] = add([o], { gesture: g }); if (n) { edit(adopt(n.id), { gesture: g }); again(); } }) },
-  comment: { key: 'C', icon: 'comment', name: 'Comment', need: 'comment', cursor: 'crosshair', start: (e, x, y) => once(() => { const o = thingAt(x, y); if (!B.stay) { B.tool = 'select'; say('tool'); cursor(); } say('comment', { x, y, o: o?.id || '' }); }) },
+  comment: { key: 'C', icon: 'talkadd', name: 'Comment', need: 'comment', cursor: 'crosshair', start: (e, x, y) => once(() => { const o = thingAt(x, y); if (!B.stay) { B.tool = 'select'; say('tool'); cursor(); } say('comment', { x, y, o: o?.id || '' }); }) },
 });
 import { newCard } from './kind-card.js';
 import { newTable, strips } from './kind-table.js';

@@ -71,8 +71,12 @@ export function ask(at, path, { method = 'GET', session, body, size, feed, max =
 }
 // What a host says before anybody comes in: does the link fit, does it want a name or a password
 export async function door(at, board, token) {
-  const r = await ask(at, `/api/b/${board}/door`, { method: 'POST', body: Buffer.from(JSON.stringify({ token })) }).catch((e) => { throw e.why === 'big' ? new Away('notours') : e; }); let m; try { m = JSON.parse(r.body.toString('utf8')); } catch { throw notThem(at, r.status); }
-  if (r.status === 200 && [0, 1].includes(m?.name) && [0, 1].includes(m?.pass)) return { name: m.name, pass: m.pass };
+  return doorSays(at, await ask(at, `/api/b/${board}/door`, { method: 'POST', body: Buffer.from(JSON.stringify({ token })) }).catch((e) => { throw e.why === 'big' ? new Away('notours') : e; }));
+}
+// Only what the page needs comes through. cloud is read from the address, not from what the host says
+export function doorSays(at, r) {
+  let m; try { m = JSON.parse(r.body.toString('utf8')); } catch { throw notThem(at, r.status); }
+  if (r.status === 200 && [0, 1].includes(m?.name) && [0, 1].includes(m?.pass)) return { name: m.name, pass: m.pass, ...(tunnel(at) ? { cloud: 1 } : {}) };
   if (r.status === 403 && m?.why === 'link') throw new Away('refused'); if (r.status === 429) throw new Away('wait'); if (m?.why === 'unread') throw new Away('hurt'); throw notThem(at, r.status);
 }
 // The live connection. Without an Origin: this is a program, not a page of somebody's.

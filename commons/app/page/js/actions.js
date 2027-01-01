@@ -136,13 +136,14 @@ export const ACTIONS = {
   grid: { group: 'View', text: 'Grid on or off', icon: 'grid', keys: ['G'], run: () => { B.set.grid = B.set.grid ? false : B.set.lines ? 'lines' : 'dots'; saveSet(); } },
   screen: { group: 'View', text: 'Full screen on or off', icon: 'screen', hide: true, when: () => !!document.fullscreenEnabled, run: () => fullScreen() },
   toolset: { group: 'View', text: 'Change the tool bar', icon: 'gear', hide: true, when: canEdit, run: () => say('toolset') },
-  map: { group: 'View', text: 'Small map', icon: 'map', keys: ['M'], run: () => { B.set.map = !B.set.map; saveSet(); } },
+  map: { group: 'View', text: 'Small map', icon: 'map', keys: ['M'], run: () => { B.set.map = !B.set.map; saveSet(); if (B.set.map && $('#map').hidden) S.toast('The small map shows when a part of the board is out of sight and the window is high enough'); } },
 };
 export const fullScreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => S.toast('This browser does not allow it', { kind: 'warn' }));
 const nice = (k) => k.replace('ArrowDown', '↓').replace('ArrowUp', '↑').replace('PageUp', 'PgUp').replace('PageDown', 'PgDn').replace('Delete', 'Del');
 export const keyOf = (id) => (ACTIONS[id].keys ? nice(ACTIONS[id].keys[0]) : ''), can = (id) => !ACTIONS[id].when || !!ACTIONS[id].when();
+const reached = (id) => { const l = byKey.get(ACTIONS[id].keys?.[0]); return !l?.includes(id) || l.find(can) === id; }; // one key may do two things; it stands only where it does this one
 export function menuOf(list, arg) { // rows for Suite.menu; what makes no sense now is left out
-  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: typeof a.text === 'function' ? a.text() : a.text, icon: a.icon, danger: a.danger, count: keyOf(id), run: () => a.run(arg) }); }
+  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: typeof a.text === 'function' ? a.text() : a.text, icon: a.icon, danger: a.danger, also: a.also, count: reached(id) ? keyOf(id) : '', run: () => a.run(arg) }); }
   while (out[out.length - 1] === '-') out.pop(); return out;
 }
 export const ON_THING = ['write', 'nodeChild', 'nodeNext', 'nodeFold', 'nodeOwn', 'nodeAgain', 'tabName', 'tabHead', 'tabCsv', 'openCard', 'cardDone', 'large', 'crop', 'replace', 'openLink', 'cut', 'copy', 'copyText', 'paste', 'pasteSame', 'duplicate', '-', 'allKind', 'allColour', '-', 'copyStyle', 'pasteStyle', 'takeColour', 'linkTo', 'tags', 'author', 'stack', 'toNote', 'toText', 'toShape', 'toCard', 'turn', '-', 'front', 'up', 'down', 'back', '-', 'group', 'ungroup', 'pile', 'unpile', 'unturn', 'cover', 'uncover', 'shrinkFrame', 'inFrame', 'outFrame', 'lock', 'lockHost', 'unlock', '-', 'react', 'comment', 'link', 'show', 'copyPicture', 'picture', 'pdf', 'saveImg', 'csv', 'template', '-', 'nodeOnly', 'remove', 'removeAll'];

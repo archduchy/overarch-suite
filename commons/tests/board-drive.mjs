@@ -57,10 +57,13 @@ class Page {
     for (let i = 0; i < times; i++) { await this.cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods, autoRepeat: held && i > 0, text, unmodifiedText: text, ...(cmd ? { commands: [cmd] } : {}) }); if (!held || i === times - 1) await this.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ch && mods & 8 ? up : key, code, windowsVirtualKeyCode: vk, modifiers: mods }); } await sleep(40);
   }
   type(text) { return this.cdp('Input.insertText', { text }); }
-  // ---- buttons by a selector or by their words
+  // ---- buttons by a selector or by their words. The place is taken twice, two pictures apart: a bar that is still moving would put another button there. Then the mouse goes there, as a hand does, and presses only if the button is still under it
   async press(what, button = 'left') {
     const find = `(()=>{const tops=[...document.querySelectorAll('.menu,.pop,.veil:not(.leaving)')].filter(n=>!n.hidden),w=${JSON.stringify(what)};const look=(top)=>{let l=[];try{l=[...top.querySelectorAll(w)]}catch{}if(!l.length)l=[...top.querySelectorAll('button,.item,a,[role=menuitem]')].filter(n=>n.textContent.trim()===w||n.getAttribute('aria-label')===w||n.title===w||(n.querySelector('.cut,.lt,span')?.textContent||'').trim()===w);return l.find(n=>n.getClientRects().length)};for(const t of tops.reverse()){const n=look(t);if(n)return n}return look(document)})()`;
-    const p = await until(() => this.js(`(()=>{const n=${find};if(!n)return null;n.scrollIntoView({block:'nearest'});const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);return h&&(n===h||n.contains(h)||(h.contains(n)&&!h.matches('body,.veil')))?{x,y}:null})()`), 'something to press: ' + what, 5000);
+    const at = `(()=>{const n=${find};if(!n)return null;n.scrollIntoView({block:'nearest'});const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);return h&&(n===h||n.contains(h)||(h.contains(n)&&!h.matches('body,.veil')))?{x,y}:null})()`;
+    let p = null; for (let i = 0; !p; i++) {
+    const a = await until(() => this.js(`new Promise((f)=>{const a=${at},on=()=>{const b=${at};f(a&&b&&Math.hypot(a.x-b.x,a.y-b.y)<1?b:null)};document.hidden?setTimeout(on,40):requestAnimationFrame(()=>requestAnimationFrame(on))})`), 'something to press that stands still: ' + what, 5000);
+    await this.mouse('mouseMoved', a.x, a.y); const b = await this.js(at); if (b && Math.hypot(a.x - b.x, a.y - b.y) < 2) p = b; else if (i === 9) throw new Error('moves away from the mouse each time: ' + what); }
     await this.click(p.x, p.y, { button, wait: 90 });
   }
   // ---- the board

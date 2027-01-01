@@ -10,6 +10,7 @@
   // The kit takes F11 for its window. In a normal browser that key is the browser's.
   addEventListener('keydown', (e) => { if (e.key === 'F11' && !window.pywebview) e.stopImmediatePropagation(); }, true);
   // wish: 'auto' | 'light' | 'dark'. The event 'look' on window tells the page to draw again.
-  window.Look = { wish, light: () => root.classList.contains('light'), set(v) { put('look', v); wear(); }, calm: () => root.classList.contains('oa-reduced'), setCalm(on) { put('calm', on ? '1' : '0'); root.classList.toggle('oa-reduced', on); },
+  const ways = () => { const two = [['dark', 'Dark'], ['light', 'Light']]; return root.classList.contains('inwin') ? two : [['auto', 'Automatic'], ...two]; };
+  window.Look = { wish, ways, now: () => (root.classList.contains('inwin') ? (root.classList.contains('light') ? 'light' : 'dark') : wish()), light: () => root.classList.contains('light'), set(v) { put('look', v); wear(); }, calm: () => root.classList.contains('oa-reduced'), setCalm(on) { put('calm', on ? '1' : '0'); root.classList.toggle('oa-reduced', on); },
     icons(at = document) { for (const s of at.querySelectorAll('svg[data-ic]:empty')) { s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); for (const d of window.SuiteIcons[s.dataset.ic] || []) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); } } } };
 })();

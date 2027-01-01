@@ -11,7 +11,7 @@ import { Store } from './store.mjs';
 
 const BIN_DAYS = 90, BINNED = /^([A-Za-z0-9_-]{6,24})~(\d{1,15})$/;
 export class Boards {
-  constructor(data, { log = () => {}, room = {}, keepOpenMs = HOST.keepOpenMs } = {}) { this.data = data; this.dir = path.join(data, 'boards'); this.bin = path.join(data, 'bin'); this.log = log; this.opts = room; this.keepOpenMs = keepOpenMs; this.rooms = new Map(); this.timers = new Map(); this.closing = new Map(); this.lost = new Set(); this.lostNames = new Map(); this.unread = new Set(); } // lost: boards of which something couldn't be saved while closing; unread: that couldn't be opened at the last try
+  constructor(data, { log = () => {}, room = {}, keepOpenMs = HOST.keepOpenMs } = {}) { this.data = data; this.dir = path.join(data, 'boards'); this.bin = path.join(data, 'bin'); this.log = log; this.opts = room; this.keepOpenMs = keepOpenMs; this.rooms = new Map(); this.timers = new Map(); this.closing = new Map(); this.lost = new Set(); this.lostNames = new Map(); this.unread = new Set(); this.making = new Set(); } // lost: boards of which something couldn't be saved while closing; unread: that couldn't be opened at the last try; making: new ones whose things are still being put on
   async start() {
     await fs.mkdir(this.dir, { recursive: true }); await fs.mkdir(this.bin, { recursive: true });
     await this.clean(); this.cleaner = setInterval(() => this.clean().catch(tell), 12 * 3600_000); this.cleaner.unref();
@@ -35,7 +35,7 @@ export class Boards {
   async list() {
     const out = [];
     for (const id of await fs.readdir(this.dir)) {
-      if (!isId(id)) continue;
+      if (!isId(id) || this.making.has(id)) continue; // a new board is in the list when everything is on it
       const open = this.rooms.get(id), room = open && await open.catch(() => null), door = await this.door(id);
       if (!door) { out.push({ id, name: 'Damaged board', broken: true, changed: 0 }); continue; }
       let changed = door.created; for (const f of await fs.readdir(path.join(this.dir, id))) if (/^(board\.json|log-)/.test(f)) changed = Math.max(changed, (await fs.stat(path.join(this.dir, id, f)).catch(miss({ mtimeMs: 0 }))).mtimeMs);
@@ -63,11 +63,14 @@ export class Boards {
   }
   // Its picture on the home page: the one the host chose, or else the one the page makes by itself
   async cover(id) { for (const f of ['cover.png', 'thumb.png']) { const s = await fs.stat(path.join(this.dir, id, f)).catch(miss()); if (s) return { thumb: Math.round(s.mtimeMs), ...(f[0] === 'c' ? { cover: 1 } : {}) }; } return { thumb: 0 }; }
-  async create(name, objs = null) {
-    const id = newId(12), dir = path.join(this.dir, id); await fs.mkdir(dir, { recursive: true });
+  create(name, objs = null) { return this.make(name, objs && ((r) => r.replace(objs))); }
+  // A new board; fill(room) puts on it what belongs there from the start
+  async make(name, fill) {
+    const id = newId(12), dir = path.join(this.dir, id); if (fill) this.making.add(id); try { await fs.mkdir(dir, { recursive: true });
     await writeWhole(path.join(dir, 'door.json'), JSON.stringify({ id, name: cleanBoardName(name) || 'New board', created: Date.now(), links: { edit: secret(), comment: secret(), view: secret() }, members: {} }));
-    if (objs) { const r = await this.open(id); try { await r.replace(objs); } finally { this.left(r); } }
+    if (fill) { const r = await this.open(id); try { await fill(r); } finally { this.left(r); } }
     return id;
+    } finally { this.making.delete(id); }
   }
   async door(id) { const p = this.rooms.get(id), r = p && await p.catch(() => null); return r ? r.door : await readJson(path.join(this.dir, id, 'door.json')) || await readJson(path.join(this.dir, id, 'door.prev.json')); }
   has(id) { return isId(id) && exists(path.join(this.dir, id)); }
@@ -101,21 +104,22 @@ export class Boards {
 
   // A second board with the same things on it (or an older state of them). People, links and history don't come along.
   async copy(id, name, objs = null) {
-    const r = await this.open(id); if (!r) return null; let n = null; try {
+    const r = await this.open(id); if (!r) return null; try {
     const list = objs || [...r.objs.values()].filter((o) => !['cmt', 'msg', 'say', 'rea'].includes(o.t));
-    const to = await this.create(name || `${r.door.name.slice(0, 70)} (copy)`); n = await this.open(to); n.door.members[HOST_ID] ||= { role: 'host', name: r.door.members[HOST_ID]?.name || 'Host', color: r.door.members[HOST_ID]?.color || 0 };
+    return await this.make(name || `${r.door.name.slice(0, 70)} (copy)`, async (n) => {
+    n.door.members[HOST_ID] ||= { role: 'host', name: r.door.members[HOST_ID]?.name || 'Host', color: r.door.members[HOST_ID]?.color || 0 };
     await this.bring(n, list, (src) => { const p = r.pics.get(src); return p && { ...p, file: path.join(r.dir, 'pics', `${src}.${p.ext}`) }; });
-    await n.replace(list.map((o) => ({ ...o, by: HOST_ID }))); return to;
-    } finally { this.left(r); if (n) this.left(n); }
+    await n.replace(list.map((o) => ({ ...o, by: HOST_ID }))); });
+    } finally { this.left(r); }
   }
   // An older state of a board that can't be opened, as a board of its own. Only reads there. -> {id, hidden: private notes that came without their words}
   async copyUnread(id, at, name) {
     const dir = path.join(this.dir, id), v = await new Store(dir).readVersion(at); if (!v) throw new Refused('version'); const door = await this.door(id);
-    const to = await this.create(name || `${(door?.name || 'Board').slice(0, 60)} (older)`), n = await this.open(to); try {
+    const to = await this.make(name || `${(door?.name || 'Board').slice(0, 60)} (older)`, async (n) => {
     const host = door?.members?.[HOST_ID]; n.door.members[HOST_ID] ||= { role: 'host', name: host?.name || 'Host', color: host?.color || 0 };
     await this.bring(n, v.objs, async (src) => { for (const ext of ['png', 'jpg', 'webp']) { const file = path.join(dir, 'pics', `${src}.${ext}`), s = await fs.stat(file).catch(miss()); if (s) return { file, ext, size: s.size }; } return null; });
-    await n.replace(v.objs.map((o) => ({ ...o, by: HOST_ID }))); return { id: to, hidden: v.objs.filter((o) => o.pv).length };
-    } finally { this.left(n); }
+    await n.replace(v.objs.map((o) => ({ ...o, by: HOST_ID }))); });
+    return { id: to, hidden: v.objs.filter((o) => o.pv).length };
   }
   // The pictures of these things, from another board or a template, onto board n. find(src) -> {file, ext, size} or nothing
   async bring(n, list, find) {
@@ -136,16 +140,16 @@ export class Boards {
   async putIn(text) {
     let b; try { b = JSON.parse(text); } catch { throw new Refused('bad'); }
     if (!b || b.board !== 1 || !Array.isArray(b.objs) || b.objs.length > LIMITS.objects) throw new Refused('bad');
-    const id = await this.create(b.name), r = await this.open(id); let not = 0; try {
+    let not = 0, missing = 0; const id = await this.make(b.name, async (r) => {
     for (const [h, s] of Object.entries(b.pics || {})) {
       if (!isHash(h) || typeof s !== 'string') { not++; continue; }
       const data = Buffer.from(s, 'base64'), info = look(data); if (!info || !picFits(info.w, info.h) || data.length > LIMITS.imageBytes || crypto.createHash('sha256').update(data).digest('hex') !== h) { not++; continue; }
       await r.addPicture({ role: 'host' }, data, info);
     }
-    if (not) this.log(`board ${id}: ${not} picture${not > 1 ? 's' : ''} in the opened file ${not > 1 ? 'are' : 'is'} damaged or too big and left out`);
+    if (not) this.log(`board ${r.id}: ${not} picture${not > 1 ? 's' : ''} in the opened file ${not > 1 ? 'are' : 'is'} damaged or too big and left out`);
     for (const o of b.objs) if (o && typeof o === 'object') { r.door.members[HOST_ID] ||= { role: 'host', name: 'Host', color: 0 }; o.by = HOST_ID; }
-    const missing = new Set(b.objs.filter((o) => o?.t === 'img' && !r.pics.has(o.src)).map((o) => o.src)).size; await r.replace(b.objs); return { id, missing }; // a picture without its file is left out by replace()
-    } finally { this.left(r); }
+    missing = new Set(b.objs.filter((o) => o?.t === 'img' && !r.pics.has(o.src)).map((o) => o.src)).size; await r.replace(b.objs); }); // a picture without its file is left out by replace()
+    return { id, missing };
   }
   async size() { return folderBytes(this.data); }
   async stop() { clearInterval(this.cleaner); for (const t of this.timers.values()) clearTimeout(t); await Promise.all([...this.rooms.keys()].map((id) => this.shut(id).catch((e) => this.log(e.stack)))); }

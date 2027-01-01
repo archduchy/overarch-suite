@@ -27,4 +27,4 @@ const eye = new Path2D('M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1
 overlays.push((k) => {
   if (!P()) return; for (const id of B.sync.hush.keys()) { const o = get(id); if (!o || o.w * B.cam.z < 50) continue; const [x, y] = toScreen(o.x + o.w, o.y); if (x < 0 || y < -30 || x > B.size.w + 30 || y > B.size.h) continue; k.save(); k.translate(x - 25, y + 6); k.fillStyle = 'rgba(0,0,0,.55)'; k.beginPath(); k.arc(9, 9, 10, 0, 7); k.fill(); k.translate(2.4, 2.4); k.scale(0.55, 0.55); k.strokeStyle = '#fff'; k.lineWidth = 2.2; k.lineCap = 'round'; k.stroke(eye); k.restore(); }
 });
-act('private', { text: 'Private notes', icon: 'eyeoff', when: leads, run: startPrivate });
+act('private', { text: 'Private notes', icon: 'eyeoff', also: 'hidden secret', when: leads, run: startPrivate });
