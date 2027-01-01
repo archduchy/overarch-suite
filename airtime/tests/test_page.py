@@ -194,6 +194,46 @@ class Drafts(Decisions):
         r = self.page("await until(() => S.noThumbs, 'the covers'); await wait(50); const was = S.d, node = $('view').children[0]; await load(); return [S.d === was, $('view').children[0] === node];")
         self.assertEqual(r, [True, True])
 
+    def test_4q_a_redraw_keeps_the_player_and_the_note(self):
+        """Something new was read while a video plays: the screen is drawn again, the video and the note stay the same ones."""
+        r = self.page("""
+            await until(() => S.noThumbs, 'the covers'); const film = document.querySelector('.player video'), note = document.querySelector('.decide textarea'), card = $('view').children[1];
+            film.play(); note.value = 'too fast'; note.fire('input'); note.focus(); S.d.videos[0].title += ' x'; await load();
+            const now = document.querySelector('.player video'), n2 = document.querySelector('.decide textarea'), out = [$('view').children[1] !== card, now === film, film.paused, n2 === note, n2.value, document.activeElement === note];
+            const go2 = document.querySelector('.pbar button'); press(go2); out.push(film.paused, go2.getAttribute('aria-label') !== null);
+            press(document.querySelector('.coverbtn')); out.push(document.querySelector('.coverbtn').textContent, document.querySelector('.player').querySelectorAll('img').length);
+            draw(); out.push(document.querySelector('.coverbtn').textContent); press(document.querySelector('.coverbtn')); out.push(document.querySelector('.coverbtn').textContent, document.querySelector('.player').querySelectorAll('img').length);
+            film.play(); video(S.pick).export_stamp += '1'; draw(); out.push(document.querySelector('.player video') === film, film.paused);
+            document.querySelector('.player video').play(); const f3 = document.querySelector('.player video'); go('today'); await wait(700); out.push(f3.paused); return out;""")
+        self.assertEqual(r, [True, True, False, True, "too fast", True, True, True, "Show the video", 1, "Show the video", "Show the cover", 0, False, True, True])
+
+    def test_4p_a_redraw_with_empty_places_and_a_film_that_went(self):
+        """A screen's list may hold nothing in places (as today's does), and the film that plays may have lost its file meanwhile."""
+        r = self.page("""
+            await until(() => S.noThumbs, 'the covers'); const t = TABS.find((x) => x[0] === 'drafts'), real = t[2]; t[2] = () => [null, ...real(), undefined, false, 'words']; draw(); draw(); t[2] = real;
+            const out = [!!document.querySelector('.card.fail'), !!document.querySelector('.player video')]; video(S.pick).file = null; draw(); out.push(!!document.querySelector('.player video'), !!document.querySelector('.pbar')); return out;""")
+        self.assertEqual(r, [False, True, False, False])
+
+    def test_4r_a_note_kept_in_place_is_emptied_once_it_is_saved(self):
+        r = self.page("""
+            const n = document.querySelector('.decide textarea'), id = S.pick; n.value = 'too fast'; n.fire('input'); await until(() => !writing, 'written');
+            act('changes'); await yes(); await until(() => !open() && !reading && !writing && S.done[id], 'saved and read again'); S.pick = id; draw(); await wait(50);
+            return [S.pick === id, document.querySelector('.decide textarea').value, video(id).decision.decision];""")
+        self.assertEqual(r, [True, "", "changes"])
+
+    def test_4s_a_cover_made_again_is_read_again(self):
+        asked = self.covers(lambda n: {"ok": True, "thumbs": {A: "QQ==" if not n else "Qg=="}})
+        r = self.page("""
+            await until(() => S.thumbs['""" + A + """'], 'the covers'); await load(); await wait(50); const was = S.thumbs['""" + A + """'];
+            video('""" + A + """').cover -= 5; S.coverOf['""" + A + """'] -= 5; await load(); await until(() => S.thumbs['""" + A + """'] !== was, 'the new cover'); await load(); await wait(50); return [was, S.thumbs['""" + A + """']];""")
+        self.assertEqual((r, len(asked)), (["QQ==", "Qg=="], 2))
+
+    def test_4t_one_picture_is_as_long_as_the_file_says(self):
+        r = self.page("""
+            const f = document.querySelector('.player video'), out = [f.dataset.rate]; f.duration = 10; f.currentTime = 1;
+            for (const rate of ['60', '25', '30']) { f.dataset.rate = rate; f.currentTime = 1; watchKey(f, { key: '.' }); out.push(Math.round(f.currentTime * rate * 10) / 10); } return out;""")
+        self.assertEqual(r, ["30", 61.5, 26.5, 31.5])
+
     def test_4k_a_note_that_could_not_be_written(self):
         """notes.json is held: said once, and again only after a write that worked. Taking a note out has its own words."""
         held = [True]

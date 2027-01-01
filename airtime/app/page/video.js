@@ -1,15 +1,16 @@
 // One video: player, captions, checks, history, posts. Used by the Drafts screen and by the sheet other screens open.
 const mediaUrl = (name, v) => `media://${INFO.host}/${encodeURIComponent(name)}?v=${encodeURIComponent(v)}`;
 
+const coverSay = (box) => { const b = box.parentNode.querySelector('.coverbtn'); if (b) b.textContent = box.querySelector('img') ? 'Show the video' : 'Show the cover'; };
 function player(v) {
-  const box = h('div.player', { 'data-vid': v.id });
+  const box = h('div.player', { 'data-vid': v.id, 'data-stay': `player ${v.id} ${v.export_stamp} ${v.cover}` });
   if (!v.file) {
     if (v.cover) box.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' }));
     else box.append(h('div.none', null, 'There is no finished video file yet.'));
     return h('div', null, box);
   }
   // always starts without sound; only the button below turns it on
-  const el = h('video', { muted: true, preload: 'metadata', playsinline: true, disablepictureinpicture: true, tabindex: '-1', src: mediaUrl(v.id + '.mp4', v.export_stamp), poster: v.cover ? mediaUrl(v.id + '_cover.jpg', v.cover) : null });
+  const el = h('video', { muted: true, preload: 'metadata', playsinline: true, disablepictureinpicture: true, tabindex: '-1', 'data-rate': (v.file.rate || PICTURE), src: mediaUrl(v.id + '.mp4', v.export_stamp), poster: v.cover ? mediaUrl(v.id + '_cover.jpg', v.cover) : null });
   el.muted = true;
   const t = (s) => (isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '–');
   const go = h('button.iconbtn', { 'aria-label': 'Play' }, icon('play', true)), mute = h('button.iconbtn', { 'aria-label': 'Turn the sound on', title: 'Turn the sound on' }, icon('mute'));
@@ -28,9 +29,9 @@ function player(v) {
   seek.onkeydown = (e) => { const s = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }[e.key]; if (s && el.duration) { e.preventDefault(); e.stopPropagation(); el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + s)); show(); } };
   el.onerror = () => { box.replaceChildren(h('div.none', null, 'This video can\u2019t be played here. "Show the file" opens its folder.')); };
   box.append(el); dragOut(el, v); el.onpointerdown = () => { delete el.dataset.held; };
-  return h('div', null, box, h('div.pbar', null, go, seek, time, rate, mute),
+  return h('div', null, box, h('div.pbar', { 'data-stay': 'bar' + box.dataset.stay }, go, seek, time, rate, mute),
     h('div.acts', null, h('button.btn.small', { onclick: () => showFile(v) }, 'Show the file'), dragButton(v),
-      v.cover ? h('button.btn.small', { onclick: (e) => { const on = box.querySelector('img'); if (on) { on.remove(); e.target.textContent = 'Show the cover'; } else { el.pause(); box.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' })); e.target.textContent = 'Show the video'; } } }, 'Show the cover') : null));
+      v.cover ? h('button.btn.small.coverbtn', { onclick: (e) => { const at = e.target.closest('.acts').parentNode.querySelector('.player'), on = at.querySelector('img'), film = at.querySelector('video'); if (on) on.remove(); else { if (film) film.pause(); at.append(h('img', { src: mediaUrl(v.id + '_cover.jpg', v.cover), alt: 'Cover' })); } coverSay(at); } }, 'Show the cover') : null));
 }
 
 // Dragging the finished video into a folder or an upload page. Python looks up the approval anew at every drag and hands over a copy;
@@ -50,12 +51,12 @@ function dragOut(n, v) {
 }
 function dragButton(v) {
   const no = dragNo(v), b = h('button.btn.small.dragout', { 'aria-disabled': no ? 'true' : null, title: no || DRAG_HOW, onclick: () => Suite.toast(no || DRAG_HOW, no ? { kind: 'warn' } : {}) }, 'Drag it out');
-  dragOut(b, v); return b;
+  dragOut(b, v); if (!no) b.onmouseenter = () => call('drag_look', v.id); return b; // looked up before he presses, so the drag can start at once
 }
 
 async function showFile(v) { const r = await call('show_file', v.id); if (!r || !r.ok) Suite.toast('The file isn\u2019t there.', { kind: 'error' }); }
 // The watching keys, for the player in Drafts and in the video's sheet; a held key counts once. True: the key was one of them
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], PICTURE = 30; // pictures a second, taken for every video
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], PICTURE = 30; // pictures a second, when the file doesn't name its own
 function watchKey(v, e) {
   const k = e.key.toLowerCase();
   if (!v || !/^([m0,.<>]|arrow(left|right))$/.test(k)) return false;
@@ -65,7 +66,7 @@ function watchKey(v, e) {
   if (!v.duration) return true; // not loaded yet: there is nowhere to go
   const go = (t) => { v.currentTime = Math.max(0, Math.min(v.duration, t)); };
   if (k === '0') go(0); else if (k[0] === 'a') go(v.currentTime + (k === 'arrowleft' ? -5 : 5));
-  else { v.pause(); const last = Math.ceil(v.duration * PICTURE - 0.01) - 1, n = Math.min(last, Math.floor(v.currentTime * PICTURE + 0.001)) + (k === ',' ? -1 : 1); go(n < 0 ? 0 : (Math.min(last, n) + 0.5) / PICTURE); } // the middle of a picture, so that rounding never shows its neighbour
+  else { v.pause(); const rate = +v.dataset.rate || PICTURE, last = Math.ceil(v.duration * rate - 0.01) - 1, n = Math.min(last, Math.floor(v.currentTime * rate + 0.001)) + (k === ',' ? -1 : 1); go(n < 0 ? 0 : (Math.min(last, n) + 0.5) / rate); } // the middle of a picture, so that rounding never shows its neighbour
   return true;
 }
 // Right-click (or Shift F10) on anything that stands for a video. It leads somewhere or copies; it never decides anything

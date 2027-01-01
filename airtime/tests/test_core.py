@@ -3,6 +3,7 @@ Run: python -B tests/test_core.py"""
 import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 sys.dont_write_bytecode = True
 import sandbox  # noqa: E402
-from app import bridge, content, settings  # noqa: E402
+from app import bridge, content, settings, window  # noqa: E402
 from app.bridge import Bridge  # noqa: E402
 from app.suiteparts import Parts  # noqa: E402
 from app.window import Shell, build_page  # noqa: E402
@@ -604,7 +605,7 @@ class Window(unittest.TestCase):
         longest = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT
         for frees in (longest, None):
             s, now, said = Shell.__new__(Shell), [1000.0], []
-            s.app_id, s.hidden, s.mutex, s.log = f"Airtime.Wait{os.getpid()}", True, None, said.append
+            s.title, s.app_id, s.hidden, s.mutex, s.log = "Airtime", f"Airtime.Wait{os.getpid()}", True, None, said.append
             held = [window._k.CreateMutexW(None, False, "Local\\" + s.app_id)]
 
             def sleep(n):
@@ -857,6 +858,26 @@ class Dragging(Decisions):
         self.s.bridge.halt()
         self.assertIn("It could not be checked", self.drag(DRAFT))
 
+    def test_a_look_beforehand_makes_the_drag_quick(self):
+        """The pointer on the button looks the approval up. The drag then asks no helper, unless anything it rests on moved."""
+        self.assertTrue(self.ask(DRAFT, "approve")["ok"])
+        api, run, asked = window.Api(self.s), self.s.bridge._run, []
+        self.s.bridge._run = lambda *a, **k: (asked.append(a[1][0]), run(*a, **k))[1]
+        self.assertTrue(self.s.allowed("drag_look", [DRAFT]))
+        self.assertFalse(self.s.allowed("drag_look", ["../x"]))
+        self.assertEqual(api.drag_look(DRAFT), {"ok": True})
+        self.assertEqual((self.drag(DRAFT), asked), (self.file.resolve(), ["leave"]))
+        log = self.root / "analytics" / "approvals.jsonl"
+        whole, st = log.read_bytes(), log.stat()
+        log.write_bytes(whole.replace(b'"approve"', b'"reject" '))  # as long as before and at the same time
+        os.utime(log, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertIn("You rejected this video", self.drag(DRAFT))
+        self.assertEqual(asked, ["leave"] * 2)
+        log.write_bytes(whole)
+        self.assertEqual(self.drag(DRAFT), self.file.resolve())
+        self.s.bridge.halt()
+        self.assertIn("It could not be checked", self.drag(DRAFT))
+
     def test_ids_only(self):
         self.assertTrue(self.ask(DRAFT, "approve")["ok"])
         extra = self.root / "exports" / "2026-10-31_brand2_v99_made-up.mp4"  # it is there, but the app doesn't show it
@@ -869,6 +890,65 @@ class Dragging(Decisions):
         self.assertIn("not dragged out", (self.dir / "app.log").read_text(encoding="utf-8"))
         for odd in ([], [DRAFT], [[]], [[1]], [[DRAFT], 1], [None]):
             self.assertFalse(self.parts.allowed("win_dragout", odd), odd)
+
+
+class Late(unittest.TestCase):
+    """What became of a decision whose window had closed meanwhile. No helper is started."""
+
+    def bridge(self, answer):
+        b = Bridge(lambda t: None, own_click=lambda: True)
+        b.ticket = {"token": "x" * 32, "from": 0, "until": time.monotonic() + 60, "title": "A video", "ask": {"decision": "approve", "video_id": DRAFT}}
+        b._run = lambda *a, **k: answer(b)
+        return b
+
+    def test_one_that_was_refused_is_told_after_closing(self):
+        def no(b):
+            b.halt()
+            return {"ok": False, "saved": "no", "why": "the video file changed"}
+        b = self.bridge(no)
+        b.commit("x" * 32)
+        b.close()
+        self.assertEqual(b.late, ["A video: Not saved: the video file changed."])
+
+    def test_one_that_was_saved_or_told_by_the_page_is_not(self):
+        for answer in (lambda b: (b.halt(), {"ok": True})[1], lambda b: {"ok": False, "saved": "no", "why": "x"}):
+            b = self.bridge(answer)
+            b.commit("x" * 32)
+            b.close()
+            self.assertEqual(b.late, [])
+
+    def test_closing_waits_for_the_answer_and_says_it_once(self):
+        go = threading.Event()
+
+        def slow(b):
+            go.wait(10)
+            return {"ok": False, "saved": "half", "why": "Only half saved"}
+        b = self.bridge(slow)
+        t = threading.Thread(target=b.commit, args=("x" * 32,))
+        t.start()
+        while not b.saving.locked():
+            time.sleep(0.01)
+        b.halt()
+        threading.Timer(0.3, go.set).start()
+        b.close()
+        t.join()
+        self.assertEqual(b.late, ["A video: Only half saved."])
+
+    def test_the_picture_rate_comes_from_the_file(self):
+        sys.path.insert(0, str(Path(window.__file__).parent))
+        import film
+        box = lambda name, inner: struct.pack(">I4s", len(inner) + 8, name) + inner  # noqa: E731
+
+        def file(scale, runs, kind=b"vide"):
+            stts = box(b"stts", struct.pack(">II", 0, len(runs)) + b"".join(struct.pack(">II", *r) for r in runs))
+            return box(b"ftyp", b"isom") + box(b"mdat", b"x" * 99) + box(b"moov", box(b"trak", box(b"mdia", box(b"mdhd", struct.pack(">IIIIII", 0, 0, 0, scale, 1, 0))
+                                                                           + box(b"hdlr", struct.pack(">II", 0, 0) + kind + b"\0" * 12) + box(b"minf", box(b"stbl", stts)))))
+        with sandbox.tempfile.TemporaryDirectory(prefix="airtime-w-") as d:
+            p = Path(d) / "a.mp4"
+            for data, want in ((file(24000, [(48, 1001)]), 23.976), (file(600, [(60, 10)]), 60.0), (file(48000, [(9, 1024)], b"soun"), None), (b"not a film", None), (file(600, [(60, 10)])[:-9], None), (b"", None)):
+                p.write_bytes(data)
+                self.assertEqual(film.rate(p), want)
+            self.assertIsNone(film.rate(Path(d) / "gone.mp4"))
 
 
 class ZLast(unittest.TestCase):

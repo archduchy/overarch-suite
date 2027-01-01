@@ -5,7 +5,7 @@
 /* bars */
 .tright{justify-self:stretch;justify-content:flex-end}.tright .search{flex:0 1 220px}.tright .search input{min-width:62px} /* the field gives way first, so that the tabs stay in the middle */
 #sources .badge{margin-right:-6px;padding:1px 7px}
-.tabs .n{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:99px;background:var(--blue);color:#fff;font-size:11px;font-weight:600;line-height:18px;text-align:center;-webkit-text-stroke:0}
+.tabs .n{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:99px;background:var(--bluefill);color:#fff;font-size:11px;font-weight:600;line-height:18px;text-align:center;-webkit-text-stroke:0}
 .paused{flex:none;margin:0;padding:8px 28px;background:var(--warnbg);color:var(--warnfg);font-size:13px;text-align:center}
 .paused b{font-weight:600}
 .paused.keptbar{background:var(--infobg);color:var(--infofg)}.keptbar .link{text-decoration:underline}

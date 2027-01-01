@@ -191,6 +191,9 @@ def main():
             key(" ")
             v = "document.querySelector('article video')"
             check("Space plays the video", wait(lambda: js(f"!{v}.paused&&{v}.muted&&{v}.currentTime>0") is True, 10))
+            js(f"window.was={{f:{v},t:{v}.currentTime,card:document.querySelector('article')}};S.d.videos[0].title+=' ';window.again=load();1")
+            check("something new is read while it plays: the screen is drawn again and the video plays on", wait(lambda: js(f"document.querySelector('article')!==was.card&&{v}===was.f&&!was.f.paused&&was.f.currentTime>was.t+0.5") is True, 30),
+                  js(f"JSON.stringify([document.querySelector('article')!==was.card,{v}===was.f,was.f.paused,was.t,{v}.currentTime])"))
             key(" ")
             check("and stops it", wait(lambda: js(f"{v}.paused") is True, 5))
             js(f"{v}.pause();{v}.currentTime=0;1")

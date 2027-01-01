@@ -53,16 +53,28 @@ function keepLeft() { // the screen, and month, week or day, for the next start
   const k = S.tab + cal.mode; if (leftNow === k) return;
   if (leftNow) { Suite.keep('screen', S.tab); Suite.keep('calendar', cal.mode); } leftNow = k;
 }
+// A player and a note that stand for the same thing as before are taken over as they are: the video plays on, the note keeps its undo
+// steps. In one go with fill(): Chromium stops a video that is still out of the page when the script ends
+function stay(view, nodes) {
+  const fresh = new Map(nodes.filter((n) => n?.querySelectorAll).flatMap((n) => [...n.querySelectorAll('[data-stay]')]).map((n) => [n.dataset.stay, n]));
+  for (const old of [...view.querySelectorAll('[data-stay]')]) {
+    const n = fresh.get(old.dataset.stay), film = old.classList.contains('player'), bar = film && old.nextElementSibling;
+    if (!n || /^bar/.test(old.dataset.stay)) continue;
+    if (!film) { if (old.value !== n.value) old.value = n.value; n.replaceWith(old); continue; }
+    if (!old.querySelector('video') || old.querySelector('video').error) continue; // one that can't be played is tried anew
+    if (!bar || !n.nextElementSibling) continue; // its file is gone, or is there again: what was just drawn says so
+    n.nextElementSibling.replaceWith(bar); n.replaceWith(old); coverSay(old);
+  }
+}
 function draw() {
   keepLeft();
   if (!S.d) return;
   keepView(); previewOff(); tipOff();
   const at = $('scroller').scrollTop, same = drawn === S.tab, view = $('view');
-  view.querySelectorAll('video').forEach((v) => v.pause());
   let nodes;
   try { nodes = TABS.find((t) => t[0] === S.tab)[2](); } catch (e) { nodes = [title(tabName()), h('div.card.fail', null, h('b', null, 'This screen could not be drawn from the stored files'), h('span', null, e.message))]; }
   const top = landing ?? (same ? at : 0); landing = null;
-  const put = () => { keepFocus(view, () => fill(view, nodes)); $('scroller').scrollTop = top; };
+  const put = () => { keepFocus(view, () => { if (same) stay(view, nodes); view.querySelectorAll('video').forEach((v) => v.pause()); fill(view, nodes); }); $('scroller').scrollTop = top; };
   drawn = S.tab;
   if (same) put(); else Suite.page(put);
 }
@@ -116,11 +128,12 @@ async function readAll() {
 }
 let coversSaid = false; // said once, until they could be read again
 async function covers() {
-  if (S.d.videos.some((v) => v.cover && !S.thumbs[v.id]) && !S.noThumbs) {
+  const asked = S.d.videos, anew = asked.some((v) => S.coverOf[v.id] && v.cover && S.coverOf[v.id] !== v.cover); // made again under the same video
+  if (anew || (asked.some((v) => v.cover && !S.thumbs[v.id]) && !S.noThumbs)) {
     const t = await call('app_thumbs');
     if (!t || !t.ok) { if (!coversSaid) Suite.toast('The covers could not be read.', { kind: 'error' }); coversSaid = true; return; }
     const had = S.thumbs, now = t.thumbs, other = [...new Set([...Object.keys(had), ...Object.keys(now)])].some((i) => had[i] !== now[i]);
-    coversSaid = false; S.thumbs = now; S.noThumbs = S.d.videos.some((v) => v.cover && !now[v.id]); if (other && !playing() && !$('ask')) draw();
+    coversSaid = false; S.thumbs = now; for (const v of asked) if (now[v.id]) S.coverOf[v.id] = v.cover; S.noThumbs = S.d.videos.some((v) => v.cover && !now[v.id]); if (other && !playing() && !$('ask')) draw();
   }
 }
 $('sources').onclick = showSources;

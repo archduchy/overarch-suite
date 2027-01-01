@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import content  # noqa: E402
+import film  # noqa: E402
 import guard  # noqa: E402
 import more  # noqa: E402
 
@@ -126,7 +127,7 @@ def video(v: dict, root: Path, P, A) -> dict:
     out["file"] = None
     if exp.is_file():
         s = exp.stat()
-        out["file"] = {"size": s.st_size, "made": when(exp)}
+        out["file"] = {"size": s.st_size, "made": when(exp), "rate": film.rate(exp)}
     out["cover"] = int(cov.stat().st_mtime) if cov.is_file() else None
     out["never_post"] = "; ".join(A.no_post_reason(vid)) or None
     out["old_test"] = bool(A.never_post(vid)) and not out["never_post"]

@@ -134,9 +134,9 @@ function decideBox(v) {
   const o = v.may;
   if (!o.length && v.status === 'posted') return null;
   if (!o.length) return v.status === 'production' ? null : h('div.decide', null, h('p.empty', null, S.d.can_decide ? v.file ? v.cannot || 'Nothing can be decided here right now.' : 'Nothing can be decided here: this video has no readable file.' : 'Decisions are off: the approval files or rules of the content project could not be read.'));
-  const note = h('textarea', { maxlength: 2000, spellcheck: 'true', placeholder: 'What should change? Needed for changes and reject.', 'aria-label': 'Note', oninput: () => noteKeep(v.id, note.value) });
+  const note = h('textarea', { maxlength: 2000, spellcheck: 'true', placeholder: 'What should change? Needed for changes and reject.', 'aria-label': 'Note', 'data-stay': 'note ' + v.id, oninput: (e) => noteKeep(v.id, e.target.value) });
   note.value = S.notes[v.id] || '';
-  return h('div.decide', null, note, v.cannot ? h('p.note', null, v.cannot) : null, h('div.acts', null, o.map((d) => h('button.btn' + (d === 'approve' ? '.primary' : ''), { 'data-act': d, onclick: () => ask(v, d, note) }, LABEL[d] + (d === 'approve' ? ' the version without music' + (isOn(v).length ? ' for ' + openOn(v).join(' and ') : '') : '')))));
+  return h('div.decide', null, note, v.cannot ? h('p.note', null, v.cannot) : null, h('div.acts', null, o.map((d) => h('button.btn' + (d === 'approve' ? '.primary' : ''), { 'data-act': d, onclick: (e) => ask(v, d, e.target.closest('.decide').querySelector('textarea')) }, LABEL[d] + (d === 'approve' ? ' the version without music' + (isOn(v).length ? ' for ' + openOn(v).join(' and ') : '') : '')))));
 }
 let asking = false;
 async function ask(v, decision, note, line) {

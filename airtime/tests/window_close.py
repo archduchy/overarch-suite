@@ -148,8 +148,8 @@ def asked(t):
     t.js("document.querySelector('.decide textarea').focus()")
     t.post(CLOSE)
     t.asks()
-    t.js("window.was=document.querySelector('.decide textarea');draw()")  # as when the covers arrive under the question
-    check("the screen is drawn again under the question", wait(lambda: t.js("!was.isConnected&&!!document.querySelector('.decide textarea')") is True, 5))
+    t.js("window.was={card:document.querySelector('article'),note:document.querySelector('.decide textarea')};draw()")  # as when the covers arrive under the question
+    check("the screen is drawn again under the question, the note stays the same one", wait(lambda: t.js("!was.card.isConnected&&!!document.querySelector('article')&&document.querySelector('.decide textarea')===was.note") is True, 5) and t.note() == NOTE, t.note())
     t.answer("Keep editing")
     check("then too the cursor is back in the note", wait(lambda: t.js("document.activeElement.tagName") == "TEXTAREA" and t.note() == NOTE, 3))
     t.post(CLOSE)

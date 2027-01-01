@@ -27,7 +27,7 @@ const svg = (tag, props, ...kids) => {
 };
 const icon = (name, solid) => { const s = Suite.icon(name); if (solid) s.classList.add('solid'); return s; }; // a name from icons.js
 
-const S = { d: null, M: null, thumbs: {}, tab: 'today', brand: 'all', platform: 'all', q: '', notes: {}, kept: new Set(), watched: {}, done: {} };
+const S = { d: null, M: null, thumbs: {}, coverOf: {}, tab: 'today', brand: 'all', platform: 'all', q: '', notes: {}, kept: new Set(), watched: {}, done: {} };
 const INFO = window.APP_INFO || { name: '', host: '' };
 const PNAME = { tiktok: 'TikTok', youtube: 'YouTube', instagram: 'Instagram' };
 const PLATS = ['tiktok', 'youtube', 'instagram'];

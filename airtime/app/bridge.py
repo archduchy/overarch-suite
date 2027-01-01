@@ -64,6 +64,9 @@ class Bridge:
         self.ticket: dict | None = None
         self.reading, self.lock, self.asking = threading.Lock(), threading.Lock(), threading.Lock()
         self.procs, self.closed, self.halted = set(), False, False
+        self.saving = threading.Lock()  # held while a decision is written
+        self.late: list[str] = []  # what became of a decision that the page can't tell any more (window.py says it)
+        self.leaves: dict[str, tuple] = {}  # {video id: (what the look rested on, its answer)}
         self.ahead: tuple | None = None  # the reading begun with the window: its thread, and what came of it
 
     # ---- helpers ----------------------------------------------------------------------------------------------------
@@ -102,15 +105,14 @@ class Bridge:
         """Ends a running read. A decision being written is given time to finish."""
         with self.lock:
             self.closed = True
-            left = list(self.procs)
+            left = [p for p in self.procs if "decide.py" not in " ".join(p.args)]
         for p in left:
-            if "decide.py" in " ".join(p.args):
-                try:
-                    p.wait(20)
-                except subprocess.TimeoutExpired:
-                    self.log("a decision was still being saved at closing")
-            else:
-                p.kill()
+            p.kill()
+        if self.saving.acquire(timeout=20):
+            self.saving.release()
+        else:
+            self.log("a decision was still being saved at closing")
+            self.late.append("Your last decision was still being saved when the window closed. Open " + settings.NAME + " again and look at the video's history to see whether it is there.")
 
     # ---- reading ----------------------------------------------------------------------------------------------------
     def begin(self) -> None:
@@ -171,17 +173,38 @@ class Bridge:
         return next((r["url"] for r in self.data.get("schedule") or [] if r.get("video_id") == vid and r.get("platform") == platform
                      and isinstance(r.get("url"), str) and re.fullmatch(POST[platform], r["url"], re.A)), None)
 
+    def _rests(self, vid: str) -> tuple | None:
+        """Everything the answer to "may it leave?" depends on: the project's rules, the whole decision log, the file, and the
+        two files here that look. As long as all of it is the same to the byte (the video: size and time), so is the answer. None: a part of it can't be read, so the reader has to say what is wrong."""
+        try:
+            return self._stands_on(vid)
+        except OSError:
+            return None
+
+    def _stands_on(self, vid: str) -> tuple:
+        s = (self.root / "exports" / f"{vid}.mp4").stat()
+        return (s.st_size, s.st_mtime_ns, *(hashlib.sha256(p.read_bytes()).hexdigest() for p in (
+            self.code / "tools" / "dashboard" / "approvals.py", self.root / "analytics" / "approvals.jsonl", HERE / "reader.py", HERE / "content.py")))
+
     def may_leave(self, vid: str) -> dict:
-        """May this video be dragged out? Only one that the last reading showed, and only when a new look at the decision
-        log says so: {"ok": True} or {"ok": False, "why"}."""
+        """May this video be dragged out? Only one that the last reading showed, and only when a look at the decision log
+        says so, a new one unless nothing it rests on has changed since the last yes (the page asks once before the press): {"ok": True} or {"ok": False, "why"}."""
         if not (self.video(vid) or {}).get("file"):
             return {"ok": False, "why": "This video has no finished file here."}
         try:
+            if self.halted:
+                raise RuntimeError("closing")
+            rests = self._rests(vid)
+            if rests and self.leaves.get(vid) == rests:
+                return {"ok": True}
             r = self._run("reader.py", ("leave", vid), timeout=20)
             if r.get("ok") is True:
                 s = (self.root / "exports" / f"{vid}.mp4").stat()
-                return {"ok": True} if r["stamp"] == f"{s.st_size}:{int(s.st_mtime)}" else {
-                    "ok": False, "why": "The file is being changed just now. Read the files again and look at it first."}
+                if r["stamp"] != f"{s.st_size}:{int(s.st_mtime)}":
+                    return {"ok": False, "why": "The file is being changed just now. Read the files again and look at it first."}
+                if rests and rests == self._rests(vid):  # nothing moved while it looked
+                    self.leaves[vid] = rests
+                return {"ok": True}
             return {"ok": False, "why": str(r["why"])}
         except Exception as e:  # noqa: BLE001
             if not self.halted:
@@ -284,7 +307,7 @@ class Bridge:
         head = {"approve": "Approve this video?", "changes": "Ask for changes?", "reject": "Reject this video?",
                 "reset": "Take back your decision?"}[decision]
         go = {"approve": "Approve", "changes": "Ask for changes", "reject": "Reject", "reset": "Take it back"}[decision]
-        t = {"token": secrets.token_urlsafe(24), "from": time.monotonic() + YOUNG_S, "until": time.monotonic() + TICKET_S,
+        t = {"token": secrets.token_urlsafe(24), "from": time.monotonic() + YOUNG_S, "until": time.monotonic() + TICKET_S, "title": v["title"],
              "ask": {"video_id": vid, "decision": decision, "note": note, "stamp": v["export_stamp"],
                      "last_at": (v.get("decision") or {}).get("at"), "standing": s}}
         self.ticket = t
@@ -316,6 +339,15 @@ class Bridge:
         if not self.may_decide or not self.own_click():
             self.log("a decision without the owner's own click was refused")
             return {"ok": False, "saved": "no", "why": "That didn't come from your own click in this window. Nothing was saved."}
+        with self.saving:
+            r = self._save(t)
+            if not r["ok"] and self.halted:  # the window is closing or gone, and its page with it
+                self.late.append(f"{t['title']}: {r['why']}")
+            return r
+
+    def _save(self, t: dict) -> dict:
+        if self.closed:
+            return {"ok": False, "saved": "no", "why": "The window was closed before this was saved. Nothing was saved."}
         try:
             r = self._run("decide.py", feed=json.dumps(t["ask"]).encode("utf-8"), timeout=60)
         except Exception as e:  # noqa: BLE001

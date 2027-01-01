@@ -24,7 +24,7 @@ def halves(name, file="core", home=test_core, n=2):
 # the longest first, so that none is left running alone at the end
 PARTS = [*halves("Drafts", "page", test_page, 3), *halves("Second"), *halves("Truth"), ["core", "Deciding"], ["core", "Dragging"], ["more"], ["core", "Saving"], ["core", "Reading.test_missing_sources"],
          ["core", "Reading.test_damaged_sources"],
-         ["core", "Ahead", "Lock", "Window", "ZLast", "Reading.test_all_there_and_nothing_written", "Reading.test_no_project_at_all"]]
+         ["core", "Ahead", "Late", "Lock", "Window", "ZLast", "Reading.test_all_there_and_nothing_written", "Reading.test_no_project_at_all"]]
 AT_ONCE = 6  # every part starts helper programs of its own
 
 

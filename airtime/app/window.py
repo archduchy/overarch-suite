@@ -84,6 +84,7 @@ class Shell(suitewin.Window):
         self.here = threading.Event()   # and it is there now: loaded, not crashed
         self.unsaved = False            # a typed note is not saved: the page says so (noteKeep in drafts.js)
         self.note_lock = threading.Lock()  # around notes.json
+        self.ending = False             # Windows is signing out: no box may hold it up
         self.no_drag: dict[str, str] = {}  # {video id: why its last drag was refused}
         self.notes_shut = False
 
@@ -234,7 +235,7 @@ class Shell(suitewin.Window):
         if name == "save_table":
             return (len(args) == 2 and text and re.fullmatch(r"[a-z0-9-]{1,60}", args[0]) is not None
                     and 0 < len(args[1]) <= TABLE_MAX)
-        if name in ("show_file", "drag_why"):
+        if name in ("show_file", "drag_look", "drag_why"):
             return len(args) == 1 and video
         if name == "open_post":
             return len(args) == 2 and video and args[1] in PLATFORMS
@@ -299,33 +300,37 @@ class Shell(suitewin.Window):
 
     def signing_out(self) -> None:
         self.unsaved = False  # Windows ends: nothing is asked any more
+        self.ending = True
         self.bridge.halt()
 
     # ---- one at a time  -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
         end = time.time() + CALL_LIMIT + END_LIMIT + KILL_LIMIT + 2  # the one before may take this long to end; only then is the way free
-        while True:
-            ctypes.set_last_error(0)
-            m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
-            if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-                self.mutex = m
-                return True
-            if m:
-                _k.CloseHandle(m)
-            h = find_window(self.app_id)
-            if h:
-                pid = W.DWORD()
-                _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-                _u.AllowSetForegroundWindow(pid.value)
-                _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
-                return False
-            if time.time() > end:
-                self.log("another one holds the lock but has no window")
-                if not self.hidden:
-                    message_box(f"{settings.NAME} is still closing or starting, or it is not responding. Try again in a moment.")
-                return False
-            time.sleep(0.2)
+        with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
+            while True:
+                ctypes.set_last_error(0)
+                m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
+                if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                    self.mutex = m
+                    return True
+                if m:
+                    _k.CloseHandle(m)
+                h = find_window(self.app_id)
+                if h:
+                    pid = W.DWORD()
+                    _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                    _u.AllowSetForegroundWindow(pid.value)
+                    _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
+                    return False
+                if time.time() > end:
+                    break
+                note.look()
+                time.sleep(0.2)
+        self.log("another one holds the lock but has no window")
+        if not self.hidden:
+            message_box(f"{settings.NAME} is still closing or starting, or it is not responding. Try again in a moment.")
+        return False
 
     # ---- running -----------------------------------------------------------------------------------------------------
     def run(self, then=None) -> int:
@@ -343,6 +348,8 @@ class Shell(suitewin.Window):
                 self.mutex = None
         if self.lost:
             self.say_lost()
+        if self.bridge.late and not self.ending:
+            self.say_late()
         return 0
 
     def window_event(self, m: dict) -> None:
@@ -361,6 +368,12 @@ class Shell(suitewin.Window):
 
     def window_lost(self, why: str) -> None:
         self.log(f"the window is gone: {why}")
+
+    def say_late(self) -> None:
+        """A decision that didn't end well after the window had closed: the page could not say so any more."""
+        self.log("said after closing: " + " | ".join(self.bridge.late))
+        if not self.hidden:
+            message_box("\n\n".join(self.bridge.late))
 
     def say_lost(self) -> None:
         """The window program ended by itself: say so, not just a window that vanishes."""
@@ -446,6 +459,10 @@ class Api(suitewin.WinApi):
         if not self._win.hidden:
             subprocess.Popen(f'explorer.exe /select,"{p}"')
         return {"ok": True}
+
+    def drag_look(self, vid):
+        """The pointer rests on the button: look up the approval now, so that a drag doesn't have to wait for it."""
+        return {"ok": self._safe(self._win.bridge.may_leave, vid)["ok"]}
 
     def drag_why(self, vid):
         """Why this video was not dragged out just now."""
