@@ -23,7 +23,7 @@ module.exports = async (h) => {
 		const n = await past(); await X.button("library", "Apply to Chosen"); const now = await clip(b); h.check("Apply to Chosen: volume and pan", now.volume === -4 && now.pan === 15 && await past() === n + 1, now); h.check("and its place, length, trim and Reverse are as they were", before.reverse && lies(now) === lies(before), [lies(before), lies(now)]); h.check("the button says so", /length, trim, speed and direction stay/.test(await h.js(`document.querySelector("[data-t]").title`)));
 	});
 	await attempt("a track goes to a new bus", async () => {
-		await right(await X.centre(".sv-head", .3)); await pick("Goes To"); await pick("New Bus…"); const s = await sound(), t = s.tracks.find((x) => x.out); h.check("there was none, and now it goes through one", !!t && s.tracks.find((x) => x.id === t.out)?.kind === "bus", s.tracks.map((x) => [x.name, x.out])); await h.key("Ctrl+z"); await wait();
+		await right(await X.centre(".sv-head .sv-name", .3)); await pick("Goes To"); await pick("New Bus…"); const s = await sound(), t = s.tracks.find((x) => x.out); h.check("there was none, and now it goes through one", !!t && s.tracks.find((x) => x.id === t.out)?.kind === "bus", s.tracks.map((x) => [x.name, x.out])); await h.key("Ctrl+z"); await wait();
 	});
 	await attempt("a bounce is taken back", async () => {
 		const before = lies(await clip(b)); await right(await on(b)); await pick("Bounce"); await h.until(`${S}.sound().clips.every(c=>c.id!==${J(b)})`, 8000); await wait(400); const s = await sound(), made = s.clips.find((c) => c.id !== a); h.check("one clip for it", s.clips.length === 2 && !!made, s.clips.length);

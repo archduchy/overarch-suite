@@ -1,7 +1,7 @@
 // The sound's ways out of the export window (docs/130-contract.md, F): WAV of the mix, of each track and each clip, the list and the credits, and what a video hears. Mixed by the same engine that plays, in pieces, so long ones need no memory.
 import { RATE, soundOf } from "../../shared/sound.mjs";
 import { createMixer } from "../../shared/sound-engine.mjs";
-import { wavsOf, wavsCsv, listCsv, listOf, creditsOf, usedFiles, wavPieces, wavFits } from "../../shared/sound-out.mjs";
+import { leftOut, wavsOf, wavsCsv, listCsv, listOf, creditsOf, usedFiles, wavPieces, wavFits } from "../../shared/sound-out.mjs";
 import { sink } from "./encode.js";
 
 export const SOUNDS = { wav: "Sound (WAV)", tracks: "Sound of Each Track (WAV)", clips: "Each Clip by Itself (WAV)", list: "List of Sounds (CSV)", credits: "Credits of the Sounds (TXT)" };
@@ -18,15 +18,16 @@ export function planSound(doc, { kind, part, bits, tail }) {
 	if (kind === "credits") return { span, says: files.length ? `Who made the ${say(files.length, "sound")} in it, one line each.${files.some((f) => !f.source) ? " Nothing is known about some of them: they are named too." : ""}` : "", ...files.length ? {} : { why: "No sounds are used in it." } };
 	if (kind === "list") { const n = listOf(doc, span).length; return n ? { span, says: `${say(n, "sound")} with the moment each one hits, its volume, speed and pan as Roblox counts them, and where it came from.` } : { why: "No sound hits in this part." }; }
 	const wavs = wavsOf(doc, kind, span), frames = wavs.reduce((n, w) => n + w.to - w.from, 0), most = Math.max(0, ...wavs.map((w) => w.to - w.from));
-	if (!wavs.length || span.to <= span.from) return { why: "No sound is heard in this part." };
+	const left = kind === "tracks" && span.to > span.from ? leftOut(doc, span) : "";
+	if (!wavs.length || span.to <= span.from) return { why: `No sound is heard in this part.${left ? ` ${left}.` : ""}` };
 	if (!wavFits(most + (tail ? TAIL * RATE : 0), bits)) return { why: "This would be larger than a WAV can be (4 GB). Pick fewer bits or a shorter part." };
-	const p = { kind, span, wavs, bits, tail, seconds: frames / RATE }; return { ...p, says: wavSays(p) };
+	const p = { kind, span, wavs, left, bits, tail, seconds: frames / RATE }; return { ...p, says: wavSays(p) };
 }
 /** What the WAVs of a plan are, in words. How long they ring on is known once `ringing` has listened, or they are written: until then it is said that it comes on top. */
-export function wavSays({ kind, wavs, bits, tail, short }) {
+export function wavSays({ kind, wavs, left, bits, tail, short }) {
 	const plain = wavs.reduce((n, w) => n + w.to - w.from, 0), known = wavs.every((w) => w.end !== undefined), frames = known ? wavs.reduce((n, w) => n + w.end, 0) : plain, rings = frames - plain;
 	const what = kind === "wav" ? `${tidy(frames / RATE)} s` : short ? say(wavs.length, "file") : `${say(wavs.length, "file")} and a list of where each one starts`; if (short) return `${what}, ${bits} bit`;
-	return `${what}, ${bits} bit, 48,000 samples a second, stereo, about ${size(frames * bits / 4)}${!tail ? "" : !known ? ", and on top what still rings at the end" : rings >= RATE / 100 ? `. ${tidy(rings / RATE)} s of it ring on after the end` : ""}`;
+	return `${what}, ${bits} bit, 48,000 samples a second, stereo, about ${size(frames * bits / 4)}${!tail ? "" : !known ? ", and on top what still rings at the end" : rings >= RATE / 100 ? `. ${tidy(rings / RATE)} s of it ring on after the end` : ""}${left && !short ? `. ${left}` : ""}`;
 }
 
 /** All sounds the document plays are in memory. Gives { audio(fileId), lost: sentences }. `check` may throw, to stop waiting. */

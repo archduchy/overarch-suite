@@ -50921,7 +50921,9 @@ function runCommand(id, ctx) {
 	if (!fn) return;
 	ctx.timeline.notice(null);
 	if (!(soundActive() && besideSound("command", id) === true)) {
-		if (!keysUnseen(id, ctx)) fn(ctx);
+		const unseen = keysUnseen(id, ctx), left = !unseen && chosenElsewhere(id, ctx);
+		if (left) ctx.timeline.notice(`Nothing is chosen in the Sound tab, so nothing was ${left}`);
+		else if (!unseen) fn(ctx);
 		else if (id !== "deselect") ctx.timeline.notice(besideSound("editing") ? "The keyframes are under this page, so they were left as they are. Close on it goes back to them" : "The keyframes are hidden, so they were left as they are. Keyframes in the Sound tab shows them again");
 	}
 	previous = {
@@ -50990,6 +50992,15 @@ function keysUnseen(id, { store }) {
 	if (effectsFirst(id, true) !== void 0 || id === "paste" && hooks.beside?.layersTaken?.() || id === "copy" && hooks.beside?.wholeLayers?.()) return false;
 	return !(isScene(store.doc) && (id === "deleteKeys" || id === "duplicate") && !store.selection.keys.length);
 }
+var TAKEN = { deleteKeys: "deleted", cut: "cut", duplicate: "duplicated" };
+/**
+* In the Sound view these reach its sounds and the keyframes it shows, never what was chosen in another panel: a layer, the camera, an effect.
+* Then the word for what they didn't do; undefined: the command may run.
+*/
+function chosenElsewhere(id, { store }) {
+	if (!TAKEN[id] || !soundActive()) return void 0;
+	return effectsFirst(id, true) !== void 0 || !(id === "deleteKeys" ? keysToDelete(store) : store.selection.keys).length ? TAKEN[id] : void 0;
+}
 /**
 * Whether a command has something to act on now (the menu bar greys it out otherwise). A key still runs a greyed
 * command, which then does nothing (or says why in the notice).
@@ -51000,7 +51011,7 @@ function commandEnabled(id, ctx) {
 	const keys = sel.keys.length > 0;
 	const scene = isScene(store.doc);
 	if (soundActive() && besideSound("can", id) === true) return true;
-	if (keysUnseen(id, ctx)) return false;
+	if (keysUnseen(id, ctx) || chosenElsewhere(id, ctx)) return false;
 	if (id === "paste" && hooks.beside?.layersTaken?.()) return true;
 	const effectsSay = effectsFirst(id, true);
 	if (effectsSay !== void 0) return effectsSay;

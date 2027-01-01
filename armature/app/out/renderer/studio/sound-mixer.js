@@ -67,7 +67,7 @@ export function createMixer(host, hub) {
 	function ducking(on, first) { if (on && hub.sound().tracks.length < 2) { hub.notice("There have to be two tracks for that."); return; } duckBox.hidden = !on; press(duckButton, on); if (on) duckRefresh(first); }
 
 	const desk = el("div", "sp-desk"); desk.append(strips, effects); root.append(bar, duckBox, says, desk);
-	let shown = false, parts = new Map(), shape = "", open = null, part = "fx"; // open: whose details are shown: a track's id, "master", or null; part: its effects ("fx") or its "sends"
+	let shown = false, parts = new Map(), shape = "", placed = "", room = 0, open = null, part = "fx"; // open: whose details are shown: a track's id, "master", or null; part: its effects ("fx") or its "sends"
 
 	const target = () => open === null ? null : open === "master" ? { master: true } : hub.sound().tracks.some((t) => t.id === open) ? { track: open } : null;
 	const fx = createFxList(hub, target);
@@ -77,6 +77,16 @@ export function createMixer(host, hub) {
 	const show = (id, what) => { if (open === id && part === what) open = null; else { open = id; part = what; } if (open !== null) { const name = hub.sound().tracks.find((t) => t.id === id)?.name ?? "this track"; fx.el.querySelector("h3").textContent = id === "master" ? "Effects of the whole" : `Effects of ${name}`; sendTitle.textContent = `Sends of ${name}`; } refresh(); if (open !== null) parts.get(open)?.box.scrollIntoView({ inline: "nearest", block: "nearest" }); };
 	/** In a small panel the effects stand in place of the strips, until they are closed again; else beside or under them. */
 	const fitted = () => root.classList.toggle("sp-low", open !== null && root.clientHeight < 440 && getComputedStyle(desk).flexDirection === "column");
+	/** Each strip is shown whole or not at all: their box ends with the last whole one, and what is left goes to the effects beside it. */
+	function whole() {
+		const all = [...strips.children], from = strips.scrollLeft; if (!room || !all.length) return;
+		const at = all.map((b) => b.offsetLeft - all[0].offsetLeft), end = all.map((b, i) => at[i] + b.offsetWidth), last = all.length - 1;
+		let a = at.reduce((best, x, i) => Math.abs(x - from) < Math.abs(at[best] - from) ? i : best, 0); while (a > 0 && end[last] - at[a - 1] <= room) a--;
+		let b = a; while (b < last && end[b + 1] - at[a] <= room) b++; strips.style.maxWidth = `${Math.min(room, end[b] - at[a]) + strips.offsetWidth - strips.clientWidth}px`; if (from !== at[a]) strips.scrollLeft = at[a];
+	}
+	/** The room there is for them, without the end that `whole` gives them. */
+	function measure() { const from = strips.scrollLeft; strips.style.maxWidth = ""; room = strips.clientWidth; strips.scrollLeft = from; whole(); }
+	strips.addEventListener("scrollend", whole);
 	/** The buses a track doesn't send to yet; a new one is made by the same menu. */
 	function sendMenu(at, id) {
 		const sound = hub.sound(), t = sound.tracks.find((x) => x.id === id); if (!t) return; const free = outputsFor(sound, t).filter((b) => !t.sends.some((x) => x.to === b.id)), to = (d, bus) => edits().setSend(d, id, { to: bus });
@@ -191,11 +201,11 @@ export function createMixer(host, hub) {
 		if (open !== null && open !== "master" && !ids.includes(open)) open = null;
 		says.hidden = sound.tracks.length > 0;
 		for (const p of parts.values()) p.update(sound);
-		effects.hidden = open === null; fitted(); fx.refresh(); refreshSends(sound); if (!duckBox.hidden) duckRefresh(); requestAnimationFrame(paintAll);
+		effects.hidden = open === null; fitted(); if (placed !== (placed = `${shape} ${open === null}`)) measure(); fx.refresh(); refreshSends(sound); if (!duckBox.hidden) duckRefresh(); requestAnimationFrame(paintAll);
 	}
 	hub.on("doc", refresh);
 	hub.on("tab", () => { open = null; shape = ""; parts = new Map(); meters.clear(); heard.clear(); refresh(); });
-	window.Look.onTheme(() => requestAnimationFrame(paintAll), false); new ResizeObserver(paintAll).observe(strips); new ResizeObserver(fitted).observe(root);
+	window.Look.onTheme(() => requestAnimationFrame(paintAll), false); new ResizeObserver(paintAll).observe(strips); new ResizeObserver(fitted).observe(root); new ResizeObserver(measure).observe(desk);
 
 	root.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("button")) e.stopPropagation(); else if (key(e)) { e.preventDefault(); e.stopPropagation(); } });
 	function key(e) {

@@ -9,10 +9,13 @@ module.exports = async (h) => {
 	};
 	// the layers a drawing asks for on the side ("SaveLayer"): one for every mask, blur or see-through group
 	// two kinds have nothing to read, in every version: a canvas (it is drawn by its own code, not by the page) and a layer without a size
-	const noPicture = async (l) => !l.width || !l.height || (l.backendNodeId ? (await h.send("DOM.describeNode", { backendNodeId: l.backendNodeId })).node.nodeName === "CANVAS" : false);
+	const node = async (l) => { if (!l.backendNodeId) return "no element"; try { const { nodeName, attributes: a = [] } = (await h.send("DOM.describeNode", { backendNodeId: l.backendNodeId })).node, i = a.indexOf("class"); return nodeName + (i < 0 ? "" : " " + a[i + 1]); } catch (e) { return "can't be asked any more: " + e.message; } };
+	const noPicture = (l, name) => !l.width || !l.height || /^CANVAS\b/.test(name);
 	const sideLayers = async () => {
-		let layers = []; const hear = (_e, m, p) => { if (m === "LayerTree.layerTreeDidChange" && p.layers) layers = p.layers; }; dbg.on("message", hear); await h.send("DOM.enable"); await h.send("LayerTree.enable"); await h.store("s.setTime(s.time+.1)"); await h.nap(500); let n = 0, read = 0;
-		for (const l of layers.filter((l) => l.drawsContent)) { try { const { snapshotId } = await h.send("LayerTree.makeSnapshot", { layerId: l.layerId }), { commandLog } = await h.send("LayerTree.snapshotCommandLog", { snapshotId }); read++; n += commandLog.filter((c) => /^saveLayer/i.test(c.method)).length; await h.send("LayerTree.releaseSnapshot", { snapshotId }); } catch (e) { if (!(await noPicture(l))) h.check("every drawn layer can be read", false, [e.message, l.width, l.height]); } }
+		let layers = []; const hear = (_e, m, p) => { if (m === "LayerTree.layerTreeDidChange" && p.layers) layers = p.layers; }; dbg.on("message", hear); await h.send("DOM.enable"); await h.send("LayerTree.enable"); await h.store("s.setTime(s.time+.1)"); await h.nap(500); let n = 0, read = 0, wrong = null;
+		// one picture as a whole: when a layer went while they were read (a notice that fades: seen, 386 x 109), all are read again from the list as it is then, and a note says which one went
+		for (let turn = 0; turn < 5; turn++) { const list = layers; n = read = 0; wrong = null; for (const l of list.filter((l) => l.drawsContent)) { try { const { snapshotId } = await h.send("LayerTree.makeSnapshot", { layerId: l.layerId }), { commandLog } = await h.send("LayerTree.snapshotCommandLog", { snapshotId }); read++; n += commandLog.filter((c) => /^saveLayer/i.test(c.method)).length; await h.send("LayerTree.releaseSnapshot", { snapshotId }); } catch (e) { const name = await node(l); if (!noPicture(l, name)) { wrong = [e.message, l.width, l.height, name]; break; } } } if (!wrong) break; await h.nap(200); if (layers === list) break; /* nothing changed: it can't be read, and that is the answer */ h.note(["a layer went while they were read, all are read again", wrong]); }
+		h.check("every drawn layer can be read", !wrong && read > 0, wrong);
 		await h.send("LayerTree.disable"); dbg.off("message", hear); return { n, read };
 	};
 	await attempt("100 bones", async () => {

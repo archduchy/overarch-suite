@@ -247,7 +247,7 @@ function create(host, hub) {
 	const ownCommand = (id) => (s && { undo: () => s.work.undo(), redo: () => s.work.redo(), deleteKeys: () => void add("gain", {}), selectAllKeys: () => choose({ shapes: [{ kind: "box", t: [0, s.audio.frames], f: [0, 24000] }], soft: 0 }), deselect: () => choose(null), play: () => void play(false) }[id]) || null;
 	return root.page = {
 		show(yes) { if (yes === shown) return; shown = yes; if (yes) { open(); draw(); } else { const w = want; shut(); want = w; } },
-		open(what) { if (what) { want = { ...what }; } open(); },
+		open(what) { if (what) { want = { ...what }; } open(); }, opened: () => s && (s.clip ? { clip: s.clip } : { file: s.file.id }),
 		key(e) {
 			const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, ctrl = e.ctrlKey || e.metaKey; if (!s) return false; if (e.code === "Space" && !ctrl && !e.altKey) { if (!e.repeat) void play(e.shiftKey); return true; } if (ctrl && k === "z") { if (e.shiftKey) s.work.redo(); else s.work.undo(); return true; } if (ctrl && k === "y") { s.work.redo(); return true; } if (ctrl && k === "a") { choose({ shapes: [{ kind: "box", t: [0, s.audio.frames], f: [0, 24000] }], soft: 0 }); return true; } if (ctrl || e.altKey) return false;
 			if (k === "Delete" || k === "Backspace") { void add("gain", {}); return true; } if (k === "f") { whole(); return true; } if ("1234".includes(k) && k.length === 1) { tool = TOOLS[Number(k) - 1][0]; refresh(); drawOver(); return true; } if (k === "Escape") { if (drag) { letGo(); return true; } if (playing) { quiet(); return true; } if (s.work.now.area) { choose(null); return true; } } return false;

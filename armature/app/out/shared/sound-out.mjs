@@ -60,6 +60,11 @@ export function wavsOf(doc, kind, { from, to }) {
 	const called = (c) => c.name || s.files.find((f) => f.id === c.file)?.name || s.patterns.find((p) => p.id === c.pattern)?.name || "Sound";
 	return here.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)).map((c) => ({ name: name(called(c)), title: called(c), only: { clip: c.id }, from: c.at, to: c.at + c.length }));
 }
+/** The tracks with clips in this part that get no WAV, and why, in words without a full stop; "" when there are none. */
+export function leftOut(doc, { from, to }) {
+	const s = soundOf(doc), a = from * RATE, b = to * RATE, all = { ...s, tracks: s.tracks.map((t) => ({ ...t, solo: false })) }, why = (t) => t.mute ? "muted" : heard(all, all.tracks.find((x) => x.id === t.id)) ? "another track is on solo" : "its bus is muted";
+	const list = s.tracks.filter((t) => !heard(s, t) && s.clips.some((c) => c.track === t.id && !c.mute && c.at < b && c.at + c.length > a)).map((t) => `${t.name} (${why(t)})`); return list.length ? `Not exported: ${list.join(", ")}` : "";
+}
 /** The list beside the WAVs of a folder: where each one starts, counted from the start of what was exported. */
 export const wavsCsv = (wavs, from) => csvOf([["file", "name", "starts", "starts at sample", "length"], ...wavs.map((w) => [`${w.name}.wav`, w.title, w.from / RATE - from, w.from - Math.round(from * RATE), (w.end ?? w.to - w.from) / RATE])]);
 

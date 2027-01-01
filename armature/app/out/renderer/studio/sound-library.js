@@ -55,6 +55,7 @@ const soundsOf = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "sound" : "sou
 /** What was left out of a folder and why. Beside others it begins with the folder's name. */
 const aboutFolder = ({ name, said = [] }, others) => said.length && others && !said[0].startsWith(`"${name}"`) ? `"${name}": ${said.join(" ")}` : said.join(" ");
 const aboutThese = (view, ids) => view.folders.filter((f) => !ids || ids.includes(f.id)).map((f) => aboutFolder(f, view.folders.length > 1)).filter(Boolean).join(" ");
+const droppedSays = (names) => names?.length ? `${quoted(names)} ${names.length === 1 ? "was deleted or moved, so it is" : "were deleted or moved, so they are"} no longer in the library.` : "";
 let runs = 0, asking = 0;
 /** Runs one call that may look through folders, with a progress line meanwhile. Gives what it gave, or null. */
 async function lookThrough(hub, call) {
@@ -62,15 +63,20 @@ async function lookThrough(hub, call) {
 	asking ||= setInterval(async () => { const p = await window.sounds.folders.progress(); if (p && runs) { folders.busy = p; tellFolders(); } }, 150);
 	try {
 		const got = await call(); if (got?.refused) { hub.notice(got.refused); return null; }
-		if (got?.sounds) { folders.view = got; folders.said = got.stopped ? got.said.join(" ") : aboutThese(got, got.added); folders.came ||= Boolean(got.added?.length); }
+		if (got?.sounds) { folders.view = got; folders.said = got.stopped ? got.said.join(" ") : aboutThese(got, got.added); folders.came ||= Boolean(got.added?.length); if (got.dropped) hub.notice(droppedSays(got.dropped), 12000); }
 		return got;
 	} catch (e) { hub.notice(`The folder could not be looked through: ${e.message}`); return null; } finally { if (!--runs) { clearInterval(asking); asking = 0; folders.busy = null; } tellFolders(); }
+}
+/** A folder that was deleted from the disk meanwhile leaves the library; nothing is looked through for that. */
+async function checkFolders(hub) {
+	if (!folders.view?.folders.length || folders.view.stopped || folders.busy) return;
+	try { const got = await window.sounds.folders.list(false); if (!got.dropped) return; folders.view = got; folders.said = ""; hub.notice(droppedSays(got.dropped), 12000); tellFolders(); } catch (e) { hub.notice(`The folders could not be looked at: ${e.message}`); }
 }
 /** Folders that were added, said in one go: how many sounds they brought, and what was left out. */
 async function adding(hub, call) {
 	const got = await lookThrough(hub, call); if (got?.cancelled) { hub.notice(`Stopped. ${got.names.length ? `${quoted(got.names)} ${got.names.length === 1 ? "was" : "were"} not added, and the library` : "The library"} is as it was.`, 9000); return got; } if (!got?.added?.length) return got;
 	const mine = got.folders.filter((f) => got.added.includes(f.id)), n = got.sounds.filter((s) => got.added.includes(s.folder)).length;
-	hub.notice([`${quoted(mine.map((f) => f.name))}: ${soundsOf(n)} in the library of the Sound tab.`, mine.map((f) => aboutFolder(f, mine.length > 1)).filter(Boolean).join(" ")].filter(Boolean).join(" "), 12000); return got;
+	hub.notice([droppedSays(got.dropped), `${quoted(mine.map((f) => f.name))}: ${soundsOf(n)} in the library of the Sound tab.`, mine.map((f) => aboutFolder(f, mine.length > 1)).filter(Boolean).join(" ")].filter(Boolean).join(" "), 12000); return got;
 }
 /** The Windows dialog for a folder; the library shows what comes. */
 export function pickFolder(hub) { folders.wanted = true; hub.panel("library"); tellFolders(); void adding(hub, () => window.sounds.folders.pick()); }
@@ -292,6 +298,7 @@ export function createLibrary(host, hub) {
 	progress.hidden = folderMore.hidden = leftOut.hidden = remove.hidden = rescan.hidden = true;
 	panes.folders.append(folderHead, progress, ofName, folderChips, folderSays, leftOut, inFolders.el, folderMore);
 	folderWatch.add(() => { if (!shown) return; if (folders.wanted) refresh(); else if (tab === "folders") foldersNow(); });
+	window.addEventListener("focus", () => { if (shown && tab === "folders") void checkFolders(hub); }); // back from Explorer
 
 	// ---- the sounds of this file
 	let files = [], uses = new Map(), chosen = null, shape = "";
@@ -398,7 +405,7 @@ export function createLibrary(host, hub) {
 		if (!shown) return;
 		if (folders.wanted) { folders.wanted = false; tab = "folders"; }
 		tabs.set(tab); for (const [k, p] of Object.entries(panes)) p.hidden = k !== tab;
-		if (tab === "find") { if (state === null) void lookFor(); else found.render(); } else if (tab === "project") projectNow(true); else if (tab === "presets") void presetsNow(); else { if (!folders.view && !folders.busy) void lookThrough(hub, () => window.sounds.folders.list(false)); foldersNow(); }
+		if (tab === "find") { if (state === null) void lookFor(); else found.render(); } else if (tab === "project") projectNow(true); else if (tab === "presets") void presetsNow(); else { if (!folders.view && !folders.busy) void lookThrough(hub, () => window.sounds.folders.list(false)); else void checkFolders(hub); foldersNow(); }
 	}
 	hub.on("doc", () => { if (shown && tab === "project") projectNow(); });
 	hub.on("tab", () => { chosen = null; shape = ""; stop(); });

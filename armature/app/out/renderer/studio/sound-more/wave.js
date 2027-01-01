@@ -274,7 +274,7 @@ function create(host, hub) {
 	hub.on("tab", () => { letGo(); closeTray(false); stop(); if (s) { ofTab(s.tab).front = s; s.audio = null; s.shown = null; } lost = null; tool = "select"; say(""); s = ofTab(tabNow()).front; if (shown) arrive(); });
 	window.Look.colours(col, COLOURS); window.Look.onTheme(() => paint(), false); new ResizeObserver(() => { if (shown && s) paint(); }).observe(stage);
 	return last = {
-		key, command, can: canDo, open: (what) => { void open(what); },
+		key, command, can: canDo, open: (what) => { void open(what); }, opened: () => !s || !fileOf(s.file) ? null : hub.sound().clips.some((c) => c.id === s.clip && c.file === s.file) ? { clip: s.clip } : { file: s.file },
 		show(yes) { if (shown === yes) return; shown = yes; if (!yes) { letGo(); stop(); closeTray(false); void settled().then(() => working).then(() => { if (!shown) engine.end(); }); return; } arrive(); },
 		/** For tests. */
 		get state() { return s && { recipe: recipe(), kept: s.recipe, sel: s.sel, view: s.view, frames: frames(), busy: busy !== null, dirty: dirty(), playing: heard !== null, looping, tool, tray: tray?.v ?? null, said, keys: s.keys, hits: s.audio?.hits, channels: s.audio?.channels }; }, choose: (a, b) => choose(a, b), settled

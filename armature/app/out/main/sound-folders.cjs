@@ -107,17 +107,22 @@ async function scan(roots, kindOf, job = { cancelled: false, kills: new Set(), l
 	}
 	return { sounds, said: tell(each, most), by: each.map((x) => tell([x], most)), gone };
 }
+/** Whether a folder was deleted or moved: the place it was in is there, and it isn't. Of a drive that is not plugged in, doesn't answer or keeps one out, nothing is known. */
+async function isDeleted(dir) {
+	const up = path.dirname(dir), there = async (p) => { try { return (await wait(rootOf(p), fs.promises.stat(p), WAIT)).isDirectory(); } catch (e) { return e.code === "ENOENT" ? false : null; } };
+	return up !== dir && await there(dir) === false && await there(up) === true;
+}
 /** What was left out of these folders and why, in sentences. */
 function tell(each, most) {
 	const all = (name) => each.flatMap((x) => x[name]), empty = all("empty"), bad = all("bad"), unread = all("unread"), untold = all("untold"), slow = new Set(each.map((x) => x.slow).filter(Boolean)), full = each.some((x) => x.full);
 	const left = {}; for (const x of each) for (const [k, n] of Object.entries(x.left)) left[k] = (left[k] ?? 0) + n;
 	const parts = [
-		left.other && count(left.other, "file that is no sound by its name", "files that are no sounds by their names"), left.twice && count(left.twice, "sound that was there twice", "sounds that were there twice"),
+		left.other && count(left.other, "file that is not a sound file", "files that are not sound files"), left.twice && count(left.twice, "copy of a sound that is listed already", "copies of sounds that are listed already"),
 		left.hidden && count(left.hidden, "hidden or system item"), left.link && count(left.link, "link (links are not followed)", "links (links are not followed)"), left.deep && `${count(left.deep, "folder")} more than ${most.depth} levels deep`,
 		left.big && `${count(left.big, "file")} over ${Math.round(most.file / MB)} MB`, left.more && `${count(left.more, "sound")} over the limit of ${count(most.sounds, "sound")} or ${Math.round(most.together / MB / 1024)} GB together`
 	].filter(Boolean);
 	return [
-		...empty, parts.length && `Left out: ${parts.join(", ")}.`, bad.length && `Not really sounds inside: ${named(bad, most.named)}.`, unread.length && `Could not be read: ${named(unread, most.named)}.`,
+		...empty, parts.length && `Not in the list: ${parts.join(", ")}.`, bad.length && `Not in the list, because there is no sound in ${bad.length === 1 ? "it" : "them"}: ${named(bad, most.named)}.`, unread.length && `Could not be read: ${named(unread, most.named)}.`,
 		full && `It stopped after ${count(most.looked, "item")}: choose a smaller folder.`, slow.size && `${[...slow].join(", ")} doesn't answer, so not all was looked at.`, untold.length && `Windows did not tell in time which items in ${named(untold, 3)} are hidden, so they may be among them.`
 	].filter(Boolean);
 }
@@ -139,6 +144,13 @@ function registerFolders({ handle, showOpen, notes, takeNamed, kindOf }) {
 			return { folders, sounds, said: got.said };
 		} finally { job = null; }
 	};
+	/** The library without the folders that were deleted from the disk, which are forgotten; `dropped`: their names, in this one answer. */
+	const current = async (view) => {
+		const lost = []; for (const f of view.folders) if (await isDeleted(f.path)) lost.push(f); if (!lost.length) return view;
+		const ids = new Set(lost.map((f) => f.id)), places = new Set(lost.map((f) => f.path)); await notes.put({ folders: kept().filter((p) => !places.has(p)) });
+		for (const s of view.sounds) if (ids.has(s.folder)) files.delete(s.id);
+		/* as it is by now: one may have been taken out meanwhile */ listed = { ...listed, folders: listed.folders.filter((f) => !ids.has(f.id)), sounds: listed.sounds.filter((s) => !ids.has(s.folder)), said: [] }; return { ...listed, dropped: lost.map((f) => f.name) };
+	};
 	/** `only`: a folder without a sound is not added; `without` tells of it. */
 	const add = (paths, only = false) => inTurn(async () => {
 		const had = kept(), fresh = [];
@@ -147,7 +159,7 @@ function registerFolders({ handle, showOpen, notes, takeNamed, kindOf }) {
 		const next = await look([...had, ...fresh]); if (!next) return { cancelled: true, names: fresh.map((p) => path.basename(p) || p) };
 		const idAt = (p) => idOf(`folder ${p.toLowerCase()}`), bare = only ? fresh.filter((p) => !next.sounds.some((s) => s.folder === idAt(p))) : [], gone = new Set(bare.map(idAt)), without = next.folders.filter((f) => gone.has(f.id)).map(({ name, said }) => ({ name, said })); next.folders = next.folders.filter((f) => !gone.has(f.id));
 		await notes.put({ folders: [...had, ...fresh.filter((p) => !bare.includes(p))] }); listed = next;
-		return { ...next, added: [...new Set(paths.map(idAt))].filter((id) => !gone.has(id)), without };
+		return { ...await current(next), added: [...new Set(paths.map(idAt))].filter((id) => !gone.has(id)), without };
 	});
 	/** Whether each of these dropped places is a folder (a link to one is not: it goes the way of files, which refuses links). */
 	const which = (paths) => Promise.all(paths.map(async (p) => {
@@ -162,7 +174,7 @@ function registerFolders({ handle, showOpen, notes, takeNamed, kindOf }) {
 	/** What is in the library; `again`: looked through anew. Stopped then, all stays as it was; stopped the first time, the folders are there and their sounds are not. */
 	handle("folders:list", (again) => inTurn(async () => {
 		if (!listed || again === true) { const next = await look(kept()); if (!next) return listed ? { cancelled: true } : { ...unread(), stopped: true, said: ["Looking through the folders was stopped, so their sounds are not in the list. Rescan looks again."] }; listed = next; }
-		return listed;
+		return current(listed);
 	}));
 	/** Out of the library; the files on the disk stay as they are. */
 	handle("folders:remove", (id) => inTurn(async () => {

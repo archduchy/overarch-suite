@@ -13,6 +13,10 @@ async function run(check) {
 	check("Standard: rows 538 to 370", near(r.view.h / r.timeline.h, 538 / 370) && near(r.view.h + r.timeline.h + 6, 700), J(r)); check("Standard shows no tabs", solve(std(), box, P).groups.every((g) => !g.strip));
 	check("small windows: 232, 335/240, 57/43", J([READY.Standard(640, 600).tree.sizes, READY.Standard(640, 500).tree.sizes, READY.Standard(640, 500).tree.col[0].sizes]) === J([[335, 240], [57, 43], [1, { px: 232 }]]));
 
+	// a variable the css takes that nothing sets is no colour or size at all
+	{ const fs = require("node:fs"), out = path.resolve(__dirname, "../../app/out/renderer"), files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(path.join(d, e.name)) : /\.(css|m?js|html)$/.test(e.name) ? [path.join(d, e.name)] : []), all = ["look", "kit", "studio"].flatMap((d) => files(path.join(out, d))).map((f) => [path.basename(f), fs.readFileSync(f, "utf8")]), set = new Set();
+		for (const [, s] of all) for (const m of s.matchAll(/(--[\w-]+)["'`]?\s*[:,]/g)) set.add(m[1]);
+		const lost = all.filter(([f]) => f.endsWith(".css")).flatMap(([f, s]) => [...s.matchAll(/var\((--[\w-]+)\)/g)].filter((m) => !set.has(m[1])).map((m) => `${f} ${m[1]}`)); check("every variable the css takes without a stand-in is set somewhere", set.size > 100 && !lost.length, lost); }
 	// the same, read out of the css itself: whoever changes a number there hears of it here
 	{ const css = require("node:fs").readFileSync(path.resolve(__dirname, "../../app/out/renderer/look/app.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""), found = [];
 		for (const m of css.matchAll(/(^|[{}\s])#app\{([^{}]*grid-template[^{}]*)\}/g)) { let depth = 0, i = m.index + m[1].length - 1; for (; i >= 0 && depth <= 0; i--) depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0; const media = depth > 0 ? css.slice(css.lastIndexOf("@media", i), i + 1) : ""; found.push({ media, says: m[2] }); }

@@ -247,9 +247,13 @@ export function moveMenu(hub, target, key, at, { number = null, added = () => {}
 		...Object.entries(MODS).map(([kind, m]) => ({ text: `Add ${m.name}`, title: TELLS[kind], disabled: rec.mods.length >= MODS_MOST || kind === "follow" && steady(key), run: () => { const id = addMover(hub, target, key, kind); if (id) added(id); } })),
 		...free.length ? ["-", { head: "Move it with" }, ...free.map((m) => ({ text: nameIn(rec.mods, m), run: () => hub.edit((d) => setAmount(hub, d, target, m.id, key, FIRST[m.kind]), "connect modulator") }))] : [],
 		...by.length ? ["-", { head: "No longer move it with" }, ...by.map(({ mod }) => ({ text: nameIn(rec.mods, mod), run: () => hub.edit((d) => setAmount(hub, d, target, mod.id, key, null), "disconnect modulator") }))] : [],
-		...number ? ["-", { text: "Reset, Copy or Paste Value…", run: () => { const r = number.getBoundingClientRect(), e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left, clientY: r.bottom }); through.add(e); number.dispatchEvent(e); } }] : []
+		...number ? ["-", valueItem(number)] : []
 	], { label: `What moves ${k.name}` });
 }
+/** The number's own menu, from another one. */
+const valueItem = (number) => ({ text: "Reset, Copy or Paste Value…", run: () => { const r = number.getBoundingClientRect(), e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left, clientY: r.bottom }); through.add(e); number.dispatchEvent(e); } });
+/** The same menu for a setting that can't move by itself, such as the speed; `why` is the tip on what it lacks. */
+export const stillMenu = (name, why, at, number) => window.Suite.menu(at, [{ head: name }, { text: "Automate", title: why, icon: "trend", disabled: true }, "-", valueItem(number)], { label: name });
 const through = new WeakSet(), TELLS = { lfo: "Moves it round and round: wobble, tremolo, siren", env: "Moves it once from the start of each clip", follow: "Moves it as loud as a sound is", random: "Moves it by chance, the same each time you play", knob: "One knob that moves several settings together" };
 /** The right click anywhere on `row` opens that menu, also on its number. */
 export const menuOn = (row, open) => row.addEventListener("contextmenu", (e) => { if (through.has(e) || e.target.closest("input[type=text]")) return; e.preventDefault(); e.stopPropagation(); open({ x: e.clientX, y: e.clientY }); }, true);

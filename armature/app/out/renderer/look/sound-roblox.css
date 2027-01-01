@@ -26,7 +26,7 @@
 .rbx-place .rbx-why{display:flex;flex-direction:column}
 .rbx-place .hint{overflow-wrap:anywhere;font-size:12px}
 .rbx-notes,.rbx-says{margin-top:10px;white-space:pre-line;overflow-wrap:anywhere}
-.rbx-dialog .rbx-says{color:var(--text)}
+.rbx-dialog .rbx-says{color:var(--ink)}
 .rbx-rules{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .rbx-dialog .meter[hidden]{display:none}
 @media (max-width:640px){.rbx-line{flex-wrap:wrap}.rbx-dialog .rbx-line .txt{width:100%}}

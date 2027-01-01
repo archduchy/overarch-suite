@@ -13,7 +13,7 @@ module.exports = async (h) => {
 	await attempt("a folder on the Sound view", async () => {
 		const before = await X.past(), to = await X.at(2 * RATE); await X.drop([h.path.join(dir, "Hits")], to.x, to.y); await shows("Kick,Punch,Tap");
 		h.check("the library opens at Folders with all sounds, subfolders too", await h.js(`${S}.prefs.panel`) === "library" && await chips() === "Hits");
-		h.check("what was left out is said", /Not really sounds inside: fake\.wav\./.test(await said()), await said()); h.check("nothing is on a track, and the document is as it was", await untouched() && await X.past() === before);
+		h.check("what was left out is said", /Not in the list, because there is no sound in it: fake\.wav\./.test(await said()), await said()); h.check("nothing is on a track, and the document is as it was", await untouched() && await X.past() === before);
 		h.check("the subfolder stands beside its sound", await h.js(`[...document.querySelectorAll('${lib} [data-pane=folders] .sp-under')].map(e=>e.textContent).join()`) === ",,soft");
 	});
 	await attempt("several, and files with them", async () => {
@@ -39,6 +39,8 @@ module.exports = async (h) => {
 		await X.press(`${lib} [data-pane=folders] .sp-chip:last-child`); put("Picked/Gong.wav", 620); await X.button("library", "Rescan"); await shows("Chime,Gong"); h.check("Rescan sees the new file", true);
 		await X.button("library", "Remove from Library"); await h.until(`![...document.querySelectorAll('${lib} [data-pane=folders] .sp-chip')].some(c=>c.textContent==="Picked")`, 8000); h.check("gone from the library, the files stay", h.fs.existsSync(h.path.join(dir, "Picked", "Gong.wav")) && !/Chime/.test(await rows()));
 		const notes = JSON.parse(h.fs.readFileSync(h.path.join(process.env.R6ANIM_DIR, "..", "profile", "sound.json"), "utf8")); h.check("the folders are remembered in sound.json", notes.folders.length === 5 && !notes.folders.some((f) => f.endsWith("Picked")), notes.folders);
+		h.fs.rmSync(h.path.join(dir, "Third"), { recursive: true }); await h.js(`window.dispatchEvent(new Event("focus"));0`); const gone = await h.until(`![...document.querySelectorAll('${lib} [data-pane=folders] .sp-chip')].some(c=>c.textContent==="Third")`, 8000), told = await h.js(`document.querySelector("[data-notice]").textContent`);
+		h.check("a folder deleted in Explorer is gone on coming back, with its sound, and it is said", gone && !/Bell/.test(await rows()) && told === '"Third" was deleted or moved, so it is no longer in the library.', [await chips(), await rows(), told]);
 	});
 	h.check("no faults", !(await faults()).length, await faults()); await h.shot("folders");
 };

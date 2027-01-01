@@ -26,8 +26,7 @@
 .sound-view .btn:is(.sv-more,.sv-add,.sv-play){width:var(--dense);padding:0}
 /* what has no room is in the list behind the last button; that something is hidden is always said */
 .sv-bar:not([data-room=least],[data-room=panels]) .sv-tool-now,.sv-bar:is([data-room=panels],[data-room=least],[data-room=tiny],[data-room=last]) .sv-tools,.sv-bar[data-room=all] .sv-more,.sv-bar:not([data-room=all]) .sv-rare:not(.sv-hides),.sv-bar:not([data-room=all],[data-room=most])>.btn:not(.sv-more,.sv-tool-now,.sv-hides),.sv-bar:is([data-room=less],[data-room=least],[data-room=tiny],[data-room=last]) .sv-panels{display:none}
-.sv-bar:not([data-room=last],[data-room=panels]) .sv-hides svg{display:none}
-.sv-bar:not([data-room=last],[data-room=panels]) .sv-wide{min-width:var(--wide,0)}
+.sv-bar:not([data-room=last],[data-room=panels]) .btn>svg.sv-eye{display:none}
 .sv-bar:is([data-room=last],[data-room=panels]) .sv-hides{width:var(--dense);padding:0;font-size:0}
 .sv-bar[data-room=panels]{gap:4px}
 .sound-view .sv-bar[data-room=panels] .sv-panels button{padding:0 5px}
@@ -48,7 +47,7 @@
 .sv-grip::after{content:"";position:absolute;inset:0 -3px;cursor:col-resize}
 .sv-grip:hover{background:var(--blue)}
 
-.sv-head{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 8px 0 13px;overflow:hidden;contain:strict;background:var(--sv-row);border-bottom:1px solid var(--sv-line)}
+.sv-head{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:2px 13px 0;overflow:hidden;contain:strict;background:var(--sv-row);border-bottom:1px solid var(--sv-line)}
 .sv-head.bus{background:var(--sv-row-bus)}
 .sv-head.focus{background:var(--sv-row-focus)}
 .sv-fresh{position:absolute;left:0;right:0;top:0;box-sizing:border-box;display:flex;align-items:center;padding:0 8px 0 13px;overflow:hidden;color:var(--mute);background:var(--sv-row);border-bottom:1px solid var(--sv-line);font-size:12px;font-style:italic}.sv-fresh[hidden]{display:none}
@@ -56,7 +55,7 @@
 .sv-tint{position:absolute;left:0;top:0;bottom:1px;width:5px;background:var(--sv-wave-1)}
 .sv-head[data-tint="2"]>.sv-tint{background:var(--sv-wave-2)}.sv-head[data-tint="3"]>.sv-tint{background:var(--sv-wave-3)}.sv-head[data-tint="4"]>.sv-tint{background:var(--sv-wave-4)}.sv-head[data-tint="5"]>.sv-tint{background:var(--sv-wave-5)}
 .sv-head[data-tint="6"]>.sv-tint{background:var(--sv-wave-6)}.sv-head[data-tint="7"]>.sv-tint{background:var(--sv-wave-7)}.sv-head[data-tint="8"]>.sv-tint{background:var(--sv-wave-8)}
-.sv-line{flex:none;display:flex;align-items:center;gap:4px;min-width:0;height:21px}
+.sv-line{flex:none;display:flex;align-items:center;gap:4px;min-width:0;height:20px}
 .sv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;cursor:default}
 .sv-rename{box-sizing:border-box;width:100%;height:20px;min-height:0;padding:0 6px;font-size:12px}
 .sv-s{flex:none;width:21px;height:19px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:var(--ctl);color:var(--ink2);font:600 11px/1 var(--sans);cursor:pointer}
@@ -66,11 +65,39 @@
 .sv-m.on{background:var(--red);color:#fff}
 .sv-solo.on{background:var(--sv-wave-4);color:var(--sv-fill-4)}
 .sv-lock.on{background:var(--on);color:var(--ink)}
-.sv-low .num{flex:none;width:66px;min-width:0;box-sizing:border-box;height:19px;line-height:19px;padding:0 6px;font-size:11px}
-.sv-low .num+.num{width:42px}
-.sv-head.flat .sv-low{display:none}
-.sv-meter{flex:1;min-width:20px;display:flex;flex-direction:column;gap:2px;margin-left:4px;overflow:hidden}
-.sv-meter i{height:3px;border-radius:2px;background:var(--sv-wave-3);transform:scaleX(0);transform-origin:left}
+/* the sliders of a head (studio/sound-head.js): three columns, the name with its number beside it over a thin slider. --thumb is read by the script; --from and --to are the filled stretch */
+.sv-left{container:heads/inline-size}
+.sv-pan{flex:none;display:flex;align-items:center;gap:4px}
+.sv-pan-name{font-size:10.5px;line-height:19px;color:var(--ink2)}
+.sv-pan .num{width:38px;min-width:0;box-sizing:border-box;height:19px;line-height:19px;padding:0 5px;font-size:11px}
+.sv-parts{--thumb:10px;flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.sv-part{position:relative;display:flex;flex-direction:column;min-width:0}
+.sv-part-top{display:flex;align-items:center;gap:2px;height:14px;min-width:0}
+.sv-part-name{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;font-size:10.5px;line-height:14px;color:var(--ink2)}
+.sv-part .num{flex:none;min-width:12px;height:14px;padding:0 3px;border-radius:4px;line-height:14px;font-size:10.5px;color:var(--ink);text-align:left;background:none;box-shadow:none}
+.sv-part .num:hover{background:var(--ctlh)}
+.sv-part .num:focus-within{background:var(--ctl);box-shadow:inset 0 0 0 1px var(--blue)}
+.sv-part .num:has(.num-edit){width:56px;box-sizing:border-box}.sv-part .num-edit{display:block;box-sizing:border-box;width:100%;min-width:0}
+.sv-part.mixed .num{font-style:italic}
+.sv-unit{color:var(--mute)}
+.sv-slim-only{display:none}
+.sv-rail{position:relative;display:block;height:11px}
+.sv-rail input[type=range]{--a:calc(var(--thumb)/2 + (100% - var(--thumb))*var(--from));--b:calc(var(--thumb)/2 + (100% - var(--thumb))*var(--to));position:absolute;left:0;top:0;box-sizing:content-box;width:100%;height:3px;margin:0;padding:4px 0;background-image:linear-gradient(90deg,var(--fill) var(--a),var(--blue) var(--a) var(--b),var(--fill) var(--b));background-clip:content-box;touch-action:none}
+.sv-rail input[type=range]::-webkit-slider-thumb{width:var(--thumb);height:var(--thumb);box-shadow:inset 0 1px 0 #fff,0 0 0 .5px rgba(0,0,0,.35),0 1px 3px rgba(0,0,0,.4)}
+.sv-part.mixed .sv-rail input[type=range]::-webkit-slider-thumb{background:none;box-shadow:inset 0 0 0 2px var(--ink2)}
+.sv-moves{position:absolute;right:0;bottom:0;display:none;width:11px;height:11px;color:var(--sp-moves)}.sv-moves svg{display:block;width:11px;height:11px;stroke-width:2.5}
+.sv-part.moved .sv-rail{margin-right:15px}.sv-part.moved .sv-moves{display:block}
+.sv-part.off :is(.sv-part-name,.num,.sv-unit){color:var(--mute)}.sv-part.off input{opacity:.5;pointer-events:none}
+.sv-head.tall{gap:7px}.sv-head.tall .sv-parts{--thumb:14px}.sv-head.tall .sv-part{gap:3px}.sv-head.tall :is(.sv-part-name,.sv-part .num){font-size:11.5px}.sv-head.tall .sv-rail{height:16px}.sv-head.tall .sv-rail input[type=range]{height:4px;padding:6px 0}.sv-head.tall .sv-moves{bottom:2px}
+.sv-head.low .sv-rail,.sv-head.flat .sv-parts{display:none}.sv-head.low{gap:0}.sv-head.low .sv-part.moved .sv-moves{display:none}
+.sv-head.flat{justify-content:center;padding-top:0}
+/* in a narrow head the name of the track comes first: pan is in its right click */
+@container heads (max-width:300px){.sv-pan{display:none}.sv-head.panning .sv-pan{display:flex;margin-right:auto}.sv-head.panning .sv-name{display:none}}
+@container heads (max-width:260px){.sv-head{padding-left:10px;padding-right:9px}.sv-parts{grid-template-columns:44fr 61fr 68fr;column-gap:4px}.sv-part+.sv-part{padding-left:4px;border-left:1px solid var(--line)}.sv-wide-only{display:none}.sv-slim-only{display:inline}:is(.sv-head,.sv-head.tall) :is(.sv-part-name,.sv-part .num){font-size:10px}.sv-part .num{padding:0 1px}.sv-part .num:has(.num-edit){width:100%;padding:0 3px}.sv-part-top:has(.num-edit)>.sv-part-name{display:none}}
+@container heads (max-width:199px){:is(.sv-head,.sv-head.tall) :is(.sv-part-name,.sv-part .num){font-size:9.5px}}
+@container heads (max-width:188px){.sv-part-name{display:none}.sv-part .num{margin-left:-1px}}
+.sv-meter{position:absolute;right:4px;top:5px;bottom:6px;display:flex;gap:1px;pointer-events:none}
+.sv-meter i{width:2px;border-radius:1px;background:var(--sv-wave-3);transform:scaleY(0);transform-origin:bottom}
 .sv-meter i.hot{background:var(--sv-bad)}
 .sv-lower{position:absolute;left:0;right:0;bottom:0;height:5px;cursor:row-resize}
 

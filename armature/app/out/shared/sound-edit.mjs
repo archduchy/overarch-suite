@@ -289,9 +289,9 @@ export const removeUnusedFiles = edit((doc) => { const k = desk(doc); let used =
 
 // --- tracks and the master ---
 const TRACK_SET = ["name", "volume", "pan", "mute", "solo", "lock", "out", "height", "tint"], ADDS = ["volume", "pan", "pitch", "speed", "height"];
-/** Fields checked one by one; with `add`, numbers are added to what is there and stop at the limits. */
+/** Fields checked one by one; with `add`, numbers are added to what is there and stop at the limits, with `add: "times"` what is there is multiplied by them. */
 function fieldsOf(fields, given, may, was, add) {
-	if (!isObj(given)) no("There is nothing to set."); const o = {}; for (const x of Object.keys(given)) { if (given[x] === undefined) continue; if (!may.includes(x)) no(`There is no ${x.slice(0, 60)} to set here.`); o[x] = add && ADDS.includes(x) && typeof given[x] === "number" && !Number.isNaN(given[x]) ? clamp(was[x] + given[x], fields[x].slice(2)) : good(fields, x, given[x]); }
+	if (!isObj(given)) no("There is nothing to set."); const o = {}; for (const x of Object.keys(given)) { if (given[x] === undefined) continue; if (!may.includes(x)) no(`There is no ${x.slice(0, 60)} to set here.`); o[x] = add && ADDS.includes(x) && typeof given[x] === "number" && !Number.isNaN(given[x]) ? clamp(add === "times" ? Number((was[x] * given[x]).toFixed(6)) : was[x] + given[x], fields[x].slice(2)) : good(fields, x, given[x]); }
 	if (o.height !== undefined) o.height = Math.round(o.height); return o;
 }
 const blank = (v) => typeof v === "string" && /^\s*$/.test(v);

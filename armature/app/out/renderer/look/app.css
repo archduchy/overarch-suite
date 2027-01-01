@@ -500,7 +500,7 @@ body.snap .toasts{visibility:hidden}
 .dialog .export-says{margin-top:12px;white-space:pre-line}
 .dialog .export-steps{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .dialog .export-steps p{margin:3px 0 0;padding-left:16px;text-indent:-16px}
-.dialog .export-steps p:first-child{margin:0;padding:0;text-indent:0;color:var(--text)}
+.dialog .export-steps p:first-child{margin:0;padding:0;text-indent:0;color:var(--ink)}
 .export-tick{display:inline-flex;align-items:center;gap:7px;margin-right:14px;font-size:13px;cursor:pointer}
 .dialog .row[hidden],.dialog .colour[hidden]{display:none}
 .dialog .meter{margin-top:6px}

@@ -1,5 +1,5 @@
 // The sound design panels (docs/180-contract.md): three places that hold pages, one page for each area. A page is a file of its own in sound-more/ and gives
-// { id, text, tip, create(host, hub) -> { show(yes), key?(e) -> true when used, command?(id) -> true when it was one of its own, can?(id) -> whether that command would do something now, open?(what) } }. "make" and "measure" are panels in the strip beside the tracks; "editor" is a large one over the tracks.
+// { id, text, tip, create(host, hub) -> { show(yes), key?(e) -> true when used, command?(id) -> true when it was one of its own, can?(id) -> whether that command would do something now, open?(what), opened?() -> what it shows now, { clip } or { file }, or null } }. "make" and "measure" are panels in the strip beside the tracks; "editor" is a large one over the tracks.
 import { el, button, press } from "./sound-fx-panel.js";
 import { COMMANDS } from "./sound-keys.js";
 import { PAGES } from "./sound-more/pages.js";
@@ -12,7 +12,9 @@ function place(name, host, hub, close) {
 	bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Page"); root.hidden = true;
 	const made1 = (id) => { let p = made.get(id); if (!p) { const d = PAGES[name].find((x) => x.id === id), box = el("div", "sm-page"); box.dataset.page = id; body.append(box); made.set(id, p = { box, page: d.create(box, hub) }); } return p; };
 	const turn = (id) => { now = id; for (const [k, b] of tabs) press(b, k === id); if (seen) made1(id); for (const [k, p] of made) { const on = seen && k === id; p.box.hidden = !on; p.page.show(on); } };
-	for (const d of PAGES[name]) { const b = button("", d.text, d.tip, () => turn(d.id)); tabs.set(d.id, b); bar.append(b); }
+	/** By its button: what is open on the page before is shown on this one too, where both tell what they show. */
+	const go = (id) => { const from = made.get(now)?.page.opened?.(); turn(id); const { page } = made.get(id); if (from && page.opened && JSON.stringify(from) !== JSON.stringify(page.opened())) page.open(from); };
+	for (const d of PAGES[name]) { const b = button("", d.text, d.tip, () => go(d.id)); tabs.set(d.id, b); bar.append(b); }
 	const head = el("div", "sm-head"); head.append(bar); if (close) head.append(button("btn sp-small", "Close", "Back to the tracks (Escape)", close)); root.append(head, body); host.append(root); now = PAGES[name][0]?.id ?? null;
 	return {
 		el: root, show(yes) { seen = yes; root.hidden = !yes; if (now) turn(now); }, get page() { return now; },

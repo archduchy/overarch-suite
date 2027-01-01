@@ -105,13 +105,13 @@
 /* the mixer: strips side by side; the effects of one beside them, under them where it is narrow, or in their place where it is low as well (sp-low) */
 .sp-mixer{overflow:hidden}
 .sp-desk{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;min-width:0}
-.sp-strips{display:flex;gap:4px;flex:1;min-height:0;overflow:auto;align-items:stretch}
+.sp-strips{display:flex;gap:4px;flex:1;min-height:0;overflow:auto;align-items:stretch;scroll-snap-type:x mandatory}
 .sp-desk:has(>.sp-mixfx:not([hidden]))>.sp-strips{min-height:150px}
 .sp-root .btn.sp-back{display:none}
 .sp-low>.sp-head,.sp-low .sp-strips{display:none}
 .sp-low .sp-mixfx{flex:1;max-height:none}
 .sp-low .btn.sp-back{display:inline-flex}
-.sp-strip{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:96px;flex:none;padding:4px;border-radius:9px;background:var(--fill);min-height:0}
+.sp-strip{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:96px;flex:none;padding:4px;border-radius:9px;background:var(--fill);min-height:0;scroll-snap-align:start}
 .sp-strip.bus{box-shadow:inset 0 3px 0 var(--sp-bus)}
 .sp-strip.return{box-shadow:inset 0 3px 0 var(--sp-return)}
 .sp-strip:not(.bus)+.sp-strip.bus,.sp-strip:not(.return)+.sp-strip.return,.sp-strip+.sp-strip.master{margin-left:10px}

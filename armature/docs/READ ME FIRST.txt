@@ -107,6 +107,8 @@ SAVE THE RESULT AS A VIDEO OR PICTURES (new in 0.5.0)
 
 SOUND: THE BASICS (new in 1.6.0 unless said otherwise)
 - The Sound tab, beside the timeline (Shift+F4), has tracks. A sound on a track is a clip. Its "hit" is the moment that should meet the picture, such as the instant a punch lands. Volume is counted in dB: 0 leaves it as it is, below 0 is quieter.
+- Volume, Pitch and Speed are sliders right in the head of each track (new in 1.7.0). Pitch and Speed change the clips you have chosen on that track, or all of its clips when none is chosen. Double-click a slider to put it back, hold Shift for fine steps, or click its number to type. They are still in the clip's own panel and the mixer too. "mixed" means that the clips have different values: a drag moves them all together, a typed number goes to all. Pan (left and right) is beside the track's name; when the list of tracks is narrow, right-click the name and choose Pan....
+- Rename a track: double-click its name. Delete, Cut and Duplicate in the Sound tab act on your sounds alone, never on cameras, layers or effects (new in 1.7.0).
 - Put a sound in: drag it from the library or from a Windows folder onto a track or onto the keyframes, or use Import.... Sounds from Foley work too.
 - When a file has sounds, a strip under the keyframes shows them (View > Sounds on Timeline). You can work on them right there.
 - Move: drag the clip. Shorten or lengthen: drag its left or right end. Fade: drag the top corner at either end. Volume: click the clip, then drag the line across it up or down. The mouse pointer and a line of help say what a drag will do.
