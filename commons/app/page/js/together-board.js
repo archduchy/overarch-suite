@@ -31,7 +31,7 @@ export const home = () => { const c = firstView(); loose(); if (c) goTo(c); else
 act('rights', { text: 'Who may do what', icon: 'shield', when: boss, run: rights }); act('boardset', { text: 'Settings of this board', icon: 'gear', when: () => canEdit(), run: boardSettings }); act('home', { text: 'Go to the first view', group: 'View', icon: 'home', keys: ['Alt+Home'], run: home });
 
 // ---- the small picture: only the host's page makes it, seldom, and never with words that are private
-let due = 0, sentAt = 0, sent = null, busy = false; const GAP = 60_000, REST = 8_000;
+let due = 0, sentAt = 0, sent = null, busy = false, no = 0; const GAP = 60_000, REST = 8_000;
 export const thumbs = { made: 0, gap: GAP, rest: REST }; // for tests
 export function drawThumb(frame = '', w = 640) { // the whole board, or what one frame shows
   const all = layers().map((id) => B.sync.view.get(id)).filter(Boolean), F = frame && get(frame), l = all.map((o) => (o.pv || B.sync.hush.has(o.id) || (B.sync.side.priv && o.t === 'note' && B.sync.words(o).own) ? { ...o, tx: '', rt: [], veil: true } : o)), b = F ? boxOf(F) : union(l.map(boxOf)), c = document.createElement('canvas'), h = Math.round(w / 1.6); c.width = w; c.height = h; const k = c.getContext('2d'); k.fillStyle = look.back; k.fillRect(0, 0, w, h); if (!b) return c;
@@ -42,9 +42,11 @@ async function cover(id) {
   try { if (!id) await api(`boards/${B.id}/cover/remove`, {}); else { let blob = null; for (const w of [1000, 640, 400]) { blob = await new Promise((f) => drawThumb(id, w).toBlob(f, 'image/png')); if (blob?.size <= 400_000) break; } await api(`boards/${B.id}/cover`, blob); } S.toast(id ? 'This frame is the picture of the board now' : 'The picture follows the board again', { kind: 'ok' }); } catch { S.toast('The picture could not be changed', { kind: 'error' }); }
 }
 const coverRow = () => { const fr = [...B.sync.view.values()].filter((o) => o.t === 'frame'), b = S.btn('Choose', 'small', async () => { const v = await S.menu(b, [{ text: 'The whole board', value: 'all', icon: 'map' }, ...(fr.length ? ['-', ...fr.slice(0, 60).map((f) => ({ text: titleOf(f), value: f.id, icon: 'frame' }))] : [])], { label: 'Picture in the list of boards' }); if (v) cover(v === 'all' ? '' : v); }); return S.row('Picture in the list of boards', b, 'The whole board or one frame. A picture of your own: in the list, in the menu of the board.'); };
+const next = () => sentAt + thumbs.gap * Math.min(60, 2 ** no); // the gap is over
 async function make() {
-  due = 0; if (!isHost() || !B.key || !live() || busy) return; if (document.hidden || B.dragging || B.editing) { plan(); return; } sent ??= keep.get('thumb:' + B.id, ''); const print = fingerprint(B.sync.view) + '|' + look.back; if (print === sent) return; busy = true;
-  try { let blob = null; for (const w of [640, 440, 300]) { blob = await new Promise((f) => drawThumb('', w).toBlob(f, 'image/png')); if (blob?.size <= 400_000) break; } await api(`boards/${B.id}/thumb`, blob); thumbs.made++; sent = print; keep.set('thumb:' + B.id, sent); } catch (e) { console.error(e); } sentAt = Date.now(); busy = false;
+  due = 0; if (!isHost() || !B.key || !live() || busy) return; if (document.hidden || B.dragging || B.editing || Date.now() < next() - 20) { plan(); return; } /* planned while the last one was on its way: that one counts */ sent ??= keep.get('thumb:' + B.id, ''); const print = fingerprint(B.sync.view) + '|' + look.back; if (print === sent) return; busy = true;
+  try { let blob = null; for (const w of [640, 440, 300]) { blob = await new Promise((f) => drawThumb('', w).toBlob(f, 'image/png')); if (blob?.size <= 400_000) break; } await api(`boards/${B.id}/thumb`, blob); thumbs.made++; no = 0; sent = print; keep.set('thumb:' + B.id, sent); } catch (e) { console.error(e); if (!(e instanceof TypeError)) { sent = print; no++; } /* a TypeError: no host there to refuse it */ } sentAt = Date.now(); busy = false;
 }
-const plan = () => { if (!B.key || !isHost()) return; if (!due) due = setTimeout(make, Math.max(thumbs.rest, sentAt + thumbs.gap - Date.now())); };
+// The host refused the picture: the same one is not sent again, and the next one waits twice as long each time, an hour at most
+const plan = () => { if (!B.key || !isHost()) return; if (!due) due = setTimeout(make, Math.max(thumbs.rest, next() - Date.now())); };
 on('change', plan); on('live', plan);

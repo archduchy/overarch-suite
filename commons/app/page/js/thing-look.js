@@ -9,6 +9,14 @@ export const blend = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(part(a, 
 export const color = (c) => (!c ? look.ink : c[0] === '#' ? c : c === 'auto' ? look.ink : c === 'none' ? null : c.startsWith('soft') ? blend(HUE[c.slice(4)] || HUE.gray, look.light ? '#ffffff' : '#1a1a20', look.light ? 0.2 : 0.32) : HUE[c] || look.ink);
 export const dark = (hex) => part(hex, 1) * 0.3 + part(hex, 3) * 0.59 + part(hex, 5) * 0.11 < 150;
 export const glass = (hex, a) => `rgba(${part(hex, 1)},${part(hex, 3)},${part(hex, 5)},${a})`;
+const light = (hex) => { const f = (i) => { const v = part(hex, i) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return f(1) * 0.2126 + f(3) * 0.7152 + f(5) * 0.0722; };
+const apart = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }; // the contrast of two colours, 1 to 21
+// What lies in a frame that somebody filled stands on that colour, not on the board: where the theme's ink could hardly be seen there, the other one is taken.
+// Things with paper of their own (cards, tables, boards, mind maps) keep the theme's.
+const BARE = ['text', 'shape', 'pen', 'line', 'img', 'emo'];
+export const groundOf = (o, get) => { const F = o.f && BARE.includes(o.t) ? get(o.f) : null; return F?.t === 'frame' && F.fl && F.fl !== 'none' ? color(F.fl) : ''; };
+export const inkOf = (o, get) => { const g = groundOf(o, get); if (!g || apart(look.ink, g) >= 3) return look.ink; const other = look.light ? '#f1f1f5' : '#1d1d1f'; return apart(other, g) > apart(look.ink, g) ? other : look.ink; };
+export function inked(o, get, run) { const was = look.ink; look.ink = inkOf(o, get); try { return run(); } finally { look.ink = was; } }
 const open = (o) => o.fl === 'none' || !o.fl || (o.tr || 0) >= 0.5 || /^brace/.test(o.k || ''); // the board shines through: letters in the colour of the theme
 export const textColor = (o) => (o.t === 'note' ? (dark(paper(o.c)) ? '#ffffff' : '#1d1d1f') : o.t === 'text' ? (o.c && o.c !== 'auto' ? color(o.c) : o.bg && o.bg !== 'none' && (o.tr || 0) < 0.5 ? (dark(color(o.bg)) ? '#ffffff' : '#1d1d1f') : look.ink) : o.tc && o.tc !== 'auto' ? color(o.tc) : open(o) ? look.ink : dark(color(o.fl)) ? '#ffffff' : '#1d1d1f');
 export const linkColor = (o) => (dark(textColor(o)) ? '#1f4fd8' : '#9db8ff'); // readable wherever the ordinary letters are

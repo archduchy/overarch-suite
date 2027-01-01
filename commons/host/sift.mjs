@@ -1,9 +1,10 @@
 /* What a friend's host sends, built new from checked values before the page sees any of it. The same rules (schema.js) that keep a guest's
    edits in order keep their host in order here: a strange host can do no more to this page than a guest could. What does not fit is left
    out and counted, so that the page can say that something is missing. */
-import { ANON, LIMITS, TYPES, allMay, apply, cleanBoardName, cleanName, cleanObject, cleanProps, cleanText, depth, depthOf, isId, isTalk, newId, tooDeep, tooMany, weight } from '../app/page/shared/schema.js';
+import { ANON, LIMITS, TYPES, allMay, apply, cleanBoardName, cleanName, cleanObject, cleanProps, cleanText, depth, depthOf, isId, isTalk, lettersOf, newId, tooDeep, tooMany, weight } from '../app/page/shared/schema.js';
 
 const MOST = { objects: LIMITS.objects * 1.1, weight: LIMITS.weight * 1.1, people: 2000, peers: 400, entries: 20_000, ops: 60_000, steps: 200_000 };
+const heavy = (o) => weight(o, lettersOf); // as their host may count it, also an older one. How many bytes may come at all is up to join-line.mjs
 export class Odd extends Error {} // so far from a board that the connection ends
 const whole = (v, max = Number.MAX_SAFE_INTEGER) => (Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0), flag = (v) => (v ? 1 : 0), list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []), ids = (v, max) => list(v, max).filter(isId), id = (v) => (isId(v) ? v : '');
 const pairs = (v, max) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).slice(0, max) : []), text = (v, max) => (typeof v === 'string' ? cleanText(v.slice(0, max), max, false) : '');
@@ -47,8 +48,8 @@ export function refusal(r) {
 export class Sift {
   constructor() { this.objs = new Map(); this.rev = -1; this.epoch = ''; this.load = 0; this.left = 0; this.me = ''; this.cells = new Map(); this.known = new Set(); this.co = 0; }
   lose(n = 1) { this.left += n; }
-  put(o) { const was = this.objs.get(o.id); this.load += weight(o) - (was ? weight(was) : 0); this.objs.set(o.id, o); if (was && was.t === 'cell' && was.o !== o.o) this.cells.get(was.o)?.delete(o.id); if (o.t === 'cell') { const l = this.cells.get(o.o); if (l) l.add(o.id); else this.cells.set(o.o, new Set([o.id])); } } // cells: table -> its cells
-  drop(o) { this.load -= weight(o); this.objs.delete(o.id); if (o.t === 'cell') this.cells.get(o.o)?.delete(o.id); else if (o.t === 'tab') this.cells.delete(o.id); }
+  put(o) { const was = this.objs.get(o.id); this.load += heavy(o) - (was ? heavy(was) : 0); this.objs.set(o.id, o); if (was && was.t === 'cell' && was.o !== o.o) this.cells.get(was.o)?.delete(o.id); if (o.t === 'cell') { const l = this.cells.get(o.o); if (l) l.add(o.id); else this.cells.set(o.o, new Set([o.id])); } } // cells: table -> its cells
+  drop(o) { this.load -= heavy(o); this.objs.delete(o.id); if (o.t === 'cell') this.cells.get(o.o)?.delete(o.id); else if (o.t === 'tab') this.cells.delete(o.id); }
   object(raw) { const o = cleanObject(raw, true); if (!o) { this.lose(); return null; } o.by ||= ANON; o.at = whole(o.at, 8e15); return o; }
 
   // ---- the whole board

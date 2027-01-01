@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { Host, HostProgram, Raw, live, note, person, same, sleep, until } from './help.mjs';
-import { LIMITS, newId, picFits } from '../app/page/shared/schema.js';
+import { LIMITS, newId, picFits, weight } from '../app/page/shared/schema.js';
 import { HOST } from '../host/limits.mjs';
 
 const head = (w, h, size = 80) => { const p = Buffer.alloc(size, 7); p.writeUInt32BE(0x89504e47, 0); p.writeUInt32BE(0x0d0a1a0a, 4); p.write('IHDR', 12, 'latin1'); p.writeUInt32BE(w, 16); p.writeUInt32BE(h, 20); return p; };
@@ -19,6 +19,9 @@ test('texts: 6,000 letters, not one more', async () => {
   const r = await raw.tx([['=', n.id, { tx: 'x'.repeat(6001) }]]); assert.ok(r.t === 'no' || B.view.get(n.id).tx.length <= 6000); assert.ok(B.view.get(n.id).tx.length <= 6000); A.stop(); B.stop(); await h.stop();
 });
 
+test('the size of a board counts what its letters take on the disk, in every script', () => {
+  for (const [what, tx] of [['plain', 'word '.repeat(1000)], ['Japanese', '\u6f22\u5b57'.repeat(2500)], ['Greek', '\u03b1\u03b2 '.repeat(1600)], ['emoji', '\ud83d\ude42'.repeat(2500)]]) for (const o of [note(0, 0, { tx }), { ...note(), t: 'card', tx: 'a', ds: tx }]) { const real = Buffer.byteLength(JSON.stringify(o)), n = weight(o); assert.ok(n >= real * 0.95 && n < real * 2.2, `${what}: ${n} for ${real}`); }
+});
 test('pictures: 8192 x 4096 and 30 MB, straight to the disk; what breaks off leaves nothing', async () => {
   const h = await new Host().start(), b = await h.board(), A = person(h, b); await live(A); const R = await h.room(b.id), dir = path.join(R.dir, 'pics'), send = (body) => up(h, b, A.session, body); for (const [w, t, ok] of [[8192, 4096, 1], [4096, 8192, 1], [8192, 4097, 0], [8193, 5, 0], [5000, 5000, 0], [4096, 4096, 1], [0, 5, 0]]) { assert.equal(picFits(w, t), !!ok); const r = await send(head(w, t)); assert.equal(r.src ? 1 : 0, ok, `${w} x ${t}`); if (!ok) assert.equal(r.why, 'picture'); }
   assert.equal(fs.readdirSync(dir).length, 3); const big = head(8192, 4096, LIMITS.imageBytes), p = await send(big); assert.equal(p.src, crypto.createHash('sha256').update(big).digest('hex')); assert.ok(fs.readFileSync(path.join(dir, p.src + '.png')).equals(big)); assert.equal((await send(big)).src, p.src, 'the same again'); assert.equal(R.pics.size, 4); assert.equal(R.picBytes, 240 + big.length);

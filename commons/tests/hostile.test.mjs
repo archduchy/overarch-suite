@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Host, KEY, Raw, live, note, person, same, sleep, until } from './help.mjs';
+import { HOST } from '../host/limits.mjs';
+import { cameFrom } from '../host/server.mjs';
 import { LIMITS, PROTOCOL, TYPES, cleanObject, cleanText, newId } from '../app/page/shared/schema.js';
 
 const two = async (o) => { const h = await new Host(o).start(), b = await h.board(), a = person(h, b, 'host'), r = new Raw(h); await live(a); await r.in(b); const room = await h.room(b.id); return { h, b, a, r, room, end: async () => { a.stop(); r.ws.terminate(); await h.stop(); } }; };
@@ -99,6 +101,15 @@ test('empty connections don\'t pile up', async () => {
   for (const s of l) s.destroy(); await sleep(8500); await live(ok); assert.ok(h.server.peers.size < 10, String(h.server.peers.size)); ok.stop(); for (const x of w) x.ws.terminate(); await end();
 });
 
+test('a full waiting room: whoever fills it makes way, not a guest from elsewhere who has waited longer', async () => {
+  const h = await new Host().start(), from = (a) => new Raw(h, { headers: { 'x-forwarded-for': '203.0.113.9, ' + a } }), friend = from('198.51.100.7'); await friend.open; const crowd = Array.from({ length: HOST.waitingAtDoor + 20 }, () => from('192.0.2.1')); await Promise.all(crowd.map((r) => r.open)); await until(() => crowd.filter((r) => r.code).length >= 20, 'the crowd makes way');
+  assert.equal(friend.code, undefined, 'the friend still waits'); assert.ok(h.server.peers.size <= HOST.waitingAtDoor + 1); const b = await h.board(); assert.equal((await friend.in(b)).t, 'welcome'); friend.ws.terminate(); for (const r of crowd) r.ws.terminate(); await h.stop();
+});
+test('where somebody comes from: a header counts only from this PC itself', () => {
+  const q = (remoteAddress, headers = {}) => cameFrom({ socket: { remoteAddress }, headers });
+  assert.equal(q('127.0.0.1', { 'cf-connecting-ip': '192.0.2.5' }), '192.0.2.5'); assert.equal(q('::1', { 'x-forwarded-for': '1.1.1.1, 192.0.2.6' }), '192.0.2.6'); assert.equal(q('192.168.0.4', { 'cf-connecting-ip': '192.0.2.5' }), '192.168.0.4'); assert.equal(q('::ffff:127.0.0.1', { 'x-forwarded-for': 'rubbish' }), '127.0.0.1');
+  assert.equal(q('2001:db8:1:2:3:4:5:6'), q('2001:db8:1:2::9')); assert.notEqual(q('2001:db8:1:2::9'), q('2001:db8:1:3::9')); assert.equal(q('::ffff:192.0.2.7'), '192.0.2.7');
+});
 test('many joins make no endless member list; a guest\'s own seat isn\'t thrown away', async () => {
   const { h, b, r, room, end } = await two(); await r.tx([['+', note()]]); assert.equal(room.joins.rate, 1); room.joins.rate = 1e-9; /* no new places while the loop runs */ let busy = 0; for (let i = 0; i < 90; i++) { const x = new Raw(h); const m = await x.in(b, 'view'); if (m.t === 'bye') busy++; x.ws.terminate(); } assert.ok(busy >= 20, String(busy)); assert.ok(Object.keys(room.door.members).length < 100);
   room.joins.rate = 1; room.joins.left = 1e9; room.joins.burst = 1e9; for (let i = 0; i < 1200; i++) { const m = room.admit({ token: b.links.view, name: 'x' }); assert.ok(m.id); } assert.ok(Object.keys(room.door.members).length <= 400); assert.ok(room.door.members[r.me.me.id]); await end();

@@ -1,5 +1,6 @@
 /* The hand on the board: mouse, touch and pen, and what each tool does with them. */
 import { color, drawObject, look } from './draw.js';
+import { inked } from './thing-look.js';
 import { around, canHold, edgeOf, linePath, local, nearest, settle, sides, snap, spin, union, world } from './geo.js';
 import { newId } from '../shared/schema.js';
 import { bend, bends, captionAt, trace } from './thing-line.js';
@@ -10,7 +11,7 @@ import { ringOf, sizeOf } from './thing-size.js';
 import { flatEnds, outlined } from './thing-outline.js';
 import { textAt } from './thing-text.js';
 import { gripsOf, kind } from './kinds.js';
-import { $, B, add, change, covered, nav, boxOf, canEdit, canTalk, edit, frames, gesture, get, inView, mates, movable, on, round, saveStyle, say, select, selected, shift, toBoard, toScreen, unshift, viewBox } from './core.js';
+import { $, B, add, change, covered, nav, boxOf, canEdit, canTalk, edit, frameAt, frames, gesture, get, inView, mates, movable, on, round, saveStyle, say, select, selected, shift, toBoard, toScreen, unshift, viewBox } from './core.js';
 import { cursors, env, inBox, label, overlays, paint, pan, ring, showBox, stage, stopGlide, thingAt, zoomAt } from './view.js';
 import { adopt, carried, duplicate, fitText, moveSteps, reflow, reframe, remove, withInside } from './acts.js';
 import { foldPin, liftNodes, startMap } from './kind-mind.js';
@@ -317,9 +318,9 @@ overlays.push((k) => {
   if (tag) { const t = tag[2], [x, y] = tag[3] && B.mouse ? [B.mouse[0] + 26, B.mouse[1]] : toScreen(tag[0], tag[1]); label(k, t, x - t.length * 3.4 - 6, y + 10, look.blue, '#fff', 11); }
   if (ghost) inBoard(k, () => { drawObject(k, ghost, { ...env, get: (id) => get(id), scale: z }); });
   if (act?.box) { const g = act.box, [x, y] = toScreen(g.x, g.y); k.fillStyle = look.blue; k.strokeStyle = look.blue; k.globalAlpha = 0.12; k.fillRect(x, y, g.w * z, g.h * z); k.globalAlpha = 1; k.lineWidth = 1; k.strokeRect(x, y, g.w * z, g.h * z); }
-  if (act?.ink) { const { p, s, hl, line } = act.ink, q = line || p; inBoard(k, () => { outlined(k, s, color(s.c), hl ? 0.4 : 1, null, (k, more) => { trail(k, q, s.sw, hl, more); }); }); }
+  if (act?.ink) { const { p, s, hl, line } = act.ink, q = line || p; inBoard(k, () => { outlined(k, s, inked({ t: 'pen', f: frameAt({ x: q[0], y: q[1], w: 0, h: 0 }) }, get, () => color(s.c)), hl ? 0.4 : 1, null, (k, more) => { trail(k, q, s.sw, hl, more); }); }); }
   if (act?.round) { const p = act.round; inBoard(k, () => { k.beginPath(); k.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) k.lineTo(p[i], p[i + 1]); k.closePath(); k.globalAlpha = 0.1; k.fillStyle = look.blue; k.fill(); k.globalAlpha = 1; k.strokeStyle = look.blue; k.lineWidth = 1.5 / z; k.setLineDash([6 / z, 5 / z]); k.stroke(); k.setLineDash([]); }); }
-  if (act?.left) inBoard(k, () => { for (const { o, parts } of act.left.values()) for (const p of parts) outlined(k, o, color(o.c), o.hl ? 0.4 : 1, null, (k, more) => trail(k, p, o.sw, o.hl, more)); k.globalAlpha = 1; k.lineCap = 'butt'; });
+  if (act?.left) inBoard(k, () => { for (const { o, parts } of act.left.values()) for (const p of parts) outlined(k, o, inked(o, get, () => color(o.c)), o.hl ? 0.4 : 1, null, (k, more) => trail(k, p, o.sw, o.hl, more)); k.globalAlpha = 1; k.lineCap = 'butt'; });
   const wide = B.mouse && !space && !act?.pan ? ringOf() : 0; if (wide > 5) { k.strokeStyle = look.ink; k.globalAlpha = 0.6; k.lineWidth = 1.2; k.beginPath(); k.arc(B.mouse[0], B.mouse[1], wide / 2, 0, 7); k.stroke(); k.globalAlpha = 1; }
   k.strokeStyle = '#ec4899'; k.lineWidth = 1; for (const [x1, y1, x2, y2] of lines) { const [ax, ay] = toScreen(x1, y1), [bx, by] = toScreen(x2, y2); k.beginPath(); k.moveTo(ax, ay); k.lineTo(bx, by); k.stroke(); }
   for (const [x1, y1, x2, y2] of gaps) { const [ax, ay] = toScreen(x1, y1), [bx, by] = toScreen(x2, y2), t = ay === by ? [0, 5] : [5, 0]; k.beginPath(); k.moveTo(ax, ay); k.lineTo(bx, by); for (const [x, y] of [[ax, ay], [bx, by]]) { k.moveTo(x - t[0], y - t[1]); k.lineTo(x + t[0], y + t[1]); } k.stroke(); }

@@ -444,27 +444,30 @@ class App(suitewin.Window):
     def first(self) -> bool:
         """True for the first window. A second start brings the first one's window forward and returns False."""
         end = time.time() + CLOSING  # one that is just closing may still be saving
-        while True:
-            ctypes.set_last_error(0)
-            m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
-            if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-                self.mutex = m
-                return True
-            if m:
-                _k.CloseHandle(m)
-            h = find_window(self.app_id)
-            if h:
-                pid = W.DWORD()
-                _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-                _u.AllowSetForegroundWindow(pid.value)
-                _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
-                return False
-            if time.time() > end:
-                self.log("another window holds the lock but has no window")
-                if not self.hidden:
-                    message_box(f"{NAME} is already starting, or it is not responding. Try again in a moment.")
-                return False
-            time.sleep(0.2)
+        with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
+            while True:
+                ctypes.set_last_error(0)
+                m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
+                if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                    self.mutex = m
+                    return True
+                if m:
+                    _k.CloseHandle(m)
+                h = find_window(self.app_id)
+                if h:
+                    pid = W.DWORD()
+                    _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                    _u.AllowSetForegroundWindow(pid.value)
+                    _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
+                    return False
+                if time.time() > end:
+                    break
+                note.look()
+                time.sleep(0.2)
+        self.log("another window holds the lock but has no window")
+        if not self.hidden:
+            message_box(f"{NAME} is already starting, or it is not responding. Try again in a moment.")
+        return False
 
     # ---- running -----------------------------------------------------------------------------------------------------
     def run(self, then=None) -> int:

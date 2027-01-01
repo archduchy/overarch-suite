@@ -39,25 +39,25 @@ export class Home {
 
   // ---- search: all words have to be in one text, or in the board's name. Newest boards first.
   async search(q) {
-    const list = (cleanText(q, MOST.words, false) || '').toLowerCase().split(/\s+/).filter(Boolean); if (!list.length) return { boards: [] };
-    const turn = ++this.turn, out = [], has = (s) => list.every((w) => s.includes(w)); let at = performance.now();
+    const list = (cleanText(q, MOST.words, false) || '').toLowerCase().split(/\s+/).filter(Boolean); if (!list.length) return { boards: [], unread: [] };
+    const turn = ++this.turn, out = [], unread = [], has = (s) => list.every((w) => s.includes(w)); let at = performance.now();
     for (const b of await this.boards.list()) {
-      if (b.broken) continue; const hits = []; let n = 0;
-      for (const t of await this.textsOf(b.id)) {
+      if (b.broken) { unread.push(b.name || b.id); continue; } const hits = [], { l, hurt } = await this.textsOf(b.id); let n = 0; if (hurt) unread.push(b.name);
+      for (const t of l) {
         if (performance.now() - at > 6) { await breath(); at = performance.now(); } if (turn !== this.turn) no('newer'); // somebody typed on
         if (has(t.low)) { n++; if (hits.length < MOST.hits) { const p = Math.max(0, t.low.indexOf(list[0]) - 40); hits.push({ id: t.id, t: t.t, ...(t.in ? { in: t.in } : {}), tx: (p ? '…' : '') + t.text.slice(p, p + 160).replace(/\s+/g, ' ') + (t.text.length > p + 160 ? '…' : '') }); } }
       }
       const named = has(b.name.toLowerCase()); if (named || n) out.push({ id: b.id, name: b.name, folder: this.of[b.id] || '', named: named ? 1 : 0, n, hits }); if (out.length >= MOST.boards) break;
     }
-    return { boards: out.sort((x, y) => y.named - x.named) };
+    return { boards: out.sort((x, y) => y.named - x.named), unread };
   }
-  async textsOf(id) { // read once, then kept until the board changes
+  async textsOf(id) { // -> {l, hurt: not everything on it could be read}. Read once, then kept until the board changes
     const open = this.boards.rooms.get(id), R = open && await open.catch(() => null), dir = path.join(this.boards.dir, id); let stamp = '';
     if (R) stamp = `${R.epoch}:${R.rev}`; else for (const f of await fs.readdir(dir).catch(miss([]))) if (/^(board\.json|log-\d+\.txt)$/.test(f)) { const s = await fs.stat(path.join(dir, f)).catch(miss()); if (s) stamp += `${f}:${s.size}:${s.mtimeMs};`; }
-    const had = this.texts.get(id); if (had?.stamp === stamp) { this.texts.delete(id); this.texts.set(id, had); return had.l; }
-    let objs; if (R) objs = R.objs; else { const read = await new Store(dir).load(true).catch(miss()); if (!read) return []; const { state, lines } = read; objs = new Map((state?.objs || []).map((o) => [o.id, o])); for (const e of lines) if (e.ops) for (const s of e.ops) apply(objs, s); }
+    const had = this.texts.get(id); if (had?.stamp === stamp) { this.texts.delete(id); this.texts.set(id, had); return had; }
+    let objs, hurt = false; if (R) objs = R.objs; else { const store = new Store(dir), read = await store.load(true).catch((e) => miss()(e) || { gone: e.code === 'ENOENT' }); if (read.gone !== undefined) return { l: [], hurt: !read.gone }; hurt = store.notes.length > 0; const { state, lines } = read; objs = new Map((state?.objs || []).map((o) => [o.id, o])); for (const e of lines) if (e.ops) for (const s of e.ops) apply(objs, s); }
     const l = []; let size = 0, from = performance.now(); for (const o of [...objs.values()]) { if (performance.now() - from > 6) { await breath(); from = performance.now(); } const text = wordsOf(o); if (text) { l.push({ id: o.id, t: o.t, text, low: text.toLowerCase(), in: o.t === 'cell' ? o.o : o.t === 'msg' ? o.th : '' }); size += text.length * 2 + 80; } }
-    if (had) this.size -= had.size; this.texts.delete(id); this.texts.set(id, { stamp, l, size }); this.size += size; for (const [k, v] of this.texts) { if (this.size <= MOST.cache || k === id) break; this.texts.delete(k); this.size -= v.size; } return l;
+    if (had) this.size -= had.size; this.texts.delete(id); this.texts.set(id, { stamp, l, size, hurt }); this.size += size; for (const [k, v] of this.texts) { if (this.size <= MOST.cache || k === id) break; this.texts.delete(k); this.size -= v.size; } return { l, hurt };
   }
 
   // ---- own templates

@@ -39,6 +39,7 @@ Written 2026-12-26 from `research.md`.
 - Each guest gets an own secret at the first visit. Removing a guest bans it AND makes new links; the others stay in. "Everyone must come in again" clears all.
 - Every value is checked against a list of allowed fields; objects are built new from checked values. Text is only ever drawn as text.
 - Limits: 30,000 objects (measured, see `objects.md`), 100 guests, about 12 MB, 150 MB pictures per board; guests stop at 90 %, so the host can always work. Too fast = slowed down (reading stops), not lost.
+  The waiting room has 60 places. When it is full, the address with the most waiting makes way, so one stranger pushes out nobody but himself (`cameFrom` in `host/server.mjs`; a header with an address counts only from this PC, where the tunnel ends).
   Message size, people, unread data, joining, whole copies and free disk space have limits too (`host/limits.mjs`).
 - Pictures: PNG, JPEG, WebP only, at most 8192 × 4096 (moving ones 1600 on the longest side), judged by their bytes; the page shrinks and re-writes them first (also removes the place a photo was taken).
 - Votes stay secret on the host until the voting ends.

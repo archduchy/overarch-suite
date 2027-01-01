@@ -2,7 +2,7 @@
    looks are kept here as {tx, rt}; the field is built anew from them after every change (nodes and textContent only), and what is typed
    goes out while it is typed. Only while a word is being composed (IME, phone keyboards) the browser itself writes into the field. */
 import { FONT, LINE, baseOf, familyOf, layout, placeOf, tallFor, textSize } from './thing-text.js';
-import { color, linkColor, look, markColor, textColor } from './thing-look.js';
+import { color, inked, linkColor, look, markColor, textColor } from './thing-look.js';
 import { BOLD, FLAGS, ITALIC, STRIKE, UNDER, address, common, findLinks, item, list as asList, onBlank, onReturn, onTab, paint as paintRun, pieces, renumber, shift, swap, tidy, typed } from './rich.js';
 import { fromHtml, part as partOf, toHtml } from './thing-paste.js';
 import { settle } from './geo.js';
@@ -49,10 +49,10 @@ const built = (...list) => { const got = renew(field, list); for (const s of spo
 function show(place = true) {
   const o = cur(); if (!o) return; spots = []; const text = (box, s, from, to) => { const t = document.createTextNode(s || NO); box.append(t); spots.push({ node: t, from, to, no: !s }); };
   if (one(o)) { const f = document.createDocumentFragment(); text(f, now.tx, 0, now.tx.length); built(...f.childNodes); lay(); if (place) caret(); return; }
-  const v = layout(o), runs = pieces(now.tx, now.rt), out = [], ink = linkColor(o); let box = null;
-  const letters = (to, f, t) => { let any = false; for (const r of runs) { const a = Math.max(f, r.from), b = Math.min(t, r.to); if (b <= a) continue; any = true; const s = el('span'), deco = [r.link || r.bits & UNDER || o.u ? 'underline' : '', r.bits & STRIKE || o.xs ? 'line-through' : ''].filter(Boolean).join(' '); style(s, { fontWeight: r.bits & BOLD ? '700' : '', fontStyle: r.bits & ITALIC ? 'italic' : '', textDecorationLine: deco, color: r.colour ? color(r.colour) || '' : r.link ? ink : '', background: r.marker ? markColor(r.marker) : '' }); text(s, now.tx.slice(a, b), a, b); to.append(s); } return any; };
+  const v = layout(o), runs = pieces(now.tx, now.rt), out = [], ink = inked(o, get, () => linkColor(o)); let box = null;
+  const letters = (to, f, t) => { let any = false; for (const r of runs) { const a = Math.max(f, r.from), b = Math.min(t, r.to); if (b <= a) continue; any = true; const s = el('span'), deco = [r.link || r.bits & UNDER || o.u ? 'underline' : '', r.bits & STRIKE || o.xs ? 'line-through' : ''].filter(Boolean).join(' '); style(s, { fontWeight: r.bits & BOLD ? '700' : '', fontStyle: r.bits & ITALIC ? 'italic' : '', textDecorationLine: deco, color: r.colour ? inked(o, get, () => color(r.colour)) || '' : r.link ? ink : '', background: r.marker ? markColor(r.marker) : '' }); text(s, now.tx.slice(a, b), a, b); to.append(s); } return any; };
   for (const l of v.lines) {
-    if (l.first) { box = el('div', 'wline'); style(box, l.ind ? { paddingLeft: l.ind + 'px', textIndent: -l.ind + 'px' } : {}); out.push(box); if (l.it) { const m = el('span', 'wmark' + (l.it.mark[0] === '[' ? ' wcheck' : '')), n = l.from - l.start, b = l.it.deep * 2; style(m, { width: l.ind - l.deep + 'px', marginLeft: l.deep + 'px' }); if (l.it.mark[0] === '[') { m.style.setProperty('--b', baseOf(o, v.fs, v.lh) - v.fs * 0.79 + 'px'); m.style.setProperty('--ck', textColor(o)); } if (l.it.mark === '[x]') m.dataset.on = '1'; m.dataset.at = l.start + b; if (b) { const z = el('span', 'wblank'); text(z, now.tx.slice(l.start, l.start + b), l.start, l.start + b); m.append(z); } text(m, now.tx.slice(l.start + b, l.start + n), l.start + b, l.start + n); box.append(m); } } else box.append(el('br'));
+    if (l.first) { box = el('div', 'wline'); style(box, l.ind ? { paddingLeft: l.ind + 'px', textIndent: -l.ind + 'px' } : {}); out.push(box); if (l.it) { const m = el('span', 'wmark' + (l.it.mark[0] === '[' ? ' wcheck' : '')), n = l.from - l.start, b = l.it.deep * 2; style(m, { width: l.ind - l.deep + 'px', marginLeft: l.deep + 'px' }); if (l.it.mark[0] === '[') { m.style.setProperty('--b', baseOf(o, v.fs, v.lh) - v.fs * 0.79 + 'px'); m.style.setProperty('--ck', inked(o, get, () => textColor(o))); } if (l.it.mark === '[x]') m.dataset.on = '1'; m.dataset.at = l.start + b; if (b) { const z = el('span', 'wblank'); text(z, now.tx.slice(l.start, l.start + b), l.start, l.start + b); m.append(z); } text(m, now.tx.slice(l.start + b, l.start + n), l.start + b, l.start + n); box.append(m); } } else box.append(el('br'));
     if (!letters(box, l.from, l.to)) text(box, '', l.from, l.from); if (l.next > l.to) { const z = el('span', 'wblank'); letters(z, l.to, l.next); box.append(z); }
   }
   built(...out); lay(o, v); if (place) caret();
@@ -64,7 +64,7 @@ function lay(o = cur(), v) {
     if (o.t === 'frame') { s.textAlign = 'left'; s.transform = `translate(${(o.x - cx) * z - 5}px,${(o.y - cy) * z - f * 1.5 - 3}px)`; } else { const { cs, tp, tx } = withCap(o, ' '), c = captions({ ...o, cs, tp, tx }, get, now.cap).find((q) => q.i === now.cap); s.textAlign = 'center'; if (c) s.transform = `translate(${(c.x - cx) * z}px,${(c.y - cy) * z}px) rotate(${c.a}rad) translate(-50%,-50%)`; } return;
   }
   v ||= layout(o); const p = placeOf(o, v), r = o.rot || 0, mx = o.x + o.w / 2, my = o.y + o.h / 2;
-  Object.assign(s, { font: `${o.i ? 'italic ' : ''}${o.b ? 700 : 400} ${v.fs}px ${familyOf(o)}`, lineHeight: v.lh + 'px', color: textColor(o), background: 'none', padding: '0', textAlign: o.al === 'l' ? 'left' : o.al === 'r' ? 'right' : 'center', width: p.w + 'px', minWidth: '0', height: 'auto', textDecoration: 'none' });
+  Object.assign(s, { font: `${o.i ? 'italic ' : ''}${o.b ? 700 : 400} ${v.fs}px ${familyOf(o)}`, lineHeight: v.lh + 'px', color: inked(o, get, () => textColor(o)), background: 'none', padding: '0', textAlign: o.al === 'l' ? 'left' : o.al === 'r' ? 'right' : 'center', width: p.w + 'px', minWidth: '0', height: 'auto', textDecoration: 'none' });
   s.transform = `translate(${(mx - cx) * z}px,${(my - cy) * z}px) rotate(${r}deg) scale(${z}) translate(${p.x - mx}px,${p.y - my}px)`;
 }
 const withCap = (o, tx) => { if (now.cap < 0) return { cs: o.cs, tp: now.p ?? o.tp, tx }; const cs = [...(o.cs || [])]; cs[now.cap] = { p: cs[now.cap]?.p ?? now.p ?? 0, tx }; return { cs, tp: o.tp, tx: o.tx }; }; // a line with this text among the others

@@ -581,8 +581,8 @@ export class Room {
     try { await (file ? swap(file, to) : writeWhole(to, data)); } catch (e) { this.pics.delete(src); this.picBytes -= size; throw e; }
     return src;
   }
-  async dropUnused() { // pictures that neither the board nor a kept version shows. None goes while the bin or an older state couldn't be read: it may need them
-    if (this.binShut || this.binHurt) return; this.store.missed = null;
+  async dropUnused() { // pictures that neither the board nor a kept version shows. None goes while the bin or an older state couldn't be read: it may need them. The copy of a damaged bin counts for as long as a bin keeps things
+    if (this.binShut || this.binHurt) return; for (const f of await fs.readdir(this.dir)) { const m = /^damaged-(\d+)-bin\.json$/.exec(f); if (m && Date.now() - m[1] < KEEP.days * 86400_000) return; } this.store.missed = null;
     const used = new Set(), see = (l) => { for (const o of l) if (o.t === 'img') used.add(o.src); };
     see(this.objs.values()); for (const b of this.bin) see(b.objs); for (const v of await this.store.versions()) for (const src of await this.store.picsOf(v)) used.add(src); see(this.objs.values()); if (this.store.missed) return;
     for (const [src, p] of this.pics) if (!used.has(src)) { const f = path.join(this.dir, 'pics', `${src}.${p.ext}`); const st = await fs.stat(f).catch(miss()); if (st && Date.now() - st.mtimeMs < (this.opts.picGrace ?? 24 * 3600_000)) continue; try { await fs.rm(f, { force: true }); } catch (e) { tell(e); continue; } this.pics.delete(src); this.picBytes -= p.size; }

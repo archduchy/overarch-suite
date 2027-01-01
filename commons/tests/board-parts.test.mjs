@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../app/page/js/geo.js';
+import { inkOf, inked, look, textColor } from '../app/page/js/thing-look.js';
 import { KINDS, fieldOf } from '../app/page/js/kinds.js';
 import { SHAPES, TYPES, cleanObject } from '../app/page/shared/schema.js';
 
@@ -28,6 +29,12 @@ test('the table of kinds only names real kinds and fields', () => {
 test('turned things: the press, the box round them and the resize fit what is seen', () => {
   const o = box('a', 0, 0, { w: 200, h: 40, rot: 90, fl: 'blue' }), b = G.bounds(o); assert.deepEqual([b.x, b.y, b.w, b.h].map(Math.round), [80, -80, 40, 200]); assert.ok(G.hit(o, 100, 100, 2, () => null)); assert.ok(!G.hit(o, 20, 20, 2, () => null));
   const p = G.settle(o, { w: 300 }), a = G.world(o, o.x, o.y), c = G.world({ ...o, ...p }, p.x, p.y ?? o.y); assert.ok(Math.hypot(a[0] - c[0], a[1] - c[1]) < 0.1, 'the corner that was not dragged stays'); // x and y move so that it does
+});
+test('automatic colours on a filled frame: the ink that can be read there, and the theme keeps its own', () => {
+  const was = { ...look }; try {
+    const F = (fl) => (id) => (id === 'f' ? { id: 'f', t: 'frame', fl } : null), T = { t: 'text', f: 'f', tx: 'a' };
+    for (const [light, ink, white, black] of [[0, '#f1f1f5', '#1d1d1f', '#f1f1f5'], [1, '#1d1d1f', '#1d1d1f', '#f1f1f5']]) { Object.assign(look, { light, ink }); assert.equal(inkOf(T, F('#ffffff')), white); assert.equal(inkOf(T, F('#101014')), black); for (const q of [F('none'), F(undefined), () => null]) assert.equal(inkOf(T, q), ink); assert.equal(inkOf({ ...T, t: 'card' }, F(light ? '#101014' : '#ffffff')), ink, 'a card has paper of its own'); let seen; inked(T, F(light ? '#101014' : '#ffffff'), () => { seen = textColor(T); }); assert.equal(seen, light ? '#f1f1f5' : '#1d1d1f'); assert.equal(look.ink, ink); assert.throws(() => inked(T, F('#ffffff'), () => { throw new Error('x'); })); assert.equal(look.ink, ink); }
+  } finally { Object.assign(look, was); }
 });
 test('a rubber takes only the part it touched', async () => {
   const { rub } = await import('../app/page/js/thing-ink.js'), line = Array.from({ length: 202 }, (_, i) => (i % 2 ? 0 : i / 2)); assert.equal(rub(line, [50, 40], 5), null); const l = rub(line, [50, -10, 50, 10], 5); assert.equal(l.length, 2); assert.ok(l[0].at(-2) <= 45.5 && l[1][0] >= 54.5); assert.deepEqual(rub([0, 0, 1, 0], [0, 0], 9), []);

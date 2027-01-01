@@ -212,7 +212,7 @@ mark{background:color-mix(in srgb,var(--orange) 34%,transparent);color:inherit;b
  .path{text-align:left}
  .card{padding:18px 16px}
  .listcard{padding:6px}
- .folders{flex-wrap:nowrap;overflow-x:auto;margin-left:-14px;margin-right:-14px;padding:3px 14px;scrollbar-width:none}
+ .folders{max-height:40vh;overflow:hidden auto;padding:3px}
  .fchip,.folders>.btn{flex:none}
  .fchip .btn{max-width:190px}
  .hit .hr{flex-wrap:wrap;gap:0 10px}

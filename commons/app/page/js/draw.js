@@ -1,6 +1,6 @@
 /* Draws objects on a canvas: the board itself, the little map and exported pictures all use this. Text goes to fillText only. */
 import { GATE, corners, edgeOf, linePath } from './geo.js';
-import { color, dark, look, paper, setLook, textColor } from './thing-look.js';
+import { color, dark, inked, look, paper, setLook, textColor } from './thing-look.js';
 import { FONT, LINE, foot, fontOf, layout, room, textSize, words } from './thing-text.js';
 import { flatEnds, outlined } from './thing-outline.js';
 import { drawCaptions, trace } from './thing-line.js';
@@ -68,7 +68,8 @@ function thread(c, o, env, s, most) { // a line that short: straight, without it
   const p = linePath(o, env.get).pts, n = p.length, d = Math.max(Math.abs(p[n - 2] - p[0]), Math.abs(p[n - 1] - p[1])); if (d * s >= most || (n > 4 && d * s >= 3)) return false;
   const A = c.globalAlpha; c.globalAlpha = A * (1 - (o.sr || o.tr || 0)); c.strokeStyle = color(o.c) || look.ink; c.lineWidth = Math.max(o.sw, 0.7 / s); c.lineCap = 'butt'; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[n - 2], p[n - 1]); c.stroke(); c.globalAlpha = A; return true;
 }
-export function drawObject(c, o, env) {
+export const drawObject = (c, o, env) => inked(o, env.get, () => drawIt(c, o, env));
+function drawIt(c, o, env) {
   const s = env.scale, most = env.rough ? 9 : 4; if (!c.vector && (o.t === 'line' ? thread(c, o, env, s, most) : Math.max(o.w, o.h) * s < most && flat(c, o, s))) return; if (!o.rot || !('w' in o)) { draw(c, o, env, s); return; }
   const x = o.x + o.w / 2, y = o.y + o.h / 2; c.save(); c.translate(x, y); c.rotate((o.rot * Math.PI) / 180); c.translate(-x, -y); draw(c, o, env, s); c.restore();
 }
@@ -102,7 +103,7 @@ function draw(c, o, env, s) {
     case 'emo': { const f = Math.min(o.w, o.h) * 0.78; if (f * s < 2) break; c.font = `${f}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",${FONT}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = look.ink; const m = c.measureText(o.tx); c.fillText(o.tx, o.x + o.w / 2, o.y + o.h / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); break; }
     case 'img': {
       const [u, v, w, h] = (o.cp?.length ? o.cp : null) || [0, 0, 1, 1], p = env.picture(o.src, (Math.max(o.w, o.h) * s) / Math.max(0.05, Math.min(w, h))), form = o.ms || o.cr || o.bw, path = () => { if (o.ms) shapePath(c, { ...o, k: o.ms }); else shapePath(c, { ...o, k: 'rect' }); }; through(o.tr); if (form) { path(); if (o.ms || o.cr) { c.save(); c.clip(); } }
-      if (p && p !== 'bad') { c.imageSmoothingQuality = 'high'; if (o.cp?.length) c.drawImage(p, u * p.width, v * p.height, w * p.width, h * p.height, o.x, o.y, o.w, o.h); else c.drawImage(p, o.x, o.y, o.w, o.h); } else { c.fillStyle = look.light ? '#e4e4ea' : '#2a2a33'; c.fillRect(o.x, o.y, o.w, o.h); if (p === 'bad' && o.w * s > 70) { c.fillStyle = look.ink; c.font = `${13 / s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Picture missing', o.x + o.w / 2, o.y + o.h / 2); } }
+      if (p && p !== 'bad') { c.imageSmoothingQuality = 'high'; if (o.cp?.length) c.drawImage(p, u * p.width, v * p.height, w * p.width, h * p.height, o.x, o.y, o.w, o.h); else c.drawImage(p, o.x, o.y, o.w, o.h); } else { c.fillStyle = look.light ? '#e4e4ea' : '#2a2a33'; c.fillRect(o.x, o.y, o.w, o.h); if (p === 'bad' && o.w * s > 70) { c.fillStyle = look.light ? '#1d1d1f' : '#f1f1f5'; c.font = `${13 / s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Picture missing', o.x + o.w / 2, o.y + o.h / 2); } }
       if (o.ms || o.cr) c.restore(); if (o.bw) { path(); c.strokeStyle = color(o.bc || 'auto'); c.lineWidth = o.bw; c.lineJoin = o.ms ? 'round' : 'miter'; c.stroke(); } c.globalAlpha = A; break;
     }
     case 'frame': {

@@ -90,7 +90,8 @@ export class Store {
   fail(e) {
     tell(e); const why = e.code === 'ENOSPC' ? 'full' : 'disk';
     if (this.trouble !== why) { this.trouble = why; this.onTrouble(why); }
-    clearTimeout(this.again); this.again = setTimeout(() => { if (!this.busy) this.pump(); }, 2000); this.again.unref();
+    const only = this.redo && !this.waiting.length; this.tries = only ? (this.tries || 0) + 1 : 0; // a whole board is a lot to write: the same wait at first, then longer ones, a minute at most
+    clearTimeout(this.again); this.again = setTimeout(() => { if (!this.busy) this.pump(); if (this.redo && this.trouble && !this.waiting.length && !this.compacting && !this.closed) this.compact(this.redo.take, this.redo).catch(tell); }, only ? Math.min(60_000, 1000 * 2 ** this.tries) : 2000); this.again.unref();
   }
   async newLog(rev) {
     const file = path.join(this.dir, `log-${rev}.txt`), h = await fs.open(file, 'a').then(async (x) => { await x.close(); return fs.open(file, 'r+'); });
@@ -112,8 +113,9 @@ export class Store {
     return this.compacting;
   }
   async writeCopy(take, version) {
-    await this.settle(); if (this.trouble) return false;
+    await this.settle(); if (this.trouble && !(this.redo && !this.waiting.length)) return false; // nothing waits and only the last whole copy failed: then this one is the try that shows whether the disk works again
     while (this.busy) await this.busy;
+    version ||= this.redo?.version || false; this.redo = { take, version };
     const state = take(), old = this.log; this.log = null; this.logBytes = 0; this.base = state.rev; // same tick: later edits open log-<rev>
     // edits that arrived during the awaits above are inside `state` and still in `waiting`; load() skips them by their rev
     this.busy = this.newLog(state.rev).catch((e) => this.fail(e)).finally(() => { this.busy = null; this.pump(); });
@@ -127,7 +129,7 @@ export class Store {
       const keep = before ? before.rev : state.rev;
       for (const f of await fs.readdir(this.dir)) { const m = LOG.exec(f); if (m && +m[1] < keep) await fs.rm(file(f), { force: true }); }
       if (version || Date.now() - this.lastVersion > this.versionEvery) await this.keepVersion(state.side?.priv?.anon ? await seal({ ...state, seqs: {}, hush: state.hush?.map(([id, h]) => [id, { ...h, m: ANON }]) }) : whole, version === 'end', state); // an older state never tells who wrote a nameless note
-      return true;
+      if (this.log) { this.redo = null; this.tries = 0; if (this.trouble && !this.waiting.length) { this.trouble = ''; this.onTrouble(''); } } return true;
     } catch (e) { this.fail(e); return false; }
   }
 

@@ -1,7 +1,7 @@
 /* Lines on the canvas: their way with jumps over others, their texts, and the handles for bends. */
 import { along, crossings, hit, lengthOf, linePath, spin, toSegment } from './geo.js';
 import { FONT } from './thing-text.js';
-import { color, dark, look, paper } from './thing-look.js';
+import { color, dark, groundOf, look, paper } from './thing-look.js';
 
 const pad = document.createElement('canvas').getContext('2d'), wide = new Map();
 const width = (tx, fs) => { const k = fs + '|' + tx; let w = wide.get(k); if (w === undefined) { pad.font = `400 ${fs}px ${FONT}`; w = pad.measureText(tx).width; if (wide.size > 5000) wide.clear(); wide.set(k, w); } return w; };
@@ -14,7 +14,7 @@ export function captions(o, get, also) { // also: this one too when it is empty
 export function captionAt(o, x, y, get, near = 0) { for (const c of captions(o, get)) { const [X, Y] = c.a ? spin(x, y, c.x, c.y, (-c.a * 180) / Math.PI) : [x, y]; if (Math.abs(X - c.x) <= c.w / 2 + near && Math.abs(Y - c.y) <= c.h / 2 + near) return c; } return null; }
 export const grounds = (list) => (o, x, y) => { let g = null; const l = list(); if (l.length > 800) return ''; for (const q of l) { if (q.id === o.id) break; if (q.t === 'frame' || q.t === 'note' ? x > q.x && y > q.y && x < q.x + q.w && y < q.y + q.h : q.t === 'shape' && q.fl !== 'none' && !(q.tr > 0.5) && hit(q, x, y, 0)) g = q; } return g ? (g.t === 'note' ? paper(g.c) : color(g.fl) || (g.t === 'frame' ? (look.light ? '#ffffff' : '#18181d') : '')) : ''; }; // the colour on which a word of a line lies
 export function drawCaptions(c, o, env) {
-  const fs = o.fs || 14; if (fs * env.scale <= 3) return; for (const t of captions(o, env.get)) { if (o.id === env.editing && t.i === (env.cap ?? -1)) continue; c.save(); c.translate(t.x, t.y); if (t.a) c.rotate(t.a); const g = (!o.ta && env.ground?.(o, t.x, t.y)) || ''; if (!o.ta) { c.fillStyle = g || env.back || look.back; c.fillRect(-t.w / 2, -t.h / 2, t.w, t.h); } c.font = `400 ${fs}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = o.tc && o.tc !== 'auto' ? color(o.tc) || look.ink : g ? (dark(g) ? '#ffffff' : '#1d1d1f') : look.ink; c.fillText(t.tx, 0, 0); c.restore(); }
+  const fs = o.fs || 14; if (fs * env.scale <= 3) return; for (const t of captions(o, env.get)) { if (o.id === env.editing && t.i === (env.cap ?? -1)) continue; c.save(); c.translate(t.x, t.y); if (t.a) c.rotate(t.a); const g = (!o.ta && (env.ground?.(o, t.x, t.y) || groundOf(o, env.get))) || ''; if (!o.ta) { c.fillStyle = g || env.back || look.back; c.fillRect(-t.w / 2, -t.h / 2, t.w, t.h); } c.font = `400 ${fs}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = o.tc && o.tc !== 'auto' ? color(o.tc) || look.ink : g ? (dark(g) ? '#ffffff' : '#1d1d1f') : look.ink; c.fillText(t.tx, 0, 0); c.restore(); }
 }
 // The way of a line, from (ax, ay) to (ex, ey) (its ends are a little shorter than the line when there are arrow heads)
 export function trace(c, o, l, ax, ay, ex, ey, env) {

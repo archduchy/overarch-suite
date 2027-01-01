@@ -211,7 +211,7 @@ $('#first .ic-at').append(icon('sticky'));
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  await busy($('#import'), async () => { if (f.size > 260_000_000) throw new Trouble('big'); await ask('put-in', f); await load(); toast(`“${f.name}” is now a board of its own`, { kind: 'ok' }); });
+  await busy($('#import'), async () => { if (f.size > 260_000_000) throw new Trouble('big'); const { missing } = await ask('put-in', f); await load(); toast(`“${f.name}” is now a board of its own` + (missing ? `. ${missing === 1 ? 'One picture is' : missing + ' pictures are'} missing: damaged in the file, or too big` : ''), missing ? { kind: 'warn', ms: 12_000 } : { kind: 'ok' }); });
 };
 // A long menu that fits neither above nor below slides until all of it is seen
 function whole(p) { const m = [...document.querySelectorAll('.menu')].pop(); if (m && m.scrollHeight > m.clientHeight + 1) { m.style.maxHeight = innerHeight - 16 + 'px'; m.style.top = Math.round(Math.max(8, Math.min(m.getBoundingClientRect().top, innerHeight - 8 - m.offsetHeight))) + 'px'; } return p; }

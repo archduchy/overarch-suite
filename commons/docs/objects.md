@@ -129,7 +129,7 @@ Co-hosts also get `ask`, end anybody's timer, voting and private notes, and alwa
 | Lines that jump over others | no jumps while more than 800 lines are in sight |
 | Asking for the whole board (`from`) | 15 at once, then one every 5 seconds for each member; more ends the connection (4008) |
 
-The size of a board is counted by `weight()` in `schema.js`: words, links, titles, tags and people named in them. A new field that can be long has to be added there, or a guest gets past the limit. It counts letters, not bytes: a board full of Chinese, for example, can take about twice the 12 MB.
+The size of a board is counted by `weight()` in `schema.js`: words, links, titles, tags and people named in them. A new field that can be long has to be added there, or a guest gets past the limit. It counts what the letters take on the disk, in every script (`bytesOf`, since 1.5.1). Only a friend's board (`host/sift.mjs`) is counted by letters (`lettersOf`), as hosts up to 1.5.0 did: a board they let grow has to open.
 
 Measured on 2026-12-26 on the owner's PC while it was busy with other work (Node 24, page side in Node too, host and guests on the same PC; a mix of notes, shapes, texts and pen lines). "Pause": the longest time in which the host did nothing for others; without any saving it was 14 to 55 ms on this PC at that time. Pauses in saving: middle and longest of 8.
 

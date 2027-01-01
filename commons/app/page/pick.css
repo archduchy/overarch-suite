@@ -24,4 +24,4 @@
 .plarge{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}.plarge canvas{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:12px;background:var(--canvas)}
 .plarge .btns{align-items:center}.plarge .grow{flex:1}
 @media (hover:none){.pmore{opacity:1}.pcard .pmore .iconbtn:not(.on){visibility:visible!important}}
-@media (max-width:640px){.pickbox{height:86vh}.picker{flex-direction:column;gap:10px}.pcats{width:auto;flex-direction:row;overflow-x:auto;scrollbar-width:none;margin:0 -2px}.pcats button{min-height:40px;white-space:nowrap}.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pmore .iconbtn{width:34px;height:34px}.pmore .iconbtn:not(:last-child){display:none}.pstart{min-height:40px}}
+@media (max-width:640px){.pickbox{height:86vh}.picker{flex-direction:column;gap:10px}.pcats{width:auto;flex-flow:row wrap;margin:0 -2px}.pcats button{min-height:40px;white-space:nowrap}.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pmore .iconbtn{width:34px;height:34px}.pmore .iconbtn:not(:last-child){display:none}.pstart{min-height:40px}}

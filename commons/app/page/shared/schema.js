@@ -192,9 +192,13 @@ export function apply(map, step) {
   else if (k === '-') map.delete(a);
 }
 export const stepId = (s) => (s[0] === '+' ? s[1].id : s[1]);
-export const runWeight = (l) => { let n = 0; if (l) for (const r of l) n += 40 + (r[3] ? r[3].length : 0); return n; }; // parts of a text; a link in them can be long
-const titles = (l) => { let n = 0; for (const c of l) if (c.tx) n += c.tx.length * 1.5; return n; };
-export const weight = (o) => 160 + (o.tx ? o.tx.length * 1.5 : 0) + (o.p ? o.p.length * 5 : 0) + (o.t === 'line' ? 120 : 0) + runWeight(o.rt) + (o.ds ? o.ds.length * 1.5 : 0) + (o.nt ? o.nt.length * 1.5 : 0) + (o.url ? o.url.length : 0) + (o.cl ? o.cl.length * 60 + titles(o.cl) : 0) + (o.rw ? o.rw.length * 30 + o.rw.length * o.cl.length * 16 : 0) + (o.pt ? o.pt.length * 8 : 0) + (o.cs ? o.cs.length * 50 + titles(o.cs) : 0) + (o.mn ? o.mn.length * 25 : 0) + (o.tg ? o.tg.length * 25 : 0) + (o.t === 'img' ? 70 : 0);
+export const runWeight = (l, size = bytesOf) => { let n = 0; if (l) for (const r of l) n += 40 + (r[3] ? size(r[3]) : 0); return n; }; // parts of a text; a link in them can be long
+// Roughly the bytes of a text on the disk: plain letters with what stands around them, others with the two to four bytes each of them takes
+const PLAIN = /^[\x00-\x7f]*$/;
+export const bytesOf = (s) => { const n = s.length * 1.5; if (PLAIN.test(s)) return n; let m = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); m += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3; } return Math.max(n, m); };
+const titles = (l, size) => { let n = 0; for (const c of l) if (c.tx) n += size(c.tx); return n; };
+export const lettersOf = (s) => s.length * 1.5; // how hosts up to 1.5.0 count: a board they let grow can weigh twice as much in bytes
+export const weight = (o, size = bytesOf) => 160 + (o.tx ? size(o.tx) : 0) + (o.p ? o.p.length * 5 : 0) + (o.t === 'line' ? 120 : 0) + runWeight(o.rt, size) + (o.ds ? size(o.ds) : 0) + (o.nt ? size(o.nt) : 0) + (o.url ? size(o.url) : 0) + (o.cl ? o.cl.length * 60 + titles(o.cl, size) : 0) + (o.rw ? o.rw.length * 30 + o.rw.length * o.cl.length * 16 : 0) + (o.pt ? o.pt.length * 8 : 0) + (o.cs ? o.cs.length * 50 + titles(o.cs, size) : 0) + (o.mn ? o.mn.length * 25 : 0) + (o.tg ? o.tg.length * 25 : 0) + (o.t === 'img' ? 70 : 0);
 
 // Mind maps: the nodes that lie too deep and have to come loose, so that no branch is longer than LIMITS.mindDepth. of: only the maps these ids are in; without it, all.
 export function tooDeep(nodes, of) {

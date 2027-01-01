@@ -22,6 +22,11 @@ import { Tunnel } from './tunnel.mjs';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const nameOf = (u) => { try { return new URL(/^https?:/.test(u) ? u : 'https://' + u).hostname; } catch { return ''; } }; // '': not an address
+// The address somebody comes from, for sharing the waiting room fairly and nothing else. Through a tunnel or a server in front on this PC it stands in a header; from anywhere else a header is only what the stranger writes
+export function cameFrom(q) {
+  let a = q.socket.remoteAddress || ''; if (/^(::ffff:)?127\.|^::1$/.test(a)) { const h = q.headers['cf-connecting-ip'] || String(q.headers['x-forwarded-for'] || '').split(',').pop().trim(); if (net.isIP(h)) a = h; }
+  a = a.replace(/^::ffff:/, ''); return net.isIPv6(a) ? new URL(`http://[${a}]`).hostname.slice(1, -1).replace(/^((?:[^:]*:){4}).*/, '$1') : a; // one line at home has many IPv6 addresses with the same beginning
+}
 export const homeAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)).map((a) => a.address);
 
 export class Server {
@@ -80,9 +85,14 @@ export class Server {
     if (!this.known(q.headers.host)) return stop(421, 'Misdirected Request');
     if (q.headers.origin !== undefined) { let o = ''; try { o = new URL(q.headers.origin).host; } catch {} if (o !== q.headers.host) return stop(403, 'Forbidden'); }
     if (join) { this.wss.handleUpgrade(q, sock, head, (ws) => { sock.setNoDelay?.(true); this.joined.enter(ws); }); return undefined; }
-    const atDoor = [...this.peers].filter((p) => !p.room), mute = atDoor.length >= HOST.waitingAtDoor ? atDoor.find((p) => !p.greeted) : null; if (mute) mute.leave(4003, 'busy'); // full: who has said nothing the longest makes way
+    const from = cameFrom(q), atDoor = [...this.peers].filter((p) => !p.room); let mute = null;
+    if (atDoor.length >= HOST.waitingAtDoor) { // full: the address with the most waiting makes way, there the one that has said nothing the longest. So one stranger pushes out nobody but himself
+      const many = new Map([[from, 1]]); for (const p of atDoor) many.set(p.from, (many.get(p.from) || 0) + 1); let most = many.get(from) - 1;
+      for (const p of atDoor) if (!p.greeted && many.get(p.from) > most) { most = many.get(p.from); mute = p; }
+      if (mute) mute.leave(4003, 'busy');
+    }
     if (this.peers.size >= HOST.peers || (atDoor.length >= HOST.waitingAtDoor && !mute)) return stop(503, 'Busy');
-    this.wss.handleUpgrade(q, sock, head, (ws) => { sock.setNoDelay?.(true); this.peers.add(new Peer(ws, this)); });
+    this.wss.handleUpgrade(q, sock, head, (ws) => { sock.setNoDelay?.(true); const p = new Peer(ws, this); p.from = from; this.peers.add(p); });
   }
 
   heads(a, host) {
@@ -209,7 +219,7 @@ export class Server {
     }
     if (what === 'joined') return this.joined.hosts(q, a, [id, act], { json: (...x) => this.json(...x), small });
     if (what === 'boards' && post && !id) return this.json(a, 200, { id: await B.create((await small()).name) });
-    if (what === 'put-in' && post) return this.json(a, 200, { id: await B.putIn((await this.body(q, 260_000_000)).toString('utf8')) });
+    if (what === 'put-in' && post) return this.json(a, 200, await B.putIn((await this.body(q, 260_000_000)).toString('utf8')));
     if (what === 'bin' && post && id === 'remove') { const r = await B.drop((await small()).files); await this.my.forget(r.done.map((f) => f.split('~')[0])); return this.json(a, 200, r); } // {files: [...]} as the list names them
     if (what === 'search' && post) { const ms = this.searches.take(1); if (ms) return this.json(a, 429, { why: 'wait', ms }); return this.json(a, 200, await this.my.search((await small()).q)); }
     if (what === 'folders' && post) {

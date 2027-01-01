@@ -13,7 +13,7 @@ import { Drawer, Host, HostProgram, KEY, live, note, person, sleep, until } from
 import { Sync } from '../app/page/js/sync.js';
 import { Sift } from '../host/sift.mjs';
 import { Bucket } from '../host/limits.mjs';
-import { LIMITS, cellId, cleanObject, depth, depthOf, weight } from '../app/page/shared/schema.js';
+import { LIMITS, cellId, cleanObject, depth, depthOf, lettersOf, weight } from '../app/page/shared/schema.js';
 
 const T = 'z'.repeat(32), S = 's'.repeat(32), WELCOME = { t: 'welcome', you: 'peer-one', me: { id: 'me-there-1', role: 'edit', secret: 'q'.repeat(32), co: 0 }, session: S, epoch: 'epoch-1', rev: 0, may: {}, board: { id: 'abcdefgh', name: 'A trap' }, members: [], seqs: {}, trouble: '', limits: {} };
 // o.all: the answer for the whole board, or a function (q, a); o.hello: what is sent after hello; o.from: after the page listens
@@ -63,6 +63,11 @@ test('a board that never ends or weighs too much closes the connection', async (
   const end = [['odd', (q, a) => { a.writeHead(200); a.end(JSON.stringify({ e: 'epoch-1', r: 0, objs: heavy })); }], ['odd', (q, a) => { a.writeHead(200, { 'content-encoding': 'gzip' }); a.end(zlib.gzipSync(Buffer.alloc(200_000_000, 32))); }], ['odd', (q, a) => { a.writeHead(200); a.end('<html>'); }], ['odd', (q, a) => { a.writeHead(200); a.end('{"e":"../..","r":-1,"objs":[]}'); }]];
   await Promise.all(end.map(async ([why, all]) => { const c = await caught({ all }); await out(c.s, why); await c.well(); await c.end(); }));
   const c = await caught({ all: (q, a) => { a.writeHead(200); const f = () => { while (!a.destroyed && a.write(Buffer.alloc(65_536, 32))); }; a.on('drain', f); f(); } }); await out(c.s, 'big'); assert.equal(c.t.asked.filter((u) => u.endsWith('/all')).length, 1); await c.well(); await c.end(); // said once, and not fetched again and again
+});
+
+test('a board in Japanese that an older host let grow to its limit opens', () => {
+  const objs = Array.from({ length: 1500 }, (_, i) => note(0, 0, { id: 'long-note-' + i, tx: '\u6f22\u5b57'.repeat(2500) })), sum = (...a) => objs.reduce((n, o) => n + weight(o, ...a), 0); assert.ok(sum(lettersOf) < LIMITS.weight && sum() > LIMITS.weight * 1.8);
+  const s = new Sift(); assert.equal(s.board({ e: 'epoch-1', r: 1, objs }).objs.length, 1500); assert.equal(s.left, 0); assert.throws(() => new Sift().board({ e: 'epoch-1', r: 1, objs: [...objs, ...objs.map((o) => ({ ...o, id: o.id + '-b' }))] }), /weight/);
 });
 
 test('nonsense instead of messages ends it, and the own host stays up', async () => {

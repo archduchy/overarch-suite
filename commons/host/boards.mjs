@@ -132,6 +132,7 @@ export class Boards {
     return JSON.stringify({ board: 1, name: r.door.name, saved: Date.now(), objs: [...r.objs.values()], pics });
     } finally { this.left(r); }
   }
+  // -> {id, missing: how many of its pictures the file didn't hold whole}
   async putIn(text) {
     let b; try { b = JSON.parse(text); } catch { throw new Refused('bad'); }
     if (!b || b.board !== 1 || !Array.isArray(b.objs) || b.objs.length > LIMITS.objects) throw new Refused('bad');
@@ -143,7 +144,7 @@ export class Boards {
     }
     if (not) this.log(`board ${id}: ${not} picture${not > 1 ? 's' : ''} in the opened file ${not > 1 ? 'are' : 'is'} damaged or too big and left out`);
     for (const o of b.objs) if (o && typeof o === 'object') { r.door.members[HOST_ID] ||= { role: 'host', name: 'Host', color: 0 }; o.by = HOST_ID; }
-    await r.replace(b.objs); return id;
+    const missing = new Set(b.objs.filter((o) => o?.t === 'img' && !r.pics.has(o.src)).map((o) => o.src)).size; await r.replace(b.objs); return { id, missing }; // a picture without its file is left out by replace()
     } finally { this.left(r); }
   }
   async size() { return folderBytes(this.data); }
