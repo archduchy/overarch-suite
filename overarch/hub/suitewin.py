@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from . import shellwin, winmotion
 
-EDGES = {"move": 2, "n": 12, "nw": 13, "ne": 14}  # HTCAPTION, HTTOP, HTTOPLEFT, HTTOPRIGHT
+EDGES = {"move": 0xF012, "n": 0xF003, "nw": 0xF004, "ne": 0xF005}  # SC_MOVE and SC_SIZE, each with the part of the frame that is held
 MIN_SIZE = (800, 500)
 BACK = {"dark": "#111115", "light": "#f5f5f7"}  # the first colour painted: the page's own background
 # caption, border, caption text (0x00BBGGRR)
@@ -49,6 +49,7 @@ for _n, _a, _r in (
         ("PostMessageW", [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL),
         ("IsZoomed", [W.HWND], W.BOOL), ("IsIconic", [W.HWND], W.BOOL), ("IsWindow", [W.HWND], W.BOOL),
         ("GetSystemMetrics", [_int], _int), ("GetSystemMetricsForDpi", [_int, W.UINT], _int), ("ShowWindow", [W.HWND, _int], W.BOOL), ("GetCursorPos", [ctypes.POINTER(W.POINT)], W.BOOL),
+        ("GetAsyncKeyState", [_int], ctypes.c_short),
         ("GetClientRect", [W.HWND, _rc], W.BOOL),
         ("GetWindowPlacement", [W.HWND, _vp], W.BOOL), ("MonitorFromRect", [_rc, W.DWORD], W.HMONITOR),
         ("GetWindowLongW", [W.HWND, _int], W.LONG), ("SetWindowLongW", [W.HWND, _int, W.LONG], W.LONG),
@@ -689,4 +690,8 @@ class WinApi:
             return {"ok": False}
         pt = W.POINT()
         _u.GetCursorPos(ctypes.byref(pt))
-        return {"ok": bool(_u.PostMessageW(w.hwnd, 0x00A1, EDGES[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)))}
+        _u.PostMessageW(w.hwnd, 0x001F, 0, 0)  # WM_CANCELMODE: Chromium lets go of the mouse; Windows moves no window while a program holds it
+        ok = _u.PostMessageW(w.hwnd, 0x0112, EDGES[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF))  # WM_SYSCOMMAND: Chromium keeps a WM_NCLBUTTONDOWN to itself
+        if not _u.GetAsyncKeyState(2 if _u.GetSystemMetrics(23) else 1) & 0x8000:  # the button is up by now: without this the window would stick to the mouse
+            _u.PostMessageW(w.hwnd, 0x0202, 0, 0)
+        return {"ok": bool(ok)}
