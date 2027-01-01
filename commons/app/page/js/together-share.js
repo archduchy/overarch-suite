@@ -1,12 +1,13 @@
 /* Sharing: the three links with their switches, the password, new links. Only the host's page has the secrets; they are shown nowhere else. */
 import { B, S, el, icon, isHost, keep, on, role, toClipboard } from './core.js';
 import { ROLE, api, people, peopleButton } from './people.js';
+import { joined, theirLink } from './joined.js';
 import { rights } from './together-rights.js';
 import { field } from './ui.js';
 
 const WHERE = { pc: 'Only this PC', home: 'Home network', own: 'Your own address', internet: 'Internet' }, copyIt = async (text) => { const ok = await toClipboard(text); S.toast(ok ? 'Link copied' : 'Copying did not work. Mark the link and press Ctrl+C.', { kind: ok ? 'ok' : 'warn' }); };
 function guest() {
-  const tk = B.sync.who.token, b = S.btn('Copy link', 'primary', () => copyIt(`${location.origin}/b/${B.id}#${tk}`)), row = el('div', 'btns'); row.append(b);
+  const tk = joined || B.sync.who.token, b = S.btn('Copy link', 'primary', async () => { let l = ''; try { l = joined ? await theirLink() : `${location.origin}/b/${B.id}#${tk}`; } catch (e) { console.error(e); S.toast('The link could not be read', { kind: 'error' }); return; } copyIt(l); }), row = el('div', 'btns'); row.append(b);
   S.dialog({ title: 'Share', quick: true, body: tk ? [el('p', 'ask', `Whoever has the link you came with gets in with the same rights as that link gives. You: "${ROLE[role()]}". Other links come from the host.`), row] : el('p', 'ask', 'Ask the host for a link to give away.') });
 }
 let fresh = null, bans = 0; const banned = () => [...(B.sync?.members.values() || [])].filter((m) => m.ban).length; on('members', () => { const n = banned(), more = n > bans; bans = n; if (more && fresh) setTimeout(() => fresh?.(), 250); }); // sending somebody away makes new links

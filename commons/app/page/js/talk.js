@@ -4,6 +4,7 @@ import { $, B, S, boxOf, canEdit, canTalk, keep, toBoard, toClipboard, clock, co
 import { goTo, label, loose, overlays, paint, stage, thingAt } from './view.js';
 import { pins } from './tools.js';
 import { said, named, toMe, writeField, words } from './together-write.js';
+import { boardAt } from './joined.js';
 import { place, titleOf } from './together-bits.js';
 import { kind } from './kinds.js';
 import { face, iconBtn, plural, redraw, side, sideOpen, sideTools } from './ui.js';
@@ -33,7 +34,7 @@ pins.push((sx, sy) => { // a press opens it, a pull moves it to another place or
     const [bx, by] = toBoard(sx, sy); return { tap, edge: true, move(e, X, Y) { drag = { id: c.id, x: c.x + X - bx, y: c.y + Y - by }; paint(false); }, up() { if (!drag) return; const o = thingAt(drag.x, drag.y); edit([['=', c.id, { x: Math.round(drag.x * 100) / 100, y: Math.round(drag.y * 100) / 100, o: o?.id || '' }]]); drag = null; }, cancel() { drag = null; } }; } return null;
 });
 
-const linkTo = async (id) => { const ok = await toClipboard(`${location.origin}/b/${B.id}#~${id}`); S.toast(ok ? 'Link copied. It works for people who were on this board before.' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); };
+const linkTo = async (id) => { const ok = await toClipboard(`${boardAt()}#~${id}`); S.toast(ok ? 'Link copied. It works for people who were on this board before.' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); };
 function line(o, first) {
   const own = canTalk() && (o.by === me() || isHost()), l = [{ text: 'Copy link', icon: 'link', run: () => linkTo(o.id) }]; if (first && newest(o)) l.push({ text: 'Mark as unread', icon: 'comment', run: () => { close(); unsee(B.sync.view.get(o.id)); } });
   if (own) l.push({ text: first ? 'Delete with all answers' : 'Delete', icon: 'trash', danger: true, run: () => { edit([...(first ? answers(o.id).filter((m) => isHost() || m.by === me()).map((m) => ['-', m.id]) : []), ['-', o.id]], { undo: false }); if (first) close(); } }); return said(o, l, (v) => { edit([['=', o.id, { tx: v, mn: named(v) }]], { undo: false }); fill(true); });

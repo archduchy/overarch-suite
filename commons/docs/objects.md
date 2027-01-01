@@ -158,6 +158,8 @@ Four pictures of 30 MB at the same time: 1.1 s, the host's memory went from 71 t
 
 `boards/<id>/copy {name}` · `star {on}` · `thumb` (GET a PNG, POST one, at most 400 KB and 1000 px) · `links {pass: 'text' or ''}`, `{shut: ['edit', ...]}` · `versions {keep: name}` keep the board as it is now, `{at, name}` give a name, `{at, as: 'new', name}` open as a board of its own, `{at}` go back. The list in `state` has `opened`, `star`, `pass`, `thumb` (time of the picture, 0 = none).
 
+Boards of others (1.5.0): `joined` (GET the list `{joined: [{id, name, at, added, opened}]}`, also in `state`; POST `{link, into?, anew?}` → `{id}`, or `{own: id or ''}` for a board of this PC, or `{twin, name, was, at}` when the same board is in the list with another address: ask, then send again with `into: twin` or `anew: true`) · `joined/<id>/remove` · `joined/<id>/link` (GET `{link, at, board}`) · `joined/<id>/door` → `{name, pass}`. `why` is one of the words in `join-words.js`. Opening one: WebSocket `/join` with `hello {key, board: id, ...}` in place of `/live`, and `/api/j/<id>/...` in place of `/api/b/<id>/...`; `new Sync({at: '/api/j/', ...})` does both. A new message or field has to be added to `host/sift.mjs` too, otherwise it doesn't arrive from a joined board.
+
 New in round 2 (all but GET are POST; `why` says what was wrong):
 
 | Address | Body → answer |

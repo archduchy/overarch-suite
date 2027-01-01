@@ -550,6 +550,40 @@ def second(tmp):
     check("as long as the old one may take: its window program, stopped at last, and its host", w.CLOSING > w.shellwin.END_LIMIT + w.shellwin.KILL_LIMIT + w.END_LIMIT and w.CLOSING > 40, w.CLOSING)
 
 
+def joined(tmp):
+    """A friend's board in this window: joined with its link, worked on, left again. Its secret is in no file of the window and in no log."""
+    friend = w.Host(tmp / "friend", 0, lambda t: None)
+    there, key = re.fullmatch(r"(http://127\.0\.0\.1:\d+)/.*#host=([\w-]+)", friend.ready()["url"]).groups()
+    def ask(what, body=None):
+        q = urllib.request.Request(f"{there}/api/host/{what}", headers={"x-key": key}, data=None if body is None else json.dumps(body).encode())
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(q, timeout=5) as r:
+            return json.load(r)
+    board = ask("boards", {"name": "From a friend"})["id"]
+    edit = ask(f"boards/{board}/links")["links"]["edit"]
+    a = Hand(tmp).open()
+    a.home()
+    press = lambda what: a.js(f"(()=>{{const b=document.querySelector({json.dumps(what)});if(b)b.click();return !!b}})()")
+    check("the start page has the button", until(lambda: a.ask("!!document.querySelector('.joinbtn')?.onclick"), 10) and press(".joinbtn"))
+    until(lambda: a.js("!!document.querySelector('.joinform input')"), 5)
+    a.js(f"(()=>{{document.querySelector('.joinform input').value={json.dumps(f'{there}/b/{board}#{edit}')};document.querySelector('.joinform').requestSubmit();return 1}})()")
+    check("the link leads to the page of this app", until(lambda: (a.ask("location.pathname") or "").startswith("/j/") and a.ask("location.origin") == a.app.origin, 15), a.ask("location.href"))
+    until(lambda: a.ask("!!document.querySelector('#screen input')"), 10)
+    a.js("(()=>{const i=document.querySelector('#screen input');i.value='Jo';i.dispatchEvent(new Event('input',{bubbles:true}));i.form.requestSubmit();return 1})()")
+    on = lambda: until(lambda: a.ask("location.pathname.startsWith('/j/')&&!!window.board&&board.sync?.state==='live'&&!!document.querySelector('#wclose')"), 20)
+    check("the friend's board is open in the window", on() and a.js("document.querySelector('#title').textContent") == "From a friend", a.ask("document.body.innerText.slice(0,300)"))
+    a.draw("made in the window")
+    check("work is saved over there", until(lambda: a.js("!board.sync.unsaved"), 10) and any("made in the window" in json.dumps(b) for b in ask("search", {"q": "made window"})["boards"]))
+    press("#home")
+    check("home leads to the own boards, with the friend's in its own list", until(lambda: a.ask("location.pathname==='/'&&document.querySelector('#joined .nm')?.textContent==='From a friend'"), 15))
+    press("#joined .nm")
+    check("and it opens again without a question", on())
+    a.close()
+    check("closes", a.gone())
+    friend.end()
+    hits = [str(f.relative_to(tmp)) for d in ("window", "boards") for f in (tmp / d).rglob("*") if f.is_file() and edit.encode() in f.read_bytes()]
+    check("the link's secret is only where the links are kept", hits and all(h.replace("\\", "/").startswith("boards/joined") for h in hits), hits)
+
+
 def stranger(tmp):
     """The host is gone and another program answers at its address: it never hears from the window, so it gets no key."""
     a = Hand(tmp).open()
@@ -800,7 +834,7 @@ def stand_board(a):
     return a.app.shell.do("board") or ""
 
 
-PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, unsaved, second, stranger, ports, words, signout)}
+PARTS = {f.__name__: f for f in (first, hard, unreadable, files, copying, links, strokes, away, early, stuck, crashed, lost, unsaved, second, joined, stranger, ports, words, signout)}
 DIED, GONE = r"the host stopped by itself \(code 1\)", r"the window is gone: its program ended \(exit code (?:None|\d+)\)"
 KILLED = r"window: its program had not ended after 1 s and was stopped"
 SAYS = {  # what a part causes on purpose may stand in the log, these whole lines and no other

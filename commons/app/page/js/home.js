@@ -2,6 +2,7 @@
 import * as folders from './home-folders.js';
 import * as finds from './home-search.js';
 import * as own from './home-templates.js';
+import * as joins from './home-join.js';
 const S = window.Suite, { el, icon, btn } = S, $ = (s, n = document) => n.querySelector(s);
 
 // ---- the key: it comes once in the address and is taken out of it at once; the board page reads it from the same place
@@ -93,7 +94,7 @@ function note(list) { if (fresh('notes', list)) $('#notes').replaceChildren(...l
 function draw() {
   if (!state) return;
   note(state.boards.filter((b) => b.trouble).map((b) => ['bad', `Changes on “${b.name}” are not being saved right now. Is the disk full? The host keeps trying. Leave it running.`]));
-  drawBoards(); drawWays(); drawBin();
+  drawBoards(); joins.draw(); drawWays(); drawBin();
 }
 
 // ---- boards
@@ -174,8 +175,8 @@ function drawBoards() {
   }
 }
 $('#which').append(S.seg([['all', 'All'], ['star', 'Starred']], 'all', (v) => { starred = v === 'star'; if (state) drawBoards(); }, 'Which boards'));
-$('#find').addEventListener('input', () => { if (state) { finds.look(); drawBoards(); } });
-$('#find').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; finds.look(); drawBoards(); } if (e.key === 'Enter') { const a = $('#boards a.nm'); if (a && e.target.value.trim()) location.href = a.href; } });
+$('#find').addEventListener('input', () => { if (state) { finds.look(); drawBoards(); joins.draw(); } });
+$('#find').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; finds.look(); drawBoards(); joins.draw(); } if (e.key === 'Enter') { const a = $('#boards a.nm'); if (a && e.target.value.trim()) location.href = a.href; } });
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && state?.boards.length && !S.busy()) { e.preventDefault(); if (view !== 'boards') go('boards'); setTimeout(() => { $('#find').focus(); $('#find').select(); }); } });
 $('#sort').onclick = async (e) => { const v = await S.menu(e.currentTarget, Object.entries(SORT).map(([value, text]) => ({ value, text, on: value === like.sort })), { list: true, label: 'Order' }); if (v && v !== like.sort) { like.sort = v; keepLike(); drawBoards(); } };
 const shape = S.seg([['grid', ''], ['list', '']], like.grid ? 'grid' : 'list', (v) => { like.grid = v === 'grid'; keepLike(); drawBoards(); }, 'How the boards are shown');
@@ -371,6 +372,6 @@ $('#settings').onclick = () => {
 $('#browse').onclick = () => own.browse();
 $('#emptybin').onclick = (e) => own.drop(state.bin, e.currentTarget);
 // what the parts in their own files need from here; a new board goes into the folder that is open
-const parts2 = { ask, busy, toast, load, line, go, time, Trouble, say, state: () => state, draw: () => state && drawBoards(), settle: async (id) => { const f = folders.folder.id; if (f) try { await ask('folders/move', { boards: [id], folder: f }); } catch (e) { toast('The new board is not in the folder that is open. ' + say(e), { kind: 'error' }); } } };
-for (const p of [folders, finds, own]) p.start(parts2);
+const parts2 = { ask, busy, copy, parts, toast, load, line, go, time, Trouble, say, state: () => state, draw: () => state && drawBoards(), settle: async (id) => { const f = folders.folder.id; if (f) try { await ask('folders/move', { boards: [id], folder: f }); } catch (e) { toast('The new board is not in the folder that is open. ' + say(e), { kind: 'error' }); } } };
+for (const p of [folders, finds, own, joins]) p.start(parts2);
 Look.icons(); load();

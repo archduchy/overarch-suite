@@ -9,6 +9,7 @@ import { canWrite, finish, flip, part, write } from './text.js';
 import { common } from './rich.js';
 import { union } from './geo.js';
 import { empty } from '../shared/schema.js';
+import { boardAt } from './joined.js';
 import { openLink } from './thing-link.js';
 import { giveColours, hasSize, keepTool, like, sizeText, takeTool } from './thing-quick.js';
 import { reactMenu } from './thing-react.js';
@@ -112,7 +113,7 @@ export const ACTIONS = {
   tabHead: { group: 'Change', text: 'First row is a heading: on or off', hide: true, when: () => free() && oneOf('tab'), run: () => heading(selected()[0]) },
   tabCsv: { group: 'More', text: 'Save as a spreadsheet file (CSV)', icon: 'download', hide: true, when: () => oneOf('tab') && may('save') && selected()[0].cl.length > 0, run: () => saveCsv(selected()[0]) },
   csv: { group: 'More', text: 'Save notes and cards as a table', icon: 'download', hide: true, when: () => may('save') && selected().filter((o) => o.t === 'note' || o.t === 'card').length > 1, run: () => say('csv', selected()) },
-  link: { group: 'More', text: 'Copy link to this', icon: 'link', hide: true, when: () => B.sel.size === 1, run: async () => { const ok = await toClipboard(`${location.origin}/b/${B.id}#~${[...B.sel][0]}`); S.toast(ok ? 'Link copied. It works for people who were on this board before.' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); } },
+  link: { group: 'More', text: 'Copy link to this', icon: 'link', hide: true, when: () => B.sel.size === 1, run: async () => { const ok = await toClipboard(`${boardAt()}#~${[...B.sel][0]}`); S.toast(ok ? 'Link copied. It works for people who were on this board before.' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); } },
   comment: { group: 'More', text: 'Comment on this', icon: 'comment', hide: true, when: () => canTalk() && B.sel.size === 1, run: () => { const o = selected()[0], b = boxOf(o); say('comment', { x: b.x + b.w, y: b.y, o: o.id }); } },
   copyPicture: { group: 'More', text: 'Copy as picture', keys: ['Ctrl+Shift+C'], when: () => some() && may('save'), run: () => say('copypng', [...B.sel]) },
   picture: { group: 'More', text: 'Save as picture or PDF', icon: 'picture', hide: true, when: () => may('save') && B.sync.view.size > 0, run: () => say('export', [...B.sel]) },

@@ -15,6 +15,8 @@ import { saveBoard } from './clip.js';
 import { settings } from './extras.js';
 import { ownWork, saveOwn, wipe } from './together-gone.js';
 import { boardColor } from './together-colour.js';
+import { askOwn, findHome, joined } from './joined.js';
+import { AWAY } from './join-words.js';
 import { line, wantEdit, watchLine } from './together-line.js';
 import { may } from './together-rights.js';
 import './together-private.js';
@@ -42,11 +44,19 @@ function screen(head, text, buttons = [], more) {
   $('#screen')?.remove(); if (!head) return; const s = el('div'), c = el('div', 'card'), b = el('div', 'btns'); s.id = 'screen'; s.setAttribute('role', 'alertdialog'); s.setAttribute('aria-label', head);
   c.append(el('h1', '', head)); if (text) c.append(el('p', '', text)); if (more) c.append(more); if (buttons.length) { b.append(...buttons); c.append(b); } s.append(c); $('#stage').append(s); S.outline(c, c.getBoundingClientRect()); (c.querySelector('input,button.primary,button') || c).focus?.();
 }
+const back = () => S.btn('Back to my boards', '', () => { location.href = '/'; });
 function needLink(head, text, buttons = []) { // a link can be put in by hand
   document.documentElement.classList.add('outside');
   const f = el('form', 'linkrow'), t = el('input'); t.type = 'text'; t.placeholder = 'Link to this board'; t.setAttribute('aria-label', 'Link'); const go = S.btn('Open', 'primary'); go.type = 'submit'; f.append(t, go);
-  f.onsubmit = (e) => { e.preventDefault(); const m = /\/b\/([\w-]+)#([\w-]{8,})/.exec(t.value.trim()); if (!m) { S.toast('That is not a link to a board', { kind: 'warn' }); return; } location.href = `/b/${m[1]}#${m[2]}`; if (m[1] === id) location.reload(); };
+  if (joined) buttons = [...buttons, back()];
+  f.onsubmit = (e) => { e.preventDefault(); if (joined) { newLink(t, go); return; } const m = /\/b\/([\w-]+)#([\w-]{8,})/.exec(t.value.trim()); if (!m) { S.toast('That is not a link to a board', { kind: 'warn' }); return; } location.href = `/b/${m[1]}#${m[2]}`; if (m[1] === id) location.reload(); };
   screen(head, text, buttons, f);
+}
+
+// Somebody else's board gets a new link: kept by the own host, which looks first whether it is good
+async function newLink(t, go) {
+  if (!t.value.trim() || go.disabled) return; go.disabled = true; let text = '';
+  try { const r = await askOwn('', { link: t.value.trim(), into: id }); if (r.id) { location.reload(); return; } text = 'This link leads to one of your own boards.'; } catch (e) { text = AWAY[e.why] || 'The link could not be saved. Try again.'; } go.disabled = false; S.toast(text, { kind: 'warn', ms: 9000 }); t.focus(); t.select();
 }
 
 // ---- how to get in: the link's secret, the host's key from the home page, or who I was here before
@@ -57,8 +67,9 @@ function secretFromAddress() {
 addEventListener('hashchange', () => { const m = /^#([A-Za-z0-9_-]*)(?:~([\w-]+))?$/.exec(location.hash), had = goal, s = secretFromAddress(); if (s) { keep.set('link:' + id, s); sess.set('how:' + id, 'guest'); location.reload(); } else if (m && goal && goal !== had) point(); });
 async function enter() {
   if (!isId(id)) { screen('There is no board here', 'The address is not complete. Ask for the link again.'); return; }
+  if (joined) B.own = keep.raw('hostkey') || ''; // also for a page that only says why it ended: a new link is saved with it
   const ended = sess.get('gone:' + id); if (ended) { sess.set('gone:' + id, null); const [pre, why] = ended.split(' '); if (why !== 'pass') { over(pre, why); return; } } // emptied and loaded again just now: only the message is left
-  const fresh = secretFromAddress(); if (fresh) { keep.set('link:' + id, fresh); sess.set('how:' + id, 'guest'); }
+  if (joined) { await enterTheirs(); return; } const fresh = secretFromAddress(); if (fresh) { keep.set('link:' + id, fresh); sess.set('how:' + id, 'guest'); }
   const key = keep.raw('hostkey'), link = fresh || keep.get('link:' + id, ''), mine = keep.get('me:' + id, null), guest = sess.get('how:' + id) === 'guest' || !key;
   if (guest && !link) { needLink('You need a link', 'This board can only be opened with a link from its host. Put it in here, or open it from the message you got.'); return; }
   if (guest) {
@@ -69,17 +80,32 @@ async function enter() {
   } else { B.key = key; start({ key, name: keep.get('name', '') || 'Host', color: boardColor() }, 'h/'); }
 }
 
+async function enterTheirs() { // somebody else's board: the own host goes there, so its key is needed, and nothing else
+  secretFromAddress(); if (!B.own) { screen('This page is locked', `Open ${app} on your PC and go to the board from there.`); return; }
+  let who = keep.get('name', '') ? { name: keep.get('name', ''), color: boardColor() } : null, door = null;
+  try { await findHome(); if (!who) door = await askOwn(`/${id}/door`, {}); } catch (e) { if (['key', 'unjoined'].includes(e.why)) { over('g/', e.why); return; } if (e.why === 'refused') door = { name: 0 }; else if (!AWAY[e.why]) console.error(e); } // the others are said once more when the board is opened
+  if (!who && door?.name === 0) { let name = keep.get('guest:' + id, ''); if (!name) keep.set('guest:' + id, name = GUEST()); who = { name, color: boardColor() }; }
+  if (!who) { document.documentElement.classList.add('outside'); const box = el('div'); screen('Join the board', '', [back()], box); who = await askName({ ok: 'Join', inside: box }); screen(); document.documentElement.classList.remove('outside'); }
+  start({ key: B.own, ...who }, 'g/');
+}
+// Not there yet, and nothing to show: why, and it goes on trying
+let told = ''; function notThere(s) {
+  if (!joined || !first) return; if (s.state === 'live') { if (told) { told = ''; screen(); } return; } if (s.state !== 'waiting' || told === s.why || !AWAY[s.why] || s.why === 'unread') return; told = s.why; const now = S.btn('Try now', 'primary', () => s.hurry());
+  if (s.why === 'offline' || s.why === 'slow') { document.documentElement.classList.add('outside'); screen('This board does not answer', AWAY[s.why], [back(), now]); } else needLink('This board cannot be reached', AWAY[s.why], [now]);
+}
+
 // ---- the link to the host
 const memory = (pre) => ({ get: (k) => keep.raw(pre + k), set(k, v) { try { localStorage.setItem(pre + k, v); return true; } catch (e) { console.error(e); return false; } }, remove: (k) => keep.drop(pre + k), keys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch (e) { console.error(e); } return out; } });
 let first = true, way = '', leaving = false, noStore = !keep.set('test', 1); keep.drop('test');
 const WHY = { bad: 'That did not work', view: 'You can only look at this board', locked: 'Something in there is locked', author: 'Only its writer can change that', picture: 'A picture is missing', gone: 'Somebody deleted this in the meantime', full: 'The board is full', disk: 'The host cannot save right now', votes: 'You have no votes left', running: 'Somebody else is doing that already', private: 'Only its writer can change a private note', area: 'That thing is not part of this vote', version: 'That version is not there any more', busy: 'Too much at once. Wait a moment.', may: 'The host has switched that off on this board', who: 'That person is not on this board any more' };
 function start(who, pre) {
   way = pre;
-  const s = B.sync = new Sync({ live: location.origin.replace(/^http/, 'ws') + '/live', http: location.origin, board: id, who, store: noStore ? null : memory(pre) });
+  const s = B.sync = new Sync({ live: location.origin.replace(/^http/, 'ws') + (joined ? '/join' : '/live'), http: location.origin, at: joined ? '/api/j/' : '/api/b/', board: id, who, store: noStore ? null : memory(pre) });
   watchLine(s); s.on('secret', (m) => keep.set('me:' + id, m));
   s.on('welcome', () => { title.textContent = s.name; document.title = `${s.name} - ${app}`; drawTools(); chrome(); say('welcome'); say('members'); });
   s.on('change', (ids) => { changed(ids); paint(); say('change', ids); pillSoon(); });
-  s.on('state', () => { if (s.state === 'live') { document.documentElement.classList.remove('outside'); arrived(); say('live'); } else if (s.state === 'out') out(); pill(); line(); paint(false); });
+  s.on('left', () => S.toast('Some things on this board cannot be shown here. The other side may have a newer version of Commons.', { kind: 'warn', ms: 12_000 }));
+  s.on('state', () => { notThere(s); if (s.state === 'live') { document.documentElement.classList.remove('outside'); arrived(); say('live'); } else if (s.state === 'out') out(); pill(); line(); paint(false); });
   s.on('saved', pillSoon); s.on('trouble', pill); s.on('members', () => say('members')); s.on('peers', () => say('peers')); for (const n of ['past', 'fly', 'revived', 'may', 'follow', 'missed']) s.on(n, (v) => say(n === 'follow' ? 'threads' : n, v)); s.on('side', () => say('clock')); s.on('come', (m) => say('come', m));
   s.on('name', () => { title.textContent = s.name; document.title = `${s.name} - ${app}`; });
   s.on('ask', (m) => say('ask', m.m)); let had = ''; s.on('welcome', () => { had = role(); }); s.on('role', () => { drawTools(); chrome(); say('role'); if (had === role()) return; had = role(); S.toast({ edit: 'You can edit now', comment: 'You can comment now, but not change things', view: 'You can only look now' }[role()] || 'Your rights changed'); });
@@ -103,14 +129,14 @@ function pillSoon() { if (B.sync.unsaved) { if (!slow) slow = setTimeout(() => {
 function pill() {
   const s = B.sync, n = s.unsaved, left = n ? plural(n, 'change') + ' not saved' : ''; let text, k = '', tip = '';
   if (s.state === 'out') { text = s.why === 'pass' ? '' : 'Closed'; k = s.why === 'pass' ? '' : 'bad'; } else if (s.state === 'live') { if (s.trouble) { text = 'The host cannot save'; k = 'bad'; tip = 'The host\'s disk is full or not reachable. Changes are kept in this page until it works again.'; } else if (n) { text = 'Saving'; tip = left; } else { text = 'Saved'; tip = 'Everything is on the host\'s disk'; } }
-  else if (first) text = s.why === 'busy' ? 'Too many people, waiting' : s.tries > 1 ? 'The host does not answer' : 'Opening'; else { text = left ? `Offline · ${left}` : 'Offline, trying again'; k = 'warn'; tip = 'You can go on working. The changes are sent when the host answers again.'; if (s.why === 'busy') text = 'Too many people, waiting'; if (s.why === 'unread') { text = `The host cannot read this board${left ? ` · ${left}` : ''}`; k = 'bad'; tip = 'The file of this board cannot be read on the host\'s PC right now. Changes are kept in this page and sent when it can be read again.'; } }
+  else if (first) text = s.why === 'busy' ? 'Too many people, waiting' : s.tries > 1 || told ? 'The host does not answer' : 'Opening'; else { text = left ? `Offline · ${left}` : 'Offline, trying again'; k = 'warn'; tip = 'You can go on working. The changes are sent when the host answers again.'; if (s.why === 'busy') text = 'Too many people, waiting'; if (s.why === 'unread') { text = `The host cannot read this board${left ? ` · ${left}` : ''}`; k = 'bad'; tip = 'The file of this board cannot be read on the host\'s PC right now. Changes are kept in this page and sent when it can be read again.'; } }
   state.textContent = text; state.hidden = !text; state.classList.toggle('calmly', text === 'Saved'); state.title = tip; if (k) state.dataset.k = k; else delete state.dataset.k; const now = s.state === 'live' ? 'live' : s.state === 'out' ? 'out' : 'away'; if (now === 'live' && was === 'away' && !first && !woke) S.toast('Connected again', { kind: 'ok' }); if (now === 'live') woke = false; if (!first || now === 'live') was = now;
 }
 const again = (text = 'Try again') => S.btn(text, 'primary', () => location.reload());
 function askPass() {
   document.documentElement.classList.add('outside');
   const f = el('form', 'linkrow'), t = el('input'), go = S.btn('Open', 'primary'), had = !!B.sync.who.pass; go.type = 'submit'; t.type = 'password'; t.autocomplete = 'off'; t.setAttribute('aria-label', 'Password of this board'); t.placeholder = 'Password'; f.append(t, go); f.onsubmit = (e) => { e.preventDefault(); if (!t.value) return; B.sync.who.pass = t.value; screen(); document.documentElement.classList.remove('outside', 'gone'); B.sync.start(); };
-  screen('This board has a password', had ? 'That was not the right one. Try again.' : 'The host has set one. Ask them for it.', [], f);
+  screen('This board has a password', had ? 'That was not the right one. Try again.' : 'The host has set one. Ask them for it.', joined ? [back()] : [], f);
 }
 function out() {
   const s = B.sync, why = s.why, had = !first || s.view.size > 0; finish(); setTool('select'); document.documentElement.classList.add('outside'); s.keep(); if (why === 'version') { screen('There is a newer version', 'Load the page again to go on.', [again('Load again')]); return; }
@@ -124,6 +150,11 @@ function ended(why) { // what the person reads: why, and what of their own is st
     if (way === 'h/') screen('The file of this board cannot be read', 'Another program may have it open, or the disk has a problem. Nothing in it was changed. Try again, or open an older version as a new board.' + kept, [...more, S.btn('Older versions', '', () => { location.href = '/#old=' + id; }), again()]);
     else screen('This board cannot be opened right now', 'The host has to look at it. Tell them, or try again later.' + kept, [...more, again()]); return;
   }
+  if (joined) { // what only happens on somebody else's board
+    const head = { other: 'The two versions do not fit', odd: 'This board cannot be shown', address: 'This address is not opened', unjoined: 'This board is not in your list' }[why]; more.push(back());
+    if (head) { screen(head, AWAY[why] + lost, [...more, ...(why === 'other' || why === 'odd' ? [again()] : [])]); return; } if (why === 'key') { screen('This page is locked', `Your key does not fit any more. Open ${app} on your PC and go to the board from there.` + lost, more); return; }
+    if (why === 'link') { more.pop(); needLink('This link no longer works', 'Ask the host for a new one and put it in here.' + lost, more); return; }
+  }
   if (why === 'removed') screen('You were taken off this board', 'If that was a mistake, ask the host to let you back in.' + lost, [...more, again()]); else if (why === 'board') screen('This board is gone', 'The host has deleted it.' + lost, more);
   else if (way === 'h/') screen('Your key does not fit any more', `Open ${app} on your PC and go to the board from there.` + lost, more); else needLink('This link no longer works', 'Ask the host for a new one and put it in here.' + lost, more);
 }
@@ -133,7 +164,7 @@ const talkBtn = iconBtn('comment', 'Comments', () => talkList(talkBtn), 'iconbtn
 const badge = el('button', 'badge askrole'); badge.type = 'button'; badge.title = 'Ask the host for the right to edit'; badge.onclick = wantEdit; badge.dataset.k = 'info'; badge.hidden = true; title.after(badge);
 const presentBtn = iconBtn('present', 'Present the frames', () => (document.documentElement.classList.contains('showing') ? endShow() : present()), 'iconbtn hidesmall');
 function chrome() {
-  $('#home').hidden = !B.key; title.classList.toggle('still', !isHost()); title.title = isHost() ? 'Change the name' : ''; badge.hidden = canEdit(); badge.replaceChildren(canTalk() ? 'Comment only' : 'View only', el('span', 'askword', '· Ask to edit'));
+  $('#home').hidden = !B.key && !joined; title.classList.toggle('still', !isHost()); title.title = isHost() ? 'Change the name' : ''; badge.hidden = canEdit(); badge.replaceChildren(canTalk() ? 'Comment only' : 'View only', el('span', 'askword', '· Ask to edit'));
   if (!right.childElementCount) { const f = iconBtn('search', 'Search (Ctrl+F)', () => say('search', f), 'iconbtn hidesmall'), g = iconBtn('gear', 'Settings', () => settings(), 'iconbtn hidesmall'), sh = S.btn('Share', 'primary', () => share()); sh.prepend(icon('share')); sh.classList.add('sharebtn'); sh.title = 'Share'; smile.classList.add('hidesmall'); right.append(faces, peopleButton, smile, f, talkBtn, chatBtn, bellBtn, presentBtn, g, sh); peopleButton.classList.add('hidesmall'); right.hidden = false; } presentBtn.hidden = !canEdit(); counts();
 }
 function counts() { if (!B.sync?.me) return; const n = freshCount(), all = openCount(); num.hidden = !n; num.textContent = n > 99 ? '99+' : n; talkBtn.title = `Comments: ${all} open${n ? `, ${n} new` : ''}`; talkBtn.setAttribute('aria-label', talkBtn.title); }

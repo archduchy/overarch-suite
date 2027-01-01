@@ -44,6 +44,34 @@ Written 2026-12-26 from `research.md`.
 - Votes stay secret on the host until the voting ends.
 - Listens on 127.0.0.1 only, until the host switches the home network or a tunnel on.
 
+## Joining a friend's board inside the app (1.5.0)
+
+The start page has "Join a board": paste the link somebody sent, and their board opens in the own window. The risk: the other PC is a stranger. Its code must never run with the rights of this window, and it must never reach the own boards, the host key or the home network.
+
+**What was compared**
+
+| Way | For | Against |
+|---|---|---|
+| (a1) the own page talks to the friend's host directly | no detour | the friend's host refuses pages from another address (`Origin`, no CORS, CORP), also every host running today; the page's CSP would have to allow any address, so a mistake anywhere in the page could send things out |
+| **(a2) the own page talks to the own host, which talks to the friend's** (chosen) | not one line of code from there runs; the CSP stays as it is; works with friends on 1.4.1; everything passes one place that can check it; saving, full screen and the clipboard work as on own boards | all that arrives must be taken apart and checked; some work for the own host |
+| (b) a second view without rights that shows the friend's page | the page fits its host always | the friend's code runs in our engine and can look like the app itself; needs a change in the window program all the apps share; saving, full screen and the clipboard would not work in it; an address that turns into something else shows that something in our window |
+
+**How it works.** `/j/<own number>` is the normal board page. It opens `/join` at the own host with the host key. The own host (`host/joined.mjs`) looks up the link, and starts a small program of its own for this one board (`host/join-line.mjs`). That one connects to the friend's host (`host/outside.mjs`), reads and checks all that comes, and hands it over ready for the page.
+
+**Why a program of its own.** How much work reading is, the other side decides: in the review one message of 14 MB kept the host busy for 35 seconds, and an answer of 76 KB took 3 GB of memory. So it is read where it can't hold up the own boards, with 512 MB of memory at most. It is ended when it gives no sign for about 12 seconds, when it runs out of memory, when the page goes and when the host ends. It is given the one link and nothing else: no host key, no folder, no list. Pictures don't go through it: they are only looked at, not taken apart. Costs: about 40 MB for each joined board that is open.
+
+**What arrives is rebuilt, never passed through** (`host/sift.mjs`). Each message is made new from known fields with the same rules (`schema.js`) that guard an own board against guests. An object the rules refuse is left out and the page says once that something is missing. The own role is never "host", whatever the other side says. Rings and endless branches are taken apart. Pictures are judged by their bytes and have to fit their own number. Messages nobody can make sense of end the connection (`odd`). Bytes and working time have limits, so a flood slows only that board. Fetching the whole board, notices on the screen and writing a changed name have limits too.
+
+**What leaves.** Only the kinds of message in `PASSED`, and the link's own secret. Never the host key, a session of the own host, cookies, `Origin` or the address of this PC's own page. Only the host key opens `/join`, `/api/j/` and `/api/host/joined`: a guest on an own board can't send this PC anywhere.
+
+**Which addresses** (`host/outside.mjs`). Only `http` and `https`, no name or password in the link, no redirects, limits on size and time. The address is looked up once, checked, and that very one is used. Never link-local addresses (where cloud machines keep their secrets), multicast or "nowhere". A name from the internet may not lead to this PC or into the home network; over IPv6 that is this PC's own network (/64), because devices at home have addresses of the internet there. An address written out in numbers (home network, or this PC), a bare PC name, `.local` and Tailscale are allowed, because friends at home host like that. What is asked there is only ever the door of a board, and the page learns only one of the fixed words in `join-words.js`, never what was answered.
+
+**Where the links are kept.** In `data/joined.json` (and the copy before, `joined.prev.json`), beside the own boards' secrets in `data/`: address, board, the link's secret, who this PC is over there, name, times. Not in the browser storage, not in `window-data/page.json`, not in the log, and not in the list the start page gets; only "Copy the link" asks for it. The board's password is not kept at all. A damaged file is put aside and the copy used; one that can't be read is never written over. A backup of `data/` holds these links too.
+
+**Versions.** The handshake number (`PROTOCOL`) has to be the same on both sides, otherwise both are told to update. With the same number, things this side doesn't know are left out and said. The own page never changes them by accident: what it never got it can't send back.
+
+**Not done on purpose:** nobody is asked whether they are there until a board is opened; no search in joined boards; no folders for them; no pictures of them in the list.
+
 ## What came first, what is left out
 
 The first version (2026-12-26) had notes, text, shapes, lines, pens, pictures, frames and comments. Since then nearly everything on the Miro lists was added: see `parity/plan.md` and `parity/gaps.md`.

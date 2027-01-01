@@ -10,6 +10,8 @@ import { WebSocketServer } from 'ws';
 import { LIMITS, allMay, cleanBoardName, isHash, isId, newId, picFits } from '../app/page/shared/schema.js';
 import { Boards } from './boards.mjs';
 import { Home } from './home.mjs';
+import { Joined } from './joined.mjs';
+import { Away } from './outside.mjs';
 import { Bucket, HOST } from './limits.mjs';
 import { Peer } from './peer.mjs';
 import { Refused, same } from './room.mjs';
@@ -26,7 +28,7 @@ export class Server {
   constructor({ root, data, key, brand, version, settings, saveSettings = async () => {}, listen = '127.0.0.1', port = 0, names = [], log = () => {}, room, keepOpenMs }) {
     Object.assign(this, { root, key, brand, version, settings, saveSettings, listen, port, names, log });
     this.boards = new Boards(data, { log, room, keepOpenMs }); this.my = new Home(this.boards, data); this.searches = new Bucket(5, 20); this.sessions = new Map(); this.peers = new Set(); this.uploads = 0; this.homeServers = [];
-    this.tunnel = new Tunnel(root, () => this.port); this.wrong = new Bucket(2, 20); this.doors = new Bucket(5, 60);
+    this.tunnel = new Tunnel(root, () => this.port); this.joined = new Joined({ data, log, isHost: (k) => this.isHost(k), own: (L) => this.ownBoard(L) }); this.wrong = new Bucket(2, 20); this.doors = new Bucket(5, 60);
     for (const u of names) if (!nameOf(u)) log(`--name ${u} is not an address: left out`);
     this.page = path.join(root, 'app', 'page'); this.files = new Map();
     const take = (d, at) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) take(p, at + e.name + '/'); else if (MIME[path.extname(e.name)]) this.files.set(at + e.name, p); } };
@@ -45,10 +47,10 @@ export class Server {
     return s;
   }
   async start() {
-    await this.boards.start(); await this.my.start(); this.http = this.make();
+    await this.boards.start(); await this.my.start(); await this.joined.start(); this.http = this.make();
     await new Promise((ok, bad) => { this.http.once('error', bad); this.http.listen(this.port, this.listen, ok); });
     this.port = this.http.address().port;
-    this.pulse = setInterval(() => { for (const p of this.peers) { if (!p.alive) { p.ws.terminate(); continue; } p.alive = false; if (p.ws.readyState === 1) { p.ws.ping(); if (p.sub) p.send({ t: 'beat' }); } } }, 30_000);
+    this.pulse = setInterval(() => { for (const p of this.peers) { if (!p.alive) { p.ws.terminate(); continue; } p.alive = false; if (p.ws.readyState === 1) { p.ws.ping(); if (p.sub) p.send({ t: 'beat' }); } } this.joined.pulse(); }, 30_000);
     if (this.settings.home) await this.home(true);
     return this.port;
   }
@@ -59,7 +61,7 @@ export class Server {
     for (const ip of homeAddresses()) await new Promise((r) => { const s = this.make(); s.once('error', (e) => { this.homeWhy = e.code; r(); }); s.listen(this.port, ip, () => { this.homeServers.push(s); r(); }); });
   }
   async stop() {
-    clearInterval(this.pulse); this.tunnel.stop(); await this.boards.stop();
+    clearInterval(this.pulse); this.tunnel.stop(); for (const d of await Promise.allSettled([this.joined.stop(), this.boards.stop()])) if (d.status === 'rejected') throw d.reason;
     for (const s of [this.http, ...this.homeServers]) { s?.close(); }
     await new Promise((r) => setTimeout(r, 60)); for (const p of this.peers) p.ws.terminate(); for (const s of [this.http, ...this.homeServers]) s?.closeAllConnections?.();
   }
@@ -74,9 +76,10 @@ export class Server {
   upgrade(q, sock, head) {
     const stop = (n, t) => { sock.end(`HTTP/1.1 ${n} ${t}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
     sock.on('error', () => {}); // 'close' follows
-    if (q.url !== '/live') return stop(404, 'Not Found');
+    const join = q.url === '/join'; if (q.url !== '/live' && !join) return stop(404, 'Not Found'); // join: the host's own page, on its way to somebody else's board
     if (!this.known(q.headers.host)) return stop(421, 'Misdirected Request');
     if (q.headers.origin !== undefined) { let o = ''; try { o = new URL(q.headers.origin).host; } catch {} if (o !== q.headers.host) return stop(403, 'Forbidden'); }
+    if (join) { this.wss.handleUpgrade(q, sock, head, (ws) => { sock.setNoDelay?.(true); this.joined.enter(ws); }); return undefined; }
     const atDoor = [...this.peers].filter((p) => !p.room), mute = atDoor.length >= HOST.waitingAtDoor ? atDoor.find((p) => !p.greeted) : null; if (mute) mute.leave(4003, 'busy'); // full: who has said nothing the longest makes way
     if (this.peers.size >= HOST.peers || (atDoor.length >= HOST.waitingAtDoor && !mute)) return stop(503, 'Busy');
     this.wss.handleUpgrade(q, sock, head, (ws) => { sock.setNoDelay?.(true); this.peers.add(new Peer(ws, this)); });
@@ -90,6 +93,7 @@ export class Server {
   }
   json(a, code, v) { const b = Buffer.from(JSON.stringify(v)); a.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Content-Length': b.length }); a.end(b); }
   fail(a, e) {
+    if (e instanceof Away) { if (!a.headersSent) this.json(a, 400, { why: e.why }); return; }
     if (e instanceof Refused) { if (!a.headersSent) this.json(a, e.message === 'busy' ? 503 : 400, { why: e.message }); return; }
     if (e.unread) { tell(e); if (a.headersSent) a.destroy(); else this.json(a, 503, { why: 'unread' }); return; }
     this.log(e.stack || String(e)); if (!a.headersSent) this.json(a, 500, { why: 'error' }); else a.destroy();
@@ -131,11 +135,12 @@ export class Server {
     let p, parts; try { p = new URL(q.url, 'http://x').pathname; parts = p.split('/').map(decodeURIComponent); } catch { return this.json(a, 404, { why: 'none' }); }
     const get = q.method === 'GET' || q.method === 'HEAD';
     if (get && p === '/') return this.file(q, a, '/p/home.html');
-    if (get && /^\/b\/[A-Za-z0-9_-]{6,24}$/.test(p)) return this.file(q, a, '/p/board.html');
+    if (get && /^\/[bj]\/[A-Za-z0-9_-]{6,24}$/.test(p)) return this.file(q, a, '/p/board.html');
     if (get && p === '/favicon.ico') return this.file(q, a, '/p/icon.svg');
     if (get && p === '/robots.txt') { a.writeHead(200, { 'Content-Type': 'text/plain' }); return a.end('User-agent: *\nDisallow: /\n'); }
     if (get && p.startsWith('/p/')) return this.file(q, a, p);
     if (p.startsWith('/api/b/')) return this.guest(q, a, p.slice(7).split('/'));
+    if (p.startsWith('/api/j/')) return this.joined.guest(q, a, p.slice(7).split('/'), (...x) => this.json(...x));
     if (p.startsWith('/api/host/')) return this.hosts(q, a, parts.slice(3));
     return this.json(a, 404, { why: 'none' });
   }
@@ -180,11 +185,17 @@ export class Server {
     return this.json(a, 200, { name: allMay(d.may).name, pass: d.pass ? 1 : 0 });
   }
 
+  // Does this link lead to one of the boards here? Its id, true when it leads here but to no board, false when it leads away.
+  async ownBoard({ at, board, token }) {
+    const u = new URL(at), here = new Set([...this.reach().at.map((a) => new URL(a.url).origin), `http://localhost:${this.port}`]); if (here.has(at) || (+u.port === this.port && /^(127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname)) || this.names.some((n) => nameOf(n) === u.hostname)) return (await this.boards.has(board)) ? board : true;
+    const d = (await this.boards.has(board)) ? await this.boards.door(board) : null; return d && Object.values(d.links || {}).some((l) => same(l, token)) ? board : false; // the same board at an address this host doesn't know of
+  }
+
   // ---- for the host only
   async hosts(q, a, [what, id, act, arg]) {
     if (!this.isHost(q.headers['x-key'])) { if (this.wrong.take(1)) return this.json(a, 429, { why: 'wait' }); return this.json(a, 403, { why: 'key' }); }
     const B = this.boards, post = q.method === 'POST', small = async () => { const s = await this.body(q, 100_000); try { const v = JSON.parse(s.toString('utf8') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { throw new Refused('bad'); } };
-    if (what === 'state' && !post) return this.json(a, 200, { name: this.brand.name, version: this.version, boards: (await B.list()).map((b) => ({ ...b, folder: this.my.of[b.id] || '' })), folders: this.my.folders, bin: await B.binList(), ...this.reach(), size: await B.size(), data: B.data });
+    if (what === 'state' && !post) return this.json(a, 200, { name: this.brand.name, version: this.version, boards: (await B.list()).map((b) => ({ ...b, folder: this.my.of[b.id] || '' })), folders: this.my.folders, joined: this.joined.shown(), bin: await B.binList(), ...this.reach(), size: await B.size(), data: B.data });
     if (what === 'me' && !post) return this.json(a, 200, await B.owner()); // for the app's window, when its browser storage is new
     if (what === 'reach') {
       if (post) {
@@ -196,6 +207,7 @@ export class Server {
       }
       return this.json(a, 200, this.reach());
     }
+    if (what === 'joined') return this.joined.hosts(q, a, [id, act], { json: (...x) => this.json(...x), small });
     if (what === 'boards' && post && !id) return this.json(a, 200, { id: await B.create((await small()).name) });
     if (what === 'put-in' && post) return this.json(a, 200, { id: await B.putIn((await this.body(q, 260_000_000)).toString('utf8')) });
     if (what === 'bin' && post && id === 'remove') { const r = await B.drop((await small()).files); await this.my.forget(r.done.map((f) => f.split('~')[0])); return this.json(a, 200, r); } // {files: [...]} as the list names them

@@ -1,5 +1,7 @@
 /* The line to the host: when it is gone, a strip says so, counts down to the next try and can try at once. On a phone it also carries what has no room in the bar at the top. */
 import { B, S, canEdit, canTalk, on } from './core.js';
+import { SHORT } from './join-words.js';
+import { joined } from './joined.js';
 import { boss } from './together-rights.js';
 import { plural, strip } from './ui.js';
 
@@ -9,7 +11,7 @@ export function watchLine(s) { const lost = s.lost.bind(s); s.lost = (code) => {
 export function line() {
   clearTimeout(tick); const s = B.sync, root = document.documentElement; if (!s) return; if (s.state === 'live' || s.state === 'out' || s.state === 'off') { since = 0; root.classList.remove('nolink'); strip('line', ''); ask(); return; } since ||= Date.now(); ask();
   const now = Date.now(), n = s.unsaved, first = !s.wasLive, late = now - since; if (late < (first ? 2500 : 1200)) { tick = setTimeout(line, 300); return; } const left = s.state === 'waiting' ? Math.max(1, Math.ceil((s.nextAt - now) / 1000)) : 0; root.classList.add('nolink');
-  strip('line', `${s.why === 'busy' ? 'Too many people are here.' : first ? 'The host does not answer.' : 'No connection to the host.'}${n ? ` ${plural(n, 'change')} kept here.` : ''} ${left ? `Next try in ${left} s` : 'Trying now'}`, [['Try now', () => s.hurry()]], { icon: 'warn' }); tick = setTimeout(line, left ? Math.max(120, (s.nextAt - now) % 1000 + 15) : 300);
+  strip('line', `${joined ? SHORT[s.why] || 'Commons on this PC does not answer.' : s.why === 'busy' ? 'Too many people are here.' : first ? 'The host does not answer.' : 'No connection to the host.'}${n ? ` ${plural(n, 'change')} kept here.` : ''} ${left ? `Next try in ${left} s` : 'Trying now'}`, [['Try now', () => s.hurry()]], { icon: 'warn' }); tick = setTimeout(line, left ? Math.max(120, (s.nextAt - now) % 1000 + 15) : 300);
 }
 export const wantEdit = () => S.toast(B.sync.send({ t: 'ask' }) ? 'The host was asked' : 'Not connected right now');
 function ask() { const s = B.sync; strip('role', small() && s?.state === 'live' && !canEdit() ? (canTalk() ? 'Comment only' : 'View only') : '', [['Ask to edit', wantEdit]], { icon: 'eye' }); }

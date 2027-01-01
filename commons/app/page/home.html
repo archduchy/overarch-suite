@@ -44,6 +44,7 @@
       <div class="titlerow"><h1>Boards</h1><span class="count" id="count"></span>
         <div class="ctrls">
           <button class="btn" id="import" type="button">Open a file</button>
+          <button class="btn joinbtn" type="button">Join a board</button>
           <button class="btn primary" id="new" type="button">New board</button>
         </div></div>
       <div class="bar" id="bar">
@@ -58,7 +59,8 @@
       <div class="card listcard" id="boards" role="list"></div>
       <p class="empty" id="none" hidden></p>
       <div id="hits" hidden></div>
-      <div id="first" hidden><span class="ic-at"></span><h2>No boards yet</h2><p>Make your first board, or open a saved file.</p><button class="btn primary" type="button">New board</button></div>
+      <div id="first" hidden><span class="ic-at"></span><h2>No boards yet</h2><p>Make your first board, join somebody else’s, or open a saved file.</p><button class="btn primary" type="button">New board</button></div>
+      <section id="joinedpart" aria-labelledby="joinedhead" hidden><h2 id="joinedhead">Boards you joined</h2><div class="card listcard" id="joined" role="list"></div></section>
       <input type="file" id="file" accept=".json,application/json" hidden>
     </section>
 

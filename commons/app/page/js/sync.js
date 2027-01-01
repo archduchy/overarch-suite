@@ -6,13 +6,14 @@
    is sent again; its number keeps it from counting twice. */
 import { LIMITS, PROTOCOL, allMay, apply, cleanObject, cleanProps, empty, follows, isSpot, newId, stepId, weight } from '../shared/schema.js';
 
-const FINAL = { 4001: 'link', 4002: 'removed', 4004: 'board', 4005: 'version', 4006: 'pass', 4007: 'unread' };
+const FINAL = { 4001: 'link', 4002: 'removed', 4004: 'board', 4005: 'version', 4006: 'pass', 4007: 'unread', 4010: 'other', 4011: 'odd', 4013: 'key', 4014: 'unjoined', 4015: 'address', 4016: 'big' };
+const LATER = { 4003: 'busy', 4007: 'unread', 4020: 'offline', 4021: 'moved', 4022: 'tls', 4023: 'slow', 4024: 'notours', 4025: 'line' }; // it goes on trying. From 4010 on: only on somebody else's board, said by host/joined.mjs
 const now = () => Date.now();
 
 export class Sync {
-  // o: {live: 'ws://…/live', http: 'http://…', board, who: {key | token, member, secret, name, color}, store: {get, set, remove, keys}, WebSocket, fetch}
+  // o: {live: 'ws://…/live', http: 'http://…', at: where the board's own addresses begin ('/api/b/'), board, who: {key | token, member, secret, name, color}, store: {get, set, remove, keys}, WebSocket, fetch}
   constructor(o) {
-    Object.assign(this, { o, board: o.board, who: { ...o.who }, store: o.store || null, base: new Map(), view: new Map(), epoch: '', rev: -1, queue: [], unsafe: [], c: newId(10), n: 0, state: 'off', tries: 0, me: null, members: new Map(), peers: new Map(), side: { timer: null, vote: null, priv: null, show: null }, past: [], sets: [], rights: allMay(), followed: { on: [], off: [] }, hush: new Map(), skew: 0, undos: [], redos: [], texts: new Map(), ears: {}, orphans: [] });
+    this.api = `${o.http}${o.at || '/api/b/'}${o.board}`; Object.assign(this, { o, board: o.board, who: { ...o.who }, store: o.store || null, base: new Map(), view: new Map(), epoch: '', rev: -1, queue: [], unsafe: [], c: newId(10), n: 0, state: 'off', tries: 0, me: null, members: new Map(), peers: new Map(), side: { timer: null, vote: null, priv: null, show: null }, past: [], sets: [], rights: allMay(), followed: { on: [], off: [] }, hush: new Map(), skew: 0, undos: [], redos: [], texts: new Map(), ears: {}, orphans: [] });
     this.fetch = o.fetch || ((...a) => fetch(...a)); this.WS = o.WebSocket || globalThis.WebSocket;
     this.pick();
   }
@@ -110,7 +111,7 @@ export class Sync {
     let w; try { w = this.ws = new this.WS(this.o.live); } catch { return this.lost(); }
     this.heard = now(); clearInterval(this.watch); this.watch = setInterval(() => { if (now() - this.heard > (this.state === 'live' ? 80_000 : 30_000)) this.lost(); }, 5000); this.watch.unref?.();
     const turn = this.round = (this.round || 0) + 1;
-    w.onopen = () => { const { key, token, member, secret, name, color, pass } = this.who; w.send(JSON.stringify({ t: 'hello', v: PROTOCOL, board: this.board, ...(key ? { key } : { token, member, secret, pass }), name, color })); };
+    w.onopen = () => { const { key, token, member, secret, name, color, pass } = this.who; w.send(JSON.stringify({ t: 'hello', v: PROTOCOL, board: this.board, ...(key ? { key, pass } : { token, member, secret, pass }), name, color })); };
     w.onmessage = (e) => { this.heard = now(); if (turn === this.round) this.read(JSON.parse(e.data)); };
     w.onclose = (e) => { if (turn === this.round) this.lost(e.code); }; w.onerror = () => {};
   }
@@ -118,7 +119,7 @@ export class Sync {
     this.drop(); clearInterval(this.watch); this.round++; this.safeRev = -1; for (const e of this.queue) e.sent = false; this.peers.clear(); this.say('peers'); this.keepSoon();
     if (FINAL[code] && !(code === 4007 && this.rev >= 0)) { this.wanted = false; return this.set('out', FINAL[code]); }
     if (!this.wanted) return;
-    this.set('waiting', code === 4003 ? 'busy' : code === 4007 ? 'unread' : ''); // unread, and the board is here: this copy stays and goes on trying
+    this.set('waiting', LATER[code] || ''); // unread, and the board is here: this copy stays and goes on trying
     const ms = Math.min(10_000, 400 * 2 ** this.tries++) * (0.7 + Math.random() * 0.6); this.again = setTimeout(() => this.connect(), code === 4003 ? Math.max(4000, ms) : ms);
   }
   hurry() { if (this.state === 'waiting') { this.tries = 0; this.connect(); } }
@@ -159,6 +160,7 @@ export class Sync {
       case 'trouble': this.trouble = m.why; this.say('trouble', m.why); break;
       case 'come': this.say('come', m); break;
       case 'sorry': this.say('sorry', m); break;
+      case 'left': this.say('left'); break; // somebody else's board: something on it is unknown here
       case 'bye': this.why = m.why; break;
     }
   }
@@ -167,7 +169,7 @@ export class Sync {
   async whole() {
     const turn = this.round, session = this.session; if (this.fetching === turn) return; this.fetching = turn;
     try {
-      const r = await this.fetch(`${this.o.http}/api/b/${this.board}/all`, { headers: { 'x-session': session }, cache: 'no-store' });
+      const r = await this.fetch(`${this.api}/all`, { headers: { 'x-session': session }, cache: 'no-store' });
       if (turn !== this.round) return;
       if (r.status === 429) { const { ms } = await r.json(); this.fetching = 0; setTimeout(() => { if (turn === this.round) this.whole(); }, Math.min(10_000, ms || 1000)); return; }
       if (!r.ok) throw new Error('whole ' + r.status);
@@ -262,7 +264,7 @@ export class Sync {
   // ---- pictures
   async putPicture(blob) {
     for (let n = 0; ; n++) {
-      const r = await this.fetch(`${this.o.http}/api/b/${this.board}/pic`, { method: 'POST', headers: { 'x-session': this.session, 'content-type': 'application/octet-stream' }, body: blob });
+      const r = await this.fetch(`${this.api}/pic`, { method: 'POST', headers: { 'x-session': this.session, 'content-type': 'application/octet-stream' }, body: blob });
       if (r.ok) return r.json();
       const m = await r.json().catch(() => ({})); if (r.status === 429 && n < 5) { await new Promise((k) => setTimeout(k, Math.min(8000, m.ms || 1500))); continue; }
       throw new Error(m.why || 'error');
@@ -270,7 +272,7 @@ export class Sync {
   }
   // What was taken away ('gone') or who changed what ('acts'), newest first, 500 at a time; the list's `more` says that there are
   // older ones: ask again with from = how many you have. revive(entry.i) brings one back.
-  async lately(what, from = 0) { const r = await this.fetch(`${this.o.http}/api/b/${this.board}/${what}${from ? '/' + from : ''}`, { headers: { 'x-session': this.session } }); if (!r.ok) throw new Error(what + ' ' + r.status); const { l, more } = await r.json(); l.more = !!more; return l; }
+  async lately(what, from = 0) { const r = await this.fetch(`${this.api}/${what}${from ? '/' + from : ''}`, { headers: { 'x-session': this.session } }); if (!r.ok) throw new Error(what + ' ' + r.status); const { l, more } = await r.json(); l.more = !!more; return l; }
   revive(id) { return this.send({ t: 'revive', id }); }
-  async getPicture(src) { const r = await this.fetch(`${this.o.http}/api/b/${this.board}/pic/${src}`, { headers: { 'x-session': this.session } }); if (!r.ok) throw new Error('picture ' + r.status); return r.blob(); }
+  async getPicture(src) { const r = await this.fetch(`${this.api}/pic/${src}`, { headers: { 'x-session': this.session } }); if (!r.ok) throw new Error('picture ' + r.status); return r.blob(); }
 }

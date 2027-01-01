@@ -107,6 +107,16 @@ boards.example.org {
 ```
 Start the host with `--name boards.example.org --no-open`, or enter the address under Sharing.
 
+## Joining somebody else's board inside the app
+
+1. Open Commons. Press **Join a board** on the page with your boards.
+2. Paste the link your friend sent (`https://…/b/…#…`) and press **Join**. If asked, type your name, and the password if the board has one.
+3. The board stays under **Boards you joined**. Click it to open it again. The button with the three dots has: open, copy the link, put in a new link, take it off the list.
+
+It works only while your friend has Commons open and shares the board. Shared over the internet, a board gets a new address each time the sharing is started: ask for the new link and paste it. Commons then asks whether the board has moved; say yes and you stay the same person there. Opening the link in a browser still works too.
+
+The links are in `data/joined.json`. Whoever has that file can open those boards, so don't give it away.
+
 ## C. Backups
 - Everything is in the folder `data` (Settings shows where). Close the app, then copy the whole folder. To go back, close the app and put the copy in its place.
 - The folder also holds the host key (`host.json`). Keep copies private.

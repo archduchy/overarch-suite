@@ -94,6 +94,14 @@
 /* a question has Cancel; a second way out beside it only confuses (Esc works) */
 .dialog:has(.ask) .chead>.btn,.dialog.asks .chead>.btn{display:none}
 
+/* boards of other people */
+#joinedpart{margin-top:26px}
+#joinedpart h2{margin:0 0 10px;font-size:17px;letter-spacing:-.01em}
+.dialog.asks .btns{flex-wrap:wrap}.dialog.asks .btns .btn{flex-shrink:0}
+.joinform .mute{margin:0 0 14px;line-height:1.5}
+.joinform .notice{line-height:1.45}
+.joinform .field{margin-bottom:14px}
+
 /* sharing */
 #ways .card{display:flex;flex-direction:column;gap:10px}
 #ways .chead{margin:0}
@@ -196,7 +204,7 @@ mark{background:color-mix(in srgb,var(--orange) 34%,transparent);color:inherit;b
  .brand .word{display:none}
  .top{gap:8px;padding:8px 12px}
  .titlerow .ctrls{margin-left:0;width:100%}
- #v-boards .ctrls .btn{flex:1}
+ #v-boards .ctrls .btn{flex:1 1 auto}
  .row{gap:11px;padding:10px 6px}
  .row .share span{display:none}
  .row .share{padding:6px 9px}

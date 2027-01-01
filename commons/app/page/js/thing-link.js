@@ -6,6 +6,7 @@ import { part, setLink } from './text.js';
 import { closePop, pop } from './ui.js';
 import { kind } from './kinds.js';
 import { goTo, overlays, showBox, stage } from './view.js';
+import { isThis } from './joined.js';
 import { look } from './thing-look.js';
 import { within } from './thing-places.js';
 import { clearOf } from './thing-place.js';
@@ -16,7 +17,7 @@ export function openLink(u) {
   if (navigator.userActivation && !navigator.userActivation.isActive) return; window.open(u, '_blank', 'noopener,noreferrer');
 }
 // What was typed or pasted as a link: a web or mail address, or the link to a thing on this board
-export function asLink(s) { s = s.trim(); const m = /\/b\/([\w-]+)[^#]*#~?([\w-]{6,24})$/.exec(s); if (m && m[1] === B.id && get(m[2])) return '#' + m[2]; return address(s); }
+export function asLink(s) { s = s.trim(); const m = /\/b\/([\w-]+)[^#]*#~?([\w-]{6,24})$/.exec(s); if (m && isThis(m[1]) && get(m[2])) return '#' + m[2]; return address(s); }
 on('linkto', linkPop); on('linkbox', () => linkPop($('#bar')));
 export function linkPop(at) { // for the part somebody is writing, or for the thing that is selected
   const p = part(), o = p ? null : selected()[0]; if (!p && !o) return; const had = p ? p.link || '' : o.url || '', t = el('input'), err = el('p', 'tip'), row = el('div', 'btns'), put = (u) => { closePop(); if (p) setLink(u); else if (u !== had) change([o.id], { url: u }, { gesture: gesture() }); }, go = () => { const u = asLink(t.value); if (!t.value.trim()) put(''); else if (u) put(u); else { err.textContent = 'This is not an address. Web pages, mail addresses and links to things on this board work.'; err.classList.add('bad'); t.focus(); } };
