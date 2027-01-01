@@ -24,6 +24,7 @@ DIRECT = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".oga"
 DIRECT_MAX = 3_000_000
 FIRST = 600         # seconds of a long recording the preview holds
 BARS = 400
+TOO_LONG = 120      # seconds ffmpeg gets for one preview: ten minutes of sound take it a few
 PIXELS = 120_000_000
 OURS = re.compile(r"[0-9a-f]{40}\.(webp|ogg|json)")
 
@@ -238,10 +239,16 @@ class Media:
             with self.gate:
                 if me != self.want:
                     return {"ok": False, "old": True}
+                slow = False
                 self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=QUIET)
             try:
-                raw, err = self.proc.communicate()
+                raw, err = self.proc.communicate(timeout=TOO_LONG)
                 bad = self.proc.returncode
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.communicate()
+                raw, err, bad = b"", f"ffmpeg was not done after {TOO_LONG} seconds".encode(), -1
+                slow = True
             finally:
                 with self.gate:
                     self.proc = None
@@ -250,7 +257,8 @@ class Media:
                     return {"ok": False, "old": True}
                 if bad and not raw:
                     self.log(f"{r['path']}: {err.decode('utf-8', 'replace')[-400:]}")
-                    return {"ok": False, "say": "This sound could not be read. The file may be damaged."}
+                    return {"ok": False, "say": "Reading this sound took too long, so it was given up. Try it again, or play it in another program." if slow
+                            else "This sound could not be read. The file may be damaged."}
                 if not direct:
                     play = tmp.read_bytes()
                     self._save(ps, play)

@@ -149,7 +149,7 @@ def forms(w: str) -> list[str]:
 def match(text: str) -> tuple[str, str]:
     'Details left out.'
     find, leave = [], []
-    for minus, tag, phrase, word in re.findall(r'(?:(?<!\S)(-))?(tag:)?(?:"([^"]*)"|(\S+))', text.lower())[:12]:
+    for minus, tag, phrase, word in re.findall(r'(?:(?<!\S)(-))?(tag:)?(?:"([^"]*)"|(\S+))', text.lower()):
         toks = re.findall(r"\w+", (phrase or word).replace("_", " "))
         if not toks:
             continue
@@ -287,7 +287,7 @@ class Library:
             if rest:
                 found.setdefault(rest.split("\\", 1)[0], set()).add((g, i))
         out = {k: len(v) for k, v in found.items()}
-        return [{"name": k, "path": start + k, "n": n} for k, n in sorted(out.items(), key=lambda x: x[0].lower())][:1500]
+        return [{"name": k, "path": start + k, "n": n} for k, n in sorted(out.items(), key=lambda x: x[0].lower())]
 
     def get(self, fid: int):
         with self.lock:
@@ -307,9 +307,9 @@ class Library:
             d["star"] = bool(self.db.execute("SELECT 1 FROM mine.stars WHERE path=?", (r["path"],)).fetchone())
             d["colls"] = [c[0] for c in self.db.execute("SELECT coll FROM mine.members WHERE path=?", (r["path"],))]
             d["uses"] = [dict(u) for u in self.db.execute(
-                "SELECT project, path, kind FROM uses WHERE file=? ORDER BY project, path LIMIT 40", (fid,))]
+                "SELECT project, path, kind FROM uses WHERE file=? ORDER BY project, path", (fid,))]
             d["formats"] = [dict(f) for f in self.db.execute(
-                "SELECT id, ext, size, dir FROM files WHERE gkey=? AND gkey<>'' ORDER BY lead DESC, ext, dir LIMIT 40", (r["gkey"],))]
+                "SELECT id, ext, size, dir FROM files WHERE gkey=? AND gkey<>'' ORDER BY lead DESC, ext, dir", (r["gkey"],))]
         d["thumb"] = r["ext"] in IMAGE and r["ext"] != ".psd" or r["pic"] is not None
         d["here"] = os.path.isfile(r["path"])
         return d
@@ -402,7 +402,7 @@ class Library:
             "SELECT s.path FROM mine.members s", [int(coll)])
         with self.lock:
             return [r[0] for r in self.db.execute(
-                sql + " LEFT JOIN files f ON f.path=s.path WHERE f.id IS NULL" + (" AND s.coll=?" if args else "") + " LIMIT 50", args)]
+                sql + " LEFT JOIN files f ON f.path=s.path WHERE f.id IS NULL" + (" AND s.coll=?" if args else ""), args)]
 
 
 def credit_line(r) -> str:

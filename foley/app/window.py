@@ -322,27 +322,30 @@ class App(suitewin.Window):
     def first(self) -> bool:
         """True for the first window. A second start brings the first one's window forward and returns False."""
         end = time.time() + REOPEN
-        while True:
-            ctypes.set_last_error(0)
-            m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
-            if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-                self.mutex = m
-                return True
-            if m:
-                _k.CloseHandle(m)
-            h = find_window(self.app_id)
-            if h:
-                pid = W.DWORD()
-                _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-                _u.AllowSetForegroundWindow(pid.value)
-                _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
-                return False
-            if time.time() > end:
-                self.log("another window holds the lock but has no window")
-                if not self.hidden:
-                    message_box(f"{NAME} is already starting, or it is not responding. Try again in a moment.")
-                return False
-            time.sleep(0.2)
+        with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
+            while True:
+                ctypes.set_last_error(0)
+                m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
+                if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                    self.mutex = m
+                    return True
+                if m:
+                    _k.CloseHandle(m)
+                h = find_window(self.app_id)
+                if h:
+                    pid = W.DWORD()
+                    _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                    _u.AllowSetForegroundWindow(pid.value)
+                    _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
+                    return False
+                if time.time() > end:
+                    break
+                note.look()
+                time.sleep(0.2)
+        self.log("another window holds the lock but has no window")
+        if not self.hidden:
+            message_box(f"{NAME} is already starting, or it is not responding. Try again in a moment.")
+        return False
 
     # ---- running -----------------------------------------------------------------------------------------------------
     def run(self, then=None) -> int:
@@ -535,7 +538,7 @@ class Api(suitewin.WinApi):
         h.unread = unread
         have = {p["folder"] for p in known}
         extra = [{"name": os.path.basename(p), "folder": p} for p in h.picked_folders() if p not in have and os.path.isdir(p)]
-        return self._do(lambda: {"projects": known + extra, "last": h.last_used()})
+        return self._do(lambda: {"projects": known + extra, "last": h.last_used(), "unread": unread})
 
     def pick_folder(self):
         def go():
@@ -645,7 +648,7 @@ class Scanner:
             exe = Path(sys.executable).with_name("python.exe")
             self.proc = subprocess.Popen(
                 [str(exe if exe.is_file() else sys.executable), "-m", "app.scan", "--settings", str(self.app.settings), "--data", str(self.app.data)],
-                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000 | config.LOW)
+                cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000)  # it lowers its own priority once it runs: started low it can wait a minute for its first turn
             self.made = self.app.lib.made
             self.state = {"on": True, "text": "Starting", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": self.state["n"] + 1}
             threading.Thread(target=self._listen, args=(self.proc,), name="scan", daemon=True).start()

@@ -38,6 +38,35 @@ class LibraryTest(unittest.TestCase):
                            "tag:": [], "') --": []}.items():
             self.assertEqual(self.names(text=text), want, text)
 
+    def test_every_word_counts(self):
+        """Also the 13th and later, up to the longest text the search field takes."""
+        many = "creak door " * 6
+        self.assertEqual(self.names(text=many), ["creak_01.wav"])
+        self.assertEqual(self.names(text=many + "zzz"), [])
+        self.assertEqual(self.names(text=many + "-creak"), [])
+        for text in ("c " * 100, "-c " * 66, "tag:c " * 33):
+            self.assertTrue(check.query({"text": text}))
+            self.names(text=text)
+
+    def test_lists_are_whole(self):
+        """Folders, copies in projects, formats and files that are gone: all of them, however many."""
+        b = Bench()
+        self.addCleanup(b.clean)
+        b.scan()
+        lib = b.lib()
+        self.addCleanup(lib.close)
+        uses = len(lib.details(lib.find({"text": "creak"})["rows"][0]["id"])["uses"])
+        with lib.db:
+            fid, path, cols = lib.db.execute("SELECT id, path FROM files WHERE name='creak_01.wav'").fetchone()[:2] + ("path, source, dir, name, ext, type",)
+            source = lib.db.execute("SELECT source FROM files WHERE id=?", (fid,)).fetchone()[0]
+            lib.db.executemany(f"INSERT INTO files({cols}) VALUES(?,?,?,?,?,?)", [(f"{path}.{i}", source, f"many\\f{i:04}", f"x{i}.wav", ".wav", "sound") for i in range(1600)])
+            lib.db.executemany("INSERT INTO uses(file, project, path, kind) VALUES(?,?,?,?)", [(fid, f"game {i:02}", f"g\\{i}.wav", "copy") for i in range(60)])
+            lib.db.execute("UPDATE files SET gkey=7 WHERE id=? OR name LIKE 'x__.wav'", (fid,))
+            lib.db.executemany("INSERT INTO mine.stars VALUES(?,1)", [(f"C:\\gone\\{i}.wav",) for i in range(70)])
+        self.assertEqual(len(lib.folders(source, "many")), 1600)
+        d = lib.details(fid)
+        self.assertEqual((len(d["uses"]), len(d["formats"]), len(lib.lost("stars"))), (uses + 60, 91, 70))
+
     def test_leave_words_out(self):
         both, creak, slam = ["SlamHeavy02.wav", "creak_01.wav"], ["creak_01.wav"], ["SlamHeavy02.wav"]
         for text, want in {"door": both, "door -creak": slam, "-creak door": slam, "door -creaking": slam, "door -creaks": slam, 'door -"heavy slam"': creak, 'door -"slam heavy"': creak, "door -tag:wood": slam,
@@ -346,6 +375,15 @@ class LogTest(unittest.TestCase):
         text = log.read_text("utf-8")
         self.assertEqual((text.count("first"), text.count("ZeroDivisionError")), (1, 1))  # nothing got lost
 
+    def test_the_page_hears_which_projects_cannot_be_listed(self):
+        from app.window import Api
+        self.app.log = lambda text: None
+        with unittest.mock.patch.object(config.os, "scandir", side_effect=PermissionError(13, "Permission denied", "x", 5)):
+            r = Api(self.app).projects()
+        self.assertEqual((r["projects"], len(r["unread"])), ([], 1))
+        self.assertIn(self.app.cfg["projects_in"], r["unread"][0])
+        self.assertEqual(Api(self.app).projects()["unread"], [])
+
     def test_the_projects_folder_is_told_once(self):
         from app.window import Api
         api, said = Api(self.app), []
@@ -627,7 +665,7 @@ class SecondStartTest(unittest.TestCase):
         k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p
         k.CloseHandle.argtypes = [ctypes.c_void_p]
         a, said = App.__new__(App), []
-        a.app_id, a.hidden, a.mutex, a.log = f"Foley.Test.Ending{os.getpid()}", True, None, said.append
+        a.app_id, a.title, a.hidden, a.mutex, a.log = f"Foley.Test.Ending{os.getpid()}", "Foley", True, None, said.append
         held = k.CreateMutexW(None, False, "Local\\" + a.app_id)  # made-up name, never the real app's
         self.assertTrue(held)
         other = threading.Timer(28, k.CloseHandle, [held])

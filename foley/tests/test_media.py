@@ -5,6 +5,7 @@ import shutil
 import struct
 import subprocess
 import unittest
+from unittest import mock
 from array import array
 
 from PIL import Image
@@ -51,6 +52,30 @@ class MediaTest(unittest.TestCase):
         self.assertTrue(r["say"])
         self.assertFalse(self.m.sound(999999)["ok"])
         self.assertEqual(self.b.everything(), before)
+
+    def test_ffmpeg_that_never_ends_is_given_up(self):
+        import sys
+        import threading
+        real, made = subprocess.Popen, []
+
+        def hang(cmd, **k):
+            made.append(real([sys.executable, "-c", "import time; time.sleep(60)"], **k))
+            return made[-1]
+        got = []
+        with mock.patch.object(media.subprocess, "Popen", hang), mock.patch.object(media, "TOO_LONG", 1, create=True):
+            t = threading.Thread(target=lambda: got.append(self.m.sound(self.id("x.aiff"))), daemon=True)
+            self.m.forget("x.aiff") if hasattr(self.m, "forget") else shutil.rmtree(self.m.dir, ignore_errors=True)
+            self.m.dir.mkdir(exist_ok=True)
+            t.start()
+            t.join(20)
+            waits = t.is_alive()
+            for p in made:
+                p.kill()
+            t.join(20)
+        self.assertFalse(waits)
+        self.assertIn("took too long", got[0]["say"])
+        self.assertEqual([p.poll() is None for p in made], [False])
+        self.assertTrue(self.m.sound(self.id("x.aiff"))["ok"])  # and the next try is a fresh one
 
     def test_waveform_without_ffmpeg(self):
         """Every kind of plain wav gives the bars ffmpeg gives; anything else is left to ffmpeg."""

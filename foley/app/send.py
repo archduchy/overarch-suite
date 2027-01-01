@@ -175,7 +175,8 @@ class Sender:
                 st = os.stat(src)
             except OSError as e:
                 self._tell(src, "" if isinstance(e, FileNotFoundError) else f"{src}: cannot be looked at ({e.strerror})")
-                steps.append({"id": r["id"], "src": src, "name": r["name"], "state": "gone"})
+                steps.append({"id": r["id"], "src": src, "name": r["name"], "state": "gone"} if isinstance(e, FileNotFoundError) else
+                             {"id": r["id"], "src": src, "name": r["name"], "state": "shut", "why": e.strerror or str(e)})
                 continue
             self._tell(src, "")
             lics[r["grp"]] = lics.get(r["grp"], 0) + 1

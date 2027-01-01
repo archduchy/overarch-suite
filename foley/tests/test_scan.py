@@ -3,6 +3,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -180,6 +181,33 @@ class ScanTest(unittest.TestCase):
                 self.assertEqual(read, int(n == scan.SLOW_TRIES), n)
             self.b.scan()
             self.assertEqual(self.b.log, [])
+
+    def test_a_sound_given_up_gets_one_more_try_a_day(self):
+        from unittest import mock
+        (self.b.sounds / "slow.mp3").write_bytes(b"x")
+
+        def seconds():
+            db = sqlite3.connect(self.b.data / "index.db")
+            try:
+                return db.execute("SELECT seconds FROM files WHERE name='slow.mp3'").fetchone()[0]
+            finally:
+                db.close()
+        now = time.time()
+        with mock.patch.object(scan, "probe", side_effect=subprocess.TimeoutExpired("ffprobe", 60)) as tried:
+            for _ in range(5):
+                self.b.scan()
+            self.assertEqual(tried.call_count, 3)
+            for day in (1, 2):
+                with mock.patch.object(scan.time, "time", lambda: now + day * 90000):
+                    self.b.scan()
+                    self.b.scan()
+                self.assertEqual(tried.call_count, 3 + day)
+        with mock.patch.object(scan, "probe", return_value=(4.5, "mp3")) as tried, mock.patch.object(scan.time, "time", lambda: now + 3 * 90000):
+            self.b.scan()
+            self.assertEqual((tried.call_count, seconds()), (1, 4.5))
+        with mock.patch.object(scan, "probe", return_value=(9, "mp3")) as tried, mock.patch.object(scan.time, "time", lambda: now + 9 * 90000):
+            self.b.scan()
+            self.assertEqual((tried.call_count, seconds()), (0, 4.5))
 
     def test_a_changed_sound_gets_all_its_tries_again(self):
         from unittest import mock

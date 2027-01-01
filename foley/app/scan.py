@@ -24,6 +24,7 @@ NO_WINDOW = 0x08000000
 HEAD = 65536
 PROJECT_LIMIT = 150_000  # files per project looked through for copies
 SLOW_TRIES = 3  # scans that try a sound whose reading takes too long, before it counts as one that can't be read
+AGAIN = 24 * 3600  # seconds until such a sound gets one more try
 MUSIC = re.compile(r"(?:^|[^a-z])(music|songs?|soundtracks?|bgm|nihilore)(?:[^a-z]|$)")
 IMAGE_KIND = (("icon", re.compile(r"(?:^|[^a-z])icons?(?:[^a-z]|$)")), ("texture", re.compile(r"(?:^|[^a-z])textures?(?:[^a-z]|$)")),
               ("effect", re.compile(r"(?:^|[^a-z])(flipbooks?|effects?|vfx|particles?)(?:[^a-z]|$)")))
@@ -236,13 +237,26 @@ class Scan:
         from PIL import Image
         Image.MAX_IMAGE_PIXELS = None  # only the header is read here
         db = self.db
-        todo = db.execute("SELECT id, path, ext, mtime FROM files WHERE read=0 ORDER BY id").fetchall()
         no_probe = []
         key = lambda r: f"{r['path']}|{r['mtime']}"  # with the time, so a changed file starts at none again
+        given = json.loads(store.meta(db, "given", "{}"))  # when a sound was given up because reading it took too long
+        due = {k for k, t in given.items() if not 0 <= time.time() - t < AGAIN}
+        with db:
+            for k in due:
+                path, mtime = k.rsplit("|", 1)
+                db.execute("UPDATE files SET read=0 WHERE path=? AND mtime=?", (path, int(mtime)))
+        todo = db.execute("SELECT id, path, ext, mtime FROM files WHERE read=0 ORDER BY id").fetchall()
         unread = {key(r) for r in todo}
         slow = {k: n for k, n in json.loads(store.meta(db, "slow", "{}")).items() if k in unread}  # how often reading it took too long
-        with db:
+        slow.update({k: SLOW_TRIES - 1 for k in due & unread})
+        there = {key(r) for r in db.execute("SELECT path, mtime FROM files WHERE read=1")} if given else set()
+        given = {k: t for k, t in given.items() if k in there or k in due & unread}
+
+        def keep():
             store.set_meta(db, "slow", json.dumps(slow))
+            store.set_meta(db, "given", json.dumps(given))
+        with db:
+            keep()
 
         def one(r):
             sec = fmt = w = h = None
@@ -257,6 +271,7 @@ class Scan:
                     with Image.open(r["path"]) as im:
                         w, h = im.size
                 slow.pop(key(r), None)
+                given.pop(key(r), None)
             except FileNotFoundError:
                 if r["ext"] in store.SOUND and os.path.exists(r["path"]):
                     no_probe.append(1)
@@ -266,17 +281,19 @@ class Scan:
                 if times < SLOW_TRIES:
                     return None
                 del slow[key(r)]
+                given[key(r)] = time.time()
             except Exception as e:  # damaged or of an unknown kind: it stays listed without its size
                 self.log(f"{r['path']}: {type(e).__name__}: {e}")
             if no_probe and sec is None and r["ext"] in store.SOUND:
                 return None  # read by the scan after ffmpeg is back
             return sec, fmt, w, h, r["id"]
+
         for i in range(0, len(todo), 160):
             self.say("Reading lengths and sizes", i, len(todo))
             out = [x for x in self.pool.map(one, todo[i:i + 160]) if x]
             with db:
                 db.executemany("UPDATE files SET seconds=?, audio=?, width=?, height=?, read=1 WHERE id=?", out)
-                store.set_meta(db, "slow", json.dumps(slow))
+                keep()
         if no_probe:
             self.problems.append("ffmpeg was not found, so the length of some sounds is missing.")
 

@@ -491,7 +491,7 @@
     const d = Suite.dialog({ title: name, body: [i, row] }); i.select(); i.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok.click(); } };
     return d.done;
   }
-  const STATE = { new: ['Copy', 'ok'], renamed: ['New name', 'info'], same: ['Already there', ''], clash: ['Not copied', 'warn'], gone: ['Missing', 'warn'] };
+  const STATE = { new: ['Copy', 'ok'], renamed: ['New name', 'info'], same: ['Already there', ''], clash: ['Not copied', 'warn'], gone: ['Missing', 'warn'], shut: ['Not readable', 'warn'] };
   async function send(ids) {
     const p = await call('projects'); if (!p || !p.projects) return told(p);
     const last = p.last && p.projects.some((x) => x.folder === p.last.project) ? p.last : null; let project = last ? last.project : '', plan = null, no = 0, busy = false, timer = 0;
@@ -500,7 +500,7 @@
     const sub = el('input'); sub.type = 'text'; sub.id = 'sub'; sub.placeholder = 'Subfolder, such as assets/sounds (empty: the project folder itself)'; sub.spellcheck = false; sub.maxLength = 300; sub.defaultValue = last ? last.sub : ''; sub.oninput = () => { no++; plan = null; go.disabled = true; clearTimeout(timer); timer = setTimeout(check, 350); };
     const browse = btn('iconbtn', null, async () => { if (!project) return; const r = await call('subfolders', project, sub.value); if (!told(r)) return; const at = sub.value.replace(/[\\/]+$/, ''), it = r.names.map((x) => [x, (at ? at + '/' : '') + x, { icon: 'folder' }]); if (at) it.unshift(['Back', at.includes('/') || at.includes('\\') ? at.replace(/[\\/][^\\/]*$/, '') : '', { icon: 'back' }]); menu(browse, it.length ? it : [{ head: 'No folders in here.' }], (v) => { sub.value = v; check(); }, r.names.length > 12 ? 'Find a folder' : ''); }, 'Pick a subfolder'); browse.append(icon('folder'));
     const l1 = el('label', '', 'Project'), l2 = el('label', '', 'Subfolder'), f1 = el('div', 'field'), f2 = el('div', 'field'); l2.htmlFor = 'sub'; drop.setAttribute('aria-label', 'Project'); f1.append(drop); f2.append(sub, browse); f.append(l1, f1, l2, f2);
-    const go = btn('btn primary', 'Copy', doit), no1 = btn('btn', 'Cancel', () => w.leave()); foot.append(say, no1, go); b.append(f, pl, foot); go.disabled = true;
+    const go = btn('btn primary', 'Copy', doit), no1 = btn('btn', 'Cancel', () => w.leave()); foot.append(say, no1, go); b.append(f); for (const x of p.unread) b.append(el('p', 'notice', 'Not every project can be listed. ' + x)); b.append(pl, foot); go.disabled = true;
     const w = Suite.dialog({ title: ids.length === 1 ? 'Send to project' : 'Send ' + n(ids.length) + ' files to project', body: b, mayClose: () => { if (busy) call('send_stop'); return !busy; } }); // while it copies, every way out only stops the copying
     async function check() {
       const me = ++no; plan = null; go.disabled = true; say.textContent = ''; if (!project) { pl.textContent = ''; pl.append(el('p', 'to', 'Pick the project first. Nothing is copied until you press Copy.')); return; }
@@ -509,7 +509,7 @@
       plan = r; pl.append(el('p', 'to', 'Into ' + r.folder + (r.makes ? ' (this folder will be made)' : '')));
       if (r.lics.unknown) pl.append(el('p', 'notice', n(r.lics.unknown) + (r.lics.unknown === 1 ? ' file has' : ' files have') + ' no known license.')); if (r.lics.limited) pl.append(el('p', 'notice', n(r.lics.limited) + ' with a license that limits use. Read it first.'));
       for (const t of r.say) pl.append(el('p', 'notice', t));
-      for (const s of r.steps) { const x = el('div', 'pl' + (s.with ? ' w' : '')), t = el('div'), k = badge(...STATE[s.state]); t.append(el('b', '', s.name)); t.append(el('small', '', s.state === 'clash' ? 'A different ' + s.why + ' is already in that folder, and this model would show with it. Pick an empty subfolder.' : s.state === 'gone' ? 'No longer at ' + s.src : 'From ' + s.src)); if (s.to) t.append(el('small', '', 'To ' + s.to)); x.append(t, k); pl.append(x); }
+      for (const s of r.steps) { const x = el('div', 'pl' + (s.with ? ' w' : '')), t = el('div'), k = badge(...STATE[s.state]); t.append(el('b', '', s.name)); t.append(el('small', '', s.state === 'clash' ? 'A different ' + s.why + ' is already in that folder, and this model would show with it. Pick an empty subfolder.' : s.state === 'gone' ? 'No longer at ' + s.src : s.state === 'shut' ? 'Windows does not open it: ' + s.why + '. It is at ' + s.src : 'From ' + s.src)); if (s.to) t.append(el('small', '', 'To ' + s.to)); x.append(t, k); pl.append(x); }
       if (r.credits) { const x = el('div', 'pl'), t = el('div'), k = badge('New file', 'ok'); t.append(el('b', '', r.credits.split('\\').pop()), el('small', '', 'Licenses and credit lines of these files'), el('small', '', 'To ' + r.credits)); x.append(t, k); pl.append(x); }
       go.disabled = !r.count; go.textContent = r.count ? 'Copy ' + n(r.count) + (r.count === 1 ? ' file' : ' files') : 'Copy'; say.textContent = r.count ? size(r.size) + '. Nothing is replaced or deleted.' : 'Nothing to copy.';
     }

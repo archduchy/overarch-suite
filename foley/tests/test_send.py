@@ -112,6 +112,18 @@ class SendTest(unittest.TestCase):
         with unittest.mock.patch.object(send.shutil, "disk_usage", return_value=type("Room", (), {"free": 10**12})):
             self.assertEqual(self.s.plan(self.cfg, ids, self.game, "")["say"], ["big.glb: the files it uses cannot be read from it, so none are copied with it."])
 
+    def test_a_file_that_does_not_open_is_not_called_missing(self):
+        ids, src, stat = self.ids("creak_01.wav"), self.lib.get(self.ids("creak_01.wav")[0])["path"], os.stat
+        for error, state in ((PermissionError(13, "Access is denied"), "shut"), (FileNotFoundError(2, "No such file"), "gone")):
+            def refuse(p, *a, **k):
+                if str(p) == src:
+                    raise error
+                return stat(p, *a, **k)
+            with unittest.mock.patch.object(send.os, "stat", refuse):
+                p = self.s.plan(self.cfg, ids, self.game, "")
+            self.assertEqual([(s["state"], s.get("why")) for s in p["steps"]], [(state, "Access is denied" if state == "shut" else None)])
+            self.assertEqual(p["count"], 0)
+
     def test_a_trouble_goes_into_the_log_once(self):
         """Every pause in typing makes a new list. The page says it each time, the log when it is new."""
         ids, car, logged = self.gltf("tex/a.png"), self.b.packs / "odd" / "car.gltf", []

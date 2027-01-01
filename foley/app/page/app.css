@@ -85,7 +85,7 @@ button.ph:hover{background-color:var(--ctlh)}
 .side p.t{user-select:text;-webkit-user-select:text;cursor:text}
 .side small{color:var(--mute);font-size:12px}
 .side .empty{height:100%;display:grid;place-items:center;text-align:center;margin:0;padding:0;color:var(--mute)}
-.side p.notice,.plan .notice{margin:8px 0 0;font-size:12.5px;color:var(--warnfg)}
+.side p.notice,.send .notice{margin:8px 0 0;font-size:12.5px;color:var(--warnfg)}
 .stage{position:relative;border-radius:12px;background-color:var(--soft);min-height:120px;display:grid;place-items:center;overflow:hidden;color:var(--mute);width:100%;border:0;padding:0}
 .stage:disabled{opacity:1}
 .stage.pic{aspect-ratio:4/3;cursor:zoom-in}
