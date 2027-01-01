@@ -84,18 +84,20 @@ def one_game(g) -> dict:
                        "universe": number(p["universe"], f"{who} universe") if p.get("universe") is not None else uni,
                        "start": bool(p.get("start"))})
     notes = g.get("folder_notes") or {}
+    if type(notes) is not dict:
+        raise Bad(f"{who}: “folder_notes” has to look like {{\"folder\": \"note\"}}")
     return {"id": g["id"], "name": text(g.get("name"), f"{who} name", 80), "also": [text(a, f"{who} other name", 80) for a in listed(g.get("also"), f"{who} “also”")],
             "about": text(g.get("about"), f"{who} about"), "folders": folders, "status": st, "universe": uni, "places": places,
             "places_note": str(g.get("places_note") or "")[:300],
-            "folder_notes": {str(k): str(v)[:200] for k, v in notes.items()} if type(notes) is dict else {},
-            "files": [inside(f, f"{who} file") for f in g["files"]] if type(g.get("files")) is list else None,
+            "folder_notes": {str(k): str(v)[:200] for k, v in notes.items()},
+            "files": [inside(f, f"{who} file") for f in listed(g["files"], f"{who} “files”")] if g.get("files") is not None else None,
             **{k: pointers(g.get(k), f"{who} {k}") for k in ("next", "problems", "stands")}}
 
 
 class Registry:
     def __init__(self, path: Path):
         self.path, self.error, self.sig = Path(path), "", None
-        self.app = {"name": "Checkpoint", "icon": "", "app_id": "Marquee.Desktop.2"}  # used only while games.json has none
+        self.app = {"name": "Checkpoint", "icon": "icon/checkpoint-1.ico", "app_id": "Marquee.Desktop.2"}  # used only while games.json has none
         self.root, self.figures, self.games, self.ignored = Path("D:/claude"), None, [], {}
         self.load()
 

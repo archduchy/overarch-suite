@@ -85,6 +85,6 @@ h2{flex:1;min-width:0;margin:0;font-size:17px;font-weight:600;line-height:1.3;le
 .doc .h{font-weight:600;font-size:15px;padding-top:8px}.doc .c{font:12px/20px var(--mono)}
 .doc code{font:12px var(--mono);background:var(--soft);border-radius:4px;padding:1px 4px}
 .doc .at{background:var(--infobg)}
-.more{display:flex;gap:8px;justify-content:center;margin:12px 0 0}
+.linenav{display:flex;gap:8px;justify-content:center;margin:12px 0 0}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.grid .card.sel{outline:3px solid Highlight}.doc .at{outline:1px solid Highlight}}

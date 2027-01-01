@@ -67,6 +67,47 @@ class Reading(Base):
         self.b.note("alpha/CLAUDE.md", ALPHA.replace("# Alpha\n", "# Alpha\n**PAUSED by the owner, 2026-11-21.**\n"))
         self.assertEqual(self.card(self.look(c), "alpha")["status"]["is"], "paused")
 
+    def test_a_file_of_its_own_can_say_the_pause(self):
+        c = self.look()
+        self.b.note("alpha/PAUSED.md", "\n# ALPHA IS PAUSED AGAIN (the owner, 2026-11-25: \"stop\")\n\nStart nothing.\n")
+        a = self.card(self.look(c), "alpha")
+        self.assertEqual((a["status"]["is"], a["status"]["file"], a["status"]["line"], a["status"]["date"]), ("paused", "alpha/PAUSED.md", 2, "2026-11-25"))
+        self.assertNotIn("doubt", a["status"])
+        self.assertIn("alpha/PAUSED.md", [f["rel"] for f in c.game("alpha")["files"]])
+        self.b.note("alpha/CLAUDE.md", ALPHA.replace("2026-11-20", "2026-11-28"))
+        self.assertIn("doubt", self.card(self.look(c), "alpha")["status"], "notes written later may know better")
+        self.b.note("alpha/PAUSED.md", "Wait for the owner.\n")
+        self.assertEqual(self.card(self.look(c), "alpha")["status"]["is"], "paused", "the name of the file says it")
+        for over in ("# THE PAUSE IS OVER (2026-11-29)\n\nIt was PAUSED.\n", "# Alpha is no longer paused\n", ""):
+            self.b.note("alpha/PAUSED.md", over)
+            self.assertEqual(self.card(self.look(c), "alpha")["status"]["is"], "live", over)
+
+    def test_a_pause_file_in_a_shared_folder_counts_for_nobody(self):
+        self.b.note("beta/CLAUDE.md", "# Two games\nOne is live here.\n")
+        self.b.note("beta/PAUSED.md", "# PAUSED: the second one\n")
+        self.b.games = [game("one", "beta", status={"is": "live", "file": "CLAUDE.md", "quote": "One is live here"}), game("two", "beta")]
+        c = self.look()
+        self.assertEqual([self.card(c, "one")["status"]["is"], self.card(c, "two")["status"]["is"]], ["live", ""])
+
+    def test_notes_that_changed_since_checkpoint_was_last_open_are_named(self):
+        c = self.look()
+        self.assertEqual(c.game("alpha")["changed"], [], "the first reading has nothing to compare with")
+        c.reader.save()
+        self.b.note("alpha/HANDOFF.md", HAND + "More.\n")
+        self.b.note("alpha/HANDOFF-pond.md", "# Pond\n")
+        d = self.look()
+        self.assertEqual(sorted(d.game("alpha")["changed"]), ["alpha/HANDOFF-pond.md", "alpha/HANDOFF.md"])
+        self.assertAlmostEqual(d.game("alpha")["before"], c.game("alpha")["read"], delta=1)
+        self.assertEqual(d.game("gamma")["changed"], [])
+        self.b.note("alpha/CLAUDE.md", ALPHA + "And more.\n")
+        self.look(d)
+        self.assertEqual(len(d.game("alpha")["changed"]), 3, "they stay named until Checkpoint closes")
+        cache = d.reader.cache
+        kept = json.loads(cache.read_text(encoding="utf-8"))
+        cache.write_text(json.dumps({**kept, "version": reader.VERSION - 1}), encoding="utf-8")
+        self.b.note("gamma/CLAUDE.md", "# Gamma\nJust a game, now bigger.\n")
+        self.assertEqual(self.look().game("gamma")["changed"], ["gamma/CLAUDE.md"], "a reading of an older version still tells what the files were")
+
     def test_a_sentence_that_is_gone_is_not_believed(self):
         c = self.look()
         self.b.note("alpha/CLAUDE.md", ALPHA.replace("is live since May", "was changed"))
@@ -229,6 +270,8 @@ class Settings(Base):
                            (json.dumps({"root": "x", "games": [game("a", "x", places=5)]}), "“a” “places” has to be a list"),
                            (json.dumps({"root": "x", "games": [game("a", "x", also=5)]}), "“a” “also” has to be a list"),
                            (json.dumps({"root": "x", "games": [game("a", "x", also="Other")]}), "“a” “also” has to be a list"),
+                           (json.dumps({"root": "x", "games": [game("a", "x", files="CLAUDE.md")]}), "“a” “files” has to be a list"),
+                           (json.dumps({"root": "x", "games": [game("a", "x", folder_notes=["old"])]}), "“folder_notes” has to look like"),
                            (json.dumps({"root": "x", "games": [game("a", "x"), game("a", "y")]}), "two games")):
             c.reg.path.write_text(bad, encoding="utf-8")
             self.assertEqual(Registry(c.reg.path).games, [], "a start with this file still opens")
@@ -735,6 +778,14 @@ class Name(unittest.TestCase):
                 left = re.sub(r"Marquee\.(pyw|Desktop)|OLD = .*", "", f.read_text(encoding="utf-8"))
                 self.assertNotIn("Marquee", left, f.name)
 
+    def test_a_list_that_names_no_icon_gets_checkpoints_own(self):
+        b = Bench()
+        self.addCleanup(b.clean)
+        (b.base / "games.json").write_text(json.dumps({"app": {"name": "Checkpoint", "icon": ""}, "games": []}), encoding="utf-8")
+        for path in (b.base / "games.json", b.base / "not-there.json"):
+            icon = Registry(path).app["icon"]
+            self.assertTrue((window.ROOT / icon).is_file(), (path.name, icon))
+
     def test_the_shortcut_takes_over_from_the_old_name(self):
         from marquee import make_shortcut as ms
         b = Bench()
@@ -823,7 +874,7 @@ class SecondStartTest(unittest.TestCase):
         k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p
         k.CloseHandle.argtypes = [ctypes.c_void_p]
         a, said = Window.__new__(Window), []
-        a.app_id, a.hidden, a.mutex, a.log = f"Checkpoint.Test.Ending{os.getpid()}", True, None, said.append
+        a.app_id, a.title, a.hidden, a.mutex, a.log = f"Checkpoint.Test.Ending{os.getpid()}", "Checkpoint", True, None, said.append
         held = k.CreateMutexW(None, False, "Local\\" + a.app_id)  # made-up name, never the real app's
         self.assertTrue(held)
         other = threading.Timer(12, k.CloseHandle, [held])

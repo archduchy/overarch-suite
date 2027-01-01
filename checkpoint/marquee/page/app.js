@@ -270,10 +270,10 @@
     const fo = rows(); for (const f of g.folders) { const b = button('Open folder', '', () => act(g.id, 'folder', String(f.n))); b.disabled = f.gone; row(fo, f.path, [f.note, f.gone && 'Not found'], b, copier(f.path, 'Copy path', 'Folder path')); } rest.append(panel('Folders', fo));
     const fi = rows(), many = (all) => {
       if (all) more.notes = true;
-      fi.textContent = ''; const key = (f) => (/(^|\/)(CLAUDE|HANDOFF)\.md$/i.test(f.rel) ? 0 : 1), l = [...g.files].sort((a, b) => key(a) - key(b) || b.date.localeCompare(a.date));
-      for (const f of all ? l : l.slice(0, 8)) { const b = el('button', 'link', short(f.rel)); b.type = 'button'; b.title = f.rel; b.onclick = () => openFile(f.rel, 0); const d = el('div', 'row'), t = el('div', 't'); t.append(b, el('small', '', (f.date ? f.date + (f.stated ? '' : ' (file date)') + ' \u00b7 ' : '') + (g.folders.length > 1 ? f.rel.split('/').slice(0, -1).join('/') + ' \u00b7 ' : '') + Math.max(1, Math.round(f.size / 1024)) + ' KB')); d.append(t); fi.append(d); }
+      fi.textContent = ''; const key = (f) => (/(^|\/)(CLAUDE|HANDOFF|PAUSED)\.md$/i.test(f.rel) ? 0 : 1), l = [...g.files].sort((a, b) => key(a) - key(b) || b.date.localeCompare(a.date));
+      for (const f of all ? l : l.slice(0, 8)) { const b = el('button', 'link', short(f.rel)); b.type = 'button'; b.title = f.rel; b.onclick = () => openFile(f.rel, 0); const d = el('div', 'row'), t = el('div', 't'); t.append(b, el('small', '', (f.date ? f.date + (f.stated ? '' : ' (file date)') + ' \u00b7 ' : '') + (g.folders.length > 1 ? f.rel.split('/').slice(0, -1).join('/') + ' \u00b7 ' : '') + Math.max(1, Math.round(f.size / 1024)) + ' KB' + (g.changed.includes(f.rel) ? ' \u00b7 changed' : ''))); d.append(t); fi.append(d); }
       if (!all && l.length > 8) { const d = el('div', 'row'); d.append(button('Show all ' + l.length, '', () => many(true))); fi.append(d); }
-    }; many(!!more.notes); const np = panel('Notes', fi); if (!g.files.length) np.append(el('p', 'no', 'No CLAUDE.md or HANDOFF.md found.')); left.append(np);
+    }; many(!!more.notes); const np = panel('Notes', fi), ch = g.changed; if (ch.length) np.append(el('p', 'src', 'Changed since Checkpoint was last open (read ' + when(g.before) + '): ' + ch.slice(0, 5).map(short).join(', ') + (ch.length > 5 ? ' and ' + (ch.length - 5) + ' more' : '') + '.')); if (!g.files.length) np.append(el('p', 'no', 'No CLAUDE.md or HANDOFF.md found.')); left.append(np);
     const b = nth >= 0 && ((on && box.querySelector('button[data-place="' + on + '"]')) || box.querySelectorAll('button')[nth]); if (b) b.focus({ preventScroll: true }); // the button he was on keeps the keyboard
   }
 
@@ -306,7 +306,7 @@
     const v = el('div'), h = el('div', 'stick'); h.append(back(game.name, () => show('game')), el('b', '', short(rel)), findBar()); v.append(h, el('p', 'src', rel + (f.date ? ' \u00b7 ' + (f.stated ? 'dated ' : 'file changed ') + f.date : '') + ' \u00b7 read-only'));
     const last = f.from + f.lines.length - 1, part = f.from > 1 || last < f.total;
     if (part || f.cut) v.append(el('p', 'src', 'A long file: lines ' + f.from + ' to ' + last + ' of ' + f.total + (f.cut ? ' (its end is left out)' : '') + '.'));
-    const nav = () => { const d = el('div', 'more'); if (f.from > 1) d.append(button('Earlier lines', '', () => openFile(rel, Math.max(0, f.from - 2600)))); if (last < f.total) d.append(button('Later lines', '', () => openFile(rel, Math.max(2500, last + 200)))); return d; };
+    const nav = () => { const d = el('div', 'linenav'); if (f.from > 1) d.append(button('Earlier lines', '', () => openFile(rel, Math.max(0, f.from - 2600)))); if (last < f.total) d.append(button('Later lines', '', () => openFile(rel, Math.max(2500, last + 200)))); return d; };
     if (part) v.append(nav());
     const doc = el('div', 'card doc copyable'); let code = false, target = null;
     f.lines.forEach((t, i) => {

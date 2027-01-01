@@ -244,9 +244,10 @@ class Control:
         r = self.readings.get(gid) or {}
         ids = set(r.get("ids", []))
         own = [str(u) for u in [p["universe"] for p in g["places"]] + [g["universe"]] if u]
+        changed, before = self.reader.changed(gid)
         fig = next((self.figures[u] for u in own if u in self.figures), None)  # only by the game's own universe id
         return {"ok": True, "rev": self.rev, **self.card(g), "also": g["also"], "problems": r.get("problems"), "stands": r.get("stands"),
-                "read_next": r.get("next"), "files": r.get("files", []), "read": r.get("read", 0), "mine": self.mine.of(gid),
+                "read_next": r.get("next"), "files": r.get("files", []), "read": r.get("read", 0), "changed": changed, "before": before, "mine": self.mine.of(gid),
                 "folders": [{"n": i, "path": str(self.reg.root / f), "note": g["folder_notes"].get(f, ""), "gone": f in r.get("missing", [])}
                             for i, f in enumerate(g["folders"])],
                 "places": [{"id": str(p["id"]), "name": p["name"], "note": p["note"], "universe": str(p["universe"] or ""),

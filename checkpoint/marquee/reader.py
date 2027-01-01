@@ -12,12 +12,12 @@ import re
 import time
 from pathlib import Path
 
-VERSION = 6                 # raise when the reading itself changes: old cached readings are then dropped
+VERSION = 7                 # raise when the reading itself changes: old cached readings are then dropped
 CAP = 2_000_000             # bytes read of one notes file
 HEAD = 2_000
 ITEMS, LONG = 10, 700       # items per list, characters per item
 OLD_DAYS = 10
-NOTE = re.compile(r"(CLAUDE|HANDOFF[^/\\]*)\.md", re.I)
+NOTE = re.compile(r"(CLAUDE|HANDOFF[^/\\]*|PAUSED)\.md", re.I)
 DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 HEADING = re.compile(r"(#{1,6})\s+(.*)")
 BULLET = re.compile(r"(\s*)(?:[-*+]|\d{1,3}[.)])\s+(.*)")
@@ -26,6 +26,7 @@ OPEN_HEAD = re.compile(r"(open problems|known open items|open questions|open poi
 STANDS_HEAD = re.compile(r"current (direction|milestone)\b", re.I)
 INLINE_NEXT = re.compile(r"(?<![\w`])\**Next(?: \([^)]{0,40}\))?\**:\**\s")
 MARK = re.compile(r"(?:\*\*|^#+ )[^*\n]{0,24}?\b(PAUSED|DROPPED|RETIRED|CANCELLED|ARCHIVED)\b")
+RESUMED = re.compile(r"\b(over|ended|lifted|resumed|no longer|not paused|unpaused)\b", re.I)  # a PAUSED.md whose first line says that it has ended
 PUBLISHED = re.compile(r"\*\*(?:Published 20\d\d-\d\d-\d\d by the (?:owner|user)|LIVE\b[^*\n]{0,60}? since 20\d\d-\d\d-\d\d[^*\n]{0,20}\(published by the (?:owner|user)\b)")
 UNPUBLISHED = re.compile(r"\b(never published|not (?:saved or |yet )?published|nothing [^.\n]{0,40}\bis published)\b", re.I)
 
@@ -214,6 +215,11 @@ def trouble(text: str) -> None:
         TELL(text)
 
 
+def files_of(sig: str) -> dict[str, tuple]:
+    """file -> (size, time), from what a reading was made of: its files come first there, each as [name, size, time]."""
+    return {f[0]: (f[1], f[2]) for f in json.loads(sig) if type(f) is list and len(f) == 3 and type(f[1]) is int}
+
+
 class Reader:
     """Readings of all games, kept until a file they came from changes."""
 
@@ -222,11 +228,15 @@ class Reader:
         self.kept: dict[str, dict] = {}       # game id -> {sig, reading}
         self.sizes: dict[str, tuple] = {}     # file -> last (size, mtime) that was read whole
         self.suspect: dict[str, tuple] = {}
+        self.before: dict[str, tuple] = {}    # game id -> (its notes files with size and time, when they were read) as Checkpoint last knew them
         if cache:
             try:
                 d = json.loads(cache.read_text(encoding="utf-8"))
-                if d.get("version") == VERSION and type(d.get("games")) is dict:
-                    self.kept = {k: v for k, v in d["games"].items() if type(v) is dict and type(v.get("reading")) is dict}
+                if type(d.get("games")) is dict:
+                    good = {k: v for k, v in d["games"].items() if type(v) is dict and type(v.get("reading")) is dict}
+                    self.before = {k: (files_of(v["sig"]), v["reading"].get("read", 0)) for k, v in good.items() if type(v.get("sig")) is str}
+                    if d.get("version") == VERSION:
+                        self.kept = good
             except FileNotFoundError:
                 pass
             except (OSError, ValueError, AttributeError) as e:
@@ -270,6 +280,15 @@ class Reader:
                 except OSError as e:
                     trouble(f"{rel} can't be looked at: {type(e).__name__}")
         return sorted(found.values(), key=lambda f: f["rel"].lower()), missing
+
+    def changed(self, gid: str) -> tuple[list[str], float]:
+        """The notes that are new or different since Checkpoint was last open, newest first, and when it had read them then."""
+        was, at = self.before.get(gid, (None, 0))
+        now = self.kept.get(gid)
+        if was is None or not now:
+            return [], 0
+        files = [(mtime, rel) for rel, (size, mtime) in files_of(now["sig"]).items() if was.get(rel) != (size, mtime)]
+        return [rel for _, rel in sorted(files, reverse=True)], at
 
     @staticmethod
     def path_of(game: dict, file: str) -> str:
@@ -369,6 +388,10 @@ class Reader:
                 d["doubt"] = "The notes were updated after this was written, so check it."
             return d
         if not shared:
+            n = notes.get(self.path_of(game, "PAUSED.md").lower())
+            first = n and next((i for i, ln in enumerate(n.plain) if ln.strip()), None)
+            if first is not None and not RESUMED.search(n.plain[first]):
+                return said("paused", n, first + 1, n.plain[first])
             for n in main:
                 if n.rel.lower().endswith("handoff.md") and main[0] is not n and n.date < main[0].date:
                     continue

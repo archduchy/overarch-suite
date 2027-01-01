@@ -64,7 +64,7 @@ class Window(suitewin.Window):
         a = self.reg.app
         self.title = a["name"]
         self.app_id = a["app_id"] + (f".Test{os.getpid()}" if hidden else "")
-        self.icon = ROOT / (a["icon"] or "icon/none.ico")
+        self.icon = ROOT / a["icon"]
         if hidden:
             control_kw = {**{k: (lambda _x: None) for k in ("open_link", "open_folder", "open_text")}, **(control_kw or {})}
         self.control_kw = control_kw or {}
@@ -203,28 +203,31 @@ class Window(suitewin.Window):
     def first(self) -> bool:
         """True for the first one. A second start brings the first one's window forward and returns False."""
         end = time.time() + ENDING  # the window's program can need half a minute to end after closing, and only then is the way free
-        while True:
-            ctypes.set_last_error(0)
-            m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
-            if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-                self.mutex = m
-                return True
-            if m:
-                _k.CloseHandle(m)
-            h = find_window(self.app_id)
-            if h:
-                pid = W.DWORD()
-                _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-                _u.AllowSetForegroundWindow(pid.value)
-                _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
-                return False
-            if time.time() > end:
-                self.log("another start holds the lock but has no window")
-                if not self.hidden:
-                    message_box(f"{self.title} was just closed and is still ending, or it is not responding. Try again in a moment.", self.title)
-                return False
-            self.waited = True
-            time.sleep(0.2)
+        with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
+            while True:
+                ctypes.set_last_error(0)
+                m = _k.CreateMutexW(None, False, "Local\\" + self.app_id)
+                if m and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                    self.mutex = m
+                    return True
+                if m:
+                    _k.CloseHandle(m)
+                h = find_window(self.app_id)
+                if h:
+                    pid = W.DWORD()
+                    _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                    _u.AllowSetForegroundWindow(pid.value)
+                    _u.PostMessageW(h, suitewin.WM_BRING, 0, 0)
+                    return False
+                if time.time() > end:
+                    break
+                self.waited = True
+                note.look()
+                time.sleep(0.2)
+        self.log("another start holds the lock but has no window")
+        if not self.hidden:
+            message_box(f"{self.title} was just closed and is still ending, or it is not responding. Try again in a moment.", self.title)
+        return False
 
     # ---- running -----------------------------------------------------------------------------------------------------
     def run(self, then=None) -> int:

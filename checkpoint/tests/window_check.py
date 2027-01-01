@@ -765,6 +765,10 @@ def more():
     b.note("gamma/HANDOFF.md", "# Long\n" + "".join(f"line {i} has a needle\n" if i % 1000 == 0 else f"line {i}\n" for i in range(1, 6001)))
     old = time.mktime((2026, 11, 10, 12, 0, 0, 0, 0, -1))
     (b.data / "mine.json").write_text(json.dumps({"games": {"alpha": {"next": {"v": "My old plan", "at": old}}, "olda": {"pinned": True}}}))
+    c = b.control()  # Checkpoint was open once before, and a note came after that
+    c.look()
+    c.reader.save()
+    b.note("alpha/HANDOFF-pond.md", "# Pond, 2026-11-01\n")
     A = ".card[data-id=alpha]"
     ids = lambda js: js("[...document.querySelectorAll('#grid .card:not([hidden])')].map(n=>n.dataset.id).join()")
     mine = lambda: json.loads((b.data / "mine.json").read_text())["games"].get("alpha", {}).get("next")
@@ -781,6 +785,8 @@ def more():
         check("and gives it back as it was, with its time", wait(lambda: "My old plan" in t.text(A) and mine() == {"v": "My old plan", "at": old}, 6), mine())
         t.click(A + " .btn", "Details")
         check("the details say it too", wait(lambda: t.seen("#v-game") and "may be old" in t.text("#g-left"), 8))
+        check("a note that came since Checkpoint was last open is named, and only that one", "Changed since Checkpoint was last open" in t.text("#g-left") and "): HANDOFF-pond.md." in t.text("#g-left")
+              and js("[...document.querySelectorAll('#g-left .row')].filter(n=>n.textContent.endsWith('changed')).map(n=>n.querySelector('button').textContent).join()") == "HANDOFF-pond.md", t.text("#g-left"))
         t.click("#g-left .btn", "Use the notes")
         check("the field empties with it", wait(lambda: js("document.getElementById('my-next').value") == "" and "may be old" not in t.text("#g-left"), 6))
         t.click(".toast button", "Undo")
@@ -921,7 +927,7 @@ def more():
         check("a long file: only the lines shown, and that is said", all_[0].endswith(" in these lines") and 2 <= all_[2] < 6 and "Only the lines shown" in js("document.getElementById('found').title"), all_)
         check("the hit is brought on screen", on is True and js("document.getElementById('scroller').scrollTop") != y, (y, on))
         n = js("+document.querySelector('.doc div').dataset.n")
-        t.click(".more .btn", "Later lines")
+        t.click(".linenav .btn", "Later lines")
         check("later lines of it: still looking for the same word", wait(lambda: js("+document.querySelector('.doc div').dataset.n") > n, 8) and wait(lambda: here()[1] == "needle", 3), here())
         t.key("Escape")
         t.key("k", ctrlKey=True)
