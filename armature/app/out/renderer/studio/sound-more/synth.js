@@ -1,6 +1,7 @@
 // The page "Synth" (docs/180-synth.md): a category, its large sliders, the sound at once; under "All Settings" every layer, effect and number of it. The sounds are made in synth-worker.js, so the window is never held.
 // Nothing here changes the document before the sound is added, so the page has its own way back: every finished change is a try, and Back goes through them.
 import { app } from "../app.js";
+import { sizeOf, turnOf } from "../turns.js";
 import { el, button, iconButton, press, choice, select, fill, nameField, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE } from "../../../shared/sound.mjs";
 import { asleep, FX, GROUPS, LIMITS, MASTER, paramAt, paramsOf, readRecipe, ROLES, SOURCES, valueAt, VERSION, withSource, fxOf } from "../../../shared/sound-more/synth-list.mjs";
@@ -48,12 +49,12 @@ function line(p, { value, rest = p[4], move, end, lock = null, locked = false })
 
 // --- the picture of the sound ---
 function createWave(run) {
-	if (!coloured) { coloured = true; window.Look.colours(INK, { bg: "--sp-plot", mid: "--sp-zero", wave: "--sv-wave-1", now: "--sv-cti" }); } const c = el("canvas", "sy-wave"); c.title = "The sound. Click to hear it from there"; c.setAttribute("role", "img"); c.setAttribute("aria-label", "Waveform of the sound"); let lows = null, at = null, wait = false;
+	if (!coloured) { coloured = true; window.Look.colours(INK, { bg: "--sp-plot", mid: "--sp-zero", wave: "--sv-wave-1", now: "--sv-cti" }); } const c = el("canvas", "sy-wave"); c.title = "The sound. Click to hear it from there"; c.setAttribute("role", "img"); c.setAttribute("aria-label", "Waveform of the sound"); let lows = null, at = null;
 	const draw = () => {
-		wait = false; const w = c.clientWidth, h = c.clientHeight, k = window.devicePixelRatio || 1; if (!w || !h) return; const W = Math.round(w * k), H = Math.round(h * k); if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; const x = c.getContext("2d"); x.fillStyle = INK.bg; x.fillRect(0, 0, W, H); x.fillStyle = INK.mid; x.fillRect(0, Math.round(H / 2), W, 1);
+		const { W, H, k } = sizeOf(c); if (!W || !H) return; if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; const x = c.getContext("2d"); x.fillStyle = INK.bg; x.fillRect(0, 0, W, H); x.fillStyle = INK.mid; x.fillRect(0, Math.round(H / 2), W, 1);
 		if (lows) { const n = lows.length / 2, y = (v) => H / 2 - v * (H / 2 - 2 * k); x.fillStyle = INK.wave; for (let i = 0; i < W; i++) { const a = Math.floor(i * n / W), b = Math.max(a + 1, Math.ceil((i + 1) * n / W)); let lo = 0, hi = 0; for (let j = a; j < b && j < n; j++) { lo = Math.min(lo, lows[2 * j]); hi = Math.max(hi, lows[2 * j + 1]); } const top = y(hi), low = y(lo); x.fillRect(i, top, 1, Math.max(1, low - top)); } } if (at !== null) { x.fillStyle = INK.now; x.fillRect(at * W - k / 2, 0, Math.max(1, 1.5 * k), H); }
-	}, soon = () => { if (!wait) { wait = true; requestAnimationFrame(draw); } };
-	c.addEventListener("click", (e) => { const r = c.getBoundingClientRect(); run((e.clientX - r.left) / r.width); }); new ResizeObserver(soon).observe(c); window.Look.onTheme(soon, false); return { el: c, sound(o) { lows = o; soon(); }, now(u) { at = u; soon(); } };
+	}, { now: drawNow, soon } = turnOf(draw);
+	c.addEventListener("click", (e) => { const r = c.getBoundingClientRect(); run((e.clientX - r.left) / r.width); }); new ResizeObserver(drawNow).observe(c); window.Look.onTheme(soon, false); return { el: c, sound(o) { lows = o; soon(); }, now(u) { at = u; soon(); } };
 }
 
 // --- the page ---

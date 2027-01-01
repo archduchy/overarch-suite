@@ -71,10 +71,20 @@ export function keysPainter(C) {
 export const keysMiddle = (ctx, x) => { const D = ctx.getTransform().a; return (keysPixel(x, D) + keysSize(D).L / 2) / D; };
 /**
  * How many pixels of the screen a canvas really covers. At 125 % that may be one more or fewer than its size says, and then everything on it is blurred.
- * Returns (w, h) => [w, h]: what was measured, or the numbers given while nothing fitting has been.
+ * Returns (w, h), the size in css pixels => the pixels: what was measured for this size in this place, or what it comes to there, each edge on the nearest pixel, so that a canvas with a new size is right before it
+ * was measured. It is measured before the picture is shown: `redraw` draws again at once should it be another number.
  */
 export function keysCanvas(canvas, redraw) {
-	let seen = null;
-	try { new ResizeObserver((l) => { const b = l.at(-1).devicePixelContentBoxSize?.[0]; if (!b || !b.inlineSize || seen?.[0] === b.inlineSize && seen[1] === b.blockSize) return; seen = [b.inlineSize, b.blockSize]; redraw(); }).observe(canvas, { box: "device-pixel-content-box" }); } catch { /* the plain numbers do */ }
-	return (w, h) => seen && Math.abs(seen[0] - w) <= 1 && Math.abs(seen[1] - h) <= 1 ? seen : [w, h];
+	let seen = null, size = [0, 0];
+	const ends = (from, long, d) => Math.round((from + long) * d) - Math.round(from * d), place = () => { const { left, top } = canvas.getBoundingClientRect(); return { left, top, d: window.devicePixelRatio || 1, w: size[0], h: size[1] }; }, same = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
+	const reckoned = (at) => [ends(at.left, at.w, at.d), ends(at.top, at.h, at.d)];
+	// a page that only plays another scale is told numbers of its real one: those are no measure
+	try { new ResizeObserver((l) => {
+		const { contentRect: was, devicePixelContentBoxSize: box } = l.at(-1), b = box?.[0]; if (!b || !b.inlineSize || !size[0]) return;
+		// measured before the canvas got the size it has now: it is measured once more before the picture is shown
+		if (Math.abs(was.width - size[0]) > .05 || Math.abs(was.height - size[1]) > .05) return;
+		const at = place(), r = reckoned(at), fits = Math.abs(b.inlineSize - r[0]) <= 1 && Math.abs(b.blockSize - r[1]) <= 1;
+		if (fits) seen = { at, pixels: [b.inlineSize, b.blockSize] }; const [w, h] = fits ? seen.pixels : r; if (canvas.width !== w || canvas.height !== h) redraw();
+	}).observe(canvas, { box: "device-pixel-content-box" }); } catch { /* the plain numbers do */ }
+	return (w, h) => { size = [w, h]; const at = place(); return seen && same(at, seen.at) ? seen.pixels : reckoned(at); };
 }

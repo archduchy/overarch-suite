@@ -109,16 +109,18 @@ export function createLink(notice) {
 		if (there.length < 3) return there.map(([r, o]) => `${nameOf(r)}: ${far(o)}`).join(". "); const [r, o] = there.reduce((a, b) => b[1].studs > a[1].studs ? b : a); return `${there.length} parts are off their joints, the farthest is ${nameOf(r)}: ${far(o)}`;
 	};
 	let seen = [], list = [], gap = [];
+	/** Only what differs: a text set anew is laid out anew, and this runs at every step of a drag. */
+	const write = (n, text) => { if (n.textContent !== text) n.textContent = text; };
 	function refresh() {
 		const { doc, time, selection } = store, still = doc === seen[0] && selection === seen[1]; if (still && (time === seen[2] || doc.links === undefined && (time <= SAME) === (seen[2] <= SAME))) return; seen = [doc, selection, time];
 		if (!still) { list = here(); gap = able(doc) && doc.comp.loop ? loopGap(doc) : []; } const none = !able(doc); panel.style.display = none ? "none" : ""; if (none) return;
-		body.hidden = !list.length; name.textContent = !list.length ? "No part chosen" : torso(list) ? "Torso and body" : list.length > 1 ? `${list.length} parts` : nameOf(list[0]); if (body.hidden) return;
+		body.hidden = !list.length; write(name, !list.length ? "No part chosen" : torso(list) ? "Torso and body" : list.length > 1 ? `${list.length} parts` : nameOf(list[0])); if (body.hidden) return;
 		const mineAll = list.filter((r) => own(doc, r)), at = linked(list), keyed = mineAll.length === list.length && list.every((r) => app.stopwatchOn(doc, idOf(r))), parts = torso(list) ? LIMBS : list, text = tell(doc, parts, time);
 		on.setAttribute("aria-checked", String(at)); watch.classList.toggle("on", keyed); watch.title = keyed ? "Remove its keyframes. It stays as it is at the playhead" : "Set a keyframe here, so that it can change over time";
 		after.hidden = !mineAll.length; if (mineAll.length) { const n = doc.links[mineAll[0]].after; if (document.activeElement !== how) how.value = n ? "joint" : "stay"; frames.el.hidden = n === 0; if (n) frames.set(n); }
 		const follows = !torso(list) && !mineAll.length && leads(doc, list[0]) !== null, cuts = doc.links === undefined ? [] : cutAt(doc, time).filter((r) => parts.includes(r));
-		said.textContent = [text && `${text}.`, follows && "Follows the torso's switch.", cuts.length && time > SAME && upTo(cuts)].filter(Boolean).join(" "); said.hidden = !said.textContent; warn.textContent = gap.length ? gapText(gap) : ""; warn.hidden = !gap.length;
-		from.hidden = !at || time <= SAME; joint.hidden = !(text && at); mine.hidden = torso(list); if (!mine.hidden) { const it = ownItem(list); mine.textContent = it.label; mine.title = it.key === "linkOwn" ? "A switch of its own for this part, beginning as the torso's is now" : "Take its own switch away: it follows the torso's again"; } ends.hidden = [...ends.children].every((b) => b.hidden);
+		write(said, [text && `${text}.`, follows && "Follows the torso's switch.", cuts.length && time > SAME && upTo(cuts)].filter(Boolean).join(" ")); said.hidden = !said.textContent; write(warn, gap.length ? gapText(gap) : ""); warn.hidden = !gap.length;
+		from.hidden = !at || time <= SAME; joint.hidden = !(text && at); mine.hidden = torso(list); if (!mine.hidden) { const it = ownItem(list); write(mine, it.label); mine.title = it.key === "linkOwn" ? "A switch of its own for this part, beginning as the torso's is now" : "Take its own switch away: it follows the torso's again"; } ends.hidden = [...ends.children].every((b) => b.hidden);
 	}
 
 	/** Each said once: the torso was moved exactly on a key that unlinks, where the others still come along; or later, without Auto Key, with its last key before the one that unlinks. */

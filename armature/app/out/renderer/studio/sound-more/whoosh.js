@@ -1,6 +1,7 @@
 // The page "Whoosh" (docs/180-whoosh.md): what moves, how fast it is over time with its swings, the sliders, and the whooshes that are made for them. Below it: lines that follow the motion, and sounds on footsteps.
 // Motion and sounds are worked out in small pieces between two pictures of the window, so it is never held.
 import { app } from "../app.js";
+import { sizeOf, turnOf } from "../turns.js";
 import { el, button, press, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE, hitOf } from "../../../shared/sound.mjs";
 import { contacts, whyNone, feetOf, motionOf, pointsOf, sameMotion, surveying, swings as swingsOf, tracing, SWING } from "../../../shared/sound-more/path.mjs";
@@ -29,15 +30,15 @@ const field = (text, tip, what) => { const f = el("div", "sp-field"), t = el("sp
 
 /** The speed over the whole animation, its swings, and where the playhead is. A click chooses the swing there. */
 function createGraph(pick) {
-	colours(); const c = el("canvas", "wh-graph"); c.title = "How fast it is over the whole animation. Click a swing to choose it"; c.setAttribute("aria-label", "Speed over time. The list below holds the same swings"); let o = { m: null, list: [], at: -1, now: 0, long: 1 }, wait = false;
+	colours(); const c = el("canvas", "wh-graph"); c.title = "How fast it is over the whole animation. Click a swing to choose it"; c.setAttribute("aria-label", "Speed over time. The list below holds the same swings"); let o = { m: null, list: [], at: -1, now: 0, long: 1 };
 	const draw = () => {
-		wait = false; const w = c.clientWidth, h = c.clientHeight, k = window.devicePixelRatio || 1; if (!w || !h) return; const W = Math.round(w * k), H = Math.round(h * k); if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; const x = c.getContext("2d"), { m, list, at, now, long } = o, X = (s) => PAD + s / long * (w - 2 * PAD); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = INK.bg; x.fillRect(0, 0, w, h); if (!m) return;
+		const { w, h, W, H, k } = sizeOf(c); if (!w || !h) return; if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; const x = c.getContext("2d"), { m, list, at, now, long } = o, X = (s) => PAD + s / long * (w - 2 * PAD); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = INK.bg; x.fillRect(0, 0, w, h); if (!m) return;
 		let top = SWING.least; for (const v of m.speed) if (v > top) top = v; const Y = (v) => h - PAD - v / top * (h - 2 * PAD - 4); list.forEach((s, i) => { x.globalAlpha = i === at ? 1 : .45; x.fillStyle = INK.swing; x.fillRect(X(s.start), PAD, Math.max(1, X(s.end) - X(s.start)), h - 2 * PAD); }); x.globalAlpha = 1; x.fillStyle = INK.line; x.fillRect(PAD, h - PAD, w - 2 * PAD, 1);
 		x.strokeStyle = INK.curve; x.lineWidth = 1.5; x.lineJoin = "round"; x.beginPath(); const n = Math.max(1, Math.floor(m.n / (w - 2 * PAD))); for (let i = 0; i < m.n; i += n) { let v = 0; for (let j = i; j < Math.min(m.n, i + n); j++) v = Math.max(v, m.speed[j]); x.lineTo(X(m.from + i * m.step), Y(v)); } x.stroke();
 		x.fillStyle = INK.point; list.forEach((s, i) => { x.beginPath(); x.arc(X(s.peak), Y(s.speed), i === at ? 4.5 : 3, 0, 7); x.fill(); }); x.fillStyle = INK.now; x.fillRect(X(now) - .75, PAD, 1.5, h - 2 * PAD);
-	}, soon = () => { if (!wait) { wait = true; requestAnimationFrame(draw); } };
+	}, { now: drawNow, soon } = turnOf(draw);
 	c.addEventListener("click", (e) => { const r = c.getBoundingClientRect(), s = (e.clientX - r.left - PAD) / (r.width - 2 * PAD) * o.long; let best = -1, far = Infinity; o.list.forEach((w, i) => { const d = s >= w.start && s <= w.end ? 0 : Math.min(Math.abs(s - w.start), Math.abs(s - w.end)); if (d < far) { far = d; best = i; } }); if (best >= 0) pick(best); });
-	new ResizeObserver(soon).observe(c); window.Look.onTheme(soon, false); return { el: c, set(p) { o = { ...o, ...p }; soon(); } };
+	new ResizeObserver(drawNow).observe(c); window.Look.onTheme(soon, false); return { el: c, set(p) { o = { ...o, ...p }; soon(); } };
 }
 
 function create(host, hub) {

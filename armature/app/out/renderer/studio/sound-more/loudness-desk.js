@@ -1,5 +1,6 @@
 // What the pages Loudness and Spectrum share: which track is looked at, what is wanted from what plays while one of them is in sight, the two other ways to listen, and measuring whole things beside the window.
 import { app } from "../app.js";
+import { sizeOf, turnOf } from "../turns.js";
 import { soundOf } from "../../../shared/sound.mjs";
 import { helpFor, neededFor } from "../../../shared/sound-more/loudness-run.mjs";
 import { matchLoudness } from "../../../shared/sound-more/loudness-edit.mjs";
@@ -67,9 +68,9 @@ export function measureButton(hub, desk, text, tip, run, hint) {
 }
 /** A canvas that is drawn at most once a picture, and only while it can be seen. `draw(x, w, h)`. */
 export function createPlot(cls, label, draw) {
-	const c = el("canvas", cls); c.setAttribute("role", "img"); c.setAttribute("aria-label", label); let due = 0;
-	const now = () => { due = 0; const w = c.clientWidth, h = c.clientHeight, k = window.devicePixelRatio || 1; if (!w || !h) return; if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); } const x = c.getContext("2d"); x.setTransform(k, 0, 0, k, 0, 0); x.font = `10px ${getComputedStyle(c).fontFamily}`; x.textBaseline = "middle"; draw(x, w, h); };
-	const paint = () => { due ||= requestAnimationFrame(now); }; new ResizeObserver(paint).observe(c); window.Look.onTheme(paint, false); return { el: c, paint };
+	const c = el("canvas", cls); c.setAttribute("role", "img"); c.setAttribute("aria-label", label);
+	const { now, soon: paint } = turnOf(() => { const { w, h, W, H, k } = sizeOf(c); if (!w || !h) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const x = c.getContext("2d"); x.setTransform(k, 0, 0, k, 0, 0); x.font = `10px ${getComputedStyle(c).fontFamily}`; x.textBaseline = "middle"; draw(x, w, h); });
+	new ResizeObserver(now).observe(c); window.Look.onTheme(paint, false); return { el: c, paint };
 }
 export const INK = { grid: "", line: "", low: "", high: "", hold: "", bad: "", curve: "", point: "", bg: "", words: "" };
 let coloured = false; export function colour() { if (!coloured) { coloured = true; window.Look.colours(INK, { grid: "--sp-grid", line: "--sp-zero", low: "--sp-meter", high: "--sp-meter-high", hold: "--sp-meter-hold", bad: "--sp-clip", curve: "--sp-curve", point: "--sp-point", bg: "--sp-plot", words: "--ink2" }); } }

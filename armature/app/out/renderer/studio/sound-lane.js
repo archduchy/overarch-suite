@@ -40,11 +40,11 @@ export function createLane(hub, timeline) {
 		if (!held) free.remove(); else if (!free.isConnected) rows.append(free);
 		y = clamp(y, 0, most()); queue();
 	}
-	const queue = () => { turn ||= requestAnimationFrame(() => { turn = 0; paint(); }); };
+	const queue = () => { turn ||= requestAnimationFrame(paint); };
 
 	// ---- drawing: the clips only when something about them changed, the playhead and what is dragged each time
 	function paint() {
-		if (high === 0 || !right.clientWidth) return; const g = scale(), dpr = window.devicePixelRatio || 1, all = lay(), W = Math.max(1, Math.round(g.w * dpr)), H = Math.max(1, Math.round(high * dpr)), doc = hub.doc();
+		cancelAnimationFrame(turn); turn = 0; if (high === 0 || !right.clientWidth) return; const g = scale(), dpr = window.devicePixelRatio || 1, all = lay(), W = Math.max(1, Math.round(g.w * dpr)), H = Math.max(1, Math.round(high * dpr)), doc = hub.doc();
 		for (const c of [base, over]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = `${g.w}px`; c.style.height = `${high}px`; painted = []; }
 		const shared = { g, col, dpr, font: window.Look.font, fps: doc.comp.fps, line: hub.prefs.soundKeys ? S.line : null, waves: hub.prefs.waves, silent: silent(), hover: S.hover, dot: S.dot, lanes: S.lanes }, now = [all, S.hover, S.dot, hub.selection, shared.silent, g.w, high, g.t0, g.px, y, dpr, window.Look.light(), audio, hub.prefs.waves, hub.prefs.soundKeys, doc.comp.length];
 		if (now.length !== painted.length || now.some((v, i) => v !== painted[i])) { painted = now; paintStrip(ctx, { ...shared, lay: all, selection: hub.selection, audioFor: hub.audioFor, length: toSample(doc.comp.length) }); namesNow(all); }
@@ -126,7 +126,7 @@ export function createLane(hub, timeline) {
 	app.registerCommandHooks({ beside: { onEffects: (id, can) => takes(id, can) ?? onEffects(id, can) } });
 
 	hub.on("tab", () => hand.end()); for (const n of ["doc", "tab", "view", "shown"]) hub.on(n, fit); hub.on("selection", queue); hub.on("audio", () => { audio++; queue(); }); window.Look.onTheme(queue, false);
-	Object.assign(timeline.lane, { height: () => high, painted: () => { if (high > 0) paint(); }, turned: fit }); new ResizeObserver(sized).observe(right); fit();
+	Object.assign(timeline.lane, { height: () => high, painted: paint, turned: fit, sized }); fit(); // the timeline watches the size of `right`, asks the strip for its height and then draws both
 	return {
 		height: () => high,
 		/** For the window's own drop: where the sounds among the files go, or null. Until `done` is called the strip says that they are being read. */

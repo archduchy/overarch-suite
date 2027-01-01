@@ -1,6 +1,7 @@
 // The page "Waveform" of the sound design places (docs/180-wave.md): one sound, large, edited by steps that can each be changed or taken back (shared/sound-more/wave.mjs). It has an undo of its own; the document hears of it once, on Apply.
 import { app } from "../app.js";
 import { el, button, iconButton, press, choice, select } from "../sound-fx-panel.js";
+import { sizeOf } from "../turns.js";
 import { COLOURS } from "../sound-draw.js";
 import { RATE, hitIn, placeAt, spanOf } from "../../../shared/sound.mjs";
 import { keyTimes } from "../../../shared/sound-edit.mjs";
@@ -148,11 +149,11 @@ function create(host, hub) {
 	const setLoop = (on) => { looping = on; press(loop, on); if (heard) void toggle(true); };
 
 	// ---- seeing it
-	const size = () => { const r = stage.getBoundingClientRect(), d = window.devicePixelRatio || 1; return { w: max(1, stage.clientWidth || r.width), h: max(1, stage.clientHeight || r.height), d }; };
+	const size = () => { const { w, h, k } = sizeOf(canvas); return { w: max(1, w), h: max(1, h), d: k }; };
 	const lay = () => { const { w, h, d } = size(), keys = s?.keys?.length ? KEYS : 0, top = RULER + keys, low = h - WHOLE - 2, n = max(1, sides()); return { w, h, d, keys, top, low, each: (low - top) / n, n }; };
 	const fit = () => { if (!s) return; s.view = fitted(lay().w, 0, max(1, frames())); s.tall = 1; paint(); }, zoom = (by, x) => { if (!s) return; const w = lay().w, mid = some() && s.sel[1] > nOf(s.view, 0) && s.sel[0] < nOf(s.view, w) ? (xOf(s.view, s.sel[0]) + xOf(s.view, s.sel[1])) / 2 : xOf(s.view, s.sel[0]); s.view = zoomed({ ...s.view, w }, by, x ?? clamp(mid, 0, w), frames()); paint(); }, toSel = () => { if (!some()) { fit(); return; } const w = lay().w; s.view = held(fitted(w, ...s.sel), frames()); paint(); };
 	const reveal = (n) => { const w = lay().w, x = xOf(s.view, n); if (x < 0 || x > w) s.view = held({ ...s.view, at: n - w / s.view.px / 2 }, frames()); };
-	const paint = () => { if (!frame && shown) frame = requestAnimationFrame(() => { frame = 0; render(); }); };
+	const paintNow = () => { cancelAnimationFrame(frame); frame = 0; render(); }, paint = () => { if (!frame && shown) frame = requestAnimationFrame(paintNow); };
 	/** One side of the sound from sample a on, over the whole width: its outline, or the line through single samples with a dot on each when they are far apart. */
 	function wave(ctx, a, ch, v, y, h, colour, tall = 1) {
 		const mid = y + h / 2, half = h / 2 - 1, at = (x) => mid - clamp(x * tall, -1, 1) * half, per = 1 / v.px; ctx.fillStyle = ctx.strokeStyle = colour; if (per < 1) { const x = a.channels[ch], from = max(0, floor(v.at) - 1), to = min(a.frames - 1, ceil(v.at + v.w * per) + 1); ctx.lineWidth = 1.25; ctx.beginPath(); for (let i = from; i <= to; i++) { const px = xOf(v, i), py = at(x[i]); if (i === from) ctx.moveTo(px, py); else ctx.lineTo(px, py); } ctx.stroke(); if (v.px >= 6) for (let i = from; i <= to; i++) { ctx.beginPath(); ctx.arc(xOf(v, i), at(x[i]), min(3, v.px / 4), 0, 7); ctx.fill(); } return; }
@@ -272,7 +273,7 @@ function create(host, hub) {
 	hub.on("doc", () => { if (s && shown) follow(); });
 	/** What was begun in the file before stays there with its steps; nothing of it goes on here. */
 	hub.on("tab", () => { letGo(); closeTray(false); stop(); if (s) { ofTab(s.tab).front = s; s.audio = null; s.shown = null; } lost = null; tool = "select"; say(""); s = ofTab(tabNow()).front; if (shown) arrive(); });
-	window.Look.colours(col, COLOURS); window.Look.onTheme(() => paint(), false); new ResizeObserver(() => { if (shown && s) paint(); }).observe(stage);
+	window.Look.colours(col, COLOURS); window.Look.onTheme(() => paint(), false); new ResizeObserver(() => { if (shown && s) paintNow(); }).observe(stage);
 	return last = {
 		key, command, can: canDo, open: (what) => { void open(what); }, opened: () => !s || !fileOf(s.file) ? null : hub.sound().clips.some((c) => c.id === s.clip && c.file === s.file) ? { clip: s.clip } : { file: s.file },
 		show(yes) { if (shown === yes) return; shown = yes; if (!yes) { letGo(); stop(); closeTray(false); void settled().then(() => working).then(() => { if (!shown) engine.end(); }); return; } arrive(); },

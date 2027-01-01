@@ -1,5 +1,6 @@
 // The page "Grains" (docs/180-grains.md): a sound of the document, its waveform with the path drawn on it, the sliders, and what becomes of it. The sounds are made in grains-worker.js, so the window is never held.
 import { app } from "../app.js";
+import { sizeOf, turnOf } from "../turns.js";
 import { el, button, press, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE, spanOf } from "../../../shared/sound.mjs";
 import { VERSION, MOST, PARAMS, SWITCHES, WINDOWS, SCALES, MIXES, PATHS, READY, SEEDS, newRecipe, newSource, checkRecipe } from "../../../shared/sound-more/grains-recipe.mjs";
@@ -40,24 +41,24 @@ function slider([key, label, min, max, rest, unit, how, tip], run) {
 // --- the picture: the sound standing up, its start at the bottom, the new sound from left to right ---
 function createPicture(change) {
 	colours(); const c = el("canvas", "gr-map"); c.title = "Draw the way through the sound: left to right is the new sound, bottom to top is the place in the old one"; c.setAttribute("aria-label", "Path through the sound. The buttons below put down ready-made paths");
-	let path = null, lanes = [], grains = null, held = null, now = null, still = null, wait = false;
+	let path = null, lanes = [], grains = null, held = null, now = null, still = null;
 	const X = (u, w) => PAD + u * (w - 2 * PAD), Y = (v, h) => h - PAD - v * (h - 2 * PAD);
 	const draw = () => {
-		wait = false; const w = c.clientWidth, h = c.clientHeight, k = window.devicePixelRatio || 1; if (!w || !h) return; const W = Math.round(w * k), H = Math.round(h * k); if (c.width !== W) c.width = W; if (c.height !== H) c.height = H;
+		const { w, h, W, H, k } = sizeOf(c); if (!w || !h) return; if (c.width !== W) c.width = W; if (c.height !== H) c.height = H;
 		const x = c.getContext("2d"); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = INK.bg; x.fillRect(0, 0, w, h); x.fillStyle = INK.grid; for (const q of [0, .25, .5, .75, 1]) { x.fillRect(Math.round(X(q, w)), PAD, 1, h - 2 * PAD); x.fillRect(PAD, Math.round(Y(q, h)), w - 2 * PAD, 1); }
 		lanes.forEach((loud, i) => { const wide = (w - 2 * PAD) / lanes.length, mid = PAD + wide * (i + .5), n = loud.length; x.fillStyle = [INK.wave1, INK.wave2, INK.wave3][i]; x.globalAlpha = .34; for (let y = PAD; y < h - PAD; y++) { const a = Math.floor((h - PAD - y - 1) / (h - 2 * PAD) * n), v = loud[within(a, 0, n - 1)] * wide * .48; x.fillRect(mid - v, y, Math.max(1, 2 * v), 1); } x.globalAlpha = 1; });
 		if (grains) { x.globalAlpha = .75; for (let i = 0; i < grains.length; i += 3) { x.fillStyle = [INK.wave1, INK.wave2, INK.wave3][grains[i + 2]]; x.fillRect(X(grains[i], w) - 1, Y(grains[i + 1], h) - 1, 2, 2); } x.globalAlpha = 1; }
 		if (path) { x.strokeStyle = INK.path; x.lineWidth = 2.5; x.lineJoin = "round"; x.beginPath(); const l = still === null ? path : [[0, still], [1, still]]; x.moveTo(X(0, w), Y(l[0][1], h)); for (const [u, v] of l) x.lineTo(X(u, w), Y(v, h)); x.lineTo(X(1, w), Y(l.at(-1)[1], h)); x.stroke(); }
 		if (now !== null) { x.fillStyle = INK.now; x.fillRect(X(now, w) - .5, PAD, 1.5, h - 2 * PAD); }
 	};
-	const soon = () => { if (!wait) { wait = true; requestAnimationFrame(draw); } };
+	const { now: drawNow, soon } = turnOf(draw);
 	const at = (e) => { const r = c.getBoundingClientRect(); return [within((e.clientX - r.left - PAD) / (r.width - 2 * PAD), 0, 1), within((r.bottom - PAD - e.clientY) / (r.height - 2 * PAD), 0, 1)]; };
 	/** The drawn stretch takes the place of the old path there, whichever way the hand goes. */
 	const stroke = (a, b) => { const [p, q] = a[0] <= b[0] ? [a, b] : [b, a], keep = held.path.filter(([u]) => u < p[0] || u > q[0]), l = [...keep.filter(([u]) => u < p[0]), p, ...(q[0] > p[0] ? [q] : []), ...keep.filter(([u]) => u > q[0])]; held.path = l; path = l; soon(); };
 	const end = (keep) => { if (!held) return; const h = held; held = null; window.removeEventListener("keydown", escape, true); path = h.was; if (keep) change(thinned(h.path)); soon(); }, escape = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); end(false); };
 	c.addEventListener("pointerdown", (e) => { if (e.button !== 0 || !path) return; e.preventDefault(); c.setPointerCapture(e.pointerId); held = { was: path, path: path.map((p) => [...p]), last: at(e) }; window.addEventListener("keydown", escape, true); stroke(held.last, held.last); });
 	c.addEventListener("pointermove", (e) => { if (!held) return; for (const m of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = at(m); stroke(held.last, p); held.last = p; } }); c.addEventListener("pointerup", () => end(true)); c.addEventListener("pointercancel", () => end(false));
-	new ResizeObserver(soon).observe(c); window.Look.onTheme(soon, false);
+	new ResizeObserver(drawNow).observe(c); window.Look.onTheme(soon, false);
 	return { el: c, /** A line that is being drawn is forgotten: it was for a sound that is no longer in front. */ drop: () => end(false), set(o) { if (o.path !== undefined && !held) path = o.path; for (const [k, v] of Object.entries(o)) if (k === "lanes") lanes = v; else if (k === "grains") grains = v; else if (k === "now") now = v; else if (k === "still") still = v; soon(); } };
 }
 /** As few points as say the same line (within a hundredth), so a path by hand fits into the recipe. */

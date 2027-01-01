@@ -1,5 +1,6 @@
 // The page "Lines": everything that changes over time in one clip, track, bus or the whole, one line under the other, drawn and changed by hand (docs/180-routing.md).
 // What is shown is what is heard: volume, pan and pitch with the setting they are added to; a parameter of an effect as it is in the line. The sums are tried in plain node by tools/tests/sound-routing-math.cjs.
+import { sizeOf } from "../turns.js";
 import { RATE, SHAPES, lineAt } from "../../../shared/sound.mjs";
 import { fromUnit, toUnit } from "../../../shared/sound-fx.mjs";
 import { MARGIN, clamp, dbShare, dbText, edge, fitPx, follow, panText, sOf, shareDb, ticksOf, whenText, xOf, zoomed } from "../sound-draw.js";
@@ -128,15 +129,16 @@ function create(host, hub) {
 		if (kindAt(target) === "clip") { x.fillStyle = INK.rule; for (const px of [xOf(g, zero), xOf(g, end)]) x.fillRect(crisp(px, k), 0, 1, high); }
 	}
 	function paint() {
-		frame = 0; const r = rec(); if (!shown || !r || !g.w) return; const marks = ticksOf(g, fps(), timecode()), x = size(ruler, RULE); x.font = `11px ${getComputedStyle(root).fontFamily}`; x.textBaseline = "middle";
+		cancelAnimationFrame(frame); frame = 0; const r = rec(); if (!shown || !r || !g.w) return; const marks = ticksOf(g, fps(), timecode()), x = size(ruler, RULE); x.font = `11px ${getComputedStyle(root).fontFamily}`; x.textBaseline = "middle";
 		for (const m of marks) { x.fillStyle = m.big ? INK.rule : INK.big; const px = crisp(m.x, dpr()); x.fillRect(px, m.big ? 12 : 19, 1, RULE); if (m.text) { x.fillStyle = INK.text; x.fillText(m.text, px + 4, 10); } }
 		for (const [key, l] of made) { paintLane(l, key, r, marks); l.set(r); } now();
 	}
 	const draw = () => { if (shown) frame ||= requestAnimationFrame(paint); };
 	/** The lines share the height there is, each between 84 and 260 px. */
 	function grow() { if (drag || !made.size || !body.clientHeight) return; const n = Math.max(HEIGHT, Math.min(TALL, Math.floor((body.clientHeight - rule.offsetHeight - 3 - 3 * made.size) / made.size))); if (n === high) return; high = n; lanes.style.setProperty("--tall", `${n}px`); draw(); }
-	new ResizeObserver(grow).observe(body);
-	new ResizeObserver(() => { const w = Math.max(0, rulePlot.clientWidth); if (!w || w === g.w) return; const was = g.w; g.w = w; if (fitted || !was) fit(); draw(); }).observe(rulePlot);
+	function widen() { const { w } = sizeOf(ruler); if (!w || w === g.w) return; const was = g.w; g.w = w; if (fitted || !was) fit(); draw(); }
+	// what they ask for is drawn before the picture is shown, once for both
+	const watch = new ResizeObserver(() => { grow(); widen(); if (frame) paint(); }); watch.observe(body); watch.observe(rulePlot);
 	window.Look.onTheme(() => draw(), false);
 
 	// ---- what is shown

@@ -1,6 +1,7 @@
 // The spectrogram (docs/180-repair.md): a sound as a picture, time to the right and pitch upwards, on which one chooses an area and erases, heals, moves or cleans it. The sums run in a worker of its own; here are the picture, the
 // drawing of areas, the list of steps with its own undo, and the one step in the document when it is applied.
 import { app } from "../app.js";
+import { sizeOf } from "../turns.js";
 import { soundOf } from "../../../shared/sound.mjs";
 import { BY, LIMITS, STEPS, VERSION, boundsOf, checkRecipe, newStep } from "../../../shared/sound-more/repair.mjs";
 import { AREA } from "../../../shared/sound-more/repair-area.mjs";
@@ -86,7 +87,7 @@ function create(host, hub) {
 	function shut() { quiet(); stop(); s = null; drag = null; hover = null; }
 
 	// ---- where things are
-	const dims = () => { const w = view.clientWidth, h = view.clientHeight; return { w: max(1, w - LEFT), h: max(1, h - RULER - WAVE), W: w, H: h }; };
+	const dims = () => { const { w, h } = sizeOf(base); return { w: max(1, w - LEFT), h: max(1, h - RULER - WAVE), W: w, H: h }; };
 	const xOf = (t) => LEFT + (t - s.see.from) / s.see.per, tOf = (x) => s.see.from + (x - LEFT) * s.see.per, yOf = (hz) => { const { h } = dims(), { lo, hi } = s.see; return RULER + (hi - upAt(scale, hz)) / (hi - lo) * h; }, hzOf = (y) => { const { h } = dims(), { lo, hi } = s.see; return hzAt(scale, hi - (y - RULER) / h * (hi - lo)); };
 	function whole() { s.k.see = { from: 0, per: s.audio.frames / dims().w, lo: 0, hi: 1, all: true }; draw(); }
 	function look(v) { const { w } = dims(), n = s.audio.frames, per = clamp(v.per, .25, max(.25, n / w)); let span = clamp(v.hi - v.lo, .05, 1), lo = clamp(v.lo, 0, 1 - span); s.k.see = { per, from: clamp(v.from, 0, max(0, n - w * per)), lo, hi: lo + span, all: per >= n / w * (1 - 1e-9) }; draw(); }
@@ -242,7 +243,7 @@ function create(host, hub) {
 	hub.on("audio", () => { if (shown && want && !s) open(); }); hub.on("tab", () => { shut(); want = null; if (shown) none(); });
 	hub.on("doc", () => { if (!shown || !s || applying) return; const sound = soundOf(hub.doc()), f = s.clip ? sound.files.find((x) => x.id === sound.clips.find((c) => c.id === s.clip)?.file) : sound.files.find((x) => x.id === s.file.id); if (!f) { shut(); want = null; none(); return; } if (f.sha === s.file.sha) { s.file = f; refresh(); return; } // undone or changed from outside: the steps follow what the document holds now
 		const sha = isRepaired(f) ? f.made.data?.from?.sha : f.sha; if (sha !== s.from.sha) { want = s.clip ? { clip: s.clip } : { file: f.id }; shut(); open(); return; } moved(f); let recipe = null; if (isRepaired(f)) try { recipe = checkRecipe(f.made.data); } catch { want = s.clip ? { clip: s.clip } : { file: f.id }; shut(); open(); return; } follows(s.k, recipe); refresh(); });
-	new ResizeObserver(() => { if (shown && s) draw(); }).observe(view);
+	new ResizeObserver(() => { if (shown && s) { paintAll(); cancelAnimationFrame(frame); frame = 0; } }).observe(view); // at once; what waited, or what fitting the sound into the new width asked for, is in it
 	refresh();
 	const ownCommand = (id) => (s && { undo: () => s.work.undo(), redo: () => s.work.redo(), deleteKeys: () => void add("gain", {}), selectAllKeys: () => choose({ shapes: [{ kind: "box", t: [0, s.audio.frames], f: [0, 24000] }], soft: 0 }), deselect: () => choose(null), play: () => void play(false) }[id]) || null;
 	return root.page = {

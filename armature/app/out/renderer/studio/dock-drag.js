@@ -1,17 +1,20 @@
 // Dragging panels by their tab, their heading or the small grip above them, and the lines between them. Escape puts everything back, as in every other drag of the app.
 import * as L from "../../shared/layout.mjs";
+import { waiting } from "./turns.js";
 const FAR = 5, el = (cls) => { const n = document.createElement("div"); n.className = cls; return n; };
 
 /** One drag with the mouse: `begun` once it went far enough, `moved` at most once per picture, `ended(true)` when it was let go. */
 function follow(e, source, { begun, moved, ended, click, cursor }) {
 	const x0 = e.clientX, y0 = e.clientY; let on = false, frame = 0, last = { x: x0, y: y0 };
+	/** Once per picture: in its own turn, or already when the 3D view asks (turns.js). */
+	const due = () => { if (!frame) return; cancelAnimationFrame(frame); frame = 0; if (on) moved(last.x, last.y, last.x - x0, last.y - y0); }; waiting.add(due);
 	const move = (v) => {
 		if (v.pointerId !== e.pointerId) return; last = { x: v.clientX, y: v.clientY };
 		if (!on) { if (Math.hypot(last.x - x0, last.y - y0) < FAR) return; if (begun() === false) { over(false, true); return; } on = true; source.setPointerCapture(e.pointerId); document.documentElement.classList.add("dock-dragging", cursor); }
-		v.preventDefault(); frame ||= requestAnimationFrame(() => { frame = 0; if (on) moved(last.x, last.y, last.x - x0, last.y - y0); });
+		v.preventDefault(); frame ||= requestAnimationFrame(due);
 	};
 	const over = (good, quiet = false) => {
-		for (const [t, f] of list) window.removeEventListener(t, f, true); cancelAnimationFrame(frame); frame = 0; if (quiet) return; if (!on) { if (good) click?.(); return; }
+		for (const [t, f] of list) window.removeEventListener(t, f, true); cancelAnimationFrame(frame); frame = 0; waiting.delete(due); if (quiet) return; if (!on) { if (good) click?.(); return; }
 		on = false; document.documentElement.classList.remove("dock-dragging", cursor); if (source.hasPointerCapture?.(e.pointerId)) source.releasePointerCapture(e.pointerId);
 		// the click that follows letting go is not one: a heading would fold
 		const stop = (c) => { c.stopPropagation(); c.preventDefault(); }; window.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", stop, true), 0);

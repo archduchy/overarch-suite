@@ -4,6 +4,7 @@ import { runner, stretching, nearest as stickTo, fixtures } from "../studio/stre
 import { timelineMore, shownItems } from "../studio/timeline-more.js";
 import { timelineSweep, boxTip } from "../studio/sweep.js";
 import { keysPainter, keysMiddle, keysCanvas } from "../studio/key-shapes.js";
+import { sizesSettled } from "../studio/turns.js";
 import { toLinear as keysLinear, toAuto as keysAuto, flipHold as keysHold, ordinary as keysPlain, setKind as keysSetKind, clicked as keysClicked, keptBeside as keysKept } from "../../shared/auto-bezier.mjs";
 import { reach as sideReach, newly as easedNow, joinedDoc, straightReach, said as saidAcross } from "../../shared/one-side.mjs";
 // src/core/curves.ts
@@ -44308,16 +44309,26 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		if (!canMove(layer) || layer === "Weapon" && animOf(store.doc).weapon === null) return;
 		store.apply((d) => recorded(animOf(d), setTranslation(animOf(d), layer, t, p), t), `move ${layer}`);
 	}
+	let sized = [0, 0];
+	/** Takes on the size of the panel and the scale of the screen, and says whether one of them is another than before. That empties the canvas, so whoever calls this draws in the same turn. */
 	function resize() {
 		const w = el.clientWidth;
 		const h = el.clientHeight;
-		if (!w || !h) return;
+		const k = window.devicePixelRatio;
+		const scaled = k !== renderer.getPixelRatio();
+		if (!w || !h || !scaled && w === sized[0] && h === sized[1]) return false;
+		sized = [w, h];
+		if (scaled) renderer.setPixelRatio(k);
 		renderer.setSize(w, h);
 		highlight.setSize(w, h);
 		camera.aspect = w / Math.max(h, 1);
 		applyView();
+		return true;
 	}
-	new ResizeObserver(resize).observe(el);
+	/** Sizes that change after the turn for drawing, as when something else than the dock makes room. */
+	new ResizeObserver(() => {
+		if (resize()) draw();
+	}).observe(el);
 	resize();
 	store.on("doc", redraw);
 	store.on("time", redraw);
@@ -44330,7 +44341,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	const firstFrame = new Promise((res) => onFirst = res);
 	let first = true;
 	let resting = false;
-	function frame() {
+	function draw() {
 		const handles = gizmoRoot.visible;
 		if (clean) gizmoRoot.visible = false;
 		pulling?.place();
@@ -44338,6 +44349,10 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		anchoring?.place();
 		if (!resting && !flatNow) highlight.render();
 		gizmoRoot.visible = handles;
+	}
+	function frame() {
+		if (sizesSettled() || window.devicePixelRatio !== renderer.getPixelRatio()) resize();
+		draw();
 		if (first) {
 			first = false;
 			onFirst();
@@ -44368,7 +44383,11 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		fov: () => camera.fov,
 		frameBox,
 		/** The buttons over the view took another size: the frame makes room. */
-		refit: applyView,
+		refit() {
+			const was = camera.projectionMatrix.clone();
+			applyView();
+			if (!camera.projectionMatrix.equals(was)) draw();
+		},
 		/** Where the view looks from. Through the camera it is the frame that counts, not what is round it. */
 		eye: () => ({
 			matrix: camera.matrix.clone(),
@@ -45119,7 +45138,8 @@ function createMcpPanel(host, api = window.mcp) {
 	const show = (s) => {
 		dot.classList.toggle("on", s.on);
 		state.classList.toggle("on", s.on);
-		state.textContent = s.on ? `On · port ${s.port}` : `Off · ${s.reason ?? "not running"}`;
+		const says = s.on ? `On · port ${s.port}` : `Off · ${s.reason ?? "not running"}`;
+		if (state.textContent !== says) state.textContent = says;
 		warning.hidden = !s.busy;
 		warning.textContent = s.busy ? `Another program holds port ${s.port}: Claude can't connect until it's free.` : "";
 		copy.disabled = !s.on;
@@ -47762,6 +47782,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		height: () => 0,
 		painted: null,
 		turned: null,
+		/** `right` has another size: the strip takes its height from it before anything is drawn. */
+		sized: null,
 		view: () => graphOn ? graph.hooks.view() : geo(),
 		changed: () => setScroll(scrollY)
 	};
@@ -47829,10 +47851,13 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	/** The layer list may stand in a panel of its own, lower than the bars: the last row can be reached in both. */
 	const rowsHigh = () => Math.min(height() || Infinity, outlineEl.clientHeight + 40 || Infinity);
 	const maxScroll = () => Math.max(0, rows.length * 22 - ((rowsHigh() === Infinity ? 0 : rowsHigh()) - 40));
-	const setScroll = (y) => {
+	const placeScroll = (y) => {
 		root.style.setProperty("--zoom-strip", `${foot()}px`);
 		scrollY = Math.min(Math.max(0, y), maxScroll());
 		outlineEl.scrollTop = scrollY;
+	};
+	const setScroll = (y) => {
+		placeScroll(y);
 		schedule();
 	};
 	const local = (e) => {
@@ -47853,14 +47878,15 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		};
 		return indexed.has;
 	};
-	let pending = false;
+	let pending = 0;
 	function paint() {
-		pending = false;
+		cancelAnimationFrame(pending);
+		pending = 0;
 		if (!right.clientWidth || graphOn) return;
 		const dpr = window.devicePixelRatio || 1;
 		const w = width();
 		const hh = height() + foot();
-		const [pw, ph] = keysPixels(Math.round(w * dpr), Math.round(hh * dpr));
+		const [pw, ph] = keysPixels(w, hh);
 		if (canvas.width !== pw || canvas.height !== ph || canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) {
 			canvas.width = pw;
 			canvas.height = ph;
@@ -47884,12 +47910,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		lane.painted?.();
 	}
 	function schedule() {
-		if (pending) return;
-		pending = true;
-		requestAnimationFrame(paint);
+		pending ||= requestAnimationFrame(paint);
 	}
 	Look.onTheme(schedule, false);
-	const keysPixels = keysCanvas(canvas, schedule);
 	/** Sweeping over the switches of the rows (studio/sweep.js); while one goes on the rows stay as they are. */
 	let sweep = null;
 	let sweepHeld = false;
@@ -48884,10 +48907,17 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		if (x < 0 || x > g.width) t0 = store.time - (g.width - 28) / g.pxPerSec / 10;
 	};
 	new ResizeObserver(() => {
-		setScroll(scrollY);
+		lane.sized?.();
+		placeScroll(scrollY);
 		paint();
 	}).observe(right);
-	new ResizeObserver(() => setScroll(scrollY)).observe(left);
+	// Made after the watcher of `right`, so it is called after it too. The other way round a canvas that only moved by part of a pixel was drawn at its old size first, and then again at the new one.
+	const keysPixels = keysCanvas(canvas, paint);
+	new ResizeObserver(() => {
+		const was = scrollY;
+		placeScroll(scrollY);
+		if (scrollY !== was) paint();
+	}).observe(left);
 	/** Another tab is shown: keep this tab's outline, put back the new one's, and build its rows. */
 	const followTab = () => {
 		const now = tab();

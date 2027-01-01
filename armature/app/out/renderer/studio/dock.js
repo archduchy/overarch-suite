@@ -6,6 +6,7 @@ import { app } from "./app.js";
 import * as L from "../../shared/layout.mjs";
 import { headOf, revealIn, setDock, showFolds } from "./fold.js";
 import { grab, grabLine } from "./dock-drag.js";
+import { panelsPlaced } from "./turns.js";
 import { answer, manage, rows, saveAs } from "./workspaces.js";
 
 const root = document.getElementById("app"), el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -88,7 +89,7 @@ const isStart = (l, groups) => !live && !maxed && entry().active === "Standard" 
 const frames = [], lines = [], grips = [];
 const nth = (list, i, make) => list[i] ??= make();
 function place() {
-	if (!started) return; const l = live ?? current(), P = known(); if (maxed && !L.pathOf(l.tree, maxed)) maxed = null;
+	if (!started) return; panelsPlaced(); const l = live ?? current(), P = known(); if (maxed && !L.pathOf(l.tree, maxed)) maxed = null;
 	const shown = maxed ? { ...l, tree: L.nodeAt(l.tree, L.pathOf(l.tree, maxed)) } : l; solved = L.solve(shown, boxNow(), P);
 	const start = isStart(l, solved.groups), was = sight, before = spot; sight = new Map(); laid = !start; root.classList.toggle("laid", laid); sort(l);
 	for (const g of solved.groups) { const r = round(g.rect), strip = g.strip ? L.STRIP : 0; sight.set(g.on, { x: r.x, y: r.y + strip, w: r.w, h: Math.max(0, r.h - strip), strip: g.strip }); }
@@ -257,7 +258,7 @@ export function createDock() {
 	// what is right in it is the file from now on, or the same would be said at every start
 	if (first?.lost.length) void keep();
 	new ResizeObserver(() => place()).observe(root); const moved = () => { if (useScreen()) { maxed = null; place(); if (Object.values(kept.screens).some((s) => s.active !== "Standard" || Object.keys(s.changed).length)) void keep(); } };
-	window.addEventListener("resize", moved); window.addEventListener("focus", moved); window.layouts.onAsk((a) => answer(dock, a)); return dock;
+	window.addEventListener("resize", () => { moved(); place(); }); /* before the turn for drawing, so the 3D view has its size in it */ window.addEventListener("focus", moved); window.layouts.onAsk((a) => answer(dock, a)); return dock;
 }
 /** The layout itself, for the smallest sizes, which settling a layout asks for in turn. */
 const current0 = () => { const e = entry(); return live ?? e.changed[e.active] ?? L.savedOf(kept, e.active, innerWidth, innerHeight); };

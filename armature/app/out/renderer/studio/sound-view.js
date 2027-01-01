@@ -61,7 +61,7 @@ export function createSoundView(host, hub) {
 	}
 	function sized() {
 		dpr = window.devicePixelRatio || 1; const { width: w, height: h } = main.getBoundingClientRect(); S.g.w = w; S.g.h = h;
-		for (const c of [canvas, above]) { c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr)); } if (fitted && w > 0) { S.g.px = fitPx(w, extent()); S.g.t0 = 0; } again = true;
+		for (const c of [canvas, above]) { const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } } if (fitted && w > 0) { S.g.px = fitPx(w, extent()); S.g.t0 = 0; } again = true;
 	}
 	/** As much of the bar as there is room for, tried out from all of it on: its words change with what is chosen and hidden, so their width is measured. What says that something is hidden stays to the last, where it is a sign alone. */
 	function relayout() {
@@ -80,7 +80,7 @@ export function createSoundView(host, hub) {
 		if (!shown || bar.clientWidth === 0) return; const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight) + .1;
 		for (const room of strip.classList.contains("sv-risen") ? BESIDE_MAKE : ROOMS) { bar.dataset.room = room; if ([...bar.children].every((b) => b.getBoundingClientRect().right <= end)) return; }
 	}
-	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n); document.fonts.addEventListener("loadingdone", () => fitBar()); // the words get another width
+	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) { relayout(); cancelAnimationFrame(turn); flush(); } }); for (const n of [host, main, bar]) watch.observe(n); document.fonts.addEventListener("loadingdone", () => fitBar()); // the words get another width
 	window.Look.onTheme(draw, false);
 	for (const c of [canvas, above]) c.addEventListener("contextrestored", draw); // it comes back empty
 
