@@ -46,8 +46,8 @@ const DO = {
 	close: () => win.close() // asks about unsaved work, as Windows' own X did
 };
 /** After createWindow made its window. */
-/** hidden: it has no window that shows (background.cjs), so it is never made large and its place is not kept. */
-function attach(w, hidden = false) {
+/** hidden: it has no window that shows (background.cjs), so it is never made large and its place is not kept. crash: what asks when the page stops or hangs (crash-save.cjs); there is no title bar of Windows' to say so or to close it with. */
+function attach(w, crash, hidden = false) {
 	win = w; before = null; if (hidden) { w.on("closed", () => { win = null; }); return; }
 	if (read().max) w.maximize();
 	w.on("enter-full-screen", () => { before = { window: w.getNormalBounds(), max: before?.max ?? false }; tell(); });
@@ -56,27 +56,10 @@ function attach(w, hidden = false) {
 	w.on("unmaximize", tell);
 	w.on("close", (e) => { if (!e.defaultPrevented) keepPlace(w); });
 	w.on("closed", () => { win = null; for (const a of [...asks.values()]) a.done(a.cancel); });
-	w.webContents.on("render-process-gone", (_e, d) => { page = false; for (const a of [...asks.values()]) a.done(a.cancel); if (d?.reason !== "clean-exit") stopped(w); });
-	w.on("unresponsive", () => waits(w));
-	w.on("responsive", () => waiting?.abort());
+	w.webContents.on("render-process-gone", (_e, d) => { page = false; for (const a of [...asks.values()]) a.done(a.cancel); if (d?.reason !== "clean-exit") void crash.stopped(d); });
+	w.on("unresponsive", () => void crash.hangs());
+	w.on("responsive", () => crash.answers());
 	function tell() { if (!w.isDestroyed()) w.webContents.send("look:window"); }
-}
-// ---- the page has stopped or hangs: there is no title bar of Windows' to say so or to close it with, so Windows' own box asks
-let waiting = null;
-async function stopped(w) {
-	waiting?.abort();
-	if (w.isDestroyed()) return;
-	const { response } = await dialog.showMessageBox(w, { type: "error", title: "Armature", message: "The window stopped working.", detail: "Armature keeps copies of unsaved work and offers them when the window opens again; only the last few seconds may be missing. The files on disk are as you last saved them.", buttons: ["Open It Again", "Close Armature"], defaultId: 0, cancelId: 1, noLink: true });
-	if (w.isDestroyed()) return;
-	if (response === 0) w.webContents.reload(); else { keepPlace(w); w.destroy(); }
-}
-async function waits(w) {
-	if (waiting || w.isDestroyed()) return;
-	const me = waiting = new AbortController();
-	try {
-		const { response } = await dialog.showMessageBox(w, { type: "warning", title: "Armature", message: "Armature does not respond.", detail: "It may still be busy. If you close it now, the copies it kept of unsaved work are offered at the next start; the last few seconds may be missing.", buttons: ["Wait", "Close Armature"], defaultId: 0, cancelId: 0, noLink: true, signal: me.signal });
-		if (response === 1 && !me.signal.aborted && !w.isDestroyed()) { keepPlace(w); w.destroy(); }
-	} finally { if (waiting === me) waiting = null; }
 }
 function keepPlace(w) {
 	const p = w.isFullScreen() && before ? before : { window: w.getNormalBounds(), max: w.isMaximized() };
@@ -112,4 +95,4 @@ function register(handle, ours) {
 		write(); return true;
 	});
 }
-module.exports = { register, options, attach, ask, placeFor };
+module.exports = { register, options, attach, ask, keepPlace, placeFor };

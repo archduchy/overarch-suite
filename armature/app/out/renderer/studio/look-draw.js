@@ -4,6 +4,7 @@
 // Every board is an ordinary canvas: with `willReadFrequently` the processor draws it, and edges come out differently (measured, docs/120-look.md).
 import { onPictures } from "./flat-pictures.js";
 import { times } from "../../shared/flat.mjs";
+import { forgetHue, hueOnCard } from "./look-hue.js";
 
 /** one: pixels of one board, side: of its longer side, all: of every kept board, idle: pictures one is kept without being used, work: what all layers of a picture may cost together, spread: the widest blur in one go, step: how a board's size grows. */
 const MOST = { one: 1.6e7, side: 8192, all: 5e7, spare: 2.4e7, idle: 300, work: 3e9, least: 2.5e5, spread: 4, step: 128 };
@@ -50,7 +51,7 @@ function through(src, list, w, h, turn, s) {
 		const boards = new Map([["in", src]]), on = (name) => { let b = boards.get(name); if (!b) boards.set(name, b = take(w, h)); return b; }, steps = look.draw(v, s), last = new Map(); steps.forEach((x, i) => { last.set(x.from, i); last.set(x.to, i); });
 		const over = (i) => { for (const [name, at] of last) if (at === i && name !== "out") { give(boards.get(name)); boards.delete(name); } };
 		for (const [i, step] of steps.entries()) {
-			const to = on(step.to), from = on(step.from); if (step.pixels) { pixels(from, to, w, h, step.pixels); over(i); continue; }
+			const to = on(step.to), from = on(step.from); if (step.pixels) { if (!step.hue || !hueOnCard(from, to, w, h, step.hue)) pixels(from, to, w, h, step.pixels); over(i); continue; }
 			plainly(to); to.globalCompositeOperation = step.under ? "destination-over" : step.cut ? "destination-out" : step.keep ? "destination-in" : "source-over";
 			const spread = (step.blur ?? 0) * s, matrix = step.matrix ? filterOf(step.matrix) : "", places = (step.at ?? [[0, 0]]).map(([x, y]) => [turn[0] * x + turn[2] * y, turn[1] * x + turn[3] * y]);
 			if (spread > MOST.spread) {
@@ -74,7 +75,7 @@ function through(src, list, w, h, turn, s) {
 const kept = new Map(); // what it shows → { board, w, h, of, at: when it was used }, the one used longest ago first
 let now = 0;
 const letGo = (key) => { const e = kept.get(key); kept.delete(key); give(e.board); };
-export const forgetLooks = () => { for (const key of [...kept.keys()]) letGo(key); for (const s of spare) free(s); spare = []; if (reader) { free(reader); reader = null; } wrong = false; };
+export const forgetLooks = () => { for (const key of [...kept.keys()]) letGo(key); for (const s of spare) free(s); spare = []; if (reader) { free(reader); reader = null; } forgetHue(); wrong = false; };
 /** After an export. */
 export const calmLooks = forgetLooks;
 onPictures(() => { for (const [key, e] of [...kept]) if (Array.isArray(e.of) && e.of.some((it) => it.tool === "picture")) letGo(key); });

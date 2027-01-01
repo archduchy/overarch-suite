@@ -1,0 +1,22 @@
+/* The spectrogram (studio/sound-more/spectrogram.js): the picture of a sound and its repair. 0 to 6 are the colours from silence to full level, for both themes. */
+:root{--sg-0:#121217;--sg-1:#1c2350;--sg-2:#4b2f9c;--sg-3:#a8397f;--sg-4:#e8693f;--sg-5:#f8bf4a;--sg-6:#fffbe2;--sg-ground:#17171c;--sg-line:rgba(255,255,255,.09);--sg-label:#9a9aa6;--sg-wave:#8eadff;--sg-area:#6fd9e6;--sg-old:#ffd23f;--sg-play:#ffffff}
+:root.light{--sg-0:#fbfbfd;--sg-1:#d3dcf7;--sg-2:#8fa3ea;--sg-3:#7a55c4;--sg-4:#a02c78;--sg-5:#8c1a2c;--sg-6:#2a0610;--sg-ground:#f3f3f7;--sg-line:rgba(40,40,70,.12);--sg-label:#5f5f68;--sg-wave:#3d5fc4;--sg-area:#007c8c;--sg-old:#a05c00;--sg-play:#15151a}
+.sg-page{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;min-width:0;container-type:inline-size}
+.sg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;flex:none}
+.sg-bar .sp-slider{width:150px}
+.sg-main{display:flex;gap:8px;flex:1;min-height:0;min-width:0}
+.sg-view{position:relative;flex:1;min-width:0;min-height:150px;border-radius:9px;overflow:hidden;background:var(--sg-ground)}
+.sg-view canvas{position:absolute;inset:0;width:100%;height:100%}
+.sg-over{cursor:crosshair;touch-action:none}
+.sg-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;color:var(--mute);background:var(--sg-ground)}
+.sg-side{width:290px;flex:none;display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+.sg-do{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px}
+.sg-do .btn{padding:0 6px;white-space:nowrap}
+.sg-steps{display:flex;flex-direction:column;gap:5px}
+.sg-where{color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
+.sg-said{min-height:16px;color:var(--mute);line-height:16px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sg-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;flex:none}
+.sg-foot .sg-said{flex:1 1 140px}
+.sg-only{display:flex;align-items:center;gap:5px;white-space:nowrap}
+/* narrow: one column that scrolls, the picture and what plays it first */
+@container (max-width:640px){.sg-page{overflow:auto}.sg-main{display:contents}.sg-view{flex:none;height:190px;order:0}.sg-foot{order:1}.sg-bar{order:2}.sg-side{order:3;flex:none;width:auto;overflow:visible}}

@@ -1,4 +1,5 @@
 "use strict";
+const I = require("./roblox-import.cjs");
 // Claude's tools for Roblox (docs/140-contract.md, 7 and 8): studio_places, send_to_studio, read_from_studio and import_roblox. They work without a window. Into an open place only the texts of shared/roblox-luau.mjs go, in the
 // place that was picked from the last list; what comes back is read as strictly as a file (shared/roblox-read.mjs). Nothing is uploaded or published.
 const LOST = "The animation was on its way when the connection ended, so look in ServerStorage > Armature whether it arrived. Ctrl+Z in Studio takes it back.", many = (n, one, more = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
@@ -10,16 +11,18 @@ async function bakeOf(doc, a, at) {
 	const says = [`never more than ${Number(Math.max(b.worst.place, .001).toFixed(3))} studs or ${Number(Math.max(b.worst.turn, .01).toFixed(2))} degrees away from Armature's`]; if (doc.weapon !== null) says.push("the weapon stays out: a Roblox animation only moves the six body parts");
 	if (!a.ends && inside.some((m) => m.length > 0)) says.push("of a marker with a length only its beginning is kept"); if (b.length > EDITOR_LENGTH) says.push(`it is longer than ${EDITOR_LENGTH} s: Studio's own Animation Editor would cut off the rest`); return { b, says };
 }
-function studioTools({ tool, ok, stop, deps, pathSchema, nameSchema, weaponSchema, read, nameFor, create, importer, readText, z, at }) {
+/** The last list of a place, { place, list }, by connection to Studio: these tools are made anew for every request. */
+const lists = new WeakMap();
+function studioTools({ tool, ok, stop, deps, pathSchema, nameSchema, weaponSchema, read, nameFor, create, roblox, readBytes, z, at }) {
 	const { string, number, boolean, choice } = z, link = () => deps.studio?.() ?? stop("refused: the app has no connection to Roblox Studio here"), done = (r) => r.why ? stop(`refused: ${r.why.replace(/\.$/, "")}`) : r;
 	const place = string().min(1).max(40).describe("The key of an open place, from the last answer of studio_places");
-	/** An animation that was read becomes a file of Claude's. */
-	const make = async (anim, a) => {
-		const R = await import("../shared/roblox-read.mjs"), name = nameFor(a.name), fps = a.fps ?? 60, { doc: got, report } = importer(R.framesOf(anim, fps), name, a.weapon ?? null), end = got.comp.length, marks = [];
-		for (const m of anim.marks) { const t = Math.min(end, Math.round(m.t * fps) / fps); let i = marks.findIndex((x) => Math.abs(x.t - t) < .5 / fps); if (i < 0) marks.push({ t, name: m.name, note: m.note, length: 0 }); else { marks[i].name = `${marks[i].name}, ${m.name}`.slice(0, 100); marks[i].note = [marks[i].note, m.note].filter(Boolean).join("; ").slice(0, 1000); } }
-		const doc = { ...got, comp: { ...got.comp, loop: anim.loop }, markers: marks.sort((x, y) => x.t - y.t) }, notes = []; if (anim.others.length) notes.push(`left out, because an R6 character has no such parts: ${anim.others.slice(0, 20).join(", ")}`); if (marks.length < anim.marks.length) notes.push("events on the same frame became one marker");
-		return ok({ path: await create(name, doc), from: anim.name, loop: anim.loop, ...anim.priority !== null ? { priority: anim.priority } : {}, markers: marks.length, report, ...notes.length ? { notes } : {} });
+	/** An animation that is ready to be made ({ one, end } of roblox-import.cjs, or { why }) becomes a file of Claude's. */
+	const make = async (r, a) => {
+		const { one, end } = done(r); let name, m; try { name = nameFor(a.name); m = await one.make({ ...roblox, name, author: "claude", fps: a.fps, weapon: a.weapon ?? null }).catch((e) => stop(`refused: ${e.message}`)); } finally { end(); }
+		return ok({ path: await create(name, m.doc), from: m.name, loop: m.loop, ...m.priority !== null ? { priority: m.priority } : {}, markers: m.markers, report: m.report, ...m.notes.length ? { notes: m.notes } : {} });
 	};
+	/** What a list says about one. */
+	const row = (x) => ({ name: x.name, ...x.where ? { where: x.where } : {}, rig: x.rig, length: Number(x.length.toFixed(3)), keys: x.keys, ...x.kind === "curves" ? { curves: true } : {}, ...x.why ? { why: x.why } : {} });
 	tool("studio_places", "The places open in Roblox Studio on this PC: {key,name,where,playing}. send_to_studio and read_from_studio take a key, which is only good until the next call of this. When none is found though one is open, Studio doesn't allow it yet: the answer says which switch the owner has to turn on.", {}, async () => ok({ places: done(await link().list()).places }));
 	tool("send_to_studio", "Puts an animation as a KeyframeSequence straight into a place that is open in Roblox Studio, into ServerStorage > Armature; one sent before from the same animation is replaced, nothing else in the place is touched, and it is one step for Ctrl+Z. Markers and the moments sounds hit become its events. sounds true also puts the folder with its sounds, their timings and the script that plays them into ReplicatedStorage (as sound_layout with luau does). It is not uploaded: a running game only plays animations by an id, which the owner gets with Save to Roblox. Not while the place is being played.", {
 		path: pathSchema, place, name: string().min(1).max(90).optional().describe("Its name in Studio; first choice the animation's"), part: choice(["work", "all"]).optional().describe("The work area (first choice) or all of it"), parts: choice(["used", "all"]).optional().describe("Only the parts that move (first choice), or all six"),
@@ -32,20 +35,22 @@ function studioTools({ tool, ok, stop, deps, pathSchema, nameSchema, weaponSchem
 		if (a.sounds) { if (!doc.sound) out.notes.push("it has no sounds"); else { const w = await s.send(a.place, { name: doc.meta.name, created: doc.meta.created, fps: doc.comp.fps, length: doc.comp.length, loop: doc.comp.loop, workArea: doc.comp.workArea, sound: doc.sound }, { part: a.part ?? "work" }); if (w.why) out.notes.push(`the animation is there, its sounds are not: ${w.why}`); else out.sounds = w.done; } }
 		return ok(out);
 	});
-	tool("read_from_studio", "Reads animations (KeyframeSequence) out of a place that is open in Roblox Studio; nothing in the place changes. Without where: the list {name,where,keyframes,length}. With where (as the list gives it) and name: that one becomes a new animation of Claude's, with its keys, loop and events (as markers) and a report of how close it is. Only R6 animations, at most 60 s.", {
-		place, where: string().min(1).max(1000).optional(), name: nameSchema.optional(), fps: number().int().min(10).max(120).optional().describe("First choice 60"), weapon: weaponSchema.optional()
+	tool("read_from_studio", "Reads animations (KeyframeSequence or CurveAnimation) out of a place that is open in Roblox Studio, or by their id; nothing in the place changes. Without which, where and id: {animations:[{which,name,where,rig,length,keys}], byId:[{name,where,id}]}, byId being the Animation objects that only hold an id. With which (its number in the last list of this place), where or id, and name: that one becomes a new animation of Claude's, with its maker's keys, easing, loop and events (as markers), a report of how close it is and notes on what didn't come along. By id works for what the person signed in to Studio may use: their own, their groups', public ones and Roblox's own; never somebody else's private ones. Only R6, at most 60 s.", {
+		place, which: number().int().min(0).max(199).optional(), where: string().min(1).max(1000).optional().describe("Its exact place in the tree, when there was no list"), id: string().min(1).max(300).optional().describe("An animation's number, rbxassetid://… or its roblox.com link"), name: nameSchema.optional(), fps: number().int().min(10).max(120).optional().describe("First choice: the one its keys lie on, else 60"), weapon: weaponSchema.optional()
 	}, async (a) => {
-		const { readText: luau } = await import("../shared/roblox-luau.mjs"), R = await import("../shared/roblox-read.mjs"), s = link(); if ((a.where === undefined) !== (a.name === undefined)) stop("give where and name together, or neither for the list");
-		const said = (v, n) => typeof v === "string" ? v.replace(/[\s\0-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, n) : "", { got } = done(await s.run(a.place, luau(a.where ?? null), ""));
-		if (a.where === undefined) { if (!Array.isArray(got?.list)) stop("Roblox Studio answered in a way that Armature doesn't know"); const l = got.list.slice(0, 200).map((x) => ({ name: said(x?.name, 100), where: said(x?.where, 1000), keyframes: Number.isInteger(x?.keyframes) ? x.keyframes : null, length: Number.isFinite(x?.length) ? Number(x.length.toFixed(3)) : null })); return ok({ animations: l, ...got.count > l.length ? { more: got.count - l.length } : {} }); }
-		let anim; try { anim = R.checked(got?.animation ?? null); } catch (e) { stop(`refused: ${e.message}`); } return make(anim, a);
+		const s = link(), given = [a.which, a.where, a.id].filter((v) => v !== undefined).length; if (given > 1) stop("give which, where or id, not both or all"); if ((given === 1) !== (a.name !== undefined)) stop("give name together with which, where or id, or none of them for the list");
+		if (!given) { const r = done(await I.inPlace(s, a.place)); lists.set(s, { place: a.place, list: r.list }); return ok({ animations: r.list.map((x, i) => ({ which: i, ...row(x) })), ...r.ids.length ? { byId: r.ids } : {}, ...r.more ? { more: r.more } : {} }); }
+		const last = lists.get(s), known = last?.place === a.place ? last.list : [];
+		if (a.which !== undefined) { const x = known[a.which] ?? stop(known.length ? `which goes from 0 to ${known.length - 1}` : "which is a number in the last list of this place; ask for that list first"); return make(await I.fromPlace(s, a.place, x.raw, x.nth), a); }
+		// the list shows a place without odd blanks, so two can look the same there
+		if (a.where !== undefined) { const same = known.filter((x) => x.where === a.where); if (same.length > 1) stop("refused: the list has more than one at that place; say which"); return make(await I.fromPlace(s, a.place, same[0]?.raw ?? a.where, null), a); } const id = I.idOf(a.id); if (!id) stop("this is no animation id"); return make(await I.byId(s, a.place, id), a);
 	});
-	tool("import_roblox", "Reads a Roblox model file (.rbxmx, as Studio's Save to File… writes it, read only, any folder, at most 40 MB) with one or more R6 animations (KeyframeSequence). With one in it, or with which, it becomes a new animation of Claude's, with its keys, loop and events (as markers) and a report of how close it is; with several and no which, the list of them.", {
-		source: string().min(1).max(1000).describe("Full path of the .rbxmx"), which: number().int().min(0).max(199).optional().describe("Its number in the list, from 0"), name: nameSchema, fps: number().int().min(10).max(120).optional().describe("First choice 60"), weapon: weaponSchema.optional()
+	tool("import_roblox", "Reads a Roblox model file (.rbxm or .rbxmx, as Studio's Save to File… writes it, read only, any folder, at most 40 MB) with one or more R6 animations (KeyframeSequence or CurveAnimation). With one in it, or with which, it becomes a new animation of Claude's, with its maker's keys, easing, loop and events (as markers), a report of how close it is and notes on what didn't come along; with several and no which, the list of them.", {
+		source: string().min(1).max(1000).describe("Full path of the .rbxm or .rbxmx"), which: number().int().min(0).max(199).optional().describe("Its number in the list, from 0"), name: nameSchema, fps: number().int().min(10).max(120).optional().describe("First choice: the one its keys lie on, else 60"), weapon: weaponSchema.optional()
 	}, async (a) => {
-		const R = await import("../shared/roblox-read.mjs"), text = readText(a.source, [".rbxmx", ".rbxm"], R.LIMITS.text); let l; try { l = R.fromXml(text); } catch (e) { stop(`refused: ${e.message}`); } if (!l.length) stop("refused: there is no animation (KeyframeSequence) in this file");
-		if (l.length > 1 && a.which === undefined) return ok({ animations: l.map((x, i) => ({ which: i, name: x.name, ...x.where ? { where: x.where } : {} })), next: "Ask again with which." }); const one = l[a.which ?? 0]; if (!one) stop(`which goes from 0 to ${l.length - 1}`);
-		let anim; try { anim = one.read(); } catch (e) { stop(`refused: ${e.message}`); } return make(anim, a);
+		const { LIMITS } = await import("../shared/roblox-read.mjs"), bytes = readBytes(a.source, I.ENDS, LIMITS.text); let f; try { f = await I.inFile(bytes); } catch (e) { stop(`refused: ${e.message}`); } const { list: l, end } = f; try {
+		if (!l.length) stop("refused: there is no animation (KeyframeSequence or CurveAnimation) in this file"); if (l.length > 1 && a.which === undefined) return ok({ animations: l.map((x, i) => ({ which: i, ...row(x) })), next: "Ask again with which." }); const one = l[a.which ?? 0]; if (!one) stop(`which goes from 0 to ${l.length - 1}`);
+		return await make({ one, end }, a); } finally { end(); }
 	});
 }
 module.exports = { studioTools, bakeOf, LOST };

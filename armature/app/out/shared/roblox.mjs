@@ -31,12 +31,13 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 const vec = (q, away) => { const f = q[0] < 0 ? -1 : 1, s = Math.hypot(q[1], q[2], q[3]); if (s < 1e-12) return [0, 0, 0]; const h = Math.atan2(s, q[0] * f) - (away ? Math.PI : 0); return [f * q[1] / s * h, f * q[2] / s * h, f * q[3] / s * h]; };
 const back = ([x, y, z]) => { const h = Math.hypot(x, y, z), s = h < 1e-12 ? 1 : Math.sin(h) / h; return [Math.cos(h), x * s, y * s, z * s]; };
 /**
- * Between two turns Roblox goes one of two ways (tried in Studio, docs/roblox.md): straight from axis times angle to axis times angle, or, when all keyframes are evenly spaced, straight from quaternion
- * to quaternion. Neither is an even turn. The keys have to be close enough for both, so it doesn't matter which one it takes. Gives a function of 0 to 1 for each.
+ * Between two turns Roblox goes one of two ways (tried in Studio, docs/roblox.md): straight from quaternion to quaternion when it takes the keyframes for evenly spaced (roblox-read.mjs, `evenly`), else straight from axis times angle to axis times angle. As every turn
+ * can be written the other way round too, there are three such lines, and it takes the shortest one (224 pairs made at random, none off). Neither is an even turn. The keys we write have to be close enough for both, so it doesn't matter
+ * which one it takes. Gives a function of 0 to 1 for each: [quaternion, axis times angle].
  */
 export const ways = (a, b) => {
-	const far = dot(a, b) * (a[0] < 0 ? -1 : 1) * (b[0] < 0 ? -1 : 1) < 0, line = (x, y) => { const d = y.map((v, i) => v - x[i]); return (k) => back([x[0] + d[0] * k, x[1] + d[1] * k, x[2] + d[2] * k]); };
-	return [(k) => between(a, b, k), line(vec(a), vec(b, far)), ...far ? [line(vec(a, true), vec(b))] : []];
+	const x = vec(a), y = vec(b), lines = [[x, y], [x, vec(b, true)], [vec(a, true), y]].map(([u, v]) => ({ u, d: v.map((c, i) => c - u[i]) })), far = ({ d }) => d[0] * d[0] + d[1] * d[1] + d[2] * d[2]; let l = lines[0]; for (const o of lines) if (far(o) < far(l) - 1e-12) l = o; const { u, d } = l;
+	return [(k) => between(a, b, k), (k) => back([u[0] + d[0] * k, u[1] + d[1] * k, u[2] + d[2] * k])];
 };
 const between = (a, b, k) => { const s = dot(a, b) < 0 ? -1 : 1, q = a.map((v, i) => v + (b[i] * s - v) * k), n = Math.hypot(...q); return n > 1e-9 ? q.map((v) => v / n) : a; };
 /** Degrees between two turns; by the difference, which stays exact when they are close. */

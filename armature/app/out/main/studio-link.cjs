@@ -3,10 +3,12 @@
 // StudioMCP.exe, which talks MCP over its input and output. It is started only when the page asks, does one errand and is ended; it opens no port here, and nothing of Studio's settings is touched.
 // What the page can do is only this: list the open places, and have the one text of sound-roblox-file.mjs (the same that Claude gets from sound_layout) run in the place that was picked from the last list. The page can't send a text:
 // it sends the sounds, they are read here as strictly as those of a file, and the text is made here. What Studio answers is data from outside: checked, cut short, never followed.
-const fs = require("node:fs"), path = require("node:path"), { spawn, execFile } = require("node:child_process");
+const fs = require("node:fs"), path = require("node:path"), zlib = require("node:zlib"), { promisify } = require("node:util"), { spawn, execFile } = require("node:child_process");
 
-const EXE = "StudioMCP.exe", LIMITS = { start: 20000, list: 10000, send: 60000, end: 3000, again: 700 }, MOST = 8 * 1024 * 1024, TRIES = 4;
+const EXE = "StudioMCP.exe", LIMITS = { start: 20000, list: 10000, send: 60000, end: 3000, again: 700 }, MOST = 8 * 1024 * 1024, UNPACKED = 64 * 1024 * 1024, TRIES = 4;
 const WHY = {
+	moved: "It was changed in Roblox Studio while it was read. Try again.",
+	much: "This is more than Armature reads out of Roblox Studio. Save it as a file there (right-click, Save to File…) and import that.",
 	missing: "The program that Roblox Studio brings for this was not found on this PC. Start Roblox Studio once, so it can update itself, and try again.",
 	none: "No open place was found. Open your place in Roblox Studio first. If it is open, Studio doesn't allow this yet: in Studio, open Assistant > … > Manage MCP Servers and switch on Enable Studio as MCP server.",
 	start: "The program that Roblox Studio brings for this could not be started.",
@@ -75,13 +77,13 @@ function talkTo({ file, args, env }, limits, alive) {
 	if (p.pid) { alive.add(mine); p.once("exit", () => alive.delete(mine)); } return mine;
 }
 
-/** What `list_roblox_studios` says, checked. [{ id, name, where, playing, face }]; face: what must still be the same when something is sent. */
+/** What `list_roblox_studios` says, checked. [{ id, name, where, playing, file, face }]; face and file: what must still be the same when something is sent. */
 function placesIn(said) {
 	let o; try { o = JSON.parse(said); } catch (e) { throw new Fault("odd", e.message); } if (!Array.isArray(o?.studios)) throw new Fault("odd", "no list");
 	const seen = new Set(); return o.studios.slice(0, 100).map((s) => {
 		if (typeof s?.id !== "string" || !s.id || s.id.length > 200 || seen.has(s.id)) throw new Fault("odd", "a place without an id of its own"); seen.add(s.id);
 		const place = Number.isSafeInteger(s.placeId) && s.placeId > 0 ? s.placeId : 0, file = text(s.file, 400), full = text(s.name, 300), name = full.replace(/ \(placeId: \d+\)$/, "").slice(0, 120) || "A place without a name";
-		return { id: s.id, name, where: place ? `Place ${place}` : file && file !== full ? file : "A file on this PC", playing: s.mode !== "Edit", face: JSON.stringify([full, place, file]) };
+		return { id: s.id, name, where: place ? `Place ${place}` : file && file !== full ? file : "A file on this PC", playing: s.mode !== "Edit", file, face: JSON.stringify([full, place]) };
 	});
 }
 
@@ -103,14 +105,24 @@ function createStudioLink({ find = findProgram, make, limits: given = {} }) {
 		} finally { mine.talk?.end(); now = null; }
 	};
 	const places = async (talk) => { const r = await talk.tool("list_roblox_studios", {}, limits.list); if (r.bad) throw new Fault("odd", text(r.text, 300)); return placesIn(r.text); };
-	/** Runs one text in the place that was picked, if it is still that place and isn't being played. { got: what it gave back, unchecked } or { why }. */
-	const inside = async (key, luau, changes) => {
+	/** What an answer in pieces says (roblox-luau.mjs, `inPieces`): first is the first one, more(page) asks for the next. */
+	const whole = async (first, more) => {
+		const { size, hash } = first; let all = ""; if (!Number.isSafeInteger(size) || size < 1 || typeof hash !== "string") throw new Fault("odd", "no piece"); if (size > MOST) throw new Fault("much");
+		for (let n = 0, p = first; ; p = await more(++n)) { if (p?.hash !== hash || p.size !== size) throw new Fault("moved"); if (typeof p.piece !== "string" || !p.piece) throw new Fault("odd", "an empty piece"); all += p.piece; if (all.length >= size) break; }
+		if (all.length !== size) throw new Fault("odd", "too long"); let text; try { text = (await promisify(zlib.zstdDecompress)(Buffer.from(all, "base64"), { maxOutputLength: UNPACKED })).toString("utf8"); } catch (e) { throw new Fault(e.code === "ERR_BUFFER_TOO_LARGE" ? "much" : "odd", e.message); } return text;
+	};
+	/** Runs one text in the place that was picked, if it is still that place and isn't being played. { got: what it gave back, unchecked } or { why }. asText: an answer in pieces is given as the JSON it is. */
+	const inside = async (key, luau, changes, asText = false) => {
 		const want = known.get(key); if (!want) return { why: WHY.gone };
 		return errand(async (talk, mine, still) => {
-			const is = (await places(talk)).find((x) => x.id === want.id); if (!is) throw new Fault("gone"); if (is.face !== want.face) throw new Fault("changed"); if (is.playing) throw new Fault("playing");
-			still(); mine.sent = changes; const r = await talk.tool("execute_luau", { studio_id: want.id, datamodel_type: "Edit", code: luau, timeout: Math.ceil(limits.send / 2000) }, limits.send); mine.sent = "";
+			const look = async () => { const x = (await places(talk)).find((x) => x.id === want.id); if (!x) throw new Fault("gone"); if (x.face !== want.face) throw new Fault("changed"); return x; };
+			let is = await look(); for (let n = 1; n < TRIES && want.file && !is.file; n++) { await new Promise((r) => setTimeout(r, limits.again)); still(); is = await look(); } // while it is busy, Studio may not say which file it has open
+			if (want.file && is.file !== want.file) throw new Fault("changed"); if (is.playing) throw new Fault("playing");
+			still(); const run = (code) => talk.tool("execute_luau", { studio_id: want.id, datamodel_type: "Edit", code, timeout: Math.ceil(limits.send / 2000) }, limits.send), pieces = typeof luau === "function";
+			mine.sent = changes; const r = await run(pieces ? luau(0) : luau); mine.sent = "";
 			if (r.bad) return { why: `Roblox Studio answered: ${text(r.text, 300)}${changes ? " Look whether something changed there; Ctrl+Z in Studio takes it back." : ""}` };
-			let got; try { got = lists(JSON.parse(r.text)); } catch (e) { console.warn("studio:", e.message); return { why: changes || WHY.odd }; } return typeof got?.why === "string" ? { why: text(got.why, 400) } : { got };
+			let got; try { got = lists(JSON.parse(r.text)); } catch (e) { console.warn("studio:", e.message); return { why: changes || WHY.odd }; }
+			if (pieces) got = await whole(got, async (n) => { still(); const q = await run(luau(n)); if (q.bad) throw new Fault("odd", text(q.text, 300)); try { return lists(JSON.parse(q.text)); } catch (e) { throw new Fault("odd", e.message); } }); if (pieces && asText) return { got }; if (pieces) try { got = JSON.parse(got); } catch (e) { throw new Fault("odd", e.message); } return typeof got?.why === "string" ? { why: text(got.why, 400) } : { got };
 		});
 	};
 	return {
@@ -123,8 +135,10 @@ function createStudioLink({ find = findProgram, make, limits: given = {} }) {
 			if (typeof got?.folder !== "string" || !Number.isInteger(got.sounds)) return { why: WHY.unsure };
 			return { done: { folder: text(got.folder, 300), sounds: got.sounds, without: Array.isArray(got.withoutId) ? got.withoutId.slice(0, 500).map((x) => text(x, 100)) : [], animation: text(got.animationId, 100) !== "", replaced: got.replaced === true } };
 		},
-		/** For Claude's tools (studio-tools.cjs): a text of shared/roblox-luau.mjs, never one from outside. changes: what to say when the connection ends while it runs, or "" when it changes nothing. Gives { got } (unchecked) or { why }. */
+		/** For Claude's tools (studio-tools.cjs) and Import from Roblox (roblox-import.cjs): a text of shared/roblox-luau.mjs, never one from outside. changes: what to say when the connection ends while it runs, or "" when it changes nothing. Gives { got } (unchecked) or { why }. */
 		run: (key, luau, changes) => inside(key, luau, changes),
+		/** For a text that reads and whose answer can be long: make(page) is that text. Gives { got } (unchecked; asText: its JSON, for the process that reads it) or { why }. */
+		read: (key, make, asText) => inside(key, make, "", asText),
 		stop() { if (!now) return; now.stopped = true; now.talk?.stop("stopped"); },
 		quit() { if (now) now.stopped = true; for (const t of alive) t.end(true); }
 	};

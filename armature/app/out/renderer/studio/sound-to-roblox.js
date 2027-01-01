@@ -8,6 +8,7 @@ import { namer } from "../../shared/sound-out.mjs";
 import { sequence } from "../../shared/roblox.mjs";
 import { BAKED, UPLOAD, rangeOf, layoutOf, bakesOf, tooBig, readId, readLibrary, suggest } from "../../shared/sound-roblox.mjs";
 import { write, whyNot } from "../../shared/sound-roblox-file.mjs";
+import { CURVES, SET_LIMITS, setSettings, setWhy, folderOf, writeSet } from "../../shared/sound-roblox-set.mjs";
 import { soundsReady } from "./sound-export.js";
 import { prepare, PRIORITIES } from "./to-roblox.js";
 import { openSendToStudio } from "./send-to-studio.js";
@@ -64,7 +65,7 @@ export async function openToRoblox(hub) {
 	row("Frames", "part", [["work", `Work Area (${Math.round(comp.workArea[0] * comp.fps)} to ${Math.round(comp.workArea[1] * comp.fps)})`], ["all", `All (0 to ${Math.round(comp.length * comp.fps)})`]], last.part).hidden = !cut;
 	row("Priority", "priority", PRIORITIES.map(([n]) => [n, n]), last.priority).hidden = scene;
 	const about = make("div", "hint rbx-about"), body = make("div", "rbx-body"), notes = make("div", "hint rbx-notes"), meter = make("div", "meter"), fill = make("i"), says = make("div", "hint rbx-says"); says.setAttribute("role", "status"); meter.append(fill); meter.hidden = true; meter.setAttribute("role", "progressbar"); meter.setAttribute("aria-label", "Progress");
-	const rules = make("div", "hint rbx-rules", RULES), buttons = make("div", "row buttons"), go = make("button", "btn", "Save for Roblox Studio…"), direct = make("button", "btn", "Send to Studio…"), no = make("button", "btn", "Cancel"); direct.title = "Puts the sounds straight into a place that is open in Roblox Studio, without a file"; direct.dataset["rbx"] = "send"; go.dataset["rbx"] = "save"; no.dataset["rbx"] = "cancel"; buttons.append(go, direct, no); box.append(about, body, notes, rules, meter, says, buttons);
+	const rules = make("div", "hint rbx-rules", RULES), buttons = make("div", "row buttons"), go = make("button", "btn", "Save for Roblox Studio…"), direct = make("button", "btn", "Send to Studio…"), no = make("button", "btn", "Cancel"); direct.title = "Puts the sounds straight into a place that is open in Roblox Studio, without a file"; go.title = "Makes one file with the sounds and when each one plays, to drag into Roblox Studio"; direct.dataset["rbx"] = "send"; go.dataset["rbx"] = "save"; no.dataset["rbx"] = "cancel"; buttons.append(go, direct, no); box.append(about, body, notes, rules, meter, says, buttons);
 
 	let job = null, layout = null;
 	const tell = (text) => { says.textContent = text; }, step = (share, text) => { fill.style.setProperty("--p", `${(100 * share).toFixed(1)}%`); meter.setAttribute("aria-valuenow", String(Math.round(100 * share))); if (text) tell(text); };
@@ -168,5 +169,49 @@ export async function openToRoblox(hub) {
 		no.addEventListener("click", leave);
 		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") leave(); });
 		says.dataset["auto"] = "1"; draw(); back.append(box); document.body.append(back); (body.querySelector("input:placeholder-shown") ?? go).focus();
+	});
+}
+
+/** What is set for a set of versions: [its name in Roblox, label, step, tip]. */
+const SET_ROWS = [
+	["Volume", "Volume", .1, "How loud every one of them is: 1 as it is, 2 twice as much (6 dB)"], ["MostAtOnce", "At Once, at Most", 1, "When more would play, the oldest one stops"], ["PitchSpread", "Pitch Spread (half tones)", .1, "Each time up to this much higher or lower, on top of the versions"],
+	["VolumeSpread", "Volume Spread (dB)", .5, "Each time up to this much louder or quieter"], ["Nearest", "Nearest (studs)", 1, "Up to here it is as loud as it is"], ["Farthest", "Farthest (studs)", 10, "From here on it is silent, unless the curve is Natural"]
+];
+/** One way to call it, for the script of the game. `name`: the folder's name. */
+const callOf = (name) => `local Sounds = require(game:GetService("ReplicatedStorage")[${JSON.stringify(folderOf(name))}].SoundSet)\nSounds.play(character.PrimaryPart) -- from there, for this player\nSounds.play() -- without a place, for menus`;
+/**
+ * A set of versions for Roblox Studio (studio/sound-more/versions.js): the WAVs to upload, their ids, how they are played, and the file. sounds: [{ name, channels }]; kept: { ids: Map from a sound's own sum to its id, settings }, so that
+ * it is all there again when the window is opened the next time. Resolves when it is closed.
+ */
+export async function openSetToRoblox(hub, { name, sounds, kept }) {
+	if (document.querySelector("[data-dialog=\"sound-roblox-set\"]")) return;
+	const list = []; for (const x of sounds) { const sides = slim(x.channels), { bytes, why } = wavOf(sides); list.push({ name: x.name, length: sides[0].length / RATE, bytes, why, sha: await shaOf(bytes) }); }
+	const back = make("div", "modal"), box = make("div", "dialog rbx-dialog"); box.dataset["dialog"] = "sound-roblox-set"; box.append(make("h2", "", `${name} to Roblox Studio`), make("div", "hint rbx-about", `${say(list.length, "version")} with a small script that plays them in a random order, all once before any comes again. Upload the sounds, paste their IDs here, then save the file for Studio.`));
+	const head = make("div", "rbx-head"), title = make("h3", ""), wavs = make("button", "btn", "Save the Sounds…"), rows = make("div", "rbx-list"), second = make("div", "rbx-head"), grid = make("div", "rbx-set"), says = make("div", "hint rbx-says"), buttons = make("div", "row buttons"), go = make("button", "btn", "Save for Roblox Studio…"), no = make("button", "btn", "Cancel"); says.setAttribute("role", "status"); wavs.title = "One folder with a WAV of each, to upload"; go.title = "Makes one file with the versions and the script that plays them, to drag into Roblox Studio"; wavs.dataset["rbx"] = "wavs"; go.dataset["rbx"] = "save"; no.dataset["rbx"] = "cancel"; head.append(title, wavs); second.append(make("h3", "", "How It Plays")); buttons.append(go, no); box.append(head, rows, second, grid, make("div", "hint rbx-rules", RULES), says, buttons);
+	const counted = () => { const n = list.filter((x) => !kept.ids.has(x.sha)).length; title.textContent = `Sounds and IDs${n ? ` (${n} without)` : ""}`; return n; };
+	for (const x of list) {
+		const r = make("div", "rbx-sound"), line = make("div", "rbx-line"), called = make("span", "rbx-name", x.name), id = make("input", "txt hk-search"), bad = make("div", "err", x.why ?? ""); called.title = x.name; id.type = "text"; id.spellcheck = false; id.placeholder = "No ID yet"; id.value = String(kept.ids.get(x.sha) ?? ""); id.setAttribute("aria-label", `Roblox ID of ${x.name}`); id.title = "The number, rbxassetid://… or the link from create.roblox.com"; id.dataset["id"] = x.name;
+		const take = () => { const text = id.value.trim(), n = text === "" ? null : readId(text), wrong = n === null && text !== ""; id.classList.toggle("bad", wrong); bad.textContent = wrong ? "That is no ID. Paste the number, rbxassetid:// with the number, or the link from create.roblox.com." : x.why ?? ""; if (!wrong) { if (n === null) kept.ids.delete(x.sha); else kept.ids.set(x.sha, n); counted(); } };
+		id.addEventListener("change", take); id.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); take(); } }); line.append(called, make("span", "rbx-use", `${tidy(x.length)} s`), id); r.append(line, bad); rows.append(r);
+	}
+	const fields = new Map(), shown = () => { const now = setSettings(kept.settings); for (const [k, f] of fields) f.value = String(now[k]); }, change = (k, v) => { kept.settings = setSettings({ ...setSettings(kept.settings), [k]: v }); shown(); };
+	for (const [k, label, step, tip] of SET_ROWS) { const l = make("label", "", label), f = make("input", "txt hk-search"); f.type = "number"; [f.min, f.max] = SET_LIMITS[k].map(String); f.step = String(step); l.title = tip; f.dataset["set"] = k; f.addEventListener("change", () => change(k, f.value.trim() === "" ? NaN : Number(f.value))); fields.set(k, f); l.append(f); grid.append(l); }
+	{ const l = make("label", "", "Curve"), f = make("select", "view-select"); f.dataset["set"] = "Curve"; l.title = "How it gets quieter with the distance. The page Distance lets you hear it"; for (const [v, text, tip] of CURVES) { const o = make("option", "", text); o.value = v; o.title = tip; f.append(o); } f.addEventListener("change", () => change("Curve", f.value)); fields.set("Curve", f); l.append(f); grid.append(l); } shown(); counted();
+
+	let job = null; const working = async (run) => {
+		if (job) return null; const mine = job = { stop: false }, check = () => { if (mine.stop) throw new Stopped(); }; go.disabled = wavs.disabled = true;
+		try { return await run(check); } catch (e) { if (e instanceof Stopped || e.message === "This export was stopped.") says.textContent = "Stopped. Nothing was kept."; else { console.error(e); says.textContent = e.message; } return null; } finally { job = null; go.disabled = wavs.disabled = false; }
+	};
+	/** One export from begin to end; a half one is thrown away. */
+	const out = async (kind, called, fillIt) => { const got = await window.results.begin(kind, called, { path: null, tab: -1 }, { for: "roblox" }); if (!got) return null; try { await fillIt(got.id); return await window.results.end(got.id); } catch (e) { await window.results.stop(got.id).catch((x) => console.warn("the half file:", x.message)); throw e; } };
+	await new Promise((resolve) => {
+		let gone = false; const off = hub.on("tab", () => done()), done = () => { if (gone) return; gone = true; if (job) job.stop = true; off(); back.remove(); resolve(); }, leave = () => { if (job) job.stop = true; else done(); };
+		wavs.addEventListener("click", () => void working(async (check) => { const big = list.find((x) => x.why); if (big) throw new Error(`${big.name}: ${big.why}`); const end = await out("clips", `${name} for Roblox`, async (id) => { for (const x of list) { await window.results.sound(id, `${x.name}.wav`, x.bytes, null); check(); } }); says.textContent = end ? `${say(list.length, "sound")} ${list.length === 1 ? "is" : "are"} in the folder ${end.name} in ${end.folder}. Upload ${list.length === 1 ? "it" : "them"} to Roblox and paste ${list.length === 1 ? "its ID" : "their IDs"} above.` : ""; }));
+		go.addEventListener("click", async () => {
+			const end = await working(async (check) => { const given = list.map((x) => ({ name: x.name, length: x.length, roblox: kept.ids.get(x.sha) ?? null })), why = setWhy(given); if (why) throw new Error(why); return out("roblox", name, async (id) => { await window.results.write(id, new TextEncoder().encode(writeSet({ name, sounds: given, settings: kept.settings })), null); check(); }); }); if (!end) return; const missing = counted(); done();
+			const text = [`In ${end.folder}`, end.other ? `The name you picked was taken or in use, so it is called ${end.name}.` : "", missing ? `${say(missing, "sound has", "sounds have")} no ID yet and ${missing === 1 ? "is" : "are"} left out when it plays: paste ${missing === 1 ? "it" : "them"} here and save again, or in Studio into the attribute AssetId of the sound in the folder Sounds.` : "", "", "In Roblox Studio:", "1. Drag the file from its folder into the 3D view, then move the folder it makes from Workspace to ReplicatedStorage.", "2. In a LocalScript:", callOf(name), "3. Click the folder to change how it plays: volume, spread, distance and how many at once are attributes."].filter((x, i) => x || i === 3).join("\n");
+			if (await app.showMessage(`Saved ${end.name}`, text, ["OK", "Show in Folder"]) === "Show in Folder") await window.results.show();
+		});
+		no.addEventListener("click", leave); box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") leave(); }); back.append(box); document.body.append(back); (rows.querySelector("input:placeholder-shown") ?? go).focus();
 	});
 }

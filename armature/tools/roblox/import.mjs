@@ -1,0 +1,41 @@
+// The proof of "Import from Roblox…" with Roblox Studio itself: node tools/roblox/import.mjs [ids: 180426354,125750702] [only the ids: -, or one part of it all: 0/4]
+// Reads every animation of the throwaway place armature-proof-import (import-place.luau, opened with studio.ps1 -Start -Place …) with the app's own main/roblox-import.cjs, makes Armature's animation of it, lets Studio play the original on its
+// own R6 character (only registered for the session, nothing is uploaded) and compares all six parts at 30 moments (of a CurveAnimation at thirtieths of a second: between those Studio goes straight, whatever the curve does). Any other place is counted, never named and never used.
+import { createRequire } from "node:module"; import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url";
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, "../../app/out"), need = createRequire(import.meta.url), { createStudioLink, findProgram, luauOf } = need(path.join(root, "main/studio-link.cjs")), I = need(path.join(root, "main/roblox-import.cjs")), L = need("../tests/lib-roblox.cjs"), main = path.join(root, "main/index.js");
+const R = await import(pathToFileURL(path.join(root, "shared/roblox-read.mjs")).href), B = need("../tests/lib-bundles.cjs").piece(main, ["core/curves.ts", "core/layer-defs.ts", "core/props.ts", "core/parse-util.ts", "core/doc.ts", "core/rig.ts", "core/reduce.ts", "core/import.ts"], ["importFrames", "parseFrames", "poseFromWorld", "restPose", "poseAt", "poseToWorld"], { require: createRequire(main) });
+const base = (name, weapon, author, note) => B.importFrames(B.parseFrames({ fps: 60, frames: [Object.fromEntries(Object.entries(B.poseToWorld(B.restPose())).map(([k, { p, r }]) => [k, [...p, ...r]]))] }), { name, weapon, author, note, weapons: [] }).doc;
+const ids = (process.argv[2] ?? "").split(",").filter(Boolean), only = process.argv[3] === "-", [at, of] = (process.argv[3] ?? "").includes("/") ? process.argv[3].split("/").map(Number) : [0, 1], link = createStudioLink({ find: findProgram, make: luauOf }), l = await link.list(), mine = (l.places ?? []).filter((p) => /^armature-proof-import\.rbxl/.test(p.name));
+if (mine.length !== 1) { console.log(`${l.why ?? `${mine.length} places of this proof among ${l.places.length}`}: nothing was read`); process.exit(1); } const { key } = mine[0], t0 = performance.now(), r = await I.inPlace(link, key); if (r.why) throw new Error(r.why);
+const all = r.list.map((x, i) => ({ ...x, i })).filter((x) => x.raw.startsWith("ServerStorage.ImportProof.")); console.log(`listed in ${Math.round(performance.now() - t0)} ms:`, r.list.length, "animations,", r.ids.length, "by id,", r.more, "more;", JSON.stringify(Object.groupBy(r.list, (x) => `${x.rig} ${x.kind}`), (k, v) => Array.isArray(v) && k ? v.length : v));
+const jobs = [...only ? [] : all.filter((x) => x.rig === "R6" && x.length <= 60).map((x) => ({ name: x.raw.replace("ServerStorage.ImportProof.", ""), n: all.indexOf(x) + 1, get: () => I.fromPlace(link, key, x.raw, x.nth) })), ...ids.map((id) => ({ name: `id ${id}`, id, get: () => I.byId(link, key, id) }))], rows = [], todo = jobs.filter((_, i) => i % of === at);
+for (const j of todo) { const got = await j.get(); if (got.why) { console.log("NOT READ", j.name, got.why); continue; } let m, animation; try { animation = await got.one.show(); m = await got.one.make({ name: "x", author: "owner", base }); } catch (e) { console.log("NOT MADE", j.name, e.message); continue; } finally { got.end(); } const jumps = [0, ...Object.values(m.doc.tracks).flat().map((k) => k.t)], end = animation.length, at = []; for (let n = 0; n < 30 && end > 0; n++) { let t = end * (n + .37) / 30; if (animation.regular === undefined) { at.push(Math.round(t * 30) / 30); continue; } if (jumps.some((v) => Math.abs(v - t) < .0006)) t += .0013; if (t < end) at.push(t); } rows.push({ ...j, m, play: R.player(animation),  at: at.length ? at : [0], length: end }); }
+const text = (list) => `assert(game.PlaceId == 0 and game.ServerStorage:FindFirstChild("ImportProof"), "wrong place")
+local jobs = game:GetService("HttpService"):JSONDecode([==[${JSON.stringify(list.map(({ n, id, at }) => ({ n: n ?? 0, id: id ?? "", at })))}]==])
+local all, Clips, out = {}, game:GetService("AnimationClipProvider"), {}
+for _, d in game.ServerStorage.ImportProof:GetDescendants() do if d:IsA("AnimationClip") then table.insert(all, d) end end
+for _, job in jobs do
+	local rig = game:GetObjects("rbxasset://models/Thumbnails/Mannequins/R6.rbxm")[1]
+	for _, d in rig:GetDescendants() do if d:IsA("LuaSourceContainer") then d:Destroy() end end
+	rig.Name = "ProofRig" rig.Parent = workspace rig.HumanoidRootPart.Anchored = true
+	local human = rig:FindFirstChildOfClass("Humanoid") local animator = human:FindFirstChildOfClass("Animator") or Instance.new("Animator", human)
+	local motors = {} for _, m in rig:GetDescendants() do if m:IsA("Motor6D") then motors[m.Part1.Name] = m end end
+	local clip = if job.n > 0 then all[job.n] else Clips:GetAnimationClipAsync("rbxassetid://" .. job.id)
+	local anim = Instance.new("Animation") anim.AnimationId = Clips:RegisterAnimationClip(clip)
+	local track = animator:LoadAnimation(anim) local since = os.clock() while track.Length == 0 and os.clock() - since < .5 do task.wait() end
+	track:Play(0, 1, 0) local rows = {}
+	for _, t in job.at do
+		track.TimePosition = t animator:StepAnimations(0) local row = {}
+		for _, part in { "Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" } do for _, v in { motors[part].Transform:GetComponents() } do table.insert(row, math.round(v * 1e5) / 1e5) end end
+		table.insert(rows, row)
+	end
+	table.insert(out, { name = clip.Name, length = track.Length, rows = rows }) rig:Destroy() task.wait()
+end
+return { text = game:GetService("HttpService"):JSONEncode(out) }`;
+const PARTS = ["Torso", "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg"], mul = (a, b) => ({ p: [0, 1, 2].map((i) => a.p[i] + a.r[i * 3] * b.p[0] + a.r[i * 3 + 1] * b.p[1] + a.r[i * 3 + 2] * b.p[2]), r: [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => a.r[i * 3] * b.r[j] + a.r[i * 3 + 1] * b.r[j + 3] + a.r[i * 3 + 2] * b.r[j + 6])) }), inv = (a) => { const r = [0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => a.r[i]); return mul({ p: [0, 0, 0], r }, { p: a.p.map((v) => -v), r: [1, 0, 0, 0, 1, 0, 0, 0, 1] }); };
+let far = 0, turned = 0, bad = 0, looks = 0; for (let i = 0; i < rows.length; i += 3) {
+	const part = rows.slice(i, i + 3), g = await link.run(key, text(part), ""); if (g.why) { console.log("STUDIO", g.why); bad++; continue; }
+	const answers = JSON.parse(g.got.text); part.forEach((j, n) => { let d = 0, a = 0, when = 0, who = "", e = 0; const one = answers[n]; one.rows.forEach((row, k) => { const at = { HumanoidRootPart: { p: [0, 3, 0], r: [1, 0, 0, 0, 1, 0, 0, 0, 1] } }, w = B.poseToWorld(B.poseAt(j.m.doc, j.at[k])), v = j.play(j.at[k]); looks++; PARTS.forEach((p, q) => { const [from, r, c0, c1] = L.RIG[p]; at[p] = mul(mul(mul(at[from], { p: c0, r }), { p: row.slice(q * 12, q * 12 + 3), r: row.slice(q * 12 + 3, q * 12 + 12) }), inv({ p: c1, r })); const x = Math.hypot(...at[p].p.map((v, s) => v - w[p].p[s])), y = L.angle(at[p].r, w[p].r); e = Math.max(e, L.angle(at[p].r, v[p].r)); if (x > .02 && process.env.EACH) console.log(j.name, p, "at", j.at[k].toFixed(4), "off", x.toFixed(4), y.toFixed(3)); if (x > d) d = x; if (y > a) { a = y; when = j.at[k]; who = p; } }); });
+		const ok = d <= .02 && a <= 1 && Math.abs(one.length - j.length) < 1e-4; if (!ok) bad++; far = Math.max(far, d); turned = Math.max(turned, a); if (!ok || j.id) console.log(ok ? "ok " : "OFF", j.name, one.name, `studs ${d.toFixed(4)} deg ${a.toFixed(3)} (${who} at ${when.toFixed(3)}) length ${one.length.toFixed(3)} here ${j.length.toFixed(3)}, said ${j.m.report.worstDeg.toFixed(2)}/${j.m.report.worstStuds.toFixed(4)}, the reader itself ${e.toFixed(3)} deg`); });
+}
+console.log(`${rows.length} of ${todo.length} read and played, ${looks} moments of six parts: at most ${far.toFixed(4)} studs and ${turned.toFixed(3)}° from Studio; ${bad} off; ${Math.round((performance.now() - t0) / 1000)} s`); process.exitCode = bad || rows.length < todo.length ? 1 : 0;

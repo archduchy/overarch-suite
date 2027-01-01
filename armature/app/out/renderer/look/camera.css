@@ -1,0 +1,9 @@
+/* The camera in the view's bar and the frame one looks through (studio/camera-bar.js). */
+.vp-toolbar .camera-bar { display: flex; flex-wrap: wrap; gap: 4px; }
+.vp-toolbar .camera-bar[hidden], .camera-bar .btn[hidden] { display: none; }
+.camera-bar [data-camera="look"] .ico { --i: var(--i-camera); }
+.camera-bar [data-camera="lock"] .ico { --i: var(--i-unlock); }
+.camera-bar [data-camera="lock"].on .ico { --i: var(--i-lock); }
+.camera-bar [data-camera="key"] .ico { --i: var(--i-keyon); }
+/* the camera moves with the view: seen all round the picture, not only at the button */
+#frame-guide.moves .frame::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--blue); }

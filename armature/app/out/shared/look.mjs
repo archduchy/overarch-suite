@@ -87,9 +87,11 @@ const tone = {
 	still: (v) => v.brightness === 1 && v.contrast === 1, reach: () => 0, work: 1, pixel: "colour",
 	draw: (v) => [{ from: "in", to: "out", matrix: toneMatrix(v) }], colour: (v) => throughMatrix(toneMatrix(v))
 };
+/** What the sums of Hue & Saturation start from, here and on the graphics card (renderer/studio/look-hue.js): the turn in sixths of the circle, and the saturation. */
+export const hueSums = (v) => ({ turn: ((v.hue % 360 + 360) % 360) / 60, times: v.saturation });
 /** Hue turned and saturation multiplied as After Effects does it (HSL): red turned by 120° is a full green. */
 export function hued(v) {
-	const turn = ((v.hue % 360 + 360) % 360) / 60, times = v.saturation;
+	const { turn, times } = hueSums(v);
 	return ([r, g, b]) => {
 		const hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo; if (d <= 0) return [r, g, b];
 		const room = 1 - Math.abs(2 * l - 1), c = Math.min(room, d * times), h = ((hi === r ? (g - b) / d : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) + turn + 12) % 6, x = c * (1 - Math.abs(h % 2 - 1)), m = l - c / 2, s = h | 0;
@@ -108,7 +110,7 @@ export function eachPixel(data, way) {
 const hue = {
 	label: "Hue & Saturation", params: [degrees("hue", "Hue", 0), times("saturation", "Saturation", 1, 100)],
 	still: (v) => v.hue % 360 === 0 && v.saturation === 1, reach: () => 0, work: 6, pixel: "colour",
-	draw: (v) => [{ from: "in", to: "out", pixels: (data) => eachPixel(data, hued(v)) }], colour: hued
+	draw: (v) => [{ from: "in", to: "out", hue: hueSums(v), pixels: (data) => eachPixel(data, hued(v)) }], colour: hued
 };
 
 /** In the order of the menu. */

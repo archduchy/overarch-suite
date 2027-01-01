@@ -1,14 +1,24 @@
 // The Sound view (docs/130-contract.md, part D): track heads, ruler, clips and the strip for the panels. It takes the size of its host, wherever that lies, and draws nothing while it can't be seen.
 // Sums and painting: sound-draw.js. The mouse: sound-hand.js. Keys and menus: sound-keys.js.
 import { app } from "./app.js";
-import { COLOURS, FLOOR, FREE, boxOf, clamp, edge, fitPx, follow, layoutOf, maxScroll, paint, paintOver, rowTop, sOf, shiftRows, widths, wordsOf, xOf, zoomed } from "./sound-draw.js";
+import { COLOURS, FLOOR, FREE, HEADS, boxOf, clamp, edge, fitPx, follow, layoutOf, maxScroll, paint, paintOver, rowTop, sOf, shiftRows, showKeyRow, stripOf, widths, wordsOf, xOf, zoomed } from "./sound-draw.js";
 import { autoSpeed, createHand } from "./sound-hand.js";
-import { createActions, keyAction } from "./sound-keys.js";
+import { COMMANDS, createActions, createKeys, keyAction } from "./sound-keys.js";
+import { fetchFar, importMenu } from "./sound-library.js";
+import { MORE_PANELS, clipLines } from "./sound-more.js";
 import { onlySound } from "./sound-clock.js";
 import { button, el, gesture, iconButton, numberBox, press } from "./sound-fx-panel.js";
 import { RATE, heard, hitIn, longOf, soundOf, toSample } from "../../shared/sound.mjs";
 import { typeTime } from "./numbers.js";
 
+/** How much of the bar is shown, from everything to only the list (look/sound.css says what goes at each). */
+const ROOMS = ["all", "most", "some", "less", "least", "tiny", "last"];
+/** Beside Make that reaches up the bar is narrower, and before the buttons of the panels go the tools become one button: how else to get to another panel. */
+const BESIDE_MAKE = ROOMS.toSpliced(3, 0, "panels");
+/** What keys still do under an editor that lies over the tracks: move the playhead, snap. The rest would change clips nobody can see. */
+const UNDER = new Set(["step", "before", "after", "snap"]);
+/** The height the pages of Make need: their head, the row at the bottom and 150 px or more between them. */
+const MAKE = 300;
 const OVERLAP = [["layer", "Layer"], ["overwrite", "Overwrite"], ["crossfade", "Crossfade"]];
 
 export function createSoundView(host, hub) {
@@ -17,19 +27,14 @@ export function createSoundView(host, hub) {
 	const ctx = canvas.getContext("2d"), over = above.getContext("2d"), col = {}; window.Look.colours(col, COLOURS);
 	/** What is seen of the open file; every tab keeps its own part of it (`place`). */
 	const S = { g: { w: 0, h: 0, t0: 0, px: 0, y: 0 }, line: "volume", lanes: new Map(), focus: null, guides: hub.prefs.guides !== false, hover: null, dot: null, box: null, snap: null, cut: null, ghosts: null, guide: null };
-	const places = new WeakMap(); let shown = false, dpr = 0, fitted = true, size = { w: 0, h: 0 }, own = { heads: typeof hub.prefs.heads === "number" ? hub.prefs.heads : null, strip: null }, brushClip = null;
+	const places = new WeakMap(); let shown = false, dpr = 0, fitted = true, size = { w: 0, h: 0 }, headsNow = () => typeof hub.prefs.heads === "number" && hub.prefs.heads !== HEADS ? hub.prefs.heads : null, own = { heads: headsNow(), strip: null }, brushClip = null;
 	const lay = () => layoutOf(hub.sound()), fps = () => hub.doc().comp.fps, timecode = () => hub.timecode?.() === true, long = () => toSample(hub.doc().comp.length), extent = () => Math.max(long(), lay().end) * 1.02;
 	const keep = (name, v) => { if (name in hub.prefs) hub.setPref(name, v); };
 
 	// ---- what is asked again and again, worked out once for each document
-	let keyed = { doc: null, pick: null, all: [], chosen: [], marks: [], stops: [] };
-	const keys = () => {
-		const doc = hub.doc(), pick = app.store.selection; if (keyed.doc !== null && keyed.pick === pick && (keyed.doc === doc || onlySound(keyed.doc, doc))) { keyed.doc = doc; return keyed; }
-		const sorted = (list) => [...new Set(list)].sort((a, b) => a - b), all = sorted(edits.keyTimes(doc, null).map((k) => k.at)), rows = app.chosenRows(doc, pick), marks = sorted((doc.markers ?? []).map((m) => toSample(m.t)));
-		return keyed = { doc, pick, all, chosen: rows.length ? sorted(edits.keyTimes(doc, rows).map((k) => k.at)) : [], marks, stops: sorted([...all, ...marks]) };
-	};
-	let near = { doc: null, at: -1, list: [] };
-	const points = () => { const doc = hub.doc(), at = hub.sample(); if (near.doc !== doc || near.at !== at) near = { doc, at, list: edits.snapPoints(doc, { frames: true, clips: true, hits: true, keys: true, markers: true, area: true, playhead: at }) }; return near.list; };
+	const keys = createKeys(hub, app, onlySound, () => hub.prefs.keyRow);
+	let near = { doc: null, at: -1, row: true, list: [] };
+	const points = () => { const doc = hub.doc(), at = hub.sample(), row = hub.prefs.keyRow; if (near.doc !== doc || near.at !== at || near.row !== row) near = { doc, at, row, list: edits.snapPoints(doc, { frames: true, clips: true, hits: true, keys: row, markers: true, area: true, playhead: at }) }; return near.list; };
 	let quietFor = { sound: null, set: new Set() };
 	const silent = () => { const s = hub.sound(); if (quietFor.sound !== s) quietFor = { sound: s, set: new Set(s.tracks.filter((t) => !heard(s, t)).map((t) => t.id)) }; return quietFor.set; };
 
@@ -46,23 +51,36 @@ export function createSoundView(host, hub) {
 		if (again || moved) {
 			if (last === null) ctx.reset(); // the first picture, or the one before broke off: what it cut out of the canvas would go on
 			const had = again ? null : last; again = moved = false; last = null; // first of all: what is asked for while the heads are drawn comes with the next picture, and after a fault everything is painted
-			S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp, { g } = S, v = { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: S.lanes, line: S.line, hover: S.hover, dot: S.dot, guides: S.guides, waves: hub.prefs.waves, audioFor: hub.audioFor };
-			const same = [hub.doc(), v.keys, v.selection, v.silent, v.focus, v.line, v.guides, v.waves, v.timecode, g.t0, g.px, g.w, g.h, dpr], bands = had && same.every((x, i) => x === had.same[i]) && [g.y, had.y].every((y) => Number.isInteger(y * dpr)) ? shiftRows(ctx, g, dpr, g.y - had.y) : null; // from between two pixels rows are painted with other edges
+			S.g.y = clamp(S.g.y, 0, maxScroll(lay(), S.g.h)); const c = hub.doc().comp, { g } = S, keysShown = hub.prefs.soundKeys, v = { ...shared(), lay: lay(), fps: fps(), timecode: timecode(), length: long(), workArea: c.workArea.map(toSample), markers: (hub.doc().markers ?? []).map((m) => ({ at: toSample(m.t), name: m.name, length: toSample(m.length ?? 0) })), keys: keys(), selection: hub.selection, silent: silent(), focus: S.focus, lanes: keysShown ? S.lanes : new Map(), line: keysShown ? S.line : null, hover: S.hover, dot: S.dot, guides: S.guides, waves: hub.prefs.waves, audioFor: hub.audioFor };
+			const same = [hub.doc(), v.keys, v.selection, v.silent, v.focus, v.line, keysShown, v.guides, v.waves, v.timecode, g.t0, g.px, g.w, g.h, dpr], bands = had && same.every((x, i) => x === had.same[i]) && [g.y, had.y].every((y) => Number.isInteger(y * dpr)) ? shiftRows(ctx, g, dpr, g.y - had.y) : null; // from between two pixels rows are painted with other edges
 			if (bands) for (const s of [had, S]) for (const t of [s.hover && lay().byClip.get(s.hover)?.track, s.dot?.clip && lay().byClip.get(s.dot.clip)?.track, s.dot?.track]) { const row = t && lay().byTrack.get(t); if (row && (had.hover !== S.hover || JSON.stringify(had.dot) !== JSON.stringify(S.dot))) bands.push([rowTop(g, row), rowTop(g, row) + row.height]); }
 			paint(ctx, v, bands); last = { same, y: g.y, hover: S.hover, dot: S.dot }; if (!bands || had.y !== g.y) drawHeads();
 		}
-		emptyNow(); freshNow(); paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide, lay: lay(), fps: fps(), line: S.line, waves: hub.prefs.waves });
+		emptyNow(); freshNow(); paintOver(over, { ...shared(), time: hub.sample(), box: S.box, snap: S.snap, cut: S.cut, ghosts: S.ghosts, guide: S.guide, lay: lay(), fps: fps(), line: hub.prefs.soundKeys ? S.line : null, waves: hub.prefs.waves });
 	}
 	function sized() {
 		dpr = window.devicePixelRatio || 1; const { width: w, height: h } = main.getBoundingClientRect(); S.g.w = w; S.g.h = h;
 		for (const c of [canvas, above]) { c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr)); } if (fitted && w > 0) { S.g.px = fitPx(w, extent()); S.g.t0 = 0; } again = true;
 	}
+	/** As much of the bar as there is room for, tried out from all of it on: its words change with what is chosen and hidden, so their width is measured. What says that something is hidden stays to the last, where it is a sign alone. */
 	function relayout() {
 		const { width: w, height: h } = host.getBoundingClientRect(); size = { w, h }; if (w <= 0 || h <= 0) return;
-		const open = Boolean(hub.prefs.panel), at = widths(w, own.heads, open ? own.strip ?? hub.prefs.strip : 0); root.style.setProperty("--sv-heads", `${at.heads}px`); strip.style.width = `${at.strip}px`; strip.hidden = gripR.hidden = !open;
-		sized(); const room = bar.clientWidth; bar.dataset.room = room < 120 ? "tiny" : room < 330 ? "least" : room < 850 ? "less" : "all"; draw(); queue();
+		const open = Boolean(hub.prefs.panel), at = widths(w, own.heads, open ? own.strip ?? stripOf(w, hub.prefs.panel, hub.prefs.strip) : 0); root.style.setProperty("--sv-heads", `${at.heads}px`); strip.style.width = `${at.strip}px`; strip.hidden = gripR.hidden = !open;
+		const { top: from, height: has } = body.getBoundingClientRect(), up = hub.prefs.panel === "make" ? Math.max(0, Math.min(MAKE - has, from - 40)) : 0; strip.classList.toggle("sv-risen", up > 0); strip.style.setProperty("--up", `${up}px`); strip.style.setProperty("--tall", `${has + up}px`); top.style.paddingRight = up > 0 ? `${at.strip}px` : ""; // in a low window the pages of Make reach up over what is above, or there is no room for their sliders
+		sized(); fitBar(); draw(); queue();
 	}
-	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n);
+	/** The bar shows as much as it has room for, measured: a button is either whole on it or in the list at its end. */
+	let worded = false;
+	/** These two say it when something is hidden; they are as wide as that from the start, so what lies right of them stays where it is. */
+	function keepWidths() {
+		if (worded) return; worded = true;
+		for (const [b, text] of [[keyRowB, "Keyframes Hidden"], [soundKeysB, "Sound Keys Hidden"]]) { const c = b.cloneNode(false); c.classList.remove("on", "sv-wide", "sv-hides", "sv-rare"); c.textContent = text; c.style.cssText = "position:absolute;visibility:hidden;display:inline-flex;white-space:nowrap"; bar.append(c); b.style.setProperty("--wide", `${Math.ceil(c.getBoundingClientRect().width)}px`); c.remove(); }
+	}
+	function fitBar() {
+		if (!shown || bar.clientWidth === 0) return; keepWidths(); const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight) + .1;
+		for (const room of strip.classList.contains("sv-risen") ? BESIDE_MAKE : ROOMS) { bar.dataset.room = room; if ([...bar.children].every((b) => b.getBoundingClientRect().right <= end)) return; }
+	}
+	const watch = new ResizeObserver(() => { if (!shown) return; const r = host.getBoundingClientRect(), m = main.getBoundingClientRect(); if (r.width !== size.w || r.height !== size.h || m.width !== S.g.w || m.height !== S.g.h) relayout(); }); for (const n of [host, main, bar]) watch.observe(n); document.fonts.addEventListener("loadingdone", () => { worded = false; fitBar(); }); // the words get another width
 	window.Look.onTheme(draw, false);
 	for (const c of [canvas, above]) c.addEventListener("contextrestored", draw); // it comes back empty
 
@@ -75,38 +93,46 @@ export function createSoundView(host, hub) {
 	const tip = (text, x = 0, y = 0) => { tipEl.hidden = !text; if (!text) return; tipEl.textContent = text; const w = tipEl.offsetWidth, h = tipEl.offsetHeight; tipEl.style.transform = `translate(${Math.round(clamp(x + 14, 4, Math.max(4, S.g.w - w - 4)))}px,${Math.round(y + 20 + h > S.g.h ? Math.max(0, y - h - 8) : y + 20)}px)`; };
 
 	// ---- what is painted, and put on a key
-	/** The sound chosen in the library: { from: "file" | "foley", id, name }; null when there is none. */
+	/** The sound chosen in the library: { from: "file" | "foley" | "folder", id, name }; null when there is none. */
 	const picked = () => hub.panels?.library?.chosen?.() ?? null;
 	const brush = () => {
 		const w = hub.tool === "draw" && hub.drawWith ? hub.sound().patterns.find((x) => x.id === hub.drawWith.pattern) : null; if (w) { const length = Math.max(1, Math.round(longOf(w, fps()))); return { fields: { pattern: w.id, length }, length, hit: 0, name: w.name }; } // "Draw with This" in the pattern panel: one pass of it
-		const p = picked(), f = p?.from === "file" ? hub.sound().files.find((x) => x.id === p.id) : null; if (f) return { fields: { file: f.id }, length: f.frames, hit: hitIn(f, 0, f.frames), name: f.name }; if (p?.from === "foley") return { far: true, name: p.name, length: 60 / S.g.px, hit: 0 }; // how long it is, is known when it is here
+		const p = picked(), f = p?.from === "file" ? hub.sound().files.find((x) => x.id === p.id) : null; if (f) return { fields: { file: f.id }, length: f.frames, hit: hitIn(f, 0, f.frames), name: f.name }; if (p?.from === "foley" || p?.from === "folder") return { far: true, name: p.name, length: 60 / S.g.px, hit: 0 }; // how long it is, is known when it is here
 		const s = hub.sound(), c = brushClip; if (!c || !(c.file !== null ? s.files : s.patterns).some((x) => x.id === (c.file ?? c.pattern))) return null;
 		const { id, track, at, group, link, ...fields } = c; return { fields, length: c.length, hit: edits.hitAt({ ...hub.doc(), sound: { ...s, clips: [c] } }, c) - c.at, name: wordsOf(lay(), c, null)[0] };
 	};
 	const usable = (id) => { const t = hub.sound().tracks.find((x) => x.id === id); return t && t.kind === "sound" && !t.lock ? id : null; };
 	const placeAt = async (at, track = S.focus) => {
 		const b = brush(), to = usable(track); if (!b) { hub.notice("Choose a sound in the library first, or a clip to put there once more."); return; }
-		if (b.far) { try { await hub.importFiles(await window.sounds.foley.take(picked().id), { track: to, at, hit: true }); } catch (e) { hub.notice(`${b.name} could not be put in: ${e.message}`); } return; }
+		if (b.far) { try { await hub.importFiles(await fetchFar(picked()), { track: to, at, hit: true }); } catch (e) { hub.notice(`${b.name} could not be put in: ${e.message}`); } return; }
 		hub.edit((d) => edits.addClip(d, { ...b.fields, track: to, at, atHit: true, mode: hub.prefs.overlap }), "place sound");
 	};
 
+	/** A click on a clip shows its settings where the library was; with nothing chosen the library is back. */
+	let lent = false; hub.on("selection", () => { if (!lent || hub.selection.size) return; lent = false; if (hub.prefs.panel === "clip") hub.panel("library"); });
 	const see = {
-		lay, draw, moved: drawMoved, over: drawOver, scroll, zoomAt, tip, keys, fps, timecode, points, brush, placeAt, reveal, fit, chosen: picked, workArea: () => hub.doc().comp.workArea.map(toSample), nameOf: (c) => wordsOf(lay(), c, c.file !== null ? hub.audioFor(lay().files.get(c.file)) : null).join("  ·  "),
-		open: (c) => hub.panel(c.pattern !== null ? "pattern" : "clip"), menu: (at, place, sample) => actions.menu(at, place, sample), nextShape: (at) => actions.nextShape(at), rename: (id) => { rename(id); }, setGuides(on) { S.guides = on; keep("guides", on); tools(); draw(); }
+		lay, draw, keyRow: () => hub.prefs.keyRow, moved: drawMoved, over: drawOver, scroll, zoomAt, tip, keys, fps, timecode, points, brush, placeAt, reveal, fit, chosen: picked, workArea: () => hub.doc().comp.workArea.map(toSample), nameOf: (c) => wordsOf(lay(), c, c.file !== null ? hub.audioFor(lay().files.get(c.file)) : null).join("  ·  "),
+		open: (c) => hub.panel(c.pattern !== null ? "pattern" : "clip"), pattern: () => hub.panel("pattern"), chose: () => { if (hub.prefs.panel === "library" && !hub.panels?.library?.stays) { hub.panel("clip"); lent = true; } }, menu: (at, place, sample) => actions.menu(at, place, sample), nextShape: (at) => actions.nextShape(at), rename: (id) => { rename(id); }, clipLines: (ids) => clipLines(hub, ids), setGuides(on) { S.guides = on; keep("guides", on); tools(); draw(); }
 	};
 	const actions = createActions(hub, S, see), hand = createHand(canvas, hub, S, see), { act } = actions;
 
 	// ---- the bar: tools, switches, panels. What has no room goes into the list at its end
-	const TOOLS = [["select", "Select", "Select and move (V)"], ["razor", "Razor", "Cut where you click, with Shift all tracks (C)"], ["slip", "Slip", "Move the sound inside its clip (Y)"], ["draw", "Draw", "Paint the chosen sound or pattern (P)"]], PANELS = [["library", "Library", "Your sounds"], ["clip", "Clip", "The chosen clip's settings and effects"], ["mixer", "Mixer", "Loudness of the tracks"], ["pattern", "Pattern", "Steps of the chosen pattern"]];
+	const TOOLS = [["select", "Select", "Select and move (V)"], ["razor", "Razor", "Cut where you click, with Shift all tracks (C)"], ["slip", "Slip", "Move the sound inside its clip (Y)"], ["draw", "Draw", "Paint the chosen sound or pattern (P)"]], PANELS = [["library", "Library", "Your sounds"], ["clip", "Clip", "The chosen clip's settings and effects"], ["mixer", "Mixer", "Loudness of the tracks"], ["pattern", "Pattern", "Steps of the chosen pattern"], ...MORE_PANELS];
 	const toolSeg = el("div", "seg sv-tools"), toolOf = new Map(), panelSeg = el("div", "seg sv-panels"), panelOf = new Map(); toolSeg.setAttribute("role", "group"); toolSeg.setAttribute("aria-label", "Tool"); panelSeg.setAttribute("role", "group"); panelSeg.setAttribute("aria-label", "Panel");
 	for (const [k, text, title] of TOOLS) { const b = button("", text, title, () => hub.setTool(k)); b.dataset.tool = k; toolOf.set(k, b); toolSeg.append(b); }
 	for (const [k, text, title] of PANELS) { const b = button("", text, `${title}. Click again to close`, () => hub.panel(hub.prefs.panel === k ? "" : k)); b.dataset.panelButton = k; panelOf.set(k, b); panelSeg.append(b); }
-	const flip = (name) => () => hub.setPref(name, !hub.prefs[name]), snapB = button("btn sv-b", "Snap", "Hits, starts and ends snap to frames, keys, markers and other clips (S). Hold Alt while dragging for once without", flip("snap")), scrubB = button("btn sv-b", "Scrub", "Hear the sound while you move the playhead", flip("scrub")), guidesB = button("btn sv-b", "Guides", "Thin lines through all tracks where the animation has keys and markers", () => see.setGuides(!S.guides)), wavesB = button("btn sv-b", "Waveforms", "Show or hide the waveforms on the clips, here and under the keyframes", flip("waves")), robloxB = button("btn sv-b", "To Roblox Studio…", "Bring the sounds of this animation into Roblox Studio", () => hub.toRoblox());
+	const flip = (name) => () => hub.setPref(name, !hub.prefs[name]), snapB = button("btn sv-b", "Snap", "Hits, starts and ends snap to frames, keys, markers and other clips (S). Hold Alt while dragging for once without", flip("snap")), scrubB = button("btn sv-b", "Scrub", "Hear the sound while you move the playhead", flip("scrub")), guidesB = button("btn sv-b", "Guides", "Thin lines through all tracks where the animation has keys and markers", () => see.setGuides(!S.guides)), wavesB = button("btn sv-b", "Waveforms", "Show or hide the waveforms on the clips, here and under the keyframes", flip("waves")), keyRowB = button("btn sv-b", "Keyframes", "Show or hide the row of the animation's keyframes under the ruler, and their guide lines. While they are hidden nothing snaps to them, and the tracks get the room", flip("keyRow")), soundKeysB = button("btn sv-b", "Sound Keys", "Show or hide the volume and pan lines of the sounds and their points, here and under the keyframes. While they are hidden they can't be moved; what they do is still heard", flip("soundKeys")), robloxB = button("btn sv-b", "To Roblox Studio…", "Brings the sounds of this animation into Roblox Studio, as a file or straight into a place that is open there", () => hub.toRoblox());
 	const toolB = button("btn sv-b sv-tool-now", "Select", "Choose the tool", () => window.Suite.menu(toolB, TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), { label: "Tool" }));
-	const moreB = iconButton("more", "More", () => window.Suite.menu(moreB, [...bar.dataset.room === "tiny" ? [...TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })), "-"] : [], { text: "Snap", on: hub.prefs.snap, count: "S", run: flip("snap") }, { text: "Scrub Sound", on: hub.prefs.scrub, run: flip("scrub") }, { text: "Guide Lines", on: S.guides, run: () => see.setGuides(!S.guides) }, { text: "Waveforms", on: hub.prefs.waves, run: flip("waves") }, "-", ...PANELS.map(([k, text]) => ({ text, on: hub.prefs.panel === k, run: () => hub.panel(hub.prefs.panel === k ? "" : k) })), "-", { text: "To Roblox Studio…", run: () => hub.toRoblox() }], { label: "More" }), "sv-more");
-	bar.append(toolSeg, toolB, snapB, scrubB, guidesB, wavesB, el("span", "sv-gap"), panelSeg, robloxB, moreB);
+	for (const b of [guidesB, wavesB, keyRowB, soundKeysB]) b.classList.add("sv-rare"); for (const b of [keyRowB, soundKeysB]) b.classList.add("sv-wide"); const gone = (b) => b.getClientRects().length === 0;
+	const moreB = iconButton("more", "More", () => window.Suite.menu(moreB, [
+		gone(toolSeg) && gone(toolB) ? TOOLS.map(([k, text, title]) => ({ text, title, on: hub.tool === k, run: () => hub.setTool(k) })) : [],
+		[[snapB, { text: "Snap", on: hub.prefs.snap, count: "S", run: flip("snap") }], [scrubB, { text: "Scrub Sound", on: hub.prefs.scrub, run: flip("scrub") }], [guidesB, { text: "Guide Lines", on: S.guides, run: () => see.setGuides(!S.guides) }], [wavesB, { text: "Waveforms", on: hub.prefs.waves, run: flip("waves") }], [keyRowB, { text: "Keyframes", on: hub.prefs.keyRow, run: flip("keyRow") }], [soundKeysB, { text: "Sound Keys (Volume, Pan)", on: hub.prefs.soundKeys, run: flip("soundKeys") }]].filter(([b]) => gone(b)).map(([, line]) => line),
+		gone(panelSeg) ? PANELS.map(([k, text]) => ({ text, on: hub.prefs.panel === k, run: () => hub.panel(hub.prefs.panel === k ? "" : k) })) : [],
+		gone(robloxB) ? [{ text: "To Roblox Studio…", title: robloxB.title, run: () => hub.toRoblox() }] : []
+	].filter((g) => g.length).flatMap((g, i) => i ? ["-", ...g] : g), { label: "More" }), "sv-more");
+	bar.append(toolSeg, toolB, snapB, scrubB, guidesB, wavesB, keyRowB, soundKeysB, el("span", "sv-gap"), panelSeg, robloxB, moreB);
 	// over the heads: tracks, import, and how clips lie on each other
-	const addB = iconButton("plus", "Add a track", () => act.addTrack(), "sv-add"), importB = button("btn sv-b", "Import…", "Bring sounds in from your files, at the playhead", () => void hub.pick({ at: hub.sample(), track: usable(S.focus) })), overlapB = button("btn sv-b sv-overlap", "Layer", "", () => window.Suite.menu(overlapB, OVERLAP.map(([k, text]) => ({ text, on: hub.prefs.overlap === k, title: { layer: "Both are heard where clips overlap", overwrite: "The clip put down cuts away what lies under it", crossfade: "Where clips overlap one fades into the other" }[k], run: () => hub.setPref("overlap", k) })), { label: "Where clips overlap" }));
+	const addB = iconButton("plus", "Add a track", () => act.addTrack(), "sv-add"), importB = button("btn sv-b", "Import…", "Bring sounds in: files at the playhead, or a folder into the library", () => importMenu(importB, hub, () => void hub.pick({ at: hub.sample(), track: usable(S.focus) }))), overlapB = button("btn sv-b sv-overlap", "Layer", "", () => window.Suite.menu(overlapB, OVERLAP.map(([k, text]) => ({ text, on: hub.prefs.overlap === k, title: { layer: "Both are heard where clips overlap", overwrite: "The clip put down cuts away what lies under it", crossfade: "Where clips overlap one fades into the other" }[k], run: () => hub.setPref("overlap", k) })), { label: "Where clips overlap" }));
 	sub.append(addB, importB, el("span", "sv-gap"), overlapB);
 	// the time and Play stand here too, because the timeline with its own may be out of sight
 	const playB = iconButton("play", "Play (Space)", () => hub.toggle(), "sv-play"), timeEl = el("span", "sv-time"); corner.append(playB, timeEl); timeEl.title = "Current time. Click: frames or timecode. Double-click: type a frame or a time (+12 and -5 count from here)";
@@ -117,10 +143,10 @@ export function createSoundView(host, hub) {
 	};
 	const typeNow = () => typeTime(timeEl, hub.store(), clock); timeEl.addEventListener("click", () => app.commandCtx.timeline.flipTimecode()); timeEl.addEventListener("dblclick", typeNow);
 	const tools = () => {
-		for (const [k, b] of toolOf) press(b, hub.tool === k); toolB.textContent = TOOLS.find(([k]) => k === hub.tool)?.[1] ?? "Select"; for (const [k, b] of panelOf) press(b, hub.prefs.panel === k); press(snapB, hub.prefs.snap); press(scrubB, hub.prefs.scrub); press(guidesB, S.guides); press(wavesB, hub.prefs.waves);
+		for (const [k, b] of toolOf) press(b, hub.tool === k); toolB.textContent = TOOLS.find(([k]) => k === hub.tool)?.[1] ?? "Select"; for (const [k, b] of panelOf) press(b, hub.prefs.panel === k); press(snapB, hub.prefs.snap); press(scrubB, hub.prefs.scrub); press(guidesB, S.guides); press(wavesB, hub.prefs.waves); press(keyRowB, hub.prefs.keyRow); press(soundKeysB, hub.prefs.soundKeys); keyRowB.textContent = hub.prefs.keyRow ? "Keyframes" : "Keyframes Hidden"; soundKeysB.textContent = hub.prefs.soundKeys ? "Sound Keys" : "Sound Keys Hidden"; for (const [b, name] of [[keyRowB, "keyRow"], [soundKeysB, "soundKeys"]]) { b.setAttribute("aria-label", b.textContent); b.classList.toggle("sv-hides", !hub.prefs[name]); if (!hub.prefs[name]) b.prepend(window.Suite.icon("eyeoff")); } showKeyRow(hub.prefs.keyRow); root.classList.toggle("sv-nokeys", !hub.prefs.keyRow);
 		overlapB.textContent = OVERLAP.find(([k]) => k === hub.prefs.overlap)?.[1] ?? "Layer"; overlapB.title = "What happens where clips overlap";
 	};
-	const importE = button("btn", "Import Sounds…", "Bring sounds in from your files", () => void hub.pick({ at: hub.sample() })), libraryE = button("btn", "Open Library", "Search your own sound library", () => hub.panel("library")), emptyRow = el("div", "sv-empty-row"); emptyRow.append(importE, libraryE); empty.append(el("p", undefined, "No sounds yet. Import some, or drag them here."), emptyRow);
+	const importE = button("btn", "Import Sounds…", "Bring sounds in: files at the playhead, or a folder into the library", () => importMenu(importE, hub, () => void hub.pick({ at: hub.sample() }))), libraryE = button("btn", "Open Library", "Search your own sound library", () => hub.panel("library")), emptyRow = el("div", "sv-empty-row"); emptyRow.append(importE, libraryE); empty.append(el("p", undefined, "No sounds yet. Import some, or drag them here."), emptyRow);
 
 	// ---- the heads: only those that can be seen are there
 	const rows = new Map(); let held = null;
@@ -178,7 +204,7 @@ export function createSoundView(host, hub) {
 	window_.addEventListener("wheel", (e) => { e.preventDefault(); scroll(0, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY); }, { passive: false });
 	window_.addEventListener("contextmenu", (e) => { if (e.target !== window_ && e.target !== heads) return; e.preventDefault(); actions.menus.lane({ zone: "free" }, { x: e.clientX, y: e.clientY }, hub.sample()); });
 	window_.addEventListener("dblclick", (e) => { if (e.target === window_ || e.target === heads) act.addTrack(); });
-	gripL.title = gripR.title = "Drag to change the width"; gripL.addEventListener("pointerdown", (e) => { const w = left.getBoundingClientRect().width, was = own.heads; pull(e, (dx) => { own.heads = w + dx; relayout(); }, () => { own.heads = was; relayout(); }, (moved) => { if (moved) keep("heads", own.heads); }); }); gripL.addEventListener("dblclick", () => { own.heads = null; relayout(); });
+	gripL.title = gripR.title = "Drag to change the width"; gripL.addEventListener("pointerdown", (e) => { const w = left.getBoundingClientRect().width, was = own.heads; pull(e, (dx) => { own.heads = w + dx; relayout(); }, () => { own.heads = was; relayout(); }, (moved) => { if (moved) keep("heads", own.heads); }); }); gripL.addEventListener("dblclick", () => { own.heads = null; keep("heads", HEADS); relayout(); });
 	gripR.addEventListener("pointerdown", (e) => { const w = strip.getBoundingClientRect().width; pull(e, (dx) => { own.strip = w - dx; relayout(); }, () => { own.strip = null; relayout(); }, (moved) => { if (moved) hub.setPref("strip", Math.round(strip.getBoundingClientRect().width)); own.strip = null; relayout(); }); });
 	let beats = 0, level = null; const beat = () => { beats = 0; let live = false; for (const [id, h] of rows) if (h.meter(level?.tracks?.[id])) live = true; level = null; if (live && shown) beats = requestAnimationFrame(beat); };
 
@@ -201,9 +227,9 @@ export function createSoundView(host, hub) {
 	// ---- what the hub tells
 	const seen = (name, fn) => hub.on(name, (...a) => { if (shown) fn(...a); });
 	seen("doc", () => { if (fitted && !hand.busy()) S.g.px = fitPx(S.g.w, extent()); clock(); draw(); }); seen("audio", draw); let stood = null; // where the playhead was: another file has its own (below), and coming to it is no move, so its view stays where it was
-	seen("time", () => { const s = hub.sample(), moved = s !== stood; stood = s; clock(); if (moved && !hand.busy()) reveal(s); drawOver(); }); hub.on("tool", () => { if (hub.tool !== "draw") hub.drawWith = null; if (shown) { tools(); hand.clear(); draw(); } });
+	seen("time", () => { const s = hub.sample(), moved = s !== stood; stood = s; clock(); if (moved && !hand.busy()) reveal(s); drawOver(); }); hub.on("tool", () => { if (hub.tool !== "draw") hub.drawWith = null; if (shown) { tools(); fitBar(); hand.clear(); draw(); } });
 	hub.on("selection", () => { const id = hub.selection.size === 1 ? [...hub.selection][0] : null, c = id && lay().byClip.get(id); if (c) { brushClip = c; S.focus = c.track; } if (shown) draw(); });
-	hub.on("view", () => { if (typeof hub.prefs.heads === "number") own.heads = hub.prefs.heads; if ("guides" in hub.prefs) S.guides = hub.prefs.guides !== false; tools(); if (shown) relayout(); });
+	hub.on("view", () => { own.heads = headsNow(); if ("guides" in hub.prefs) S.guides = hub.prefs.guides !== false; tools(); if (shown) relayout(); });
 	hub.on("meters", (m) => { level = m; if (shown) beats ||= requestAnimationFrame(beat); }); app.store.on("selection", () => { if (shown) draw(); }); app.onPlayingChange(() => { if (shown) clock(); });
 	let tabNow = app.tabs.active(); hub.on("tab", () => { // every open file keeps its zoom, its place and which lines are shown
 		hand.end(); places.set(tabNow, { g: { ...S.g }, fitted, lanes: S.lanes, focus: S.focus }); tabNow = app.tabs.active(); const p = places.get(tabNow); S.lanes = p?.lanes ?? new Map(); S.focus = p?.focus ?? null; fitted = p?.fitted ?? true; if (p) S.g = { ...p.g }; else S.g = { ...S.g, t0: 0, y: 0 };
@@ -213,11 +239,12 @@ export function createSoundView(host, hub) {
 	tools();
 
 	return {
-		el: root, strip, relayout, zoom, state: S,
+		el: root, strip, big: body, relayout, zoom, state: S,
 		typeTime() { typeNow(); return true; },
 		show(on) { if (on === shown) return; shown = on; if (on) { stood = hub.sample(); tools(); clock(); relayout(); reveal(stood); } else { hand.end(); cancelAnimationFrame(turn); turn = 0; tip(null); } },
-		key(e) { if (hand.busy()) { hand.key(e); return e.code !== "Space"; } const a = keyAction(e); return a !== null && actions.run(a); },
-		command: (id) => !hand.busy() && actions.command(id),
+		key(e) { if (hand.busy()) { hand.key(e); return e.code !== "Space"; } const a = keyAction(e); if (a === null) return false; return hub.editing && !UNDER.has(a.do) || actions.run(a); },
+		/** During a drag the app's commands about sounds do nothing, and don't go on to the keyframes either. */
+		command: (id) => hand.busy() ? COMMANDS[id] !== undefined : actions.command(id), can: (id) => !hand.busy() && actions.can(id),
 		// for tests: where things are on the screen
 		place: (id) => { const c = lay().byClip.get(id), row = c && lay().byTrack.get(c.track), r = canvas.getBoundingClientRect(); if (!row) return null; const b = boxOf(S.g, row, c); return { ...b, x: r.left + b.x, right: r.left + b.right, y: r.top + b.y, top: r.top + b.top }; },
 		at: (sample, track) => { const r = canvas.getBoundingClientRect(), row = track && lay().byTrack.get(track); return { x: r.left + xOf(S.g, sample), y: r.top + (row ? rowTop(S.g, row) + row.height / 2 : 16), free: r.top + FLOOR + lay().total - S.g.y + FREE / 2 }; }

@@ -224,6 +224,11 @@ body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 .tools:has([data-file]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 :is(#side,.side-host) .tools [data-file=newSceneFrom]{order:1;grid-column:1/3;padding:0 2px;letter-spacing:-.03em}
 :is(#side,.side-host) .tools [data-file=newDraw]{order:1}
+:is(#side,.side-host) .tools [data-file=importRoblox]{grid-column:1/-1}
+/* in a wide window three rows are enough, so nothing under them is pushed out: four short ones, three short ones, the two long ones; where a column is too narrow for that they wrap, each of them whole */
+@media (min-width:1400px){.tools:has([data-file]){display:flex}
+:is(#side,.side-host) .tools [data-file]{flex:1 1 calc(25% - 4px);order:0;padding:0 4px}
+:is(#side,.side-host) .tools :is([data-file=newSceneFrom],[data-file=importRoblox]){flex:1 1 auto;order:1}}
 /* one of several: the suite's segmented control, small */
 :is(#side,.side-host,#bottom,.bottom-host,.vp-toolbar) .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
 .seg.wide{display:flex;flex:1;min-width:0}

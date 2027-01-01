@@ -3,7 +3,7 @@
 const J = JSON.stringify, DAY = 864e5;
 module.exports = async (h) => {
 	const R = require("./lib-recovery.cjs")(h), { check, fs, path } = h, { attempt, K, P } = R, crypto = require("node:crypto"), at = (f) => path.join(process.env.R6T_APP, "out/main", f);
-	const { registerRecovery, LIMIT } = require(at("recovery.cjs")), { shelf } = require(at("shelf.cjs")), base = path.join(process.env.R6T_OUT, "alone"); fs.mkdirSync(base, { recursive: true });
+	const { registerRecovery, LIMIT } = require(at("recovery.cjs")), { shelf } = require(at("shelf.cjs")), { era } = require(at("../shared/base.mjs")), base = path.join(process.env.R6T_OUT, "alone"); fs.mkdirSync(base, { recursive: true });
 	/** Holds a file as a virus scanner may: nobody else can read or delete it until it is let go. */
 	const hold = (f) => { const d = fs.openSync(f, fs.constants.O_RDWR | 0x10000000); return () => fs.closeSync(d); };
 	const files = (d) => { try { return fs.readdirSync(d, { recursive: true }).filter((f) => /\.(copy|bin)$/.test(f)).map((f) => f.replace(/^.*[\\/]/, "")).sort(); } catch { return []; } };
@@ -43,7 +43,7 @@ module.exports = async (h) => {
 		check("never the older one in its place without a word", !v && /can't be read right now/.test(e), J([v, e])); check("nothing is gone, and a second try works", files(a.home).length === 2 && (await a.take(l[0].n)).text === "{\"a\":2}");
 	});
 	await attempt("a copy of a later version", async () => {
-		await crashed("later", withModel); const f = where("later", ".copy"), t = fs.readFileSync(f, "utf8"), i = t.lastIndexOf("\n"); fs.writeFileSync(f, t.slice(0, i) + "\n" + J({ armature: 4, other: "words" })); const a = app("later"), l = (await a.start()).left;
+		await crashed("later", withModel); const f = where("later", ".copy"), t = fs.readFileSync(f, "utf8"), i = t.lastIndexOf("\n"); fs.writeFileSync(f, t.slice(0, i) + "\n" + J({ armature: era() + 1, other: "words" })); const a = app("later"), l = (await a.start()).left;
 		check("it is known as one", l.length === 1 && l[0].why === "later", J(l)); await a.drop(l[0].n); a.r.done(); check("it and its model stay", files(a.home).length === 2, J(files(a.home)));
 	});
 	await attempt("days", async () => {

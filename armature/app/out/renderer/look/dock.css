@@ -17,10 +17,11 @@
 .dock-strip.more-left{-webkit-mask:linear-gradient(90deg,transparent,#000 28px);mask:linear-gradient(90deg,transparent,#000 28px)}
 .dock-strip.more-right{-webkit-mask:linear-gradient(270deg,transparent,#000 28px);mask:linear-gradient(270deg,transparent,#000 28px)}
 .dock-strip.more-left.more-right{-webkit-mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
-.dock-tab{position:relative;flex:none;display:flex;align-items:center;padding:0 12px;font-size:12px;line-height:23px;color:var(--mute);white-space:nowrap;cursor:pointer;outline-offset:-3px}
+/* the room on the right is the x's, so that it never lies over the name */
+.dock-tab{position:relative;flex:none;display:flex;align-items:center;padding:0 16px 0 12px;font-size:12px;line-height:23px;color:var(--mute);white-space:nowrap;cursor:pointer;outline-offset:-3px}
 .dock-tab:hover{color:var(--ink)}
 .dock-tab[aria-selected=true]{color:var(--ink);font-weight:600;background:var(--card)}
-.dock-tab.at::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:1px;background:var(--blue)}
+.dock-tab.at::after{content:"";position:absolute;left:8px;right:12px;bottom:0;height:2px;border-radius:1px;background:var(--blue)}
 .dock-tab.dock-part[data-tab=layers]{margin-left:auto}
 .dock-name{max-width:180px;overflow:hidden;text-overflow:ellipsis}
 .dock-x{--i:var(--i-x);position:absolute;right:0;top:4px;display:none;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--card);color:var(--mute);cursor:pointer}
@@ -33,6 +34,8 @@
 .side-host .fold-bar{cursor:grab}
 .dock-empty{display:none;padding:14px 12px;color:var(--mute)}
 .side-host.empty .dock-empty{display:block}
+/* under the list the strip of the zoom slider goes on (createTimeline in the bundle says how high); a list in a panel of its own has none */
+:not(.bottom-host)>.tl-left>.tl-outline{margin-bottom:calc(var(--zoom-strip,24px) - 1px);border-bottom:1px solid var(--tl-line)}
 .bottom-host>.tl-left{width:100%;height:100%;border-right:0}
 
 /* the lines between panels, and the grip above a panel without tabs: seen when the mouse is on them */

@@ -2,7 +2,7 @@
 import { app } from "./app.js";
 import * as shots from "./shots.js";
 import { video, series, sheet, easel, EASEL, gridOf, SHEET, Stopped, canSound, noSound } from "./encode.js";
-import { SOUNDS, BITS, isSound, isWav, hasSound, planSound, soundsReady, videoSound, writeSounds } from "./sound-export.js";
+import { SOUNDS, BITS, isSound, isWav, hasSound, planSound, ringing, soundsReady, videoSound, wavSays, writeSounds } from "./sound-export.js";
 import { answerClaude } from "./sound-claude.js";
 import { wasCut } from "./flat-pixels.js";
 import { isPixel } from "../../shared/pixel.mjs";
@@ -13,7 +13,7 @@ const TITLE = "Export";
 const KINDS = { mp4: "Video (MP4)", webm: "Video (WebM)", series: "Pictures (PNG Series)", sheet: "Sprite Sheet (PNG)", easel: "For Easel (Folder)", roblox: "For Roblox Studio (.rbxmx)", ...SOUNDS };
 const SIZES = [["1920x1080", "1920 × 1080"], ["1280x720", "1280 × 720"], ["3840x2160", "3840 × 2160 (4K)"], ["1080x1920", "1080 × 1920 (Tall)"], ["1080x1080", "1080 × 1080 (Square)"]];
 const CELLS = [["64x64", "64 × 64"], ["128x128", "128 × 128"], ["256x256", "256 × 256"], ["512x512", "512 × 512"]];
-const VIEWS = { camera: "Scene Camera", now: "As Shown Now", front: "Front", left: "Left", top: "Top", "three-quarter": "From the Corner" };
+const VIEWS = { camera: "Camera", now: "As Shown Now", front: "Front", left: "Left", top: "Top", "three-quarter": "From the Corner" };
 const RATES = [60, 30, 24, 12];
 const MOST = 8192; // pixels on a side
 const isVideo = (kind) => kind === "mp4" || kind === "webm";
@@ -68,7 +68,9 @@ function plan(doc, view) {
 	return { ...out, says: `${say(times.count, "picture")}, ${across} across and ${down} down: ${sw} × ${sh}` };
 }
 
-const eyesOf = (doc) => scene(doc) ? doc.layers.some((l) => l.kind === "camera") ? ["camera", "now"] : ["now"] : ["now", "front", "left", "top", "three-quarter"];
+const eyesOf = (doc) => [...app.camScene(doc) ? ["camera"] : [], "now", ...scene(doc) ? [] : ["front", "left", "top", "three-quarter"]];
+/** What another shape than the camera's 16:9 does to its picture: the height stays. Null where it is seen whole, or not through the camera. */
+const shapeSays = (v, { w, h }) => { const off = w / h - 16 / 9; return !(v === "camera" || v === "now" && app.camera.source() === "layer") || Math.abs(off) < .02 ? null : off < 0 ? "This size is narrower than the camera's 16:9 frame, so the left and right sides of its picture are cut off." : "This size is wider than the camera's 16:9 frame, so it shows more at the left and right sides."; };
 const eyeOf = (doc) => { const eyes = eyesOf(doc), want = all.view ?? eyes[0]; return eyes.includes(want) ? want : eyes[0]; };
 const fits = (doc, kind) => isSound(kind) ? hasSound(doc) : kind === "easel" ? isPixel(doc) : kind !== "roblox" || !scene(doc);
 
@@ -133,6 +135,12 @@ function choose(store, lost) {
 		}
 		tell(worked.get(key));
 	};
+	/** How long a WAV rings on is listened to while the window is open, once for each part of it. */
+	const rung = new Map(), listen = async () => {
+		const p = now, key = `${all.kind} ${all.part}`, mine = wish, stop = () => { if (mine !== wish) throw new Stopped(); };
+		try { if (!rung.has(key)) { const { audio } = await soundsReady(doc, stop); rung.set(key, await ringing(doc, p, audio, stop)); } } catch (e) { if (e instanceof Stopped) return; throw e; }
+		if (mine !== wish) return; for (const [i, n] of rung.get(key).entries()) p.wavs[i].end = n; p.says = hint.textContent = wavSays(p);
+	};
 	const able = new Map();
 	const read = () => {
 		const forEasel = all.kind === "easel", forRoblox = all.kind === "roblox", forSound = isSound(all.kind), set = forEasel || forRoblox || forSound; sizes.hidden = rates.hidden = backs.hidden = set; own.hidden = size.value !== "own" || set; orders.hidden = limb.hidden = !forRoblox || scene; pic.hidden = forRoblox && scene || forSound; steps.hidden = !forRoblox; views.hidden = shows.hidden = flat || forRoblox || forSound; parts.hidden = !cut || all.kind === "credits"; depth.hidden = tails.hidden = !isWav(all.kind); withSound.hidden = !heard || !isVideo(all.kind); events.hidden = !heard || !forRoblox || scene; cols.hidden = all.kind !== "sheet"; colour.hidden = ground.value !== "own";
@@ -140,7 +148,7 @@ function choose(store, lost) {
 		// whether this PC can write a video's sound is tried once, beside the open window
 		if (!now.why && !withSound.hidden && all.sound) { const can = able.get(all.kind); if (can === undefined) { const asked = all.kind; able.set(asked, null); void canSound(asked).then((yes) => { able.set(asked, yes); if (box.isConnected) read(); }); } else if (can === false) now = { ...now, why: noSound(all.kind) }; }
 		w.classList.toggle("bad", now.bad.has("w")); h.classList.toggle("bad", now.bad.has("h")); columns.classList.toggle("bad", now.bad.has("columns"));
-		wish++; if (forRoblox) void work(); else hint.textContent = [now.why ?? now.says, ...now.why || forSound ? [] : lost].join("\n"); if (!forRoblox) go.disabled = !!now.why;
+		wish++; if (forRoblox) void work(); else hint.textContent = [now.why ?? now.says, ...now.why || forSound ? [] : [...set || flat ? [] : [shapeSays(eye.value, now)].filter(Boolean), ...lost]].join("\n"); if (!forRoblox) go.disabled = !!now.why; if (now.wavs && now.tail && !now.why) void listen();
 		waiting ||= requestAnimationFrame(draw);
 	};
 	const buttons = make("div", "row buttons"), go = make("button", "btn", "Export…"), no = make("button", "btn", "Cancel"); go.dataset["export"] = "go"; no.dataset["export"] = "cancel"; buttons.append(go, no); box.append(buttons);
@@ -195,7 +203,7 @@ async function run(doc, p, tab, again = null, lost = []) {
 		// a sound that is missing is named afterwards; the rest is exported
 		const heard = isWav(p.kind) || p.sound && hasSound(doc) ? await soundsReady(doc, check) : null; if (heard) missing = heard.lost;
 		const job = { ...p, sound: heard && !sounds ? videoSound(doc, heard.audio, { from: p.at(0), count: p.count, fps: p.fps }) : null, shoot: roblox || sounds ? null : shots.camera(shots.subject(doc), p), check, step: bar.step, send: (b, at) => window.results.write(id, b, at), picture: (b) => window.results.picture(id, b), again: () => window.results.again(id), name: got.name, file: (which, b) => window.results.file(id, which, b) };
-		if (roblox) await save(doc, p, job.send, (n) => { bar.step(n); check(); }); else if (sounds) await writeSounds(doc, p, { audio: heard?.audio, check, step: (n) => bar.step(Math.min(n, p.count)), send: job.send, sound: (name, b, at) => window.results.sound(id, name, b, at) }); else if (p.kind === "easel") ({ edge } = await easel(job)); else await (p.kind === "series" ? series(job) : p.kind === "sheet" ? sheet(job) : video(p.kind, job)); check();
+		if (roblox) await save(doc, p, job.send, (n) => { bar.step(n); check(); }); else if (sounds) await writeSounds(doc, p, { audio: heard?.audio, check, step: (n) => bar.step(Math.min(n, p.count)), send: job.send, sound: (name, b, at) => window.results.sound(id, name, b, at) }).then(() => { if (p.wavs) p.says = wavSays(p); }); else if (p.kind === "easel") ({ edge } = await easel(job)); else await (p.kind === "series" ? series(job) : p.kind === "sheet" ? sheet(job) : video(p.kind, job)); check();
 		end = await window.results.end(id);
 	} catch (e) { await window.results.stop(id).catch((x) => console.warn("export:", x.message)); if (!(e instanceof Stopped)) wrong = e; } finally { app.viewport.rest(false); shots.tidy(); bar.close(); }
 	if (wrong) { if (wrong.message !== "This export was stopped.") await app.showMessage("The export did not work", wrong.message); return; }
@@ -231,7 +239,7 @@ export const exportResult = () => alone(ask);
 /** From the Sound view: one track, or some clips, as WAV without the window, with the quality picked there last. Export Again goes on repeating what the window made. */
 const apart = (kind, part, mine) => alone(async (tab, doc) => {
 	const p = planSound(doc, { kind, part, bits: Number(all.bits), tail: all.tail }), wavs = (p.wavs ?? []).filter(mine); if (p.why || !wavs.length) { await app.showMessage(TITLE, kind === "tracks" ? "Nothing is heard on this track in the work area." : "These clips are not heard, so there is nothing to export."); return; }
-	const seconds = wavs.reduce((n, w) => n + w.to - w.from, 0) / 48000, one = wavs.length === 1; await run(doc, { ...p, kind: one ? "wav" : kind, wavs, w: 0, h: 0, name: one ? wavs[0].name : doc.meta.name, count: Math.max(1, Math.round(seconds)), says: `${one ? `${tidy(seconds)} s` : say(wavs.length, "file")}, ${p.bits} bit` }, tab);
+	const seconds = wavs.reduce((n, w) => n + w.to - w.from, 0) / 48000, one = wavs.length === 1; await run(doc, { ...p, kind: one ? "wav" : kind, wavs, short: true, w: 0, h: 0, name: one ? wavs[0].name : doc.meta.name, count: Math.max(1, Math.round(seconds)) }, tab);
 });
 export const exportTrack = (id) => apart("tracks", "work", (w) => w.only.track === id), exportClips = (ids) => { const some = new Set(ids); return apart("clips", "all", (w) => some.has(w.only.clip)); };
 

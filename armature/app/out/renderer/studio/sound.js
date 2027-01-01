@@ -3,7 +3,8 @@
 import { app } from "./app.js";
 import { dock } from "./dock.js";
 import { RATE, soundOf, frameSample } from "../../shared/sound.mjs";
-import * as edits from "../../shared/sound-edit.mjs";
+import * as basic from "../../shared/sound-edit.mjs";
+import * as routing from "../../shared/sound-more/routing-edit.mjs";
 import * as sounds from "./sound-audio.js";
 import { createPlayer, wake } from "./sound-play.js";
 import { createSoundView } from "./sound-view.js";
@@ -11,21 +12,25 @@ import { createMixer } from "./sound-mixer.js";
 import { createPattern } from "./sound-pattern.js";
 import { createLibrary } from "./sound-library.js";
 import { createClipPanel } from "./sound-clip.js";
+import { createMore } from "./sound-more.js";
+import { createMade } from "./sound-more/made.js";
+import { startTakes } from "./sound-more/takes.js";
 import { createComing, placeAll } from "./sound-coming.js";
 import { exportTrack, exportClips } from "./export.js";
 import { openToRoblox } from "./sound-to-roblox.js";
 import { mayBeLate, lateText } from "../../shared/sound-late.mjs";
 import { hearing, onlySound, passOf, timeOf } from "./sound-clock.js";
+const edits = { ...basic, ...routing };
 
 const { store, tabs } = app, own = () => window.sounds;
-const PREFS = { snap: true, scrub: true, overlap: "layer", keep: true, panel: "library", strip: 260, delay: 0, guides: true, heads: 380, waves: true, lane: true };
+const PREFS = { snap: true, scrub: true, overlap: "layer", keep: true, panel: "library", strip: 260, delay: 0, guides: true, heads: 380, waves: true, lane: true, keyRow: true, soundKeys: true, recording: {} };
 const says = (text, ms) => app.timeline.notice(text, ms);
 const told = new Set();
 /** A fault that would come again and again is said once for each file or cause. */
 const sayOnce = (key, text) => { if (told.has(key)) return; told.add(key); says(text, 9000); };
 
 export function createSound(host) {
-	const listeners = new Map(), prefs = { ...PREFS }; let selection = new Set(), tool = "select", view = null, shown = false, player = null, led = null, panels = null;
+	const listeners = new Map(), prefs = { ...PREFS }; let selection = new Set(), tool = "select", view = null, shown = false, player = null, led = null, panels = null, more = null;
 	const on = (event, fn) => { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(fn); return () => listeners.get(event).delete(fn); };
 	const emit = (event, ...a) => { for (const fn of [...listeners.get(event) ?? []]) fn(...a); };
 
@@ -110,7 +115,7 @@ export function createSound(host) {
 	let busy = false;
 	/** Sounds that were picked, dropped or taken from Foley: into memory, into the document, and one after another onto a track from `at` (a sample) on, with `fresh` onto a new one. `place: false`: only into the document. */
 	const importFiles = async (list, { track = null, at = null, place = true, hit = false, fresh = false } = {}) => {
-		const tab = tabs.active(), good = [], bad = [];
+		const tab = tabs.active(), good = [], bad = [], what = (list ?? []).some((f) => f.refused && f.other) ? "file" : "sound";
 		for (const f of list ?? []) {
 			if (f.refused) { bad.push(`${f.name}: ${f.refused}`); continue; }
 			try { good.push({ f, audio: await sounds.addBytes(f.id, f.bytes, f.ext) }); } catch (e) { bad.push(`${f.name}: ${e.message}`); }
@@ -125,7 +130,7 @@ export function createSound(host) {
 		// an MP3 or AAC that doesn't say how late its sound begins: said once for each file, never guessed
 		const late = good.filter(({ f }) => !told.has(`late ${f.id}`) && mayBeLate(f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes))); for (const { f } of late) told.add(`late ${f.id}`);
 		if (late.length) says([done.note, lateText(late.map(({ f }) => f.name))].filter(Boolean).join(" "), 12000);
-		if (bad.length) await app.showMessage(bad.length > 1 ? "Some sounds were not taken" : "This sound was not taken", bad.join("\n"));
+		if (bad.length) await app.showMessage(bad.length > 1 ? `Some ${what}s were not taken` : `This ${what} was not taken`, bad.join("\n"));
 		return made;
 	};
 	const pick = async (o) => {
@@ -168,6 +173,8 @@ export function createSound(host) {
 		timecode: () => app.commandCtx.timeline.timecode(),
 		endPreview: () => player?.endPreview(), playing: () => app.isPlaying(), toggle: () => app.runCommand("play", app.commandCtx),
 		sample: () => frameSample(Math.round(store.time * store.doc.comp.fps), store.doc.comp.fps),
+		/** Opens a page of the sound design places, wherever it is (sound-more.js). */
+		design(id, what) { if (!shown || dock.active() !== "sound") dock.show("sound"); more?.open(id, what); }, get editing() { return more?.editing === true; },
 		/** Which strip is open beside the tracks ("" for none). */
 		panel(name) { setPref("panel", name ?? ""); }, active: () => shown
 	};
@@ -176,7 +183,7 @@ export function createSound(host) {
 	const show = (yes) => {
 		if (yes && !view) {
 			view = createSoundView(host, hub);
-			const strip = view.strip; panels = { library: createLibrary(strip, hub), clip: createClipPanel(strip, hub), mixer: createMixer(strip, hub), pattern: createPattern(strip, hub) };
+			const strip = view.strip; panels = { library: createLibrary(strip, hub), clip: createClipPanel(strip, hub), mixer: createMixer(strip, hub), pattern: createPattern(strip, hub), ...(more = createMore(strip, view.big, hub)).panels };
 			const panelNow = () => { for (const [k, p] of Object.entries(panels)) p.show(shown && prefs.panel === k); }; on("view", panelNow); on("shown", panelNow);
 		}
 		shown = yes; view?.show(yes); emit("shown"); if (yes) { loadAll(); prepare(); } else player?.endPreview(); return true;
@@ -185,14 +192,17 @@ export function createSound(host) {
 	/** Another file came to the front. The store tells its new document and time before the tabs tell of the switch, so whoever hears first comes here: what was chosen must not be looked for in the other file. */
 	let tabNow = tabs.active().id; const turned = () => {
 		if (tabs.active().id === tabNow) return;
+		dispatchEvent(new Event("scroll")); // an open menu closes at that: its lines are about clips and tracks of the file before, and the same ids are in this one too
 		chosen.set(tabs.list().find((t) => t.id === tabNow) ?? {}, selection); tabNow = tabs.active().id; filesNow = null; keepNote(); last = { doc: store.doc, time: store.time };
 		player?.endPreview(); selection = new Set(); select([...chosen.get(tabs.active()) ?? []]); if (shown) loadAll(); sounding = !!store.doc.sound; prepare(); emit("tab"); emit("selection");
 	};
-	hub.coming = createComing(hub);
+	hub.coming = createComing(hub); hub.letGo = letGo;
+	/** Every maker of sounds ends here: made({ name, channels, by, version, data }, { at } | { replace } | { place: false }) (sound-more/made.js). */
+	hub.made = createMade(hub, { own, tab: () => tabs.active(), addBytes: sounds.addBytes }); startTakes(hub);
 	keepNote(); tabs.on("list", closed); store.on("doc", () => { turned(); keepNote(); select([...selection]); soundCame(); emit("doc"); }); store.on("time", () => { turned(); moved(); }); tabs.on("switch", turned);
 	window.addEventListener("focus", prepare); wake(); soundCame();
 
-	return Object.assign(hub, { letGo,
+	return Object.assign(hub, {
 		/** What the window's bundle asks (besideSound there). */
 		door: {
 			show, play, saved,
@@ -203,7 +213,9 @@ export function createSound(host) {
 			/** Waveforms on the clips ("waves") and the sounds under the keyframes ("lane"): whether they are shown, and the other way round. */
 			shows: (name) => prefs[name], flip: (name) => setPref(name, !prefs[name]),
 			import: () => void pick(), toRoblox: () => void hub.toRoblox(), zoom: (kind) => view?.zoom(kind), format: () => emit("view"),
-			key: (e) => { const p = panels?.[prefs.panel]; return p?.key?.(e) === true || view.key(e) === true; }, command: (id) => view.command(id) === true
+			key: (e) => { if (more?.key(e) === true) return true; const p = panels?.[prefs.panel]; return p?.key?.(e) === true || view.key(e) === true; }, command: (id) => (hub.editing ? more : view).command(id) === true,
+			/** Whether that command would do something to the sounds now, and whether the keyframes can't be seen in the view that is in sight, hidden or under an editor: the bundle then leaves them alone (keysUnseen there). */
+			can: (id) => (hub.editing ? more : view).can(id), hidesKeys: () => shown && (!prefs.keyRow || hub.editing), editing: () => hub.editing
 		}
 	});
 }

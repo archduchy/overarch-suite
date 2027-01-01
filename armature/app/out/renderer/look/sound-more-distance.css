@@ -1,0 +1,4 @@
+/* The page "Distance" (studio/sound-more/distance.js). */
+.sp-root .vd-says{flex:1 1 auto;text-align:right;white-space:normal;font-variant-numeric:tabular-nums}
+.vd-plot{display:block;width:100%;height:110px;flex:none;border-radius:8px;cursor:crosshair;touch-action:none}
+.sm-page[data-page=distance] .seg{align-self:flex-start;max-width:100%}

@@ -1,6 +1,8 @@
 // The sound of an animation for Roblox Studio (docs/roblox-sound.md): the whole design as plain data (`layoutOf`), what is missing or can't be done there, ids, suggestions, and what is to be baked.
 // The file and the Luau that hold it: sound-roblox-file.mjs. For both sides, pure. Names, authors and links come from files and libraries, so they are untrusted wherever they are written.
-import { BAKED, FX, RATE, SILENT, soundOf, voicesOf, heard, hitOf, endOf, gainOf, fadeAt, lineAt } from "./sound.mjs";
+import { BAKED, FX, MODS, RATE, SILENT, soundOf, voicesOf, heard, hitOf, endOf, gainOf, fadeAt, lineAt, paramOf } from "./sound.mjs";
+import "./sound-kinds.mjs";
+import { LIST as DYNAMICS } from "./sound-more/dynamics-list.mjs";
 import { tailOf } from "./sound-dsp.mjs";
 
 export { BAKED };
@@ -22,20 +24,30 @@ function print(value) {
 	};
 	return half(0) + half(7919);
 }
-/** A record without what nobody hears. */
-const heardIn = ({ id, at, track, group, link, name, mute, lock, height, tint, solo, out, roblox, robloxOf, ...rest }) => rest;
+/** A record without what nobody hears. What came with 1.6.0 (modulators, sends, who is listened to) is only in it where it holds something, so what was baked or mixed before still fits. */
+const heardIn = ({ id, at, track, group, link, name, mute, lock, height, tint, solo, out, roblox, robloxOf, mods, sends, ...rest }) => ({ ...rest, ...rest.fx?.some((f) => f.from === null) && { fx: rest.fx.map(({ from, ...f }) => from ? { ...f, from } : f) }, ...mods?.length && { mods }, ...sends?.length && { sends } });
+const masterIn = ({ lines, ...m }) => ({ ...heardIn(m), ...Object.keys(lines).length && { lines } });
 /** A track and the buses it goes through. */
 const chainOf = (s, track) => { const l = []; for (let t = s.tracks.find((x) => x.id === track); t; t = t.out && s.tracks.find((x) => x.id === t.out)) l.push(t); return l; };
-/** Effects that change something: switched on, and not standing where nothing happens. */
-const onOf = (list) => list.filter((f) => f.on && f.mix !== 0 && !(f.kind === "eq" && !f.g1 && !f.g2 && !f.g3 && !f.g4) && !(f.kind === "width" && f.width === 100 && !f.swap));
-/** What a clip is, wherever it stands: its sounds, its settings and all it goes through. Where a line of a track is on its way, the place counts too. */
+/** The modulators of a clip, a track or the master that move something. */
+const movesOf = (r) => r.mods.filter((m) => m.on && m.to.some(([, n]) => n !== 0) && !(m.kind === "knob" && m.value === 0 && !r.lines[`${m.id}.value`]));
+/** Effects of it that change something: switched on, and not standing where nothing happens, unless a line or a modulator moves them from there. */
+const onOf = (r) => { const moved = new Set([...Object.keys(r.lines), ...movesOf(r).flatMap((m) => m.to.map(([k]) => k))].map((k) => k.split(".")[0])); return r.fx.filter((f) => f.on && (moved.has(f.id) || f.mix !== 0 && !(f.kind === "eq" && !f.g1 && !f.g2 && !f.g3 && !f.g4) && !(f.kind === "width" && f.width === 100 && !f.swap))); };
+/** The sends of these tracks that let something through: [the bus, …], and all those go through in turn. */
+const sentTo = (s, chain) => { const l = new Set(), go = (t) => { for (const x of t.sends) if (x.volume > SILENT) for (const b of chainOf(s, x.to)) if (!l.has(b) && !chain.includes(b)) { l.add(b); go(b); } }; for (const t of chain) go(t); return [...l]; };
+/** The tracks and buses that effects and modulators on the way of a clip listen to. */
+const listened = (s, records) => [...new Set(records.flatMap((r) => [...onOf(r), ...movesOf(r)]).map((x) => x.from).filter(Boolean))].map((id) => s.tracks.find((t) => t.id === id)).filter(Boolean);
+/** What a clip is, wherever it stands: its sounds, its settings and all it goes through. Where a line or a modulator of a track is on its way, or something listens to another track, the place counts too. */
 function clipPrint(s, c, fps) {
-	const sha = (id) => s.files.find((f) => f.id === id)?.sha, chain = chainOf(s, c.track), p = c.pattern === null ? null : s.patterns.find((x) => x.id === c.pattern);
-	return print([{ ...heardIn(c), file: sha(c.file), pattern: p && { ...heardIn(p), rows: p.rows.map((r) => ({ ...r, id: 0, name: "", file: sha(r.file) })), fps: p.unit === "frames" ? fps : 0 } }, chain.map((t) => heardIn(t)), heardIn(s.master), chain.some((t) => Object.keys(t.lines).length) ? c.at : 0]);
+	const sha = (id) => s.files.find((f) => f.id === id)?.sha, chain = chainOf(s, c.track), sent = sentTo(s, chain), way = [...chain, ...sent, s.master], whom = listened(s, [c, ...way]);
+	const own = (c) => { const p = c.pattern === null ? null : s.patterns.find((x) => x.id === c.pattern); return { ...heardIn(c), file: sha(c.file), pattern: p && { ...heardIn(p), rows: p.rows.map((r) => ({ ...r, id: 0, name: "", file: sha(r.file) })), fps: p.unit === "frames" ? fps : 0 } }; };
+	const more = []; if (sent.length) more.push(sent.map((t) => [t.id, t.out, heardIn(t)]));
+	if (whom.length) { const into = new Set(whom.map((t) => t.id)), feeds = (t) => chainOf(s, t.id).concat(sentTo(s, chainOf(s, t.id))).some((x) => into.has(x.id)), from = s.tracks.filter(feeds), on = new Set(from.map((t) => t.id)); more.push(from.map((t) => [t.id, t.out, t.mute, t.solo, heardIn(t)]), s.clips.filter((x) => on.has(x.track) && !x.mute).map((x) => [x.track, x.at, own(x)])); }
+	return print([own(c), chain.map((t) => heardIn(t)), masterIn(s.master), whom.length || movesOf(c).some((m) => m.kind !== "env" && m.kind !== "knob") || way.some((t) => Object.keys(t.lines).length || movesOf(t).length) ? c.at : 0, ...more]);
 }
 /** The whole mix between two times (seconds): what master.robloxOf holds when master.roblox is the id of exactly this mix. */
 export function mixPrint(doc, { from, to }) {
-	const s = soundOf(doc); return print([s.files.filter((f) => f.source?.place !== BAKED).map((f) => [f.id, f.sha]), s.tracks.map((t) => [t.id, t.out, t.mute, t.solo, heardIn(t)]), s.clips.map((c) => [c.track, c.at, c.mute, heardIn(c)]), s.patterns, heardIn(s.master), doc.comp.fps, round(from, 6), round(to, 6)]);
+	const s = soundOf(doc); return print([s.files.filter((f) => f.source?.place !== BAKED).map((f) => [f.id, f.sha]), s.tracks.map((t) => [t.id, t.out, t.mute, t.solo, heardIn(t)]), s.clips.map((c) => [c.track, c.at, c.mute, heardIn(c)]), s.patterns, masterIn(s.master), doc.comp.fps, round(from, 6), round(to, 6)]);
 }
 
 /** The mark of an animation in Roblox Studio: from the moment it was made, so it stays through every save, and no other animation has it by its name alone. */
@@ -47,7 +59,7 @@ export const rangeOf = (doc, part = "work") => part === "all" ? { from: 0, to: d
 // --- volume ---
 /** How loud a voice is `n` samples after its start: everything taken in that Roblox hasn't got, but not the effects. */
 function loudness(s, c, chain, v) {
-	const still = chain.reduce((g, t) => t.lines.volume?.length ? g : g * gainOf(t.volume), gainOf(v.volume) * gainOf(s.master.volume)), moving = chain.filter((t) => t.lines.volume?.length), end = endOf(c);
+	const all = [s.master, ...chain], still = all.reduce((g, t) => t.lines.volume?.length ? g : g * gainOf(t.volume), gainOf(v.volume)), moving = all.filter((t) => t.lines.volume?.length), end = endOf(c);
 	return (n) => {
 		const x = v.start + n, at = x - c.at; let g = still, db = lineAt(c.lines.volume, at); if (db !== null) g *= gainOf(db);
 		for (const t of moving) { db = lineAt(t.lines.volume, x); g *= db <= SILENT || t.volume <= SILENT ? 0 : gainOf(t.volume + db); }
@@ -75,21 +87,31 @@ function pointsOf(gain, length, at) {
 const shiftOf = (v) => round(2 ** (v.stretch.pitch / 12) / v.stretch.speed, 5);
 /** For one clip: [[a sentence, whether baking helps], …]. */
 function lostIn(s, c, chain, voices) {
-	const l = [], fx = (list) => names(onOf(list).map((f) => FX[f.kind].name)), pans = c.pan !== 0 || c.lines.pan?.length || voices.some((v) => v.pan !== 0) || chain.some((t) => t.pan !== 0 || t.lines.pan?.length);
+	const l = [], fx = (r) => names(onOf(r).map((f) => FX[f.kind].name)), panned = (r) => r.pan || r.lines.pan?.length || movesOf(r).some((m) => m.to.some(([k]) => k === "pan")), pans = panned(c) || voices.some((v) => v.pan !== 0) || chain.some(panned) || panned(s.master);
+	/** What moves by itself on a clip, a track, a bus or the master, and who is listened to there. Volume as a line goes over as points. */
+	const moving = (r, whose) => {
+		const called = (k) => k === "volume" ? "Volume" : k === "pitch" ? "Pitch" : `${paramOf(r.fx, r.mods, k)?.[1]} of ${FX[r.fx.find((f) => f.id === k.split(".")[0])?.kind]?.name ?? MODS[r.mods.find((m) => m.id === k.split(".")[0])?.kind]?.name}`;
+		const on = new Set([...onOf(r), ...movesOf(r)].map((x) => x.id)), lines = Object.keys(r.lines).filter((k) => k === "pitch" || on.has(k.split(".")[0])), mods = movesOf(r).filter((m) => m.to.some(([k, n]) => n !== 0 && k !== "pan" && (!k.includes(".") || on.has(k.split(".")[0]))));
+		if (lines.length) l.push([`The automation of ${whose} is missing there: ${names(lines.map(called))}.`, true]);
+		if (mods.length) l.push([`The modulation of ${whose} is missing there: ${mods.map((m) => `${MODS[m.kind].name} on ${names(m.to.filter(([k]) => k !== "pan").map(([k]) => called(k)))}`).join("; ")}.`, true]);
+		for (const t of listened(s, [r])) l.push([`Something on ${whose} listens to ${t.kind === "bus" ? "the bus" : "the track"} “${clean(t.name, 60)}”. That is missing there; baked, it stays as it is here.`, true]);
+	}, whoseOf = (t) => `${t.kind === "bus" ? "the bus" : "its track"} “${clean(t.name, 60)}”`;
 	if (c.reverse) l.push(["It is played backwards. Roblox can't do that, so it is left out there.", true]);
 	const other = voices.filter((v) => v.stretch).map((v) => shiftOf(v)).filter((x) => x !== 1);
 	if (other.some((x) => x < ROBLOX.shift[0] || x > ROBLOX.shift[1])) l.push(["Its length is changed far more than its pitch. Roblox can only make up for one octave, so its pitch is wrong there.", true]);
 	else if (other.length) l.push(["Its length is changed without its pitch. Roblox does that in its own way, which sounds a little different.", true]);
 	if (c.side !== "both") l.push([`Only its ${c.side} side is played here. Roblox plays both.`, true]);
-	if (onOf(c.fx).length) l.push([`Its effects are missing there: ${fx(c.fx)}.`, true]);
-	for (const t of chain) if (onOf(t.fx).length) l.push([`The effects of ${t.kind === "bus" ? "the bus" : "its track"} “${clean(t.name, 60)}” are missing there: ${fx(t.fx)}.`, true]);
-	if (onOf(s.master.fx).length) l.push([`The effects of the master are missing there: ${fx(s.master.fx)}.`, true]);
+	if (onOf(c).length) l.push([`Its effects are missing there: ${fx(c)}.`, true]);
+	for (const t of chain) if (onOf(t).length) l.push([`The effects of ${whoseOf(t)} are missing there: ${fx(t)}.`, true]);
+	if (onOf(s.master).length) l.push([`The effects of the master are missing there: ${fx(s.master)}.`, true]);
+	moving(c, "this clip"); for (const t of chain) moving(t, whoseOf(t)); moving(s.master, "the master");
+	for (const t of chain) for (const x of t.sends) { const b = x.volume > SILENT && s.tracks.find((y) => y.id === x.to); if (b) l.push([`What ${whoseOf(t)} sends to the bus “${clean(b.name, 60)}” is missing there${fx(b) ? `: ${fx(b)}` : ""}.`, true]); }
 	if (voices.some((v) => v.rate > ROBLOX.speed)) l.push(["It is played more than 20 times as fast. Roblox stops at 20.", true]);
 	if (pans) l.push(["Left and right are left out: in the game it comes from where the character is.", false]);
 	return l;
 }
-/** How long the effects a clip goes through ring on after it, in seconds. */
-const ringOf = (s, c, chain) => Math.min(30, [c.fx, ...chain.map((t) => t.fx), s.master.fx].reduce((n, l) => n + tailOf(l), 0) / RATE);
+/** How long the effects a clip goes through ring on after it, in seconds: by its longest way, sends too. */
+export function ringOf(s, c) { const way = (id) => { const t = s.tracks.find((x) => x.id === id); return t ? tailOf(t.fx) + Math.max(way(t.out), ...t.sends.filter((x) => x.volume > SILENT).map((x) => way(x.to))) : tailOf(s.master.fx); }; return Math.min(30, (tailOf(c.fx) + way(c.track)) / RATE); }
 const calledOf = (s, c) => clean(c.name) || clean(s.files.find((f) => f.id === c.file)?.name ?? s.patterns.find((p) => p.id === c.pattern)?.name) || "Sound";
 
 /** How many of one sound are heard at the same time at most; one that rings past the end of a loop meets the next pass. */
@@ -117,14 +139,14 @@ export function layoutOf(doc, { part = "work", mixed = false } = {}) {
 		if (why) { if (c.at < b && endOf(c) > a) silent.push({ clip: c.id, name: called, why }); continue; }
 		const all = voicesOf(s, c, fps).map((v) => ({ v, length: v.stop === null ? v.length : Math.min(v.length, v.stop - v.start) })).filter(({ v, length }) => length > 0 && v.start < b - .5 && v.start + length > a + .5); if (!all.length) continue;
 		const loud = all.filter(({ v }) => v.volume > SILENT); if (!loud.length || chain.some((x) => !x.lines.volume?.length && x.volume <= SILENT) || s.master.volume <= SILENT) { silent.push({ clip: c.id, name: called, why: "Its volume is at the very bottom." }); continue; }
-		const lost = lostIn(s, c, chain, loud.map((x) => x.v)), whose = { clip: c.id, track: clean(t.name), group: c.group }, mark = lost.some((x) => x[1]) ? clipPrint(s, c, fps) : null, baked = mark && s.files.find((f) => f.source?.place === BAKED && f.source.title === mark); ring = Math.max(ring, ringOf(s, c, chain));
+		const lost = lostIn(s, c, chain, loud.map((x) => x.v)), whose = { clip: c.id, track: clean(t.name), group: c.group }, mark = lost.some((x) => x[1]) ? clipPrint(s, c, fps) : null, baked = mark && s.files.find((f) => f.source?.place === BAKED && f.source.title === mark); ring = Math.max(ring, ringOf(s, c));
 		if (baked && !mixed) { // the whole clip as one sound, with all it goes through in it
 			const cut = Math.max(0, a - c.at), start = c.at + cut - a, hit = Math.max(start, hitOf(s, c) - a), left = lost.filter((x) => !x[1]).map((x) => x[0]); if (cut) before++; if (c.at + baked.frames > b + 480) past++;
 			voices.push({ key: c.id, ...whose, name: called, sound: baked.id, soundName: label(baked), roblox: baked.roblox, start: sec(start), frame: frame(start), hit: sec(hit), hitFrame: frame(hit), trim: [sec(cut), sec(baked.frames)], length: sec(baked.frames - cut), speed: 1, pitch: 1, reverse: false, volume: 1, points: null, pan: 0, side: "both", fadeIn: null, fadeOut: null, baked: true, exact: left.length ? left : true, bake: false }); continue;
 		}
 		for (const { v, length } of loud) {
 			const f = files.get(v.file), gain = loudness(s, c, chain, v), cut = Math.max(0, a - v.start), long = length - cut, start = v.start + cut - a, hit = Math.max(start, v.hit - a);
-			const places = [c.at + c.fadeIn, endOf(c) - c.fadeOut, endOf(c), ...(c.lines.volume ?? []).map((p) => c.at + p[0]), ...chain.flatMap((x) => (x.lines.volume ?? []).map((p) => p[0]))].map((x) => x - v.start - cut);
+			const places = [c.at + c.fadeIn, endOf(c) - c.fadeOut, endOf(c), ...(c.lines.volume ?? []).map((p) => c.at + p[0]), ...[s.master, ...chain].flatMap((x) => (x.lines.volume ?? []).map((p) => p[0]))].map((x) => x - v.start - cut);
 			const points = pointsOf((n) => gain(n + cut), long, places), most = points ? Math.max(...points.map((p) => p[1])) : gain(cut); if (most <= 0) continue;
 			const begin = v.reverse ? v.to - cut * v.rate : v.from + cut * v.rate, end = begin + (v.reverse ? -1 : 1) * long * v.rate, sentences = lost.map((x) => x[0]); if (most > ROBLOX.volume) sentences.push("It is more than 10 times as loud as its file. Roblox stops at 10.");
 			if (cut) before++; if (v.start + length > b + 480) past++; gains += most;
@@ -144,8 +166,8 @@ export function layoutOf(doc, { part = "work", mixed = false } = {}) {
 	if (base.loop && past) notes.push(`${say(past, "sound runs", "sounds run")} past the end of the loop. In Roblox ${past === 1 ? "it rings" : "they ring"} on into the next pass; here the loop cuts ${past === 1 ? "it" : "them"} off.`);
 	if (before) notes.push(`${say(before, "sound has", "sounds have")} already begun when the animation starts, so ${before === 1 ? "it starts" : "they start"} in the middle.`);
 	if (s.master.limiter && gains > 1 && voices.length > 1) notes.push("The limiter is left out. Where many loud sounds meet, Roblox can be louder than here.");
-	const through = new Map(); for (const c of s.clips) { const n = voices.filter((v) => v.clip === c.id).length; if (n) for (const t of chainOf(s, c.track)) through.set(t, (through.get(t) ?? 0) + n); } const shared = [...through].filter(([, n]) => n > 1).flatMap(([t]) => onOf(t.fx)).concat(voices.length > 1 ? onOf(s.master.fx) : []);
-	if (shared.some((f) => f.kind === "comp" || f.kind === "dist")) notes.push("A compressor or distortion on a track, a bus or the master works on all its sounds together. Only one mixed sound has it exactly as here; baked clips come close.");
+	const through = new Map(); for (const c of s.clips) { const n = voices.filter((v) => v.clip === c.id).length; if (n) for (const t of chainOf(s, c.track)) through.set(t, (through.get(t) ?? 0) + n); } const shared = [...through].filter(([, n]) => n > 1).flatMap(([t]) => onOf(t)).concat(voices.length > 1 ? onOf(s.master) : []);
+	if (shared.some((f) => f.kind === "comp" || f.kind === "dist" || Object.hasOwn(DYNAMICS, f.kind))) notes.push("A compressor or distortion on a track, a bus or the master works on all its sounds together. Only one mixed sound has it exactly as here; baked clips come close.");
 	const by = new Map(); for (const v of voices) if (by.has(v.sound)) by.get(v.sound).push(v); else by.set(v.sound, [v]);
 	const sounds = [...by].map(([id, mine]) => { const f = files.get(id); return { id, name: mine[0].soundName, roblox: f.roblox, length: sec(f.frames), uses: mine.length, together: together(mine, base.loop ? base.length : 0), source: f.source, baked: f.source?.place === BAKED }; });
 	return { ...base, voices, sounds, notes, silent };
@@ -162,7 +184,7 @@ export function bakesOf(doc, { part = "work" } = {}) {
 		const chain = chainOf(s, c.track), voices = voicesOf(s, c, doc.comp.fps).filter((v) => v.volume > SILENT), why = voices.length ? lostIn(s, c, chain, voices).filter((x) => x[1]).map((x) => x[0]) : []; if (!why.length) continue;
 		const mark = clipPrint(s, c, doc.comp.fps), had = by.get(mark); if (had) { had.clips.push(c.id); continue; }
 		const last = Math.max(endOf(c), ...voices.map((v) => v.start + (v.stop === null ? v.length : Math.min(v.length, v.stop - v.start))));
-		by.set(mark, { print: mark, clips: [c.id], name: calledOf(s, c), why, from: c.at, to: Math.ceil(last), tail: ringOf(s, c, chain), file: s.files.find((f) => f.source?.place === BAKED && f.source.title === mark) ?? null });
+		by.set(mark, { print: mark, clips: [c.id], name: calledOf(s, c), why, from: c.at, to: Math.ceil(last), tail: ringOf(s, c), file: s.files.find((f) => f.source?.place === BAKED && f.source.title === mark) ?? null });
 	}
 	return [...by.values()];
 }

@@ -1,0 +1,41 @@
+// One file number for two new things (1.6.0): an animation's camera and sound design, each alone, both, and neither, in an animation, a scene and a 2D project. Files without them are the same, byte for byte, as commit 0b84202
+// (1.5.1 and the import) writes them, and that version refuses the others for their number. And a safety copy of an animation with a camera, written and found as main does it. In the code of both bundles, without a window.
+// Alone: `node tools/tests/camera-file.cjs`.
+const J = JSON.stringify, fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { execFileSync } = require("node:child_process"), { pathToFileURL } = require("node:url");
+const BASE = "0b84202";
+function before(root, dir) {
+	const tar = path.join(dir, "old.tar"); execFileSync("git", ["-C", path.join(root, "../.."), "archive", "--format=tar", "-o", tar, BASE, "app/package.json", "app/out/shared", "app/out/main", "app/out/renderer/studio", "app/out/renderer/assets/index-BarETlm1.js"], { windowsHide: true });
+	execFileSync(path.join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", tar, "-C", dir], { windowsHide: true }); return path.join(dir, "app/out");
+}
+async function run(check, root) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "armature-camera-file-")), open = require("./lib-bundles.cjs").open; try {
+		const cam = await import(pathToFileURL(path.join(root, "shared/camera.mjs")).href), old = before(root, dir), now = await open(root), was = await open(old);
+		const meta = { name: "Dummy", author: "owner", ownerEdited: true, note: "", created: "2026-01-02T03:04:05.000Z", modified: "2026-01-02T03:04:05.000Z" }, comp = { fps: 30, length: 4, loop: false, workArea: [0, 4] }, E = { speed: 0, influence: 33 }, K = (t, v) => ({ t, v, inInterp: "bezier", outInterp: "linear", inEase: E, outEase: E, continuous: false });
+		const plain = { files: [{ id: "f1", sha: "a".repeat(64), name: "Punch", ext: "wav", frames: 96000, channels: 2 }], tracks: [{ id: "b1", name: "Hits", kind: "bus" }, { id: "t1", name: "Punches", out: "b1", volume: -3, fx: [{ id: "x1", kind: "delay", time: 90 }] }], clips: [{ id: "c1", track: "t1", file: "f1", at: 400, length: 9000 }] }, design = { ...plain, tracks: plain.tracks.map((t) => t.id === "t1" ? { ...t, sends: [{ to: "b1" }] } : t) };
+		const field = { camera: { name: "Camera", twoNode: true } }, kinds = [["animation", 1, 5, 6, { meta: { ...meta, takeOf: null, take: null }, comp, weapon: null, tracks: { "RightShoulder.rotation.pitch": [K(0, 0), K(1, 90)] }, statics: {}, handTrack: [], markers: [] }],
+			["scene", 1, 5, 6, { kind: "scene", meta, comp, layers: [{ id: "c1", name: "Camera", parent: null, kind: "camera", twoNode: true }], tracks: { "c1.position.x": [K(0, 0), K(1, 9)] }, statics: {}, markers: [] }], ["2D project", 1, 6, 7, { kind: "draw", meta, comp, stage: { width: 64, height: 64, background: null, pixel: false }, layers: [], tracks: {}, statics: {}, markers: [] }]];
+		for (const [name, side] of [["window", "W"], ["main", "M"]]) {
+			const io = (L) => { const B = L[side]; return { on: () => L.side(B), read: (o) => B[o.kind ? "parseScene" : "parse"](J(o)), write: (d) => d.kind ? B.serializeScene(d) : B.serialize(d) }; }, A = io(now), O = io(was);
+			for (const [what, first, low, high, body] of kinds) {
+				const ok = (n, good, got) => check(`${name}: ${what}: ${n}`, good, got), same = (o) => { A.on(); const a = A.read(o), x = a.ok ? A.write(a.doc) : a.error; O.on(); const b = O.read(o), y = b.ok ? O.write(b.doc) : b.error; return [x === y && a.ok, x.slice(0, 200), y.slice(0, 200)]; }, number = (t) => JSON.parse(t).schema;
+				for (const [n, o] of [["nothing new", { schema: first, ...body }], ["sound as before", { schema: low, ...body, sound: plain }]]) { const r = same(o); ok(`${n}: the same file as before, byte for byte`, r[0], r); }
+				A.on(); const back = (o) => { const r = A.read(o); if (!r.ok) return [false, r.error]; const t = A.write(r.doc), again = A.read(JSON.parse(t)); return [again.ok && A.write(again.doc) === t && J(again.doc) === J(r.doc) && number(t) === high, number(t), t]; }, later = (t) => { O.on(); const r = O.read(JSON.parse(t)); A.on(); return !r.ok && /unsupported schema|newer/i.test(r.error) || [r.ok, r.error]; };
+				const s = back({ schema: high, ...body, sound: design }); ok(`new sound alone: number ${high}, and comes back as it was`, s[0], s); ok("the version before refuses it for its number", later(s[2]) === true, later(s[2]));
+				{ const r = A.read({ schema: high, ...body }); ok(`number ${high} with nothing new in it opens, and is saved with its old number`, r.ok && number(A.write(r.doc)) < low, r.error); } ok(`number ${high + 1} is refused`, !A.read({ schema: high + 1, ...body }).ok);
+				if (what === "animation") for (const [n, extra, left] of [["a camera alone", {}, first], ["a camera and new sound", { sound: design }, high], ["a camera and sound as before", { sound: plain }, low]]) {
+					const r = back({ schema: high, ...body, ...extra, ...field }); ok(`${n}: number ${high}, and comes back as it was`, r[0] && JSON.parse(r[2]).camera.name === "Camera" && (JSON.parse(r[2]).sound !== undefined) === (extra.sound !== undefined), r); ok(`${n}: the version before refuses it for its number`, later(r[2]) === true, later(r[2]));
+					const t = A.write(cam.taken(A.read(JSON.parse(r[2])).doc)); ok(`${n}: the camera taken away: number ${left}`, number(t) === left && !/cam/.test(t), number(t)); const e = A.read({ ...JSON.parse(r[2]), schema: low, sound: undefined }); ok(`${n}: not with number ${low}`, /^camera: a file with this number can't have one/.test(e.error), e.error ?? "read");
+				} else for (const [n, extra] of [["a camera", {}], ["a camera and new sound", { sound: design }]]) { const e = A.read({ schema: high, ...body, ...extra, ...field }); ok(`${n} at its root: refused, in plain words`, /^camera: only an animation has one/.test(e.error), e.error ?? "read"); }
+			}
+		}
+		// a safety copy: written by main as it does, the program gone, a new start
+		now.side(now.W); const shelves = Object.fromEntries(["models", "pictures", "sounds"].map((k) => [k, { picked: () => null, away: () => null, names: () => [], take() { } }])), home = path.join(dir, "home");
+		const app = (from) => { const calls = {}, r = require(path.join(from, "main/recovery.cjs")).registerRecovery({ handle: (n, f) => { calls[n.slice(9)] = f; }, home: () => home, shelves, knows: () => true, grant() { } }); return { ...calls, r }; }, copies = () => fs.readdirSync(home, { recursive: true }).filter((f) => f.endsWith(".copy")).map((f) => path.join(home, f));
+		const doc = now.W.parse(J({ schema: 6, ...kinds[0][4], ...field, statics: { "cam.zoom": 55 } })).doc, a = app(root); await a.start(); const n = await a.begin(1); await a.part(n, now.copy(doc)); await a.end(n, { name: "Mine", kind: "animation", path: null, models: [], pictures: [], sounds: [] }); a.r.gone();
+		const [file] = copies(), text = fs.readFileSync(file, "utf8"); check("safety copy with a camera: it says 4", JSON.parse(text.slice(text.lastIndexOf("\n") + 1)).armature === 4);
+		const c = app(old), l = (await c.start()).left; await c.shown(); if (l[0]) await c.drop(l[0].n); c.r.done(); check("in the version before it is one of a later version, and stays", l.length === 1 && l[0].why === "later" && fs.existsSync(file), l);
+		const b = app(root), { left } = await b.start(); await b.shown(); const got = left[0]?.name ? await b.take(left[0].n) : null, r = got && now.W.parse(got.text); b.r.done(); check("here it is offered, and opens as it was", left.length === 1 && !left[0].why && r?.ok && now.W.serialize(r.doc) === now.W.serialize(doc) && r.doc.statics["cam.zoom"] === 55, r?.error ?? [r.doc.statics, doc.statics]);
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+module.exports = async (h) => { await run((n, ok, got) => h.check(n, !!ok, got), path.join(process.env.R6T_APP, "out")); };
+if (require.main === module) run((n, ok, got) => { if (!ok) process.exitCode = 1; console.log(ok ? "ok  " : "BAD ", n, ok ? "" : J(got)?.slice(0, 500) ?? ""); }, path.join(__dirname, "../../app/out")).catch((e) => { process.exitCode = 1; console.log(e.stack.slice(0, 1500)); });

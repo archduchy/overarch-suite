@@ -67,10 +67,13 @@ electron.contextBridge.exposeInMainWorld("files", {
 	importJson: () => call("files:import"),
 	takes: (p) => call("files:takes", p),
 	root: () => call("files:root"),
-	confirmUnsaved: (name, action) => call("files:confirm", name, action),
+	confirmUnsaved: (name, action, takes, changed) => call("files:confirm", name, action, takes, changed),
 	setOpenFiles: (list) => electron.ipcRenderer.send("files:openFiles", (Array.isArray(list) ? list : []).map((f) => ({
 		path: typeof f?.path === "string" && f.path !== "" ? f.path : null,
-		dirty: f?.dirty === true
+		dirty: f?.dirty === true,
+		takes: f?.takes === true,
+		tab: f?.tab,
+		name: f?.name
 	}))),
 	onCloseRequest: (fn) => {
 		closeHandler = fn;
@@ -106,6 +109,16 @@ electron.contextBridge.exposeInMainWorld("drawings", {
 	read: (project, id) => call("pictures:read", project, id),
 	keep: (project, ids) => call("pictures:keep", project, ids)
 });
+/** Import from Roblox… (main/roblox-import.cjs): animations out of a file, an open place or by id, as a list; `make` turns one of the newest list into a new animation's text. */
+electron.contextBridge.exposeInMainWorld("robloxImport", {
+	file: () => call("roblox:file"),
+	places: () => call("roblox:places"),
+	place: (key) => call("roblox:place", key),
+	id: (key, text) => call("roblox:id", key, text),
+	make: (turn, n) => call("roblox:make", turn, n),
+	stop: () => call("roblox:stop"),
+	close: () => call("roblox:close")
+});
 /** The sounds straight into a place that is open in Roblox Studio (main/studio-link.cjs): the open places, sending to one of them by its key, ending either. */
 electron.contextBridge.exposeInMainWorld("studioLink", {
 	list: () => call("studio:list"),
@@ -124,6 +137,9 @@ electron.ipcRenderer.on("mcp:sound", (_e, q) => {
 electron.contextBridge.exposeInMainWorld("sounds", {
 	pick: () => call("sounds:pick"),
 	read: (doc, file) => call("sounds:read", doc, file),
+	/** A sound made in the app, as the bytes of a WAV: { id, name, ext }. */
+	made: (name, bytes) => call("sounds:made", name, bytes),
+	record: () => call("sounds:record"),
 	keep: (doc, list) => call("sounds:keep", doc, list),
 	drop: (id) => call("sounds:drop", id),
 	find: (doc, file) => call("sounds:find", doc, file),
@@ -138,6 +154,18 @@ electron.contextBridge.exposeInMainWorld("sounds", {
 	},
 	ofJob: (id, sha) => call("sounds:ofJob", id, sha),
 	progress: (id, part) => call("sounds:progress", id, part),
+	/** Folders of sounds in the library (main/sound-folders.cjs). Dropped ones are named by Windows, never by the page. */
+	folders: {
+		which: (files) => call("folders:which", Array.from(files, placeOf)),
+		add: (files, only) => call("folders:add", Array.from(files, placeOf), only),
+		pick: () => call("folders:pick"),
+		list: (again) => call("folders:list", again),
+		remove: (id) => call("folders:remove", id),
+		progress: () => call("folders:progress"),
+		cancel: () => call("folders:cancel"),
+		/** One sound of a folder, as a list: like `pick`, for the same way in. */
+		take: async (id) => [await call("folders:take", id)]
+	},
 	foley: {
 		state: () => call("foley:state"),
 		search: (o) => call("foley:search", o),
@@ -158,6 +186,7 @@ electron.contextBridge.exposeInMainWorld("dropped", {
 	look: (files) => call("drop:look", Array.from(files, placeOf)),
 	doc: (n, i) => call("drop:doc", n, i),
 	model: (n, i) => call("drop:model", n, i),
+	roblox: (n, i) => call("drop:roblox", n, i),
 	pictures: (n) => call("drop:pictures", n),
 	sounds: (n) => call("drop:sounds", n),
 	series: (n) => call("drop:series", n),
@@ -192,7 +221,8 @@ electron.contextBridge.exposeInMainWorld("saves", {
 	read: (turn, i) => call("saves:read", turn, i)
 });
 var hurryHandler = null;
-electron.ipcRenderer.on("recovery:now", () => hurryHandler?.());
+/** n: main waits for the copies (main/crash-save.cjs) and wants to hear when they are made, and whether everything is in them. */
+electron.ipcRenderer.on("recovery:now", async (_e, n) => { const whole = await hurryHandler?.(); if (n !== undefined) electron.ipcRenderer.send("recovery:hurried", n, whole === true); });
 electron.contextBridge.exposeInMainWorld("copies", {
 	start: () => call("recovery:start"),
 	shown: () => call("recovery:shown"),
@@ -202,7 +232,15 @@ electron.contextBridge.exposeInMainWorld("copies", {
 	clear: (tab) => call("recovery:clear", tab),
 	left: () => call("recovery:left"),
 	take: (n, copy = false) => call("recovery:take", n, copy),
-	drop: (n) => call("recovery:drop", n),
+	drop: (n, butTakes = false) => call("recovery:drop", n, butTakes),
+	takesBegin: (tab, about) => call("recovery:takes-begin", tab, about),
+	takesSound: (id, frame, channels, marks) => call("recovery:takes-sound", id, frame, channels, marks),
+	takesEnd: (id, takes) => call("recovery:takes-end", id, takes),
+	takesDoc: (id, about) => call("recovery:takes-doc", id, about),
+	takesState: (id, k, state) => call("recovery:takes-state", id, k, state),
+	takesDrop: (id) => call("recovery:takes-drop", id),
+	takesRead: (n, i) => call("recovery:takes-read", n, i),
+	takesAdopt: (n, i, tab) => call("recovery:takes-adopt", n, i, tab),
 	onHurry: (fn) => {
 		hurryHandler = fn;
 	}

@@ -25,7 +25,7 @@ module.exports = async (h) => {
 	});
 	await attempt("the scene's camera stays", async () => {
 		await h.key("Ctrl+Alt+Shift+c"); await h.nap(300); if ((await h.modal()).length) { await h.key("Enter"); await h.nap(200); } const id = (await h.doc()).layers.find((l) => l.kind === "camera")?.id; h.check("a camera layer", !!id); await view("active"); const src = await h.js("__animator.camera.source?.()??null");
-		const o = (await h.doc()).layers.find((l) => l.kind === "object").id; await select(o); const doc = J(await h.doc()), u = await steps(), c = J(await cam()); await h.key("f"); await h.nap(120); h.check("through the camera layer: no key, no move, and a word why", J(await h.doc()) === doc && await steps() === u && J(await cam()) === c && /own camera/.test(await h.notice()), [src, await h.notice()]);
+		const o = (await h.doc()).layers.find((l) => l.kind === "object").id; await select(o); const doc = J(await h.doc()), u = await steps(), c = J(await cam()); await h.key("f"); await h.nap(120); h.check("through the camera layer: no key, no move, and a word why", J(await h.doc()) === doc && await steps() === u && J(await cam()) === c && /through the camera/.test(await h.notice()), [src, await h.notice()]);
 		await view("front"); const r = await f(); h.check("in Front it works again, with the camera layer as it was", ok(r) && J(await h.doc()) === doc, r); await select(id); const k = await f(); h.check("the camera layer itself can be looked at", ok(k) && near(k.c.poi, await L.at(id) ?? k.c.poi, .02), k);
 	});
 };

@@ -4,9 +4,9 @@
 const fs = require("node:fs"), path = require("node:path");
 const { Refused } = require("../shared/glb.mjs"), { family, numberOf, SERIES } = require("../shared/series.mjs");
 
-const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".wav": "sound", ".mp3": "sound", ".ogg": "sound", ".flac": "sound", ".m4a": "sound", ".aac": "sound", ".opus": "sound", ".r6fx": "preset" };
+const KIND = { ".r6anim": "doc", ".r6scene": "doc", ".r6draw": "doc", ".glb": "model", ".gltf": "model", ".obj": "model", ".fbx": "model", ".blend": "model", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".wav": "sound", ".mp3": "sound", ".ogg": "sound", ".flac": "sound", ".m4a": "sound", ".aac": "sound", ".opus": "sound", ".r6fx": "preset", ".rbxm": "roblox", ".rbxmx": "roblox" };
 const BESIDE = new Set([".mtl", ".bin"]), DOCS = 40, WAIT = 4000; // files that only belong to a model; documents at a time; ms for a drive to answer
-const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend), pictures (.png, .jpg, .webp), sounds (.wav, .mp3, .ogg, .flac, .m4a, .aac, .opus) and effect presets (.r6fx).";
+const TAKES = "Armature takes animations (.r6anim), scenes (.r6scene), 2D projects (.r6draw), 3D models (.glb, .gltf, .obj, .fbx, .blend), pictures (.png, .jpg, .webp), sounds (.wav, .mp3, .ogg, .flac, .m4a, .aac, .opus), Roblox model files with animations (.rbxm, .rbxmx) and effect presets (.r6fx).";
 const allowed = (e) => e.code === "EACCES" || e.code === "EPERM" ? "Windows does not allow it" : e.message;
 /** `work`, or an error with the code SLOW after so many ms: a network drive that doesn't answer holds nothing up. */
 function within(work, ms) { let t; return Promise.race([work, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error("no answer"), { code: "SLOW" })), ms); })]).finally(() => clearTimeout(t)); }
@@ -26,7 +26,7 @@ async function lookAt(p, links = false) {
 	const root = rootOf(p); if (hung.has(root)) return { why: silent(root), slow: true };
 	try {
 		const s = await wait(root, (links ? fs.promises.stat : fs.promises.lstat)(p, { bigint: true }), WAIT);
-		if (s.isSymbolicLink()) return { why: "It is a link to another place. Drop the file itself." };
+		if (s.isSymbolicLink()) { const to = await wait(root, fs.promises.stat(p), WAIT); return { why: to.isDirectory() ? "It is a link to a folder. Links are not followed: drop the folder itself." : "It is a link to another place. Drop the file itself." }; }
 		if (s.isDirectory()) return { why: "It is a folder. Drop the files in it instead." };
 		return s.isFile() ? { stat: s } : { why: "It is not an ordinary file." };
 	} catch (e) {
@@ -84,7 +84,7 @@ function registerDropped({ handle, take, open, most, preset }) {
 		for (const [i, p] of paths.entries()) {
 			const file = typeof p === "string" ? p : "", name = path.basename(file) || "A file", got = await lookAt(p), kind = KIND[ends[i]];
 			if (!got.why && model && BESIDE.has(ends[i])) continue; // it comes in with its model
-			const why = got.why ?? (ends[i] === ".lnk" || ends[i] === ".url" ? "It is a shortcut. Drop the file itself." : !kind ? TAKES : kind === "doc" && ++docs > DOCS ? `At most ${DOCS} files open at a time.` : null);
+			const why = got.why ?? (ends[i] === ".lnk" || ends[i] === ".url" ? "It is a shortcut. Drop the file or the folder itself." : !kind ? TAKES : kind === "doc" && ++docs > DOCS ? `At most ${DOCS} files open at a time.` : null);
 			items.push(why ? { name, why } : { name, kind, file: path.resolve(file), stat: got.stat });
 		}
 		if (n !== count) throw new Error("Those files are no longer waiting. Drop them again.");
@@ -98,6 +98,8 @@ function registerDropped({ handle, take, open, most, preset }) {
 	});
 	/** A preset of effects: it goes to the others. { name } or { why }. */
 	handle("drop:preset", async (n, i) => { const x = item(n, i, "preset"); return preset(x.file, x.stat); });
+	/** A Roblox model file: the list of its animations, as Import from Roblox… gives it, or { why }. */
+	handle("drop:roblox", async (n, i) => { const x = item(n, i, "roblox"); return take.roblox(x.file, x.stat); });
 	/** A model: as Import 3D Model… gives it. */
 	handle("drop:model", async (n, i) => {
 		const x = item(n, i, "model"), now = await lookAt(x.file); if (now.why || !same(now.stat, x.stat)) return { name: x.name, refused: now.why ?? CHANGED };

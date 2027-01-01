@@ -1,6 +1,7 @@
 // Autosave, the page's part (docs/plan-next.md): when a tab has unsaved work, a copy of it goes to main (main/recovery.cjs) a moment after the last change, in small
 // slices so that nothing stutters; and what an earlier run left behind is offered when the app starts.
 import { app } from "./app.js";
+import { takes } from "./sound-more/takes.js";
 import { assetsIn } from "../../shared/curves2d.mjs";
 
 /** ms: quiet after a change, the longest wait while changes go on, the longest wait for a mouse button; bytes a second more is waited for; ms of work at a time. */
@@ -89,9 +90,9 @@ async function copy(tab, m) {
 	}
 }
 const assets = (doc) => ({ models: (doc.layers ?? []).filter((l) => l.kind === "model").map((l) => l.asset), pictures: app.isFlat(doc) ? [...new Set(doc.layers.flatMap(assetsIn))] : [], sounds: [...new Set((doc.sound?.files ?? []).filter((f) => f.path === null).map((f) => f.sha))] }); // a linked sound stays where it is
-/** Windows signs out, or the window is asked to close: everything that has no copy yet gets one now, without slices. */
+/** Windows signs out, or the window is asked to close: everything that has no copy yet gets one now, without slices. True: everything unsaved is in its copy. */
 async function hurried() {
-	if (!started) return; hurry++; try { wake?.(); while (busy) await new Promise((r) => freed.push(r)); busy = true; clearTimeout(timer); timer = 0; for (const [id, m] of [...tabs]) if (m.since && isOpen(id)) await copy(isOpen(id), m); } finally { hurry--; free(); plan(); }
+	if (!started) return; hurry++; try { wake?.(); while (busy) await new Promise((r) => freed.push(r)); busy = true; clearTimeout(timer); timer = 0; for (const [id, m] of [...tabs]) if (m.since && isOpen(id)) await copy(isOpen(id), m); return ![...tabs.values()].some((m) => m.since); } finally { hurry--; free(); plan(); }
 }
 kept.onHurry(hurried);
 // The owner goes to another program: Windows and Chromium give a covered or minimised window little time and slow its timers, so what has no copy yet gets one now; in slices
@@ -115,6 +116,8 @@ const NONE = {
 };
 const WHERE = { never: () => "It was never saved.", back: (l) => l.path, newer: (l) => `${l.path}\nThat file was saved later than this, so this opens as a new file beside it.`, gone: (l) => `${l.path}\nThat file is no longer there, so this opens as a new one.`, strange: (l) => `${l.path}\nThis opens as a new file.` };
 
+/** What recordings take on the disk. */
+const room = (n) => n < 1048576 ? "less than 1 MB" : n < 1073741824 ? `${Math.round(n / 1048576)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
 /** Which to restore and which to throw away: a list of [number, restore]; null for Later. */
 function choose(all, went) {
 	const good = all.filter((l) => !l.why), bad = all.filter((l) => l.why === "damaged"), back = make("div", "modal"), box = make("div", "dialog"); box.dataset["dialog"] = "recovery"; box.append(make("h2", "", "Unsaved work was found"));
@@ -124,13 +127,13 @@ function choose(all, went) {
 	const read = () => { const yes = [...want.values()].filter(Boolean).length, no = want.size - yes; go.textContent = !want.size ? "OK" : !no ? yes === 1 ? "Restore" : `Restore ${yes}` : !yes ? no === 1 ? "Throw Away" : `Throw Away ${no}` : `Restore ${yes}, Throw Away ${no}`; go.classList.toggle("danger", want.size > 0 && !yes); go.classList.toggle("primary", !want.size || yes > 0); };
 	for (const l of good) {
 		const row = make("div", "left-row"), says = make("div", "left-says"), seg = make("div", "seg"); row.dataset["left"] = String(l.n); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", l.name);
-		const where = make("div", "hint", WHERE[l.state](l)); says.append(make("b", "", l.name), make("div", "hint", `${WORD[l.kind]}, ${day(l.time)}`), where); if (l.path) where.title = l.path; if (l.older) says.append(make("div", "hint", OLDER[l.older]));
+		const where = make("div", "hint", WHERE[l.state](l)); says.append(make("b", "", l.name), make("div", "hint", `${WORD[l.kind]}, ${day(l.time)}`), where); if (l.path) where.title = l.path; if (l.older) says.append(make("div", "hint", OLDER[l.older])); if (l.lacks) says.append(make("div", "hint", "It was saved, but not all of its sounds, models and pictures got beside it. Restore it and save it once more.")); if (l.takes) says.append(make("div", "hint", `With ${l.takes === 1 ? "a recorded take" : `${l.takes} recorded takes`}${l.alone && l.lacks ? "" : ` that ${l.takes === 1 ? "is" : "are"} not in it yet`} (${room(l.size)}).`));
 		const both = [["Restore", true], ["Throw Away", false]].map(([name, v]) => { const b = make("button", v ? "on" : "", name); b.type = "button"; b.setAttribute("aria-pressed", String(v)); b.addEventListener("click", () => { want.set(l.n, v); window.Look.choose(seg, b); both.forEach((x) => x.setAttribute("aria-pressed", String(x === b))); read(); }); return b; });
 		seg.append(...both); row.append(says, seg); rows.append(row);
 	}
 	const more = good.length ? " more" : ""; for (const [why, say] of Object.entries(NONE)) { const n = all.filter((l) => l.why === why).length; if (n) box.append(make("div", box.childElementCount > 2 || good.length ? "hint" : "msg", say(n === 1, n === 1 ? `One${more} copy` : `${n}${more} copies`))); }
 	if (went.length) box.append(make("div", "hint", `Together the copies took more than 1 GB, so the oldest you had left for later went: ${went.slice(0, 5).join(", ")}${went.length > 5 ? ` and ${went.length - 5} more` : ""}.`));
-	box.append(make("div", "hint", "Copies you leave for later are kept for at least 30 days."));
+	box.append(make("div", "hint", `Copies you leave for later are kept for at least 30 days.${good.some((l) => l.takes) ? " Recorded takes stay until you restore them or throw them away." : ""}`));
 	const buttons = make("div", "row buttons"); buttons.append(go, later); box.append(buttons); back.append(box);
 	return new Promise((resolve) => {
 		const done = (v) => { back.remove(); resolve(v); };
@@ -140,16 +143,23 @@ function choose(all, went) {
 	});
 }
 
-let gaps = 0;
+let gaps = 0, voices = 0, mute = 0, cracked = 0;
+/** The recorded takes of a left-over, into this tab. False: they could not be had. The file is open all the same, so only that is said, and the recordings stay for the next start. */
+async function speak(l, tab, copy = false) {
+	try { const { left, lost, broken } = await takes.bring(l.n, tab, { copy }); voices += left; mute += lost; cracked += broken; return true; }
+	catch (e) { await app.showMessage(`${l.name} is open, but without its recorded ${l.takes === 1 ? "take" : "takes"}`, `${e.message}\n\n${l.takes === 1 ? "It is" : "They are"} kept, and offered again at the next start.`); return false; }
+}
 /** The files whose work came back from a copy: they are open already, or something newer than they are is (session.js). */
 const restored = [];
 async function restore(l) {
-	const got = await kept.take(l.n); gaps += got.lost; const r = app.isSceneText(got.text) || got.kind === "draw" ? app.parseScene(got.text, { trimPastEnd: true, draw: got.kind === "draw" }) : app.parse(got.text, { trimPastEnd: true });
-	if (!r.ok) throw new Error(r.error);
-	const path = got.path && !app.tabs.byPath(got.path) ? got.path : null, tab = app.tabs.open(r.doc, path, { dirty: true });
+	const got = await kept.take(l.n), read = (text, draw) => app.isSceneText(text) || draw ? app.parseScene(text, { trimPastEnd: true, draw }) : app.parse(text, { trimPastEnd: true }); gaps += got.lost; let r = got.text === null ? null : read(got.text, got.kind === "draw"), { path } = got;
+	if (got.alone) { // only recorded takes: their file as it is, or a new one when that is gone or can't be opened
+		if (!r?.ok) { r = read(got.bare, got.as === "draw"); path = null; } if (!r.ok) throw new Error(r.error); const tab = path && app.tabs.byPath(path) || app.tabs.open(r.doc, path, { dirty: got.lacks && path !== null }); if (path) restored.push(path); if (await speak(l, tab)) await kept.drop(l.n); return tab;
+	}
+	if (!r.ok) throw new Error(r.error); if (path && app.tabs.byPath(path)) path = null; const tab = app.tabs.open(r.doc, path, { dirty: true });
 	// the old copy goes only when this run has its own
 	const m = tabs.get(tab.id); while (busy) await new Promise((x) => freed.push(x)); busy = true; try { await copy(tab, m); } finally { free(); plan(); }
-	if (l.path) restored.push(l.path); if (m.doc) await kept.drop(l.n); return tab;
+	if (l.path) restored.push(l.path); const all = !got.takes || await speak(l, tab, !m.doc); if (m.doc) await kept.drop(l.n, !all); return tab;
 }
 async function offer({ left: all, went }) {
 	const v = await choose(all, went); if (!v) return; let first = null;
@@ -157,7 +167,7 @@ async function offer({ left: all, went }) {
 		const l = all.find((x) => x.n === n); if (!yes) { await kept.drop(n); continue; }
 		try { const t = await restore(l); first ??= t; } catch (e) { await app.showMessage(`Could not restore ${l.name}`, `${e.message}\n\nThe copy is kept, and offered again at the next start.`); }
 	}
-	if (first) { app.tabs.switchTo(first.id); gaps ? app.timeline.notice("Restored, but a model or picture in it could not be found. Save it to keep the rest.", 15000) : app.timeline.notice("Restored. Save it to keep it.", 8000); }
+	if (first) { app.tabs.switchTo(first.id); const bad = [gaps && "a model or picture in it could not be found. Save it to keep the rest.", mute && "a recorded take was damaged on the disk and could not be brought back.", cracked && "part of a recorded take was damaged on the disk. It is silent there."].filter(Boolean); bad.length ? app.timeline.notice(`Restored, but ${bad.join(" Also, ")}`, 15000) : app.timeline.notice(voices ? `Restored. ${voices === 1 ? "The recorded take is" : "The recorded takes are"} in the Sound view, under Make, on the page Record.` : "Restored. Save it to keep it.", voices ? 15000 : 8000); }
 }
 const begun = (async () => {
 	await app.viewport.firstFrame;

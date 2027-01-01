@@ -145,7 +145,7 @@ export function createPulls(view) {
 	}
 	/** Once a frame, before it is drawn: does nothing while nothing changed. */
 	function place() {
-		const now = [store.doc, store.time, store.selection.layer, view.frame(), view.shown(), app.isPlaying(), version, held?.id ?? null, view.veils()], m = camera.matrixWorld.elements, seen = [...m, camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5], el.clientWidth, el.clientHeight];
+		const now = [store.doc, store.time, store.selection.layer, view.frame(), view.shown(), app.isPlaying(), version, held?.id ?? null, view.veils()], m = camera.matrixWorld.elements, seen = [...m, ...[0, 5, 8, 9].map((i) => camera.projectionMatrix.elements[i]), el.clientWidth, el.clientHeight];
 		const other = !sameKey(now, key); if (!other && !dirty && sameKey(seen, eye)) return;
 		if (other) find();
 		key = now; eye = seen; dirty = false; project(); if (hot) { hot = items.find((i) => i.id === hot.id && i.p) ?? null; if (!hot) cursor(); } draw();

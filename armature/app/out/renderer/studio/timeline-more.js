@@ -96,8 +96,8 @@ export function timelineMore(core) {
 	/** On the ruler; `on` = { edit, remove } when a marker was pressed. */
 	const rulerItems = (doc, at, on) => [...on ? [{ key: "editMarker", label: "Edit Marker…", run: on.edit }, { key: "deleteMarker", label: "Delete Marker", run: on.remove }] : [marker(doc, at)], "-", ...workArea(at)];
 	/** On a part's name, or on "All". */
-	const nameItems = ({ take, hasKeys, copy, solo, soloed, doc, hidden, hide, link = [] }) => [
-		{ key: "partKeys", label: "Select All Keys", run: take, off: !hasKeys }, { key: "copyPose", label: "Copy Pose", run: copy }, ...solo ? ["-", { id: "turnBack" }, { id: "placeBack" }, { id: "sizeBack" }, ...isScene(doc) ? ["-", { id: "anchorToMiddle" }, { id: "anchorReset" }] : [], "-", ...isScene(doc) ? [] : [{ id: "selectOtherSide" }], ...doc.stage ? [] : [{ id: "hidePart", label: hidden ? "Show Again" : "Hide", run: () => hide(!hidden) }], { key: "solo", label: soloed ? "Stop Solo" : "Solo", run: solo }] : [], ...link
+	const nameItems = ({ take, hasKeys, copy, solo, soloed, doc, hidden, hide, link = [], remove = null }) => [
+		{ key: "partKeys", label: "Select All Keys", run: take, off: !hasKeys }, { key: "copyPose", label: "Copy Pose", run: copy }, ...solo ? ["-", { id: "turnBack" }, { id: "placeBack" }, { id: "sizeBack" }, ...isScene(doc) ? ["-", { id: "anchorToMiddle" }, { id: "anchorReset" }] : [], "-", ...isScene(doc) ? [] : [{ id: "selectOtherSide" }], ...doc.stage ? [] : [{ id: "hidePart", label: hidden ? "Show Again" : "Hide", run: () => hide(!hidden) }], { key: "solo", label: soloed ? "Stop Solo" : "Solo", run: solo }] : [], ...link, ...remove ? ["-", { key: "deleteCamera", label: "Delete Camera", run: remove }] : []
 	];
 	return { keysOf, chosenOf, allRow, partIdsSeen, allKeys, copied, sideKeys, equalKeys, groupsOf, poseClip, keyItems, spaceItems, rulerItems, nameItems };
 }

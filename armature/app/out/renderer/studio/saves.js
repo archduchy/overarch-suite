@@ -2,6 +2,7 @@
 // Main finds the files and hands them out by number (main/saves.cjs); they open by the rules of Open…: in a new tab, or the tab that has the file already.
 // A backup opens as a copy that belongs to no file, and stays where it is.
 import { app } from "./app.js";
+import { takes } from "./sound-more/takes.js";
 const api = window.saves, kept = window.copies, el = (tag, cls = "", text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const two = (n) => String(n).padStart(2, "0"), KIND = { animation: "Animation", scene: "Scene", draw: "2D project" };
 /** 2026-12-22 5:31 PM */
@@ -62,12 +63,12 @@ export function openSaves() {
 		if (!back.isConnected) return; left = old; total = got.more; unread = got.unread; const folder = got.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 		const item = (o, words) => ({ ...o, text: `${o.name} ${o.place} ${words}`.toLowerCase() });
 		groups = [...old.items.map((b) => item({ group: "Automatic backups", kind: "backup", name: b.name, place: `Backup · ${KIND[b.kind]} · ${b.path ? place(b.path) : "never saved"}`, tip: b.path ?? "It was never saved", time: b.time,
-			read: async () => { const c = await kept.take(b.n, true); lost = c.lost; return { copy: true, text: c.text, kind: c.kind }; },
-			opened: () => app.timeline.notice(lost ? "This is a copy of the backup. A model or picture in it could not be found. Save it to keep the rest." : "This is a copy of the backup and belongs to no file yet. Save it to keep it.", 10000) }, "")),
+			read: async () => { const c = await kept.take(b.n, true); lost = c.lost; spoken = c.alone || c.takes ? b.n : null; return { copy: true, text: c.text ?? c.bare, kind: c.text === null ? c.as : c.kind }; },
+			opened: (tab) => { if (spoken !== null) void takes.bring(spoken, tab, { copy: true }).then(({ lost: gone, broken }) => { if (gone || broken) return app.showMessage("The recorded takes are damaged", gone ? "The disk lost at least one of them." : "The disk lost a part of them. They are silent there."); }).catch((e) => app.showMessage("The recorded takes are missing in this copy", e.message)); app.timeline.notice(lost ? "This is a copy of the backup. A model or picture in it could not be found. Save it to keep the rest." : "This is a copy of the backup and belongs to no file yet. Save it to keep it.", 10000); } }, "")),
 		...got.items.map((s) => item({ group: "Saves", kind: s.kind, name: s.name, place: [s.take ? `Take ${s.take}` : KIND[s.kind], place([folder, s.folder].filter(Boolean).join("\\"))].join(" · "), tip: [got.folder, s.folder, s.name].filter(Boolean).join("\\"), time: s.time, read: () => api.read(got.turn, s.i) }, `${s.folder} ${KIND[s.kind]}`))];
 		draw();
 	}
-	let lost = 0;
+	let lost = 0, spoken = null;
 	find.addEventListener("input", draw); shut.addEventListener("click", close);
 	box.addEventListener("keydown", (e) => {
 		e.stopPropagation(); if (e.isComposing) return; const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];

@@ -18,7 +18,7 @@ function whole(doc, id) {
 function now() {
 	const store = app.store.current(), doc = store.doc; let k = kept.get(store);
 	if (!k) kept.set(store, k = { ids: new Set(), doc });
-	if (k.doc !== doc) { k.doc = doc; if (k.ids.size) { const there = app.isScene(doc) ? doc.layers.map((l) => l.id) : PARTS; for (const id of [...k.ids]) if (!there.includes(id)) { k.ids.delete(id); version++; } } }
+	if (k.doc !== doc) { k.doc = doc; if (k.ids.size) { const there = app.isScene(doc) ? doc.layers.map((l) => l.id) : doc.camera ? [...PARTS, "cam"] : PARTS; for (const id of [...k.ids]) if (!there.includes(id)) { k.ids.delete(id); version++; } } }
 	return k.ids;
 }
 const working = () => !app.isFlat(app.store.doc);
@@ -72,5 +72,7 @@ function place() {
 }
 export function createHiding(v) {
 	view = v; v.el.append(chip); app.onKeymapChange(place); app.store.on("doc", place);
+	// the camera's frame makes room for the button
+	new ResizeObserver(() => app.viewport.refit()).observe(chip);
 	return { has, any: anyHidden, version: () => version, place, ids: () => [...now()] };
 }

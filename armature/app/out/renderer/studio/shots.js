@@ -100,7 +100,7 @@ export function camera(sub, look) {
 	const put = (matrix, fov) => { cam.matrix.copy(matrix); cam.matrix.decompose(cam.position, cam.quaternion, cam.scale); cam.fov = fov; cam.aspect = look.w / look.h; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); };
 	const through = new THREE.Matrix4(), kinds = new Map(doc.layers?.map((l) => [l.id, l]));
 	return (t) => {
-		if (!sub.scene) rig.setPose(app.poseAt(doc, t), doc.weapon);
+		if (!sub.scene) { rig.setPose(app.poseAt(doc, t), doc.weapon); const at = look.view === "camera" ? app.animCamAt(doc, t) : null; if (at?.camera) put(app.cfMatrix(at.camera.cf, through), at.camera.fov); }
 		else {
 			const at = app.sceneAt(doc, (src) => sub.anims.get(src) ?? null, t, holds);
 			view.setFrame(doc, at, true);

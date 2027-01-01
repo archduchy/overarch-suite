@@ -24,8 +24,13 @@
 .sound-view .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
 .sv-bar>.sv-gap,.sv-sub>.sv-gap{flex:1 1 0;min-width:0}
 .sound-view .btn:is(.sv-more,.sv-add,.sv-play){width:var(--dense);padding:0}
-/* what has no room is in the list behind the last button */
-.sv-bar:not([data-room=least]) .sv-tool-now,.sv-bar:is([data-room=least],[data-room=tiny]) .sv-tools,.sv-bar[data-room=all] .sv-more,.sv-bar:not([data-room=all]) :is(.sv-panels),.sv-bar:not([data-room=all])>.btn:not(.sv-more,.sv-tool-now){display:none}
+/* what has no room is in the list behind the last button; that something is hidden is always said */
+.sv-bar:not([data-room=least],[data-room=panels]) .sv-tool-now,.sv-bar:is([data-room=panels],[data-room=least],[data-room=tiny],[data-room=last]) .sv-tools,.sv-bar[data-room=all] .sv-more,.sv-bar:not([data-room=all]) .sv-rare:not(.sv-hides),.sv-bar:not([data-room=all],[data-room=most])>.btn:not(.sv-more,.sv-tool-now,.sv-hides),.sv-bar:is([data-room=less],[data-room=least],[data-room=tiny],[data-room=last]) .sv-panels{display:none}
+.sv-bar:not([data-room=last],[data-room=panels]) .sv-hides svg{display:none}
+.sv-bar:not([data-room=last],[data-room=panels]) .sv-wide{min-width:var(--wide,0)}
+.sv-bar:is([data-room=last],[data-room=panels]) .sv-hides{width:var(--dense);padding:0;font-size:0}
+.sv-bar[data-room=panels]{gap:4px}
+.sound-view .sv-bar[data-room=panels] .sv-panels button{padding:0 5px}
 
 .sv-body{flex:1;min-height:0;display:flex;background:var(--sv-bg)}
 .sv-left{flex:none;width:var(--sv-heads,380px);min-width:0;display:flex;flex-direction:column}
@@ -36,6 +41,9 @@
 .sv-canvas{touch-action:none}
 .sv-over{pointer-events:none}
 .sv-strip{flex:none;min-width:0;overflow:hidden;background:var(--card)}
+/* its place follows the strip, for nothing says where it is: only how far it reaches up (sound-view.js) */
+/* under an editor it stays down: that lies over the whole view, with its Close at the right */
+.sound-view:not(:has(>.sv-body>.sm-editor:not([hidden]))) .sv-risen>.sm-make{position:fixed;z-index:20;width:inherit;height:var(--tall);margin-top:calc(-1*var(--up));background:var(--card);border-radius:var(--r) var(--r) 0 0;box-shadow:var(--shadow)}
 .sv-grip{position:relative;flex:none;width:1px;background:var(--line);z-index:3}
 .sv-grip::after{content:"";position:absolute;inset:0 -3px;cursor:col-resize}
 .sv-grip:hover{background:var(--blue)}
@@ -66,11 +74,12 @@
 .sv-meter i.hot{background:var(--sv-bad)}
 .sv-lower{position:absolute;left:0;right:0;bottom:0;height:5px;cursor:row-resize}
 
+.sound-view.sv-nokeys .sv-sub{height:32px}.sound-view.sv-nokeys .sv-empty{inset:32px 0 0}
 .sv-empty{position:absolute;inset:44px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;text-align:center;color:var(--ink2);pointer-events:none}
 .sv-empty p{margin:0}
 .sv-empty-row{display:flex;gap:8px}
 .sv-empty .btn{pointer-events:auto}
-.sv-tip{position:absolute;left:0;top:0;z-index:4;max-width:min(320px,90%);box-sizing:border-box;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;pointer-events:none}
+:is(.sv-tip,.tl-lane-tip){position:absolute;left:0;top:0;z-index:4;max-width:min(320px,90%);box-sizing:border-box;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;pointer-events:none}
 
 /* the sounds under the keyframes (studio/sound-lane.js): a strip at the lower end of the timeline, its names beside it, and the line of what is dragged over it */
 .tl-lane,.tl-lane-names{box-sizing:border-box;overflow:hidden;box-shadow:0 -1px 0 var(--line)}
@@ -84,5 +93,7 @@
 .tl-lane-line{position:absolute;left:0;top:0;bottom:0;z-index:4;width:1px;background:var(--sv-ghost);pointer-events:none}
 .tl-lane-line span{position:absolute;left:5px;top:46px;padding:2px 8px;border-radius:99px;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim)}
 .tl-lane-line.left span{left:auto;right:5px}
-:is(.tl-lane,.tl-lane-names,.tl-lane-line)[hidden]{display:none}
+:is(.tl-lane,.tl-lane-names,.tl-lane-line,.tl-lane-tip)[hidden]{display:none}
 .tl-lane canvas{pointer-events:none}
+.tl-lane{touch-action:none;user-select:none}
+.tl-lane-tip{top:auto;bottom:calc(var(--tl-lane,0px) + 6px)}

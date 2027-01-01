@@ -1,0 +1,24 @@
+/* The page "Whoosh" of the sound design panel (studio/sound-more/whoosh.js). */
+:root{--wh-swing:rgba(106,141,255,.24)}
+:root.light{--wh-swing:rgba(47,91,255,.16)}
+/* One scroll, that of the panel: it is often low. */
+.wh-page,.wh-page>*,.wh-body>*{flex:none}
+.wh-body,.wh-main,.wh-more{display:flex;flex-direction:column;gap:6px;min-width:0}
+.wh-body{gap:8px}
+.wh-head{display:flex;flex-wrap:wrap;gap:6px}
+.wh-head .sp-select{flex:1 1 110px;min-width:0}
+.wh-graph{display:block;width:100%;height:84px;border-radius:7px;background:var(--sp-plot);cursor:pointer}
+.wh-list{display:flex;flex-direction:column;gap:1px;max-height:150px;overflow:auto}
+.wh-row{display:flex;align-items:center;gap:8px;width:100%;min-height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;text-align:left;font-variant-numeric:tabular-nums;cursor:pointer}
+.wh-row:hover{background:var(--fill)}
+.wh-row.on{background:var(--on)}
+.wh-row:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.wh-n{width:20px;flex:none;color:var(--mute);text-align:right}
+.wh-fast{color:var(--ink2)}
+.wh-has{margin-left:auto;color:var(--mute);font-size:11px}
+.wh-state{min-height:17px}
+.wh-warn{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;background:var(--fill)}
+.wh-warn>span{flex:1 1 140px}
+.wh-main .sp-select{width:100%;min-width:0}
+.wh-main>.btn{align-self:flex-start;justify-self:start}
+@container (min-width:620px){.wh-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}.wh-main>.sp-hint{grid-column:1/-1}}

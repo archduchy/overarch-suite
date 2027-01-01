@@ -1,0 +1,14 @@
+/* Edit Sound: the card with the settings of the chosen sounds (studio/sound-card.js). Its fields are those of look/sound-panels.css. */
+.sound-card{position:fixed;left:0;top:0;z-index:30;box-sizing:border-box;width:336px;display:flex;flex-direction:column;overflow:hidden;border-radius:13px;background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);font-size:12.5px;outline:0}
+.sound-card[hidden]{display:none}
+.sound-card:focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 70%,transparent);outline-offset:-2px}
+.sound-card-head{flex:none;display:flex;align-items:center;gap:6px;padding:8px 8px 4px 12px;cursor:grab;user-select:none;touch-action:none}
+.sound-card-head:active{cursor:grabbing}
+.sound-card-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.sound-card-head .btn.sp-icon{min-height:var(--dense);width:var(--dense);min-width:var(--dense);padding:0;flex:none}
+.sound-card .sound-card-body{height:auto;flex:0 1 auto;padding:4px 12px 11px;gap:5px;container-type:normal}
+.sound-card .sp-field{grid-template-columns:64px minmax(0,1fr)}
+.sound-card .sp-values .num{min-width:72px}
+.sound-card .sp-acts{margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
+@media (prefers-reduced-transparency:reduce){.sound-card{backdrop-filter:none;background:var(--card)}}
+@media (forced-colors:active){.sound-card{border:1px solid ButtonText}}

@@ -7,13 +7,16 @@ import { movingGif } from "./claude-views.js";
 import { prepare, save, PRIORITIES, STEPS } from "./to-roblox.js";
 import { addBytes, forget } from "./sound-audio.js";
 import { usedFiles } from "../../shared/sound-out.mjs";
-import { hasSound, isSound, planSound, videoSound, writeSounds } from "./sound-export.js";
+import { hasSound, isSound, planSound, videoSound, wavSays, writeSounds } from "./sound-export.js";
 import { planFile, writeFile, stepsFor } from "./sound-to-roblox.js";
 
 const own = () => window.sounds, bare = (s) => s.replace(/^\uFEFF/, "");
 /** A sound that no open document uses doesn't stay in memory. */
 const letGo = (sha) => { if (!app.tabs.list().some((t) => t.store.doc.sound?.files.some((f) => f.sha === sha))) forget(sha); };
 async function decode({ sha, ext, bytes }) { try { const a = await addBytes(sha, bytes, ext); return { frames: a.frames, channels: a.channels.length, hits: a.hits }; } finally { letGo(sha); } }
+
+/** The samples of a sound that only the window can read, for the main program's worker. `most`: samples of all channels together; the file decides how long it is, not what was said about it. */
+async function samples({ sha, ext, bytes, most }) { try { const { channels } = await addBytes(sha, bytes, ext); if (channels[0].length * channels.length > most) throw new Error(`it is longer than the ${Math.round(most / 96000 / 60)} minutes that can be worked on here`); return { channels }; } finally { letGo(sha); } }
 
 /** Everything the document plays, from beside the file that Claude named. */
 async function soundsOf(doc, job) {
@@ -38,7 +41,7 @@ async function make(q) {
 	if (isSound(q.kind)) {
 		const p = planSound(doc, { kind: q.kind, part: q.part, bits: q.bits, tail: q.tail }); if (p.why) throw new Error(p.why); const heard = p.wavs ? await soundsOf(doc, q.job) : { audio: null, lost: [] };
 		await writeSounds(doc, { ...p, kind: q.kind }, { audio: heard.audio, check, step: step(p.seconds ?? 1), send, sound: (name, b, at) => results.sound(q.job, name, b, at) });
-		return { ...await results.end(q.job), says: p.says, lost: heard.lost };
+		return { ...await results.end(q.job), says: p.wavs ? wavSays(p) : p.says, lost: heard.lost };
 	}
 	const flat = app.isFlat(doc), even = (n) => n + n % 2, film = q.kind === "mp4" || q.kind === "webm", small = q.kind === "gif", side = (n) => film ? Math.max(16, even(n)) : n, w = q.w ?? (flat ? side(doc.stage.width) : small ? 480 : 1280), h = q.h ?? (flat ? side(doc.stage.height) : small ? 270 : 720), fps = q.fps ?? (small ? Math.min(25, doc.comp.fps) : doc.comp.fps), times = shots.timesOf(doc.comp, q.part, fps), loud = film && q.heard && hasSound(doc);
 	if (loud && !await canSound(q.kind)) throw new Error(noSound(q.kind)); const heard = loud ? await soundsOf(doc, q.job) : { audio: null, lost: [] }, free = flat ? hold(doc) : null;
@@ -52,4 +55,4 @@ async function make(q) {
 	} finally { free?.(); shots.tidy(); }
 }
 /** `alone(work)`: runs it while the owner exports nothing, or refuses. */
-export const answerClaude = (q, alone) => q.what === "decode" ? decode(q) : q.what === "export" ? alone(() => make(q)) : Promise.reject(new Error("the window does not know this question"));
+export const answerClaude = (q, alone) => q.what === "decode" ? decode(q) : q.what === "samples" ? samples(q) : q.what === "export" ? alone(() => make(q)) : Promise.reject(new Error("the window does not know this question"));

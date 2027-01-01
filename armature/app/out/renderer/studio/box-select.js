@@ -29,7 +29,7 @@ export function chooseMore(ids) {
 }
 /** All that Select All and a box may take: no camera, nothing hidden, nothing locked. */
 export function free(hidden = () => false) {
-	const { doc } = app.store; if (!app.isScene(doc)) return [...new Set(app.layerDefs(doc).map((l) => S.rowOf(doc, l.id)))].filter((id) => !hidden(id) && (id !== "Weapon" || doc.weapon !== null));
+	const { doc } = app.store; if (!app.isScene(doc)) return [...new Set(app.layerDefs(doc).map((l) => S.rowOf(doc, l.id)))].filter((id) => !hidden(id) && (id !== "Weapon" || doc.weapon !== null) && !app.isAnimCam(doc, id));
 	return doc.layers.filter((l) => l.kind !== "camera" && l.locked !== true && l.visible !== false && !hidden(l.id)).map((l) => l.id);
 }
 

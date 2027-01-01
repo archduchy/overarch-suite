@@ -10,7 +10,10 @@ const { app } = electron;
 for (const s of ["disable-renderer-backgrounding", "disable-backgrounding-occluded-windows", "disable-background-timer-throttling"]) app.commandLine.appendSwitch(s);
 const OUT = process.env.R6T_OUT;
 const results = { script: path.basename(process.env.R6T_SCRIPT || ""), app: process.env.R6T_APP, checks: [], notes: [], console: [], error: null };
+// The first end counts: after a time limit the window is closed, and what the test then says about it ("Object has been destroyed") is no fault of the program
+let over = false;
 const finish = (code) => {
+	if (over) return; over = true;
 	fs.mkdirSync(OUT, { recursive: true });
 	fs.writeFileSync(path.join(OUT, "result.json"), JSON.stringify(results, null, 1));
 	app.exit(code);
@@ -31,7 +34,7 @@ const dialog = new Proxy(electron.dialog, {
 	get(t, k) {
 		if (k === "showOpenDialog") return async (...a) => { seen.open.push(a[a.length - 1]); const p = queue.open.shift(); return p ? { canceled: false, filePaths: [].concat(p) } : { canceled: true, filePaths: [] }; };
 		if (k === "showSaveDialog") return async (...a) => { seen.save.push(a[a.length - 1]); const p = queue.save.shift(); return p ? { canceled: false, filePath: p } : { canceled: true, filePath: undefined }; };
-		if (k === "showMessageBox") return async (...a) => { const o = a[a.length - 1]; seen.box.push({ message: o.message, buttons: o.buttons, windows: true }); if (o.signal) o.signal.addEventListener("abort", () => seen.gone.push(o.message)); const v = queue.box.shift(); const r = typeof v === "function" ? await v() : v; return { response: r ?? o.cancelId ?? 0, checkboxChecked: false }; };
+		if (k === "showMessageBox") return async (...a) => { const o = a[a.length - 1]; seen.box.push({ message: o.message, detail: o.detail, buttons: o.buttons, windows: true }); if (o.signal) o.signal.addEventListener("abort", () => seen.gone.push(o.message)); const v = queue.box.shift(); const r = typeof v === "function" ? await v(o) : v; return { response: r ?? o.cancelId ?? 0, checkboxChecked: false }; };
 		return t[k];
 	}
 });

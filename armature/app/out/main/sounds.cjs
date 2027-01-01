@@ -29,6 +29,12 @@ function kindOf(b) {
 	if (word(i) === "fLaC") return "flac"; const mp3 = framed(b, i, mp3At), aac = framed(b, i, aacAt); return aac >= 0 && (mp3 < 0 || aac < mp3) ? "aac" : mp3 >= 0 ? "mp3" : null;
 }
 
+/** Whether these bytes are a WAV as the app itself writes it for a sound it made (writeWav): 48,000 a second, one or two channels, 24 bit or 32 bit float, and as long as it says. */
+function ownWav(b) {
+	if (b.length < 48 || kindOf(b) !== "wav" || b.toString("latin1", 12, 16) !== "fmt ") return false; const kind = b.readUInt16LE(20), c = b.readUInt16LE(22), bits = b.readUInt16LE(34), at = kind === 3 ? 50 : 36;
+	return (kind === 1 && bits === 24 || kind === 3 && bits === 32) && (c === 1 || c === 2) && b.readUInt32LE(24) === 48000 && b.length > at + 8 && b.toString("latin1", at, at + 4) === "data" && ((n) => n > 0 && n % (c * bits / 8) === 0 && at + 8 + n + (n & 1) === b.length)(b.readUInt32LE(at + 4));
+}
+
 // ---- which places count
 const DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9\u00b9\u00b2\u00b3])\s*(\.|$)/i;
 /** Whether a document may name this place: a full path to a sound on a drive with a letter, written plainly. */
@@ -49,15 +55,15 @@ async function readNamed(p) {
 const tooBig = (n) => `This sound is ${Math.ceil(n / MB)} MB; the most Armature takes is ${SOUND.file / MB} MB.`;
 
 // ---- sound.json
-/** { settings, presets, foley } in the settings folder. A damaged one is set aside under another name and said once; it is never written over. */
+/** { settings, presets, foley, folders } in the settings folder. A damaged one is set aside under another name and said once; it is never written over. */
 function soundNotes(file) {
 	let now = null, note = "", line = Promise.resolve();
 	const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o), load = () => {
 		if (now) return now; let text;
-		try { if (fs.statSync(file()).size > SOUND.settings) throw new SyntaxError("too large"); text = fs.readFileSync(file(), "utf8"); const j = JSON.parse(text.replace(/^\uFEFF/, "")); if (!plain(j)) throw new SyntaxError("not an object"); return now = { settings: plain(j.settings) ? j.settings : {}, presets: Array.isArray(j.presets) ? j.presets : [], foley: typeof j.foley === "string" ? j.foley : null }; } catch (e) {
-			if (e.code === "ENOENT") return now = { settings: {}, presets: [], foley: null };
+		try { if (fs.statSync(file()).size > SOUND.settings) throw new SyntaxError("too large"); text = fs.readFileSync(file(), "utf8"); const j = JSON.parse(text.replace(/^\uFEFF/, "")); if (!plain(j)) throw new SyntaxError("not an object"); return now = { settings: plain(j.settings) ? j.settings : {}, presets: Array.isArray(j.presets) ? j.presets : [], foley: typeof j.foley === "string" ? j.foley : null, folders: Array.isArray(j.folders) ? j.folders.filter((p) => typeof p === "string" && path.isAbsolute(p)) : [] }; } catch (e) {
+			if (e.code === "ENOENT") return now = { settings: {}, presets: [], foley: null, folders: [] };
 			if (!(e instanceof SyntaxError)) throw new Error(`sound.json could not be read: ${said(e)}`); // held by another program: asked again next time, nothing is written over it
-			const aside = file().replace(/(\.json)?$/, `.damaged-${Date.now()}.json`); fs.renameSync(file(), aside); note = `The settings and presets of the Sound view were damaged. They are set aside as ${path.basename(aside)}, and new ones begin.`; return now = { settings: {}, presets: [], foley: null };
+			const aside = file().replace(/(\.json)?$/, `.damaged-${Date.now()}.json`); fs.renameSync(file(), aside); note = `The settings and presets of the Sound view were damaged. They are set aside as ${path.basename(aside)}, and new ones begin.`; return now = { settings: {}, presets: [], foley: null, folders: [] };
 		}
 	};
 	const write = async (next) => {
@@ -111,6 +117,13 @@ function registerSounds({ handle, showOpen, root, granted, notes }) {
 		const files = await showOpen({ title: "Import Sounds", properties: ["openFile", "multiSelections"], filters: [{ name: "Sounds", extensions: KINDS }] });
 		return files?.length ? takeSounds(files) : null;
 	});
+	/** A sound made in the app waits here like a picked one until its document is saved. It has no file of its own to be read from again, so it gets one for as long as the app runs: then only the newest need memory. */
+	const aside = madeAside(() => path.join(path.dirname(notes()), "sound-made"));
+	const made = async (name, bytes) => {
+		if (!(bytes instanceof Uint8Array)) throw new Error("not the bytes of a sound"); if (bytes.length > SOUND.file) throw new Error(tooBig(bytes.length)); const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength); if (!ownWav(b)) throw new Error("not a sound as the app makes it");
+		const title = (typeof name === "string" ? name : "").replace(/[\0-\x1f\x7f]/g, " ").trim().slice(0, 200).trim() || "Sound", id = print(b); return { name: title, ext: "wav", id, fresh: sounds.take(b, await aside(id, b)).fresh };
+	};
+	handle("sounds:made", made);
 	const record = (r) => { if (!r || !isId(r.id)) throw new Error("not a sound's fingerprint"); return r; };
 	/** The bytes with this fingerprint: where the document says the sound lies, beside the document, or wherever it was last seen. Null when it is nowhere. */
 	const readSound = async (doc, r) => {
@@ -122,7 +135,7 @@ function registerSounds({ handle, showOpen, root, granted, notes }) {
 	/** After a document was saved: its sounds are put beside it. Gives the ones that are nowhere to be found. */
 	handle("sounds:keep", async (doc, list) => {
 		if (!allowed(doc)) throw new Error("that is not a file this window opened or saved");
-		if (!Array.isArray(list) || list.length > 5000) throw new Error("not a list of sounds"); return sounds.keep(doc, list.map((r) => record(r).id));
+		if (!Array.isArray(list) || list.length > 5000) throw new Error("not a list of sounds"); return sounds.store(doc, list.map((r) => record(r).id));
 	});
 	handle("sounds:drop", async (id) => sounds.drop(id));
 	/** The owner looks for a missing sound. Only the very same sound counts; another one is named as such. */
@@ -143,18 +156,47 @@ function registerSounds({ handle, showOpen, root, granted, notes }) {
 	handle("sounds:saveSettings", async (o) => { const s = jsonOf(o, 65536, "settings"); if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error("not settings"); delete s.note; await kept.put({ settings: s }); });
 	handle("sounds:presets", async () => { const { presets } = kept.get(); await tidy(presets).catch((e) => console.warn(`Old sounds of presets could not be cleared away: ${said(e)}`)); return presets; });
 	/** Gives the fingerprints of sounds that are nowhere to be found: their presets are kept, and say so when they are used. */
-	handle("sounds:savePresets", async (l) => { if (!Array.isArray(l) || l.length > SOUND.presets || !l.every((p) => p !== null && typeof p === "object" && !Array.isArray(p))) throw new Error("not a list of presets"); const list = jsonOf(l, SOUND.settings, "presets"), had = soundsOf(kept.get().presets), fresh = [...soundsOf(list)].filter((id) => !had.has(id)), lost = fresh.length ? sounds.keep(presetDoc(), fresh) : []; await kept.put({ presets: list }); return lost; });
+	handle("sounds:savePresets", async (l) => { if (!Array.isArray(l) || l.length > SOUND.presets || !l.every((p) => p !== null && typeof p === "object" && !Array.isArray(p))) throw new Error("not a list of presets"); const list = jsonOf(l, SOUND.settings, "presets"), had = soundsOf(kept.get().presets), fresh = [...soundsOf(list)].filter((id) => !had.has(id)), lost = fresh.length ? await sounds.store(presetDoc(), fresh) : []; await kept.put({ presets: list }); return lost; });
+
+	/** One sound at a place named by Claude, by Foley's index or in a folder of the library: as `pick` gives it, or { refused }. */
+	const takeNamed = async (file, name) => { const got = await readNamed(file); if (got.why) return { name, refused: got.why, gone: got.gone }; const r = handOver(got.path, got.bytes); return name ? { ...r, name: name.slice(0, 200) } : r; };
+	require("./sound-folders.cjs").registerFolders({ handle, showOpen, notes: kept, takeNamed, kindOf });
+
+	let mic = null;
+	/** The page's Record was pressed: the microphone may be asked for now. */
+	handle("sounds:record", () => { if (!mic) throw new Error("this window has no microphone"); mic.allow(); });
 
 	return {
-		shelf: sounds, take: takeSounds, read: readSound, notes: kept, handOver,
-		/** One sound at a place named by Claude or by Foley's index: as `pick` gives it, or { refused }. */
-		async takeNamed(file, name) { const got = await readNamed(file); if (got.why) return { name, refused: got.why, gone: got.gone }; const r = handOver(got.path, got.bytes); return name ? { ...r, name: name.slice(0, 200) } : r; },
+		/** Once for the app's window (main/index.js): who may use the microphone. */
+		microphone(contents, isOurs) { mic = guardMicrophone(contents, isOurs); },
+		shelf: sounds, take: takeSounds, read: readSound, made, notes: kept, handOver, takeNamed,
 		/** After Claude wrote a document: its sounds are put beside it. Sentences for what is missing. */
-		keepFor(doc, sound) {
+		async keepFor(doc, sound) {
 			const all = (sound?.files ?? []).filter((f) => f.path === null); if (!all.length) return [];
-			try { const lost = sounds.keep(doc, all.map((f) => f.sha)); return lost.length ? [`saved, but the sound file of ${all.filter((f) => lost.includes(f.sha)).map((f) => f.name).join(", ")} is missing`] : []; } catch (e) { return [`the document was saved, but not its sounds: ${e.message}`]; }
+			try { const lost = await sounds.store(doc, all.map((f) => f.sha)); return lost.length ? [`saved, but the sound file of ${all.filter((f) => lost.includes(f.sha)).map((f) => f.name).join(", ")} is missing`] : []; } catch (e) { return [`the document was saved, but not its sounds: ${e.message}`]; }
 		}
 	};
 }
 const print = (b) => crypto.createHash("sha256").update(b).digest("hex");
-module.exports = { registerSounds, kindOf, linkable, readNamed, SOUND };
+/** Files of made sounds for this run of the app, in a folder named after its process: it goes when the app closes, and what a crash left goes at the next start. Gives aside(id, bytes): the place, or null when it can't be written (then the bytes stay in memory). */
+function madeAside(folder) {
+	let mine = null; const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== "ESRCH"; } };
+	const open = async () => {
+		const root = folder(); for (const n of await fs.promises.readdir(root).catch((e) => { if (e.code === "ENOENT") return []; throw e; })) { const pid = Number(/^(\d+)-/.exec(n)?.[1]); if (pid && !alive(pid)) await fs.promises.rm(path.join(root, n), { recursive: true, force: true }); }
+		const dir = path.join(root, `${process.pid}-${crypto.randomBytes(4).toString("hex")}`); await fs.promises.mkdir(dir, { recursive: true });
+		process.once("exit", () => { fs.rmSync(dir, { recursive: true, force: true }); try { fs.rmdirSync(root); } catch (e) { if (!["ENOENT", "ENOTEMPTY", "EEXIST", "EPERM", "EBUSY"].includes(e.code)) throw e; /* another copy of the app has its folder in it */ } }); return dir;
+	};
+	return async (id, bytes) => { mine ??= open().catch((e) => { mine = null; throw e; }); try { const to = path.join(await mine, `${id}.wav`); await fs.promises.writeFile(to, bytes); return to; } catch (e) { console.warn(`A made sound stays in memory, because it could not be written aside: ${said(e)}`); return null; } };
+}
+/**
+ * The microphone is for the app's own page, and only right after Record was pressed there (`allow`): each press counts once, for 15 s. Never the camera. Everything else the app's page could ask for stays as it was; another page gets nothing. `contents`: of the
+ * window; `isOurs(url)`: is this address the app's page.
+ */
+function guardMicrophone(contents, isOurs, clock = () => Date.now()) {
+	let until = -Infinity; const ours = (w, d) => w === contents && d?.isMainFrame !== false && typeof d?.requestingUrl === "string" && isOurs(d.requestingUrl);
+	contents.session.setPermissionRequestHandler((w, what, give, d) => {
+		if (!ours(w, d)) return give(false); if (what !== "media") return give(true); const ok = clock() < until && Array.isArray(d.mediaTypes) && d.mediaTypes.length === 1 && d.mediaTypes[0] === "audio"; if (ok) until = -Infinity; give(ok);
+	});
+	contents.session.setPermissionCheckHandler((w, what, origin, d) => ours(w, d) && !(what === "media" && d.mediaType === "video")); return { allow() { until = clock() + 15000; } };
+}
+module.exports = { registerSounds, guardMicrophone, kindOf, linkable, readNamed, SOUND };

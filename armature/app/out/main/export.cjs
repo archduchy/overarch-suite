@@ -112,12 +112,12 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	const left = read().half; if (typeof left === "string" && path.isAbsolute(left)) { clear(left, wasPut()); note({ half: null }); unlist(); }
 
 	const mine = (id) => { if (!job || job.id !== id) throw new Error("This export was stopped."); return job; };
-	/** Ends the job without a result. Also from inside a "quit", so it does not wait for anything. */
+	/** Ends the job without a result. Also from inside a "quit", so it does not wait for anything. What it gives comes when the half file is closed: whether nothing of it is left. */
 	function stop() {
-		stops++; const j = job; if (!j) return;
+		stops++; const j = job; if (!j) return Promise.resolve(true);
 		job = null; j.gone = true; priority?.giveBack();
 		const away = () => { clear(j.half, j.sounds); if (!there(j.half)) { note({ half: null }); if (j.sounds.length) unlist(); } };
-		away(); j.handle?.close().then(away, away);
+		away(); return (j.handle ? j.handle.close().then(away, away) : Promise.resolve()).then(() => !there(j.half));
 	}
 	/** One step of the job after the other; an error ends it and comes out as a plain sentence. */
 	const step = (id, run) => {
@@ -223,7 +223,7 @@ function registerExport({ handle, showSave, showOpen, ask, named, folder, notes,
 	handle("export:show", async () => { if (last && there(last)) reveal(last); });
 
 	return {
-		busy: () => job !== null, stop(id) { if (id === undefined || job?.id === id) stop(); },
+		busy: () => job !== null, /** Gives, when it is through, whether nothing half is left. */ stop: (id) => id === undefined || job?.id === id ? stop() : Promise.resolve(true),
 		/** One of Claude's: main says where it goes, never over something that is there; the owner's last folder and Export Again stay as they are. The page writes it like any other. */
 		async forClaude(kind, dir, wanted) {
 			if (!Object.hasOwn(KINDS, kind)) throw new Error("not a kind of export"); if (job) throw new Error("Another export is still running.");

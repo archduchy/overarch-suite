@@ -28,7 +28,7 @@ module.exports = async (h) => {
 		else { h.queue.open.push(b); await h.key("Ctrl+o"); await h.nap(300); const m = await h.modal(); h.check("a file with a huge length is refused, not opened", /at most 3600/.test(m.join()), m); }
 	});
 	await attempt("import", async () => {
-		const I = [1, 0, 0, 0, 1, 0, 0, 0, 1]; const sample = fs.readdirSync(path.join(__dirname, "../../test-runs/swarm/mcp-import")).filter((f) => f.endsWith(".cjs")); h.note(sample);
+		const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 		const src = path.join(root, "one.json"); const part = (x, y, z) => ({ p: [x, y, z], r: I }); const frame = { HumanoidRootPart: part(0, 3, 0), Torso: part(0, 3, 0), Head: part(0, 4.5, 0), "Right Arm": part(1.5, 3, 0), "Left Arm": part(-1.5, 3, 0), "Right Leg": part(0.5, 1, 0), "Left Leg": part(-0.5, 1, 0) };
 		const flat = Object.fromEntries(Object.entries(frame).map(([k, v]) => [k, [...v.p, ...v.r]]));
 		fs.writeFileSync(src, JSON.stringify({ fps: 30, frames: [flat, flat, flat] })); const r = await J("import_frames", { source: src, name: "ImpL", weapon: "sword", hand: "left" }); if (r.err) throw new Error(r.err);

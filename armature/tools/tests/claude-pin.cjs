@@ -38,6 +38,10 @@ async function run(check, root) {
 			no("by for bones", { layer: "m1_b1", from: 0, to: 1, by: "both" }, /R6 arm or leg/, walk.doc); no("a bone that isn't there", { layer: "m1_b9", from: 0, to: 1 }, /no bone m1_b9/, walk.doc);
 		}
 	}
+	{ // in which direction: the numbers are the end's own, measured here again
+		const doc = must(M.parse(J({ schema: 2, meta, ...head, weapon: null, handTrack: [] }))), sunk = M.applyOps(doc, [{ op: "key", prop: "Body.Lift", t: 0, v: 0 }, { op: "key", prop: "Body.Lift", t: 1, v: -.5 }, { op: "pin", layer: "RightHip", from: 0, to: 1 }]), note = (sunk.notes ?? []).find((n) => /stays up to/.test(n)) ?? "", said = /furthest at ([\d.]+) s, there it is ([\d.]+) too low, ([\d.]+) too far to -x \(from the place to the end: \[(-[\d.]+), (-[\d.]+), 0\]\)/.exec(note);
+		const sole = (d, t) => { const { p, r } = M.poseToWorld(M.poseAt(d, t))["Right Leg"]; return [p[0] - r[1], p[1] - r[4], p[2] - r[7]]; }, a = sole(doc, 0), b = sole(sunk.doc, Number(said?.[1] ?? 0)); check("it is said when and in which direction a foot is off", said && Math.abs(b[0] - a[0] - said[4]) < .002 && Math.abs(b[1] - a[1] - said[5]) < .002 && -said[4] === Number(said[3]) && -said[5] === Number(said[2]), [note, a, b]);
+	}
 	check("a pin holds a stated number of frames", pin.MOST === 600);
 }
 module.exports = async (h) => { await run((n, good, why) => h.check(n, !!good, why), path.join(process.env.R6T_APP, "out")); };

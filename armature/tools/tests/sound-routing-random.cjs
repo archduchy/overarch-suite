@@ -1,0 +1,38 @@
+// As sound-edit-random.cjs, in a document where much moves and listens: lines of every parameter, modulators, sends, sidechains, on clips, tracks and the master; with the edits of sound-more/routing-edit.mjs besides the others.
+// Alone: `node tools/tests/sound-routing-random.cjs [rounds] [seed]`; a failure names its seed.
+const path = require("node:path"), { pathToFileURL } = require("node:url"), base = require("./sound-edit-random.cjs"), J = JSON.stringify;
+async function run(check, root, rounds = 110, first = 1) {
+	const F = await import(pathToFileURL(path.join(root, "shared/sound-fx.mjs")).href), { FX, MODS } = F, between = (r, p) => Array.isArray(p[6]) ? r.int(p[2], p[3]) : p[2] + (p[3] - p[2]) * r();
+	const params = (x) => [...x.fx.flatMap((f) => FX[f.kind].params.map((p) => [`${f.id}.${p[0]}`, p])), ...x.mods.flatMap((m) => MODS[m.kind].params.map((p) => [`${m.id}.${p[0]}`, p]))], own = (x, clip) => ["volume", ..."pan" in x ? ["pan"] : [], ...clip ? ["pitch", "pitch"] : []];
+	/** Lines and modulators for a record with effects. */
+	const livened = (S, r, x, clip, hear) => {
+		x.fx = [...x.fx, S.newFx(x.fx.length ? "x7" : "x1", r.of(["comp", "eq", "gate"].filter((k) => FX[k])))]; for (const f of x.fx) if (FX[f.kind].listens && hear && r() < .5) f.from = hear; x.mods = []; for (const [i, kind] of r.some(["lfo", "env", "random", "knob", "follow"], 3).entries()) x.mods.push({ ...S.newMod(`m${i + 1}`, kind), ...kind === "follow" && { from: hear } });
+		const all = params(x); for (const m of x.mods) if (m.kind !== "follow") { const to = new Map(r.some([...own(x, clip), ...x.fx.flatMap((f) => FX[f.kind].params.map((p) => `${f.id}.${p[0]}`))], 2).map((k) => [k, r() * 2 - 1])); m.to = [...to]; } else m.to = [["volume", -.5]];
+		const line = (a, b, w) => [[0, a, r.of(S.SHAPES)], [r.int(1, 9000), b, r.of(S.SHAPES)], [r.int(9001, 60000), w, "line"]]; x.lines = { ...x.lines }; for (const [k, p] of r.some(all, 2)) x.lines[k] = line(between(r, p), between(r, p), between(r, p)); if (clip && r() < .6) x.lines.pitch = line(r.int(-12, 12), r.int(-12, 12), 0);
+	};
+	const world = (S, r, many) => {
+		const doc = base.world(S, r, many), s = doc.sound, t = (id) => s.tracks.find((x) => x.id === id), file = new Map(s.files.map((f) => [f.id, f])); s.master = { ...s.master, fx: [], mods: [], lines: {} }; livened(S, r, s.master, false, r.of([null, "t2"])); livened(S, r, t("t1"), false, r.of([null, "t4"])); livened(S, r, t("b1"), false, r.of([null, "t2"]));
+		s.tracks.push(S.make("track", { id: "b3", name: "Room", kind: "bus" })); t("t4").sends = [{ to: "b3", volume: -6, before: true }]; t("t1").sends = [{ to: "b3", volume: 0, before: false }, ...r() < .5 ? [{ to: "b1", volume: -12, before: false }] : []]; t("b1").sends = r() < .5 ? [{ to: "b3", volume: -20, before: false }] : [];
+		for (const c of s.clips) { if (r() < .4) livened(S, r, c, true, c.track === "t2" ? r.of([null, "t4"]) : null); if (c.file && c.from + S.spanOf(c) > file.get(c.file).frames) { c.length = Math.max(1, Math.floor(S.whenAt({ ...c, reverse: false }, file.get(c.file).frames))); if (c.from + S.spanOf(c) > file.get(c.file).frames + 1) { c.lines = {}; c.mods = []; c.length = 1; } } const n = c.fadeIn + c.fadeOut; if (n > c.length) c.fadeIn = c.fadeOut = 0; }
+		return doc;
+	};
+	const givens = (S, r, doc) => {
+		const s = S.soundOf(doc), old = base.givens(S, r, doc), id = (l) => l.length ? r.of(l).id : "x9", track = () => id(s.tracks), some = () => r.of([track(), [track(), track()]]), bus = () => r() < .9 ? id(s.tracks.filter((t) => t.kind === "bus")) : track(), shut = new Set(s.tracks.filter((t) => t.lock).map((t) => t.id)), hear = () => r.of([null, track(), track()]);
+		const free = [[{ master: true }, s.master], ...s.tracks.filter((t) => !t.lock).map((t) => [{ track: t.id }, t]), ...s.clips.filter((c) => !shut.has(c.track)).map((c) => [{ clip: c.id }, c])], full = free.filter(([, x]) => x.mods.length), pick = (l) => r.of(l.length && r() < .9 ? l : free), key = (x) => r() < .6 && params(x).length ? r.of(params(x))[0] : r.of(["volume", "pan", "pitch", "pitch", "x1.freq"]);
+		const limit = (x, k) => params(x).find((p) => p[0] === k)?.[1] ?? [0, 0, ...S.LIMITS[k] ?? [0, 1]], line = () => { const [to, x] = pick(free.filter(([, y]) => y.fx.length || y.mods.length)), k = key(x), p = limit(x, k), v = () => r() < .95 ? between(r, p) : 1e4; return { to, x, k, v }; }, lined = () => { const l = free.filter(([, y]) => Object.keys(y.lines).length), [to, x] = pick(l); return [to, r.of(Object.keys(x.lines).concat(r() < .1 ? "volume" : [])) ?? "volume"]; };
+		const mod = () => { const [to, x] = pick(full); return [to, id(x.mods), x]; }, kind = r.of(Object.keys(MODS)), p0 = r.of(MODS[kind].params), deaf = () => { const l = free.filter(([, x]) => [...x.fx, ...x.mods].some((y) => "from" in y)), [to, x] = pick(l); return [to, id([...x.fx, ...x.mods].filter((y) => "from" in y || r() < .05))]; };
+		return { ...old,
+			setLine: () => { const { to, k, v } = line(); return [to, k, r.of([null, [[5, v()], [r.int(6, 9999), v(), "smooth"], [20000, v(), "hold"]]])]; }, addPoint: () => { const { to, k, v } = line(); return [to, k, r.int(-100, 60000), r.of([undefined, v()]), r.of([undefined, ...S.SHAPES])]; },
+			movePoint: () => [...lined(), r.int(0, 2), { at: r.of([undefined, r.int(-5000, 5000)]), value: r.of([undefined, 99, -3, .5]), shape: r.of([undefined, "hold"]) }], removePoint: () => [...lined(), r.of([0, 1, [0, 1]])],
+			addMod: () => { const [to, x] = pick([]); return [to, kind, { [p0[0]]: between(r, p0), ...r() < .5 && { to: [[key(x), r() * 2 - 1]] }, ...MODS[kind].listens && { from: hear() }, place: r.of([undefined, 0]) }]; }, setMod: () => { const [to, m, x] = mod(), y = x.mods.find((z) => z.id === m), q = y ? r.of(MODS[y.kind].params) : p0; return [to, m, { [q[0]]: between(r, q), on: r() < .8 }]; },
+			moveMod: () => [...mod().slice(0, 2), r.int(0, 3)], removeMod: () => mod().slice(0, 2), setTarget: () => { const [to, m, x] = mod(), y = x.mods.find((z) => z.id === m); return [to, m, ...y?.to.length && r() < .3 ? [y.to[0][0], null] : [key(x), r() * 2 - 1]]; }, setListen: () => [...deaf(), hear()],
+			setSend: () => [some(), { to: bus(), volume: r.of([undefined, -60, -3]), before: r.of([undefined, true]) }], removeSend: () => { const l = s.tracks.filter((t) => t.sends.length), t = l.length ? r.of(l) : null; return t ? [t.id, t.sends[0].to] : [track(), bus()]; },
+			addReturn: () => [{ kind: r.of([undefined, "delay", "reverb"]), tracks: some(), volume: r.of([undefined, -3]), values: r.of([undefined, { mix: 60 }]), name: r.of([undefined, "Room"]), place: r.of([undefined, 1]) }], duck: () => [{ target: some(), by: track(), amount: r.of([undefined, 6, 30]), ...r() < .3 && { release: 400 } }], groupTracks: () => [some(), { name: r.of([undefined, "Steps"]) }], duplicateTrack: () => [track(), { clips: r() < .7 }]
+		};
+	};
+	/** Modulators that can't work together. */
+	const wrong = (s) => { for (const x of [s.master, ...s.tracks, ...s.clips]) { const odd = F.oddMods(x.mods); if (odd) return `${x.id ?? "the master"} ${odd}`; } return null; };
+	await base.run(check, root, rounds, first, { edits: "sound-more/routing-edit.mjs", world, givens, wrong });
+}
+module.exports = async (h) => { await run((n, ok, got) => h.check(n, !!ok, got), path.join(process.env.R6T_APP, "out")); };
+if (require.main === module) run((n, ok, got) => { if (!ok) process.exitCode = 1; console.log(ok ? "ok  " : "BAD ", n, ok ? "" : J(got)?.slice(0, 4000) ?? ""); }, path.join(__dirname, "../../app/out"), Number(process.argv[2]) || 110, Number(process.argv[3]) || 1).catch((e) => { process.exitCode = 1; console.log(e.stack.slice(0, 1500)); });

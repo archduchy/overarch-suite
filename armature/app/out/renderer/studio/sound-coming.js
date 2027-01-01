@@ -3,9 +3,11 @@
 import { RATE, soundOf } from "../../shared/sound.mjs";
 import * as edits from "../../shared/sound-edit.mjs";
 import { takeSounds } from "./dropped.js";
-import { DRAG } from "./sound-library.js";
+import { DRAG, fetchFar } from "./sound-library.js";
 
 const PENDING = "0".repeat(64), LOADING = Object.freeze({ state: "loading", why: "" }), many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** Said of what is no sound by its kind: until it is let go, a folder looks like any file the browser doesn't know. */
+const maybeFolder = (n) => `If ${n === 1 ? "this is a folder, its" : "these are folders, their"} sounds go into the library`;
 
 /**
  * Sounds go into a document one after another, the hit of the first on `at` (its start with `hit: false`). `parts`: { record } of a sound that comes new, or { file } of one that is there. `track`: null for the first with room, or `fresh`: a new one.
@@ -31,7 +33,7 @@ function placed(doc, parts, { track, at, hit, fresh, mode, place }) {
 export function createComing(hub) {
 	const fileOf = (id) => hub.sound().files.find((f) => f.id === id) ?? null, overlap = () => hub.prefs.overlap === "overwrite" ? "overwrite" : "layer";
 	/**
-	 * What a drag carries: { from: "file", id } of this document, { from: "foley", … } of the library, or { from: "files", count, sounds } from Explorer: until files are let go, Windows and the browser tell only how many there are and of what kind,
+	 * What a drag carries: { from: "file", id } of this document, { from: "foley" or "folder", … } of the library, or { from: "files", count, sounds } from Explorer: until files are let go, Windows and the browser tell only how many there are and of what kind,
 	 * not their names, and nothing of them can be read. Null when it is nothing for a timeline.
 	 */
 	const look = (data) => {
@@ -41,7 +43,7 @@ export function createComing(hub) {
 	let had = null;
 	/** What it will become when it is let go there: { sound, clips, track, fresh, audioFor }: the real clips in the real document; or, when nobody can know its length yet, { open: true, at, track, text }. `to`: { track, fresh, at, ctrl }. */
 	const trial = (what, to) => {
-		if (what.from === "files") return { open: true, at: to.at, track: to.track, fresh: to.fresh, text: `${many(what.count, what.sounds === what.count ? "sound" : "file")}${what.count > 1 ? ", one after another" : ""}  ·  length shows after the drop` };
+		if (what.from === "files") return { open: true, at: to.at, track: to.track, fresh: to.fresh, text: what.sounds === 0 ? maybeFolder(what.count) : `${many(what.count, what.sounds === what.count ? "sound" : "file")}${what.count > 1 ? ", one after another" : ""}  ·  length shows after the drop` };
 		const doc = hub.doc(), key = [what.from, what.id, what.audio ? 1 : 0, to.track, to.fresh, to.at, to.ctrl, hub.prefs.overlap].join("|"); if (had?.doc === doc && had.key === key) return had.out;
 		const a = what.audio, sha = what.sha ?? PENDING, parts = what.from === "file" ? [{ file: what.id }] : [{ record: { sha, name: what.name, ext: "wav", frames: a?.frames ?? Math.max(1, Math.round((what.seconds > 0 ? what.seconds : 1) * RATE)), channels: a?.channels.length ?? 1, hits: a?.hits ?? [] } }];
 		const r = placeAll(doc, parts, { ...to, mode: what.from === "file" ? to.ctrl ? "insert" : hub.prefs.overlap : overlap() }), sound = soundOf(r.doc), mine = new Set(r.ids);
@@ -53,7 +55,7 @@ export function createComing(hub) {
 		const o = { track: to.track, fresh: to.fresh, at: to.at, hit: true };
 		try {
 			if (!data.types.includes(DRAG)) return void await hub.importFiles(await takeSounds(data), o); const what = JSON.parse(data.getData(DRAG));
-			if (what.from === "foley") await hub.importFiles(await window.sounds.foley.take(what.id), o);
+			if (what.from === "foley" || what.from === "folder") await hub.importFiles(await fetchFar(what), o);
 			else if (what.from === "file" && fileOf(what.id)) hub.edit((d) => placeAll(d, [{ file: what.id }], { ...o, mode: to.ctrl ? "insert" : hub.prefs.overlap }), "place sound");
 		} catch (e) { hub.notice(`The sound could not be put in: ${e.message}`); }
 	};
@@ -61,5 +63,7 @@ export function createComing(hub) {
 	const reading = (what, to) => what.from !== "files" ? null : { ...trial(what, to), text: `Reading ${what.count === 1 ? "the sound" : many(what.count, "sound")}…` };
 	/** Why nothing can be put on a track; null when it can. */
 	const shut = (track) => !track ? null : track.lock ? "This track is locked" : track.kind !== "sound" ? "A bus holds no clips" : null;
-	return { look, trial, put, reading, shut };
+	/** What to say of a drag that may be a folder; null for sounds and for what the library drags. */
+	const folderHint = (data) => { const what = look(data); return what?.from === "files" && what.count > 0 && what.sounds === 0 && [...data.items].some((i) => i.kind === "file" && i.type === "") ? maybeFolder(what.count) : null; };
+	return { look, trial, put, reading, shut, folderHint };
 }

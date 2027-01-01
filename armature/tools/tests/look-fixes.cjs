@@ -64,7 +64,7 @@ module.exports = async (h) => {
 		await h.key("Ctrl+,"); await menu(/Composition Settings/); await h.js(`document.querySelector('.modal [data-comp="cancel"]')`); await shut();
 	});
 	await attempt("7 crash", async () => {
-		await fresh(tr); const n = boxes().length; h.queue.box.push(0); const loaded = new Promise((r) => h.win.webContents.once("did-finish-load", () => r(true)));
+		await fresh(tr); const n = boxes().length; h.queue.box.push((q) => q.buttons.indexOf("Open It Again")); const loaded = new Promise((r) => h.win.webContents.once("did-finish-load", () => r(true)));
 		h.expectCrash(); h.win.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 }); const again = await Promise.race([loaded, h.nap(4000)]);
 		h.check("7 a page that stopped: Windows' box says so and opens it again", boxes().length === n + 1 && again === true, boxes().slice(n)); if (!again) h.win.webContents.reload(); await h.until("!!window.__animator?.store", 8000); h.check("unsaved work is offered again", await h.until(`!!document.querySelector('[data-dialog="recovery"]')`, 5000)); await h.nap(500);
 		h.check("7 the page that opens again offers the unsaved work (0.7.0)", (await h.modal()).length === 1 && /Unsaved work was found/.test((await h.modal())[0]), await h.modal()); await h.js(`document.querySelector('[data-recovery="later"]')?.click()`); await h.nap(400);

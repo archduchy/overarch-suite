@@ -18,7 +18,7 @@ export function whyNot(layout) {
 }
 
 // --- the file ---
-const xml = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "").replace(/[&<>"\r]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" })[c]);
+export const xml = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "").replace(/[&<>"\r]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" })[c]);
 /** Attributes as Studio keeps them: how many, then each one's name, kind (2 text, 3 yes or no, 6 number) and value; as Base64. */
 export function attributes(values) {
 	const out = [], u32 = (n) => out.push(n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24), str = (s) => { const b = new TextEncoder().encode(s); u32(b.length); for (const x of b) out.push(x); }, all = Object.entries(values); u32(all.length);

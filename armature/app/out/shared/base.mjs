@@ -7,7 +7,7 @@ import * as shake from "./shake.mjs";
 let app = null, parts = [], more = [];
 const kinds = new Map(), ops = new Map();
 const own = (o, k) => o !== undefined && o !== null && Object.hasOwn(o, k), isScene = (doc) => doc.kind === "scene", isFlat = (doc) => doc.stage !== undefined;
-const ORDER = ["links", "effects", "anchor", "auto"], place = (p) => { const i = ORDER.indexOf(p.name); return i < 0 ? ORDER.length : i; };
+const ORDER = ["links", "effects", "anchor", "auto", "sound", "camera"], place = (p) => { const i = ORDER.indexOf(p.name); return i < 0 ? ORDER.length : i; };
 
 // --- who takes part ---
 /** A feature. The rows of `links` stand before the shake's, all others after it. */
@@ -157,21 +157,24 @@ export const painters = () => parts.filter((p) => p.paintRow);
 export const SCHEMA = 4, FLAT_SCHEMA = 5;
 /** What 1.3.0 brought (sound): a part marked `late`. It lies beside the keys, never on top of them, so quiet() doesn't ask for it. */
 export const LATE_SCHEMA = 5, LATE_FLAT_SCHEMA = 6;
-const lateOf = (flat) => flat ? LATE_FLAT_SCHEMA : LATE_SCHEMA, isLate = (schema, flat) => schema === lateOf(flat) && parts.some((p) => p.late);
-const newest = (flat) => parts.some((p) => p.late) ? lateOf(flat) : parts.length ? flat ? FLAT_SCHEMA : SCHEMA : flat ? shake.FLAT_SCHEMA : shake.SCHEMA;
+/** What 1.6.0 brought (sound design, an animation's camera): a part with `newer(value)`, which says whether that holds anything 1.3.0 doesn't know. A file without it keeps its old number, so older versions open it. */
+export const NEWER_SCHEMA = 6, NEWER_FLAT_SCHEMA = 7;
+const newerOf = (flat) => flat ? NEWER_FLAT_SCHEMA : NEWER_SCHEMA, isNewer = (schema, flat) => schema === newerOf(flat) && parts.some((p) => p.newer);
+const lateOf = (flat) => flat ? LATE_FLAT_SCHEMA : LATE_SCHEMA, isLate = (schema, flat) => schema === lateOf(flat) && parts.some((p) => p.late) || isNewer(schema, flat);
+const newest = (flat) => parts.some((p) => p.newer) ? newerOf(flat) : parts.some((p) => p.late) ? lateOf(flat) : parts.length ? flat ? FLAT_SCHEMA : SCHEMA : flat ? shake.FLAT_SCHEMA : shake.SCHEMA;
 /** The highest number this app reads. */
 export const top = (flat) => newest(flat);
 /** Whether a file with this number may hold what 1.2.0 brought. */
 export const fresh = (schema, flat) => parts.length > 0 && (schema === (flat ? FLAT_SCHEMA : SCHEMA) || isLate(schema, flat));
-/** Which versions can open a file with this number: 1 all, 2 from 1.2.0, 3 from 1.3.0; without a number: the most this app can. For the copies of recovery.cjs. */
-export const era = (schema, flat) => schema === undefined ? parts.some((p) => p.late) ? 3 : parts.length ? 2 : 1 : schema === lateOf(flat) ? 3 : schema === (flat ? FLAT_SCHEMA : SCHEMA) ? 2 : 1;
+/** Which versions can open a file with this number: 1 all, 2 from 1.2.0, 3 from 1.3.0, 4 from 1.6.0; without a number: the most this app can. For the copies of recovery.cjs. */
+export const era = (schema, flat) => schema === undefined ? parts.some((p) => p.newer) ? 4 : parts.some((p) => p.late) ? 3 : parts.length ? 2 : 1 : schema === newerOf(flat) ? 4 : schema === lateOf(flat) ? 3 : schema === (flat ? FLAT_SCHEMA : SCHEMA) ? 2 : 1;
 const isAuto = (k) => k.auto === true && k.inInterp === "bezier" && k.outInterp === "bezier";
 const marked = new WeakMap(), newKeys = (track) => { let m = marked.get(track); if (m === undefined) marked.set(track, m = track.some((k, i) => isAuto(k) || said(track, i, "in") !== undefined || said(track, i, "out") !== undefined)); return m; };
 const still = (a) => a.every((v) => v === 0);
 /** Whether the document holds anything 1.1.0 doesn't know. */
 export const isNew = (doc) => parts.some((p) => p.field && !p.late && doc[p.field] !== undefined) || isScene(doc) && doc.layers.some((l) => l.anchor !== undefined && !still(l.anchor)) || Object.values(doc.tracks).some(newKeys);
 /** The number it is saved with; plain: the one it would have without shakes and without anything new. */
-export const schema = (doc, plain) => parts.some((p) => p.late && doc[p.field] !== undefined) ? lateOf(isFlat(doc)) : isNew(doc) ? isFlat(doc) ? FLAT_SCHEMA : SCHEMA : doc.shakes !== undefined ? isFlat(doc) ? shake.FLAT_SCHEMA : shake.SCHEMA : plain;
+export const schema = (doc, plain) => parts.some((p) => p.newer && doc[p.field] !== undefined && p.newer(doc[p.field])) ? newerOf(isFlat(doc)) : parts.some((p) => p.late && doc[p.field] !== undefined) ? lateOf(isFlat(doc)) : isNew(doc) ? isFlat(doc) ? FLAT_SCHEMA : SCHEMA : doc.shakes !== undefined ? isFlat(doc) ? shake.FLAT_SCHEMA : shake.SCHEMA : plain;
 /** The fields at the root that a file with this number may have besides the old ones. */
 export const fields = (json, flat) => [...json.schema === (flat ? shake.FLAT_SCHEMA : shake.SCHEMA) || fresh(json.schema, flat) ? ["shakes"] : [], ...fresh(json.schema, flat) ? parts.filter((p) => p.field && (!p.late || isLate(json.schema, flat))).map((p) => p.field) : []];
 /** Reads those fields: { shakes, links, effects }, only what is there. root: the file; list: the layer definitions without them; doc: what is known of the document by now. */
@@ -179,7 +182,7 @@ export function parse(root, { doc, list, fail }) {
 	const flat = isFlat(doc), isFresh = fresh(root.schema, flat), out = {};
 	if (isFresh ? root.shakes !== undefined : root.schema === (flat ? shake.FLAT_SCHEMA : shake.SCHEMA)) out.shakes = shake.parse(root.shakes, list, isScene(doc), flat, fail);
 	if (isFresh) for (const p of parts) if (p.field && root[p.field] !== undefined) {
-		const v = p.parse(root[p.field], { doc: { ...doc, ...out }, defs: list, scene: isScene(doc), flat, fail, tracks: root.tracks, statics: root.statics }); if (v !== undefined) out[p.field] = v;
+		const v = p.parse(root[p.field], { doc: { ...doc, ...out }, defs: list, scene: isScene(doc), flat, fail, tracks: root.tracks, statics: root.statics, old: !isNewer(root.schema, flat) }); if (v !== undefined) out[p.field] = v;
 	}
 	return out;
 }

@@ -8,7 +8,7 @@ let open = null;
 
 /** What can be mixed: { id, a, b } for each channel with keys whose row has a key on both sides of t. */
 function between(doc, rows, t) {
-	const wanted = new Set(rows.length ? rows.flatMap((row) => app.partIds(doc, row)) : app.propIds(doc)), split = app.editPrefs().splitRows, out = [];
+	const wanted = new Set(rows.length ? rows.flatMap((row) => app.partIds(doc, row)) : app.bodyIds(doc, app.propIds(doc))), split = app.editPrefs().splitRows, out = [];
 	const at = (id, x) => doc.tracks[id].find((k) => Math.abs(k.t - x) < 1e-6)?.v ?? app.valueAt(doc, id, x);
 	for (const g of split ? app.keyGroups(doc).flat().map((id) => [id]) : app.keyGroups(doc)) {
 		const ids = g.filter((id) => wanted.has(id) && doc.tracks[id]?.length && (id !== HAND || app.isScene(doc)) && !app.layerKinds.base.rule(id, doc)?.hold), ends = sides(ids.flatMap((id) => app.keyTimes(doc, id)), t);

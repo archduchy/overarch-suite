@@ -8,7 +8,7 @@ const NO_WINDOW = "Armature runs without a window now, so there is nothing to se
 
 /** o: { argv, app (Electron's), busy() (an export or Blender at work), stop() (ends what runs beside it), now, idle } */
 function createBackground({ argv, app, busy, stop, now = Date.now, idle = IDLE }) {
-	const on = argv.includes(FLAG); let last = now(), active = 0, timer = null, gone = false, handed = false, closing = false; // gone: it is ending; handed: the owner's own start has taken over
+	const on = argv.includes(FLAG); let last = now(), active = 0, timer = null, gone = false, handed = "", closing = false; // gone: it is ending; handed: who has taken over, "claude" (one without a window) or "owner"
 	const look = () => { if (gone || active || busy()) { last = now(); return; } if (now() - last >= idle) { gone = true; clearInterval(timer); app.quit(); } };
 	if (on) { timer = setInterval(look, LOOK); timer.unref?.(); }
 	return {
@@ -21,10 +21,12 @@ function createBackground({ argv, app, busy, stop, now = Date.now, idle = IDLE }
 		asked() { active++; last = now(); let open = true; return () => { if (open) { open = false; active--; last = now(); } }; },
 		/** The program was started once more. True: nothing more to do here. */
 		again(other, cwd) {
-			if ((other ?? []).includes(FLAG)) return true; if (!on && !closing) return false; if (handed) return true; gone = handed = true; clearInterval(timer); // also while it is ending by itself: the start that came in just then would open nothing
-			// the switches this one was started with (another settings folder in a test), and the files the owner opens
-			const path = require("node:path"), files = other.slice(1).filter((a) => typeof a === "string" && !a.startsWith("-")).map((a) => path.resolve(typeof cwd === "string" ? cwd : ".", a));
-			try { stop(); } catch (e) { console.warn("background:", e.message); } app.relaunch({ args: [...argv.slice(1).filter((a) => a.startsWith("-") && a !== FLAG), ...files] }); if (on) app.exit(0); return true;
+			const quiet = (other ?? []).includes(FLAG), ending = closing || gone; // also while it is ending: the start that came in just then would open nothing
+			if (quiet && !ending) return true; if (!on && !closing) return false; if (handed === "owner" || quiet && handed) return true;
+			gone = true; handed = quiet ? "claude" : "owner"; clearInterval(timer);
+			// the switches this one was started with (another settings folder in a test), and the files the owner opens. An owner's start after Claude's brings one more, and that one takes the place of the other
+			const path = require("node:path"), files = quiet ? [] : other.slice(1).filter((a) => typeof a === "string" && !a.startsWith("-")).map((a) => path.resolve(typeof cwd === "string" ? cwd : ".", a));
+			try { stop(); } catch (e) { console.warn("background:", e.message); } app.relaunch({ args: [...argv.slice(1).filter((a) => a.startsWith("-") && a !== FLAG), ...quiet ? [FLAG] : [], ...files] }); if (on) app.exit(0); return true;
 		},
 		/** The window is going (its close was accepted; until it is gone takes up to half a second), or gone: a start that comes in from now on gets a program of its own, once this one has gone. */
 		closing() { closing = true; },

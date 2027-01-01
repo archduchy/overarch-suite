@@ -36,6 +36,8 @@ async function run(check, root) {
 	// sliders
 	check("slider: ends and middle", F.toPos(0, 0, 10) === 0 && F.toPos(10, 0, 10) === 1 && F.toPos(99, 0, 10) === 1 && F.fromPos(.5, -10, 10) === 0 && F.fromPos(2, -10, 10) === 10);
 	check("slider: a log one gives equal ratios", near(F.fromPos(.5, 20, 20000, true), Math.sqrt(20 * 20000), 1e-6) && near(F.toPos(F.fromPos(.3, 20, 20000, true), 20, 20000, true), .3), F.fromPos(.5, 20, 20000, true));
+	{ const { FX, MODS } = await import(pathToFileURL(path.join(root, "shared/sound-fx.mjs")).href), lost = Object.entries({ ...FX, ...MODS }).flatMap(([kind, f]) => f.params.filter((p) => !Array.isArray(p[6])).flatMap((p) => [p[2], p[3], p[4]].filter((v) => F.rounded(v, F.fineOf(p).decimals) !== v).map((v) => `${kind}.${p[0]} ${v} ${p[5]}: ${F.valueText(p, v)}`)));
+		check("the smallest, the largest and the first value of every setting can be set and read as they are, slow rates too", lost.length === 0, lost.slice(0, 12)); }
 	check("every parameter has a step and decimals", Object.values((await import(pathToFileURL(path.join(root, "shared/sound-fx.mjs")).href)).FX).every((f) => f.params.every((p) => Array.isArray(p[6]) || (F.fineOf(p).step > 0 && F.fineOf(p).decimals >= 0))));
 	is("several clips: a number they share, and one they don't", [F.mixed([{ a: 1 }, { a: 1 }], (c) => c.a), F.mixed([{ a: 1 }, { a: 2 }], (c) => c.a)], [{ value: 1, mixed: false }, { value: 1, mixed: true }]);
 	is("chosen clips, in the order they were chosen, gone ones left out", C.chosenClips({ clips: [{ id: "c1" }, { id: "c2" }] }, new Set(["c2", "c9", "c1"])).map((c) => c.id), ["c2", "c1"]);

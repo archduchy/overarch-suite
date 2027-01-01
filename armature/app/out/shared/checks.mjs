@@ -16,9 +16,11 @@ const PAIRS = [["Right Arm", "Torso", .3], ["Left Arm", "Torso", .3], ["Right Ar
 /** How far a person's joints go, in degrees; the caller may give others. */
 export const LIMITS = { armBack: 70, armIn: 60, legForward: 125, legBack: 55, legOut: 75, legIn: 35, headTurn: 85, headTilt: 60 };
 export const CHECKS = ["slide", "ground", "through", "joints", "loop", "jumps", "balance", "still"];
-const NEAR = .08, MOST = 40;
+/** Up to how high over the ground a foot counts as standing. */
+export const NEAR = .08;
+const MOST = 40;
 
-const corners = ({ p, r }, [w, h, d]) => { const x = col(r, 0), y = col(r, 1), z = col(r, 2), out = []; for (const i of [-.5, .5]) for (const j of [-.5, .5]) for (const k of [-.5, .5]) out.push([0, 1, 2].map((n) => p[n] + x[n] * i * w + y[n] * j * h + z[n] * k * d)); return out; };
+export const corners = ({ p, r }, [w, h, d]) => { const x = col(r, 0), y = col(r, 1), z = col(r, 2), out = []; for (const i of [-.5, .5]) for (const j of [-.5, .5]) for (const k of [-.5, .5]) out.push([0, 1, 2].map((n) => p[n] + x[n] * i * w + y[n] * j * h + z[n] * k * d)); return out; };
 /** How deep two boxes are in each other: the shortest way out. 0 when they aren't. */
 export function depth(a, A, b, B) {
 	const x = [0, 1, 2].map((i) => col(a.r, i)), y = [0, 1, 2].map((i) => col(b.r, i)), d = sub(b.p, a.p), axes = [...x, ...y]; let least = Infinity;

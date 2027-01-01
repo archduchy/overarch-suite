@@ -1,0 +1,36 @@
+// How loud a sound is, against the signals the standards name (ITU-R BS.1770 and BS.2217, EBU Tech 3341 and 3342), made here. In plain node.
+const { spent } = require("./lib-clock.cjs");
+const path = require("path"), from = (f) => require("url").pathToFileURL(path.join(process.env.R6T_APP ?? path.join(__dirname, "../../app"), "out", f)).href;
+module.exports = async (h) => {
+	const L = await import(from("shared/sound-more/loudness.mjs")), RATE = 48000, { check } = h;
+	const tone = (hz, parts, { phase = 0 } = {}) => { const n = parts.reduce((a, [s]) => a + Math.round(s * RATE), 0), x = new Float32Array(n); let i = 0; for (const [s, db] of parts) { const g = 10 ** (db / 20), z = i + Math.round(s * RATE); for (; i < z; i++) x[i] = g * Math.sin(2 * Math.PI * hz * i / RATE + phase); } return x; };
+	const both = (x) => [x, x.slice()], near = (name, v, want, by) => check(`${name}: ${v === null ? "nothing" : v.toFixed(3)} instead of ${want} (within ${by})`, v !== null && Math.abs(v - want) <= by, v);
+	const whole = (x) => L.measure(x).whole, range = (x) => L.measure(x).range;
+
+	// ---- loudness
+	near("997 Hz, 0 dB, in one of two channels", whole([tone(997, [[5, 0]]), new Float32Array(5 * RATE)]), -3.01, .02); near("the same in both", whole(both(tone(997, [[5, 0]]))), 0, .02); near("a mono file counts as it is heard, from both sides", whole([tone(997, [[5, 0]])]), 0, .02);
+	near("3341 case 1", whole(both(tone(1000, [[20, -23]]))), -23, .1); near("3341 case 2", whole(both(tone(1000, [[20, -33]]))), -33, .1);
+	near("3341 case 3", whole(both(tone(1000, [[10, -36], [60, -23], [10, -36]]))), -23, .1); near("3341 case 4", whole(both(tone(1000, [[10, -72], [10, -36], [60, -23], [10, -36], [10, -72]]))), -23, .1); near("3341 case 5", whole(both(tone(1000, [[20, -26], [20.1, -20], [20, -26]]))), -23, .1);
+	{ // 3341 cases 9 and 12: short and momentary stand still in a signal that goes up and down in their own time
+		const m = new L.Meter(), parts = []; for (let i = 0; i < 5; i++) parts.push([1.34, -20], [1.66, -30]); const x = tone(1000, parts); let lo = 9, hi = -99; for (let i = 0; i < x.length; i += 4800) { m.run(x.subarray(i, i + 4800), null); if (i >= 3 * RATE) { const s = m.read().short; lo = Math.min(lo, s); hi = Math.max(hi, s); } } check(`3341 case 9: short stays at -23 (${lo.toFixed(2)} to ${hi.toFixed(2)})`, lo > -23.1 && hi < -22.9);
+		const q = new L.Meter(), p = []; for (let i = 0; i < 25; i++) p.push([.18, -20], [.22, -30]); const y = tone(1000, p); lo = 9; hi = -99; for (let i = 0; i < y.length; i += 4800) { q.run(y.subarray(i, i + 4800), null); if (i >= RATE) { const s = q.read().moment; lo = Math.min(lo, s); hi = Math.max(hi, s); } } check(`3341 case 12: momentary stays at -23 (${lo.toFixed(2)} to ${hi.toFixed(2)})`, lo > -23.1 && hi < -22.9);
+	}
+	for (let i = 0; i < 20; i++) { const a = L.measure(both(tone(1000, [[i * .15, -90], [3, -23], [1, -90]]))); if (Math.abs(a.shortMost + 23) > .1 || Math.abs(a.loudest + 23) > .1) check(`3341 cases 10 and 13, begun ${i * .15} s later`, false, a); } check("3341 cases 10 and 13: the loudest 3 s and 400 ms are found wherever they begin", true);
+	// ---- range
+	near("3342 case 1", range(both(tone(1000, [[20, -20], [20, -30]]))), 10, 1); near("3342 case 2", range(both(tone(1000, [[20, -20], [20, -15]]))), 5, 1); near("3342 case 3", range(both(tone(1000, [[20, -40], [20, -20]]))), 20, 1); near("3342 case 4", range(both(tone(1000, [[20, -50], [20, -35], [20, -20], [20, -35], [20, -50]]))), 15, 1);
+	// ---- true peak, allowed are 0.2 above and 0.4 under
+	const peak = (name, x, want) => { const v = L.measure(both(x)).truePeak; check(`${name}: true peak ${v.toFixed(3)} for ${want}`, v <= want + .2 && v >= want - .4, v); }, half = 20 * Math.log10(.5), soft = (x) => { for (let i = 0; i < 480; i++) { const g = (1 - Math.cos(Math.PI * i / 480)) / 2; x[i] *= g; x[x.length - 1 - i] *= g; } return x; };
+	peak("3341 case 15", soft(tone(12000, [[1, half]])), -6); peak("3341 case 16", soft(tone(12000, [[1, half]], { phase: Math.PI / 4 })), -6); peak("3341 case 17", soft(tone(8000, [[1, half]], { phase: Math.PI / 3 })), -6); peak("3341 case 18", soft(tone(6000, [[1, half]], { phase: 67.5 * Math.PI / 180 })), -6); peak("3341 case 19", soft(tone(12000, [[1, 20 * Math.log10(1.41)]], { phase: Math.PI / 4 })), 3);
+	{ const m = L.measure([soft(tone(12000, [[1, 0]], { phase: Math.PI / 4 }))]); near("there the samples themselves say", m.peak, -3.01, .02); }
+	// it doesn't matter in which pieces it comes
+	{ let s = 7; const x = Float32Array.from({ length: 48000 }, (_, i) => { s = (s * 16807) % 2147483647; return (s / 2147483647 * 2 - 1) * .3 * (1 + Math.sin(i / 3000)); }), a = L.measure([x]).truePeak; const parts = new L.Meter(); for (let i = 0; i < x.length; i += 37) parts.run(x.subarray(i, i + 37), null); near("in pieces of 37 samples it is the same peak", parts.end().truePeak, a, 1e-9); near("and the same loudness", parts.end().loudest, L.measure([x]).loudest, 1e-9); }
+	// ---- very short, silent, cut off
+	{
+		const s = L.measure([tone(1000, [[.1, -6]])]); check("a 100 ms beep: no whole, no range", s.whole === null && s.range === null, s); near("its loudest 400 ms are a quarter as much as the tone", s.loudest, -6 + 10 * Math.log10(.25), .1); near("its peak", s.truePeak, -6, .2); check("fair for it is the loudest moment, for a long one the whole", L.fairWay(s) === "loudest" && L.fairWay(L.measure([tone(1000, [[4, -6]])])) === "whole");
+		near("gain to -14", L.gainTo(s, "loudest", -14), -14 - s.loudest, 1e-9); const none = L.measure([new Float32Array(48000)]); check("silence: nothing everywhere", ["whole", "loudest", "peak", "truePeak", "range", "moment"].every((k) => none[k] === null) && L.gainTo(none, "loudest", -14) === null, none); check("no samples at all: nothing", L.measure([new Float32Array(0)]).loudest === null);
+		const hard = tone(220, [[1, 6]]).map((v) => Math.max(-1, Math.min(1, v))); check(`a tone cut off at the top is found (${L.measure([hard]).cut} places)`, L.measure([hard]).cut > 400 && L.measure([hard]).cut < 460); for (const hz of [20, 31, 50, 80, 997, 12000]) { const c = L.measure([tone(hz, [[1, 0]]).map((v) => Math.round(v * 32767) / 32767)]).cut; check(`a whole ${hz} Hz tone right up to the top isn't`, c === 0, c); } check("above full is cut off when it is played", L.measure([tone(220, [[1, 3]])]).cut > 400);
+	}
+	// ---- its cost
+	{ let s = 1; const x = Float32Array.from({ length: RATE * 60 }, () => { s = (s * 16807) % 2147483647; return s / 2147483647 - .5; }), y = x.slice().reverse(), t = spent(), c = performance.now(); L.measure([x, y]); const ms = spent() - t; check(`a minute of stereo is measured ${Math.round(60000 / ms)} times as fast as it plays (${Math.round(performance.now() - c)} ms by the clock)`, ms < 3000, ms); }
+};
+if (require.main === module) { let n = 0, bad = 0; const t = performance.now(); module.exports({ check(name, ok, more) { n++; if (!ok) { bad++; console.log("FAIL", name, more ?? ""); } else if (process.argv[2]) console.log("ok  ", name); } }).then(() => { console.log(`${n - bad}/${n} in ${Math.round(performance.now() - t)} ms`); process.exit(bad ? 1 : 0); }, (e) => { console.log(e); process.exit(1); }); }

@@ -30,3 +30,19 @@
 .rbx-rules{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .rbx-dialog .meter[hidden]{display:none}
 @media (max-width:640px){.rbx-line{flex-wrap:wrap}.rbx-dialog .rbx-line .txt{width:100%}}
+/* Import from Roblox… */
+.rbx-dialog:focus{outline:none}
+.rbx-ways{margin:2px 0 8px}
+.rbx-dialog .rbx-about{white-space:pre-line}
+.rbx-from{display:flex;align-items:center;gap:10px;margin:8px 0}
+.rbx-from .txt{flex:1;min-width:0;margin:0}
+.rbx-from .btn{flex:none}
+.rbx-head[hidden],.rbx-found[hidden]{display:none}
+.rbx-head .txt{flex:0 1 180px;margin:0}
+.rbx-not{opacity:.6}
+.rbx-head+.rbx-found{margin-top:10px}
+/* in a low window only the lists get shorter and scroll; Import and Cancel stay in sight */
+:is(.modal,.modal-ghost)>.dialog[data-dialog=import-roblox]{display:flex;flex-direction:column}
+.dialog[data-dialog=import-roblox]>*{flex:none}
+.dialog[data-dialog=import-roblox]>.rbx-list{flex:0 1 auto;min-height:48px}
+.dialog[data-dialog=import-roblox]>.seg{align-self:flex-start}

@@ -10,7 +10,7 @@ const PLAIN = ["front", "left", "top", "three-quarter"], breath = () => new Prom
 export async function viewStrip({ doc, anims }, frames, { views, names }, size) {
 	const scene = app.isScene(doc), last = Math.round(doc.comp.length * doc.comp.fps);
 	if (doc.stage) throw new Error("a 2D project has no views"); if (!Array.isArray(views) || !views.length || views.length > MOST_VIEWS || !Array.isArray(frames) || !frames.length || frames.length * views.length > 24) throw new Error("these are too many pictures"); if (!Number.isInteger(size) || size < 32 || size > 512) throw new Error("not a size"); if (!frames.every((f) => Number.isInteger(f) && f >= 0 && f <= last)) throw new Error("not a frame");
-	for (const v of views) { if (PLAIN.includes(v)) continue; if (v === "camera") { if (!scene || !doc.layers.some((l) => l.kind === "camera")) throw new Error("there is no camera"); continue; } const no = wrongEye(v, doc); if (no) throw new Error(no); }
+	for (const v of views) { if (PLAIN.includes(v)) continue; if (v === "camera") { if (!app.camScene(doc)) throw new Error("there is no camera"); continue; } const no = wrongEye(v, doc); if (no) throw new Error(no); }
 	const wide = views.map((v) => PLAIN.includes(v) ? size : Math.round(size * 16 / 9)), strip = document.createElement("canvas"), g = strip.getContext("2d"), band = Math.max(12, Math.round(size * .11)); strip.width = Math.max(...wide) * frames.length; strip.height = size * views.length; g.fillStyle = "#2b2b2b"; g.fillRect(0, 0, strip.width, strip.height);
 	try {
 		await shots.ready(doc);

@@ -2,7 +2,10 @@
 // the timeline; `g` is what the view shows: { w, h, t0: the sample at the left margin, px: pixels a sample, y: how far the tracks are scrolled }.
 import { RATE, SILENT, fadeAt, frameSample, gainOf, hitIn, lineAt, rateOf, spanOf, stepOf } from "../../shared/sound.mjs";
 
-export const MARGIN = 14, RULER = 32, KEYS = 12, FLOOR = RULER + KEYS, FREE = 44, STRIP = 13, CLOSEST = 40; // CLOSEST: pixels a sample at the nearest
+export const MARGIN = 14, RULER = 32, KEYS = 12, FREE = 44, STRIP = 13, CLOSEST = 40; // CLOSEST: pixels a sample at the nearest
+/** Where the tracks begin: under the ruler and, when it is shown, the row of the picture's keyframes. */
+export let FLOOR = RULER + KEYS;
+export const showKeyRow = (on) => { FLOOR = on ? RULER + KEYS : RULER; };
 export const xOf = (g, s) => MARGIN + (s - g.t0) * g.px, sOf = (g, x) => g.t0 + (x - MARGIN) / g.px;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const pad = (n) => String(n).padStart(2, "0"), short = (n, d) => String(Number(n.toFixed(d)));
@@ -30,11 +33,14 @@ export function rowAt(lay, g, y) {
 }
 export const maxScroll = (lay, h) => Math.max(0, lay.total + FREE + 8 - (h - FLOOR));
 
-const HEADS = 380, NARROW = 900, SIDE = 200;
+/** HEADS and BESIDE: as wide as they are until they are dragged. */
+export const HEADS = 380, BESIDE = 260; const NARROW = 900, SIDE = 200;
 /** How wide the heads and the strip are in a window of this width: `heads` is what was dragged (null: not yet), `strip` 0 when it is shut. The tracks keep at least 160 px. */
 export function widths(w, heads, strip) {
-	const left = Math.round(clamp(heads ?? (w < NARROW ? Math.max(170, w * .3) : HEADS), 120, Math.max(120, w * .5))), right = strip > 0 ? Math.round(clamp(strip, SIDE, Math.max(120, w - left - 160))) : 0; return { heads: left, strip: right };
+	const left = Math.round(clamp(heads ?? (w < NARROW ? Math.max(170, w * .26) : HEADS), 120, Math.max(120, w * .5))), right = strip > 0 ? Math.round(clamp(strip, SIDE, Math.max(120, w - left - 160))) : 0; return { heads: left, strip: right };
 }
+/** How wide the panel beside the tracks wants to be: the mixer takes more where there is more, for its strips and the effects beside them. A width that was dragged (`set`) counts for every panel. */
+export const stripOf = (w, panel, set) => set === BESIDE && panel === "mixer" ? Math.round(clamp(w * .34, BESIDE, 560)) : set;
 
 // --- zoom ------------------------------------------------------------------------------------------------------------------------------------------
 /** Pixels a sample that show everything: the animation and what is heard after its end. */
@@ -141,7 +147,7 @@ export function hitTest(lay, g, x, y, { selection = new Set(), line = "volume", 
 		const side = left <= right ? "in" : "out", place = side === "in" ? c.at : c.at + c.length, other = clipsIn(row, place, place).find((o) => o !== c && (side === "in" ? o.at + o.length : o.at) === place);
 		if (other && Math.min(left, right) <= 2.5) return { zone: "roll", row, box: b, clip: side === "out" ? c : other, other: side === "out" ? other : c }; return { zone: side, ...at };
 	}
-	if (roomy(b) && Math.abs(y - lineY(b, line, lineValue(c, line, sOf(g, x) - c.at))) <= 3) return { zone: "line", ...at, key: line };
+	if (line && roomy(b) && Math.abs(y - lineY(b, line, lineValue(c, line, sOf(g, x) - c.at))) <= 3) return { zone: "line", ...at, key: line };
 	return { zone: "clip", ...at };
 }
 
@@ -243,7 +249,7 @@ function paintClip(ctx, v, row, c, b) {
 		if (long <= 0) continue; const X = (u) => end ? xOf(v.g, c.at + c.length - u * long) : xOf(v.g, c.at + u * long), Y = (u) => b.top + b.body * (1 - fadeAt(curve, u)), n = clamp(Math.ceil(long * v.g.px / 3), 2, 60);
 		ctx.beginPath(); for (let i = 0; i <= n; i++) ctx.lineTo(X(i / n), Y(i / n)); ctx.strokeStyle = col.band; ctx.lineWidth = 1; ctx.stroke(); ctx.lineTo(X(0), b.top); ctx.closePath(); ctx.fillStyle = col.shade; ctx.fill();
 	}
-	if (roomy(b)) { const live = chosen || v.hover === c.id; if (live || c.lines[v.line] || c[v.line] !== 0) paintLine(ctx, v.g, b, v.line, c, c.at, c.at + c.length, v.line === "pan" ? col.pan : live ? col.band : col.bandDim, { points: true, dot: v.dot?.clip === c.id ? v.dot.point : -1, dpr }); }
+	if (v.line && roomy(b)) { const live = chosen || v.hover === c.id; if (live || c.lines[v.line] || c[v.line] !== 0) paintLine(ctx, v.g, b, v.line, c, c.at, c.at + c.length, v.line === "pan" ? col.pan : live ? col.band : col.bandDim, { points: true, dot: v.dot?.clip === c.id ? v.dot.point : -1, dpr }); }
 	if (c.file !== null && w >= 14) { const n = hitFrom(lay, c), hx = crisp(xOf(v.g, c.at + n), dpr); if (n > 0 && n < c.length) { ctx.fillStyle = col.hit; ctx.fillRect(hx, b.top, 1, b.body); ctx.beginPath(); ctx.moveTo(hx, b.top); ctx.lineTo(hx + 5, b.top + 3); ctx.lineTo(hx, b.top + 6); ctx.fill(); } }
 	if (b.strip && w >= 24) {
 		const tx = Math.max(x, 0) + 5, marks = (c.group ? 1 : 0) + (c.link ? 1 : 0), room = Math.min(x + w, v.g.w) - tx - 4 - marks * 11; ctx.fillStyle = col.name; ctx.textBaseline = "middle"; ctx.textAlign = "left";
@@ -251,7 +257,8 @@ function paintClip(ctx, v, row, c, b) {
 		if (w >= 44) { let mx = x + w - 13; const my = b.y + 3; ctx.strokeStyle = col.name; ctx.lineWidth = 1; if (c.link) { ctx.beginPath(); ctx.arc(mx + 2.5, my + 3.5, 2.2, 0, 7); ctx.moveTo(mx + 7.7, my + 3.5); ctx.arc(mx + 5.5, my + 3.5, 2.2, 0, 7); ctx.stroke(); mx -= 11; } if (c.group) { ctx.strokeRect(mx + .5, my + .5, 4, 4); ctx.strokeRect(mx + 3.5, my + 2.5, 4, 4); } }
 	}
 	ctx.restore();
-	// the corners to take a fade with; the outline
+	// what says that the ends can be dragged; the corners to take a fade with; the outline
+	if (w >= 20 && (chosen || v.hover === c.id)) { ctx.fillStyle = col.band; ctx.globalAlpha = .9; const h = Math.min(12, b.body * .6), y = b.top + (b.body - h) / 2; for (const gx of [x + 3, x + w - 5]) { ctx.beginPath(); ctx.roundRect(gx, y, 2, h, 1); ctx.fill(); } ctx.globalAlpha = off ? .5 : 1; }
 	if (roomy(b) && (chosen || v.hover === c.id)) { ctx.fillStyle = col.band; for (const [fx, d] of [[xOf(v.g, c.at + c.fadeIn), 1], [xOf(v.g, c.at + c.length - c.fadeOut), -1]]) { ctx.beginPath(); ctx.moveTo(fx, b.y); ctx.lineTo(fx + 8 * d, b.y); ctx.lineTo(fx, b.y + 8); ctx.fill(); } }
 	ctx.globalAlpha = 1; if (chosen) { ctx.strokeStyle = col.sel; ctx.lineWidth = 2; } else { ctx.strokeStyle = col.line; ctx.lineWidth = 1; }
 	const o = chosen ? 1 : .5; ctx.beginPath(); if (w >= 10) ctx.roundRect(x + o, b.y + o, w - 2 * o, b.h - 2 * o, 3); else ctx.rect(x + o, b.y + o, Math.max(.5, w - 2 * o), b.h - 2 * o); ctx.stroke();
@@ -273,7 +280,7 @@ export function paint(ctx, v, bands = null) {
 	ctx.textAlign = "left"; for (const m of v.markers) { const x = xOf(g, m.at); if (x > g.w + 8 || xOf(g, m.at + m.length) < -200) continue; ctx.fillStyle = col.marker; if (m.length > 0) { ctx.globalAlpha = .4; ctx.fillRect(x, 20, m.length * g.px, 2); ctx.globalAlpha = 1; } ctx.beginPath(); ctx.moveTo(x - 4, 12); ctx.lineTo(x + 4, 12); ctx.lineTo(x + 4, 17); ctx.lineTo(x, 22); ctx.lineTo(x - 4, 17); ctx.fill(); }
 	// the picture's keyframes, those of the chosen rows on top of the others
 	ctx.fillStyle = col.line; ctx.fillRect(0, RULER - 1, g.w, 1); ctx.fillRect(0, FLOOR - 1, g.w, 1);
-	for (const [list, colour, r] of [[v.keys.all, col.key, 2.5], [v.keys.chosen, col.keyOn, 3.5]]) { ctx.fillStyle = colour; let last = -9; ctx.beginPath(); for (let i = firstFrom(list, a - 10 / g.px); i < list.length; i++) { const x = xOf(g, list[i]), y = RULER + (KEYS - 1) / 2; if (x > g.w + 5) break; if (x - last < 1) continue; last = x; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); } ctx.fill(); }
+	for (const [list, colour, r] of FLOOR > RULER ? [[v.keys.all, col.key, 2.5], [v.keys.chosen, col.keyOn, 3.5]] : []) { ctx.fillStyle = colour; let last = -9; ctx.beginPath(); for (let i = firstFrom(list, a - 10 / g.px); i < list.length; i++) { const x = xOf(g, list[i]), y = RULER + (KEYS - 1) / 2; if (x > g.w + 5) break; if (x - last < 1) continue; last = x; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); } ctx.fill(); }
 }
 /** The tracks between two heights of the canvas, with all that lies on them. */
 function paintRows(ctx, v, marks, from, to) {
@@ -322,10 +329,16 @@ export function paintStrip(ctx, v) {
 	}
 	ctx.fillStyle = col.outside; if (zero > 0) ctx.fillRect(0, 0, zero, g.h); if (end < g.w) ctx.fillRect(Math.max(0, end), 0, g.w, g.h);
 }
-/** On top of it: the playhead (`time`, null for none), and what is dragged. */
+/** On top of it: the playhead (`time`, null for none), what is dragged in, the box that chooses, and what a dragged sound snaps to. */
 export function paintStripOver(ctx, v) {
 	const { g, col, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`; if (v.coming) paintComing(ctx, v, v.coming, 0);
 	if (v.time !== null) { const x = xOf(g, v.time); if (x >= 0 && x <= g.w) { ctx.fillStyle = col.cti; ctx.fillRect(crisp(x, dpr), 0, 1, g.h); } }
+	if (v.box) paintBox(ctx, v, 0); if (v.snap) paintSnap(ctx, v, 0, 2);
+}
+function paintBox(ctx, { g, col, box }, floor) { const x = xOf(g, Math.min(box.a, box.b)), w = Math.abs(box.b - box.a) * g.px, y = Math.max(floor, FLOOR + Math.min(box.ya, box.yb) - g.y), h = FLOOR + Math.max(box.ya, box.yb) - g.y - y; ctx.globalAlpha = .14; ctx.fillStyle = col.sel; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.strokeStyle = col.sel; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w, h); }
+/** The line something snapped to, from the height `top` on, and at the height `y` what it is in words. */
+function paintSnap(ctx, { g, col, dpr, snap }, top, y) {
+	const x = crisp(xOf(g, snap.at), dpr); ctx.fillStyle = col.snap; ctx.fillRect(x, top, 1, g.h); const w = ctx.measureText(snap.text).width + 10, tx = x + 4 + w > g.w ? x - 4 - w : x + 4; ctx.beginPath(); ctx.roundRect(tx, y, w, 16, 4); ctx.fill(); ctx.fillStyle = col.snapText; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(snap.text, tx + 5, y + 8.5);
 }
 const NONE = new Set();
 /**
@@ -352,10 +365,8 @@ export function paintOver(ctx, v) {
 	const { g, col, dpr } = v; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, g.w, g.h); ctx.font = `11px ${v.font}`;
 	if (v.ghosts) for (const h of v.ghosts) if (h.coming) paintComing(ctx, v, h.coming, FLOOR); else { const x = xOf(g, h.at), w = Math.max(2, h.length * g.px), y = Math.max(h.y, FLOOR); ctx.globalAlpha = .35; ctx.fillStyle = col.ghost; ctx.fillRect(x, y, w, h.h); ctx.globalAlpha = 1; ctx.strokeStyle = col.ghost; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h.h - 1); ctx.setLineDash([]); if (h.hit > 0) ctx.fillRect(x + h.hit * g.px, y, 1, h.h); if (h.text) { ctx.fillStyle = col.label; ctx.textBaseline = "middle"; ctx.fillText(h.text, Math.max(x, 0) + 5, y + 8); } }
 	if (v.guide !== null && v.guide !== undefined) { ctx.fillStyle = col.keyOn; ctx.globalAlpha = .8; ctx.fillRect(crisp(xOf(g, v.guide), dpr), RULER, 1, g.h); ctx.globalAlpha = 1; }
-	if (v.box) { const x = xOf(g, Math.min(v.box.a, v.box.b)), w = Math.abs(v.box.b - v.box.a) * g.px, y = Math.max(FLOOR, FLOOR + Math.min(v.box.ya, v.box.yb) - g.y), h = FLOOR + Math.max(v.box.ya, v.box.yb) - g.y - y; ctx.globalAlpha = .14; ctx.fillStyle = col.sel; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.strokeStyle = col.sel; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w, h); }
+	if (v.box) paintBox(ctx, v, FLOOR);
 	const px = xOf(g, v.time); if (px >= -8 && px <= g.w + 8) { const x = crisp(px, dpr); ctx.fillStyle = col.cti; ctx.fillRect(x, 18, 1, g.h); ctx.beginPath(); ctx.moveTo(px - 5, 9); ctx.lineTo(px + 6, 9); ctx.lineTo(px + 6, 15); ctx.lineTo(px + .5, 21); ctx.lineTo(px - 5, 15); ctx.fill(); }
 	if (v.cut !== null && v.cut !== undefined) { ctx.fillStyle = col.bad; const x = crisp(xOf(g, v.cut.at), dpr); ctx.fillRect(x, v.cut.y ?? FLOOR, 1, v.cut.h ?? g.h); }
-	if (v.snap) { // its words are in the ruler while a sound is dragged in: the first track shows its name there
-		const x = crisp(xOf(g, v.snap.at), dpr); ctx.fillStyle = col.snap; ctx.fillRect(x, FLOOR - KEYS, 1, g.h); const w = ctx.measureText(v.snap.text).width + 10, tx = x + 4 + w > g.w ? x - 4 - w : x + 4, y = v.ghosts?.some((h) => h.coming) ? RULER - 18 : FLOOR + 3; ctx.beginPath(); ctx.roundRect(tx, y, w, 16, 4); ctx.fill(); ctx.fillStyle = col.snapText; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(v.snap.text, tx + 5, y + 8.5);
-	}
+	if (v.snap) paintSnap(ctx, v, RULER, v.ghosts?.some((h) => h.coming) ? RULER - 18 : FLOOR + 3); // its words are in the ruler while a sound is dragged in: the first track shows its name there
 }

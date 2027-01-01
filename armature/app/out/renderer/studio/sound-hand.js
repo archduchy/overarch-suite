@@ -1,4 +1,4 @@
-// What the mouse does in the Sound view: every drag is one undo step, worked out anew from the document at the press, so Escape puts all back. The first half are sums only
+// What the mouse does in the Sound view and on the strip under the keyframes (sound-lane.js): every drag is one undo step, worked out anew from the document at the press, so Escape puts all back. The first half are sums only
 // (tried in plain node by tools/tests/sound-view-math.cjs); what is changed is always one of the edits of shared/sound-edit.mjs.
 import { FLOOR, boxOf, byText, clamp, clipsInBox, dbText, hitFrom, hitTest, lineValue, longText, nearest, panText, rowAt, rowTop, sOf, whenText, xOf, yLine } from "./sound-draw.js";
 import { RATE, frameSample, spanOf } from "../../shared/sound.mjs";
@@ -35,13 +35,17 @@ export const lineStep = (key, v, snap) => { const r = key === "pan" ? Math.round
 const CURSOR = { "wa-start": "ew-resize", "wa-end": "ew-resize", key: "pointer", in: "w-resize", out: "e-resize", roll: "col-resize", fadeIn: "nwse-resize", fadeOut: "nesw-resize", hit: "ew-resize", point: "move", "lane-point": "move", line: "ns-resize", "lane-line": "ns-resize" };
 export const cursorOf = (at, tool, chosen, ctrl) => tool === "razor" && at.clip ? "crosshair" : tool === "slip" && at.clip ? "ew-resize" : tool === "draw" && !at.clip && at.row ? "copy" : at.zone === "line" && !chosen && !ctrl ? "" : CURSOR[at.zone] ?? "";
 
+/** What can be done where the pointer rests, for the tip of the browser: that an edge shortens a sound and where its pitch is must not have to be found by chance. */
+export const hintOf = (at, tool, chosen) => tool !== "select" || !at.clip ? "" : { in: "Drag to shorten or lengthen the sound", out: "Drag to shorten or lengthen the sound", roll: "Drag to move the cut between the two sounds", fadeIn: "Drag for a fade in", fadeOut: "Drag for a fade out", hit: "Drag to say where the hit of the sound is", line: chosen ? "Drag up or down for the volume" : "Drag to move. Double click for pitch, speed, volume and more", clip: "Drag to move. Double click for pitch, speed, volume and more" }[at.zone] ?? "";
+
 // --- the hand --------------------------------------------------------------------------------------------------------------------------------------
 /**
- * `S`: the view's state (g, hover, dot, box, snap, cut, ghosts, guide, focus, lanes, line). `see`: { lay(), draw(), moved(): draw() after a scroll up or down or another hover, over(), scroll(dx, dy), zoomAt(factor, x), tip(text, x, y), keys(), fps(), timecode(), workArea(), menu(at, place, sample), open(clip),
+ * `S`: the view's state (g, hover, dot, box, snap, cut, ghosts, guide, focus, lanes, line). `see`: { lay(), draw(), moved(): draw() after a scroll up or down or another hover, over(), scroll(dx, dy), zoomAt(factor, x), tip(text, x, y), keys(), fps(), timecode(), workArea(), menu(at, place, sample), open(clip), chose(clip): after a plain click on it,
+ * tool: the tool that is always used here, else the one of the bar; lift: how far above the canvas the tracks would begin under the ruler, where there is none (asked each time: it changes with the row of keyframes); keyRow(): whether the animation's keyframes are in sight, so that things snap to them; edge: how near to the upper or lower edge a drag scrolls; ownWheel: the wheel is someone else's; hint: what the browser's tip says beside the clips;
  * brush(): what is painted, { fields, length, hit, name } or { far: true } for a sound that has yet to be fetched, placeAt(sample, track), points(): what to snap to while nothing is dragged, nameOf(clip) }.
  */
 export function createHand(canvas, hub, S, see) {
-	const { edits } = hub, options = () => ({ selection: hub.selection, line: S.line, lanes: S.lanes, workArea: see.workArea(), keys: see.keys().all }), spot = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height }; };
+	const { edits } = hub, lift = () => see.lift ?? 0, linesOn = () => hub.prefs.soundKeys !== false, toolNow = () => see.tool ?? hub.tool, options = () => ({ selection: hub.selection, line: linesOn() ? S.line : null, lanes: linesOn() ? S.lanes : new Map(), workArea: see.workArea(), keys: see.keys().all }), spot = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top + lift(), w: r.width, h: r.height + lift() }; };
 	const mods = (e) => ({ alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }), under = (x, y) => hitTest(see.lay(), S.g, x, y, options()), words = (at) => whenText(at, see.fps(), see.timecode());
 	/** The chosen clips with the taken one in front; `lone` when only a part of a group was chosen (Alt+click), so the rest stays. */
 	const withFirst = (id) => [id, ...[...hub.selection].filter((x) => x !== id)], lone = (doc, ids) => edits.family(doc, ids).length > ids.length;
@@ -56,7 +60,7 @@ export function createHand(canvas, hub, S, see) {
 			back() { if (hub.doc() !== last) return; if (last !== start) hub.edit(() => start, label, group); last = hub.doc(); hub.select(chosen); }
 		};
 	};
-	const pointsOf = (doc, except = []) => edits.snapPoints(doc, { frames: true, clips: true, hits: true, keys: true, markers: true, area: true, playhead: hub.sample(), except });
+	const pointsOf = (doc, except = []) => edits.snapPoints(doc, { frames: true, clips: true, hits: true, keys: see.keyRow?.() ?? true, markers: true, area: true, playhead: hub.sample(), except });
 	/** Snaps a place, or the parts of dragged clips; shows the line and its words. Null when nothing is near or snapping is off (S, or Alt while dragging). */
 	const snapped = (doc, what, points, by, free) => {
 		const s = hub.prefs.snap && !free ? edits.snap(doc, what, { points, within: Math.max(1, 8 / S.g.px), by }) : null, ok = s && s.point; S.snap = ok ? { at: s.point.at, text: snapWords(s, see.fps(), see.timecode()) } : null; S.guide = ok && (s.point.kind === "key" || s.point.kind === "marker") ? s.point.at : null; return ok ? s : null;
@@ -69,7 +73,7 @@ export function createHand(canvas, hub, S, see) {
 		now?.end(false); const p0 = spot(e); let p = p0, m = mods(e), moved = least === 0, turn = 0;
 		const again = () => { if (!alive()) { end(false); return; } move(p, m); see.over(); };
 		const run = () => {
-			turn = requestAnimationFrame(run); if (!moved || !edges) return; const EDGE = 24, dx = autoSpeed(p.x - p.w + EDGE) - autoSpeed(EDGE - p.x), dy = p.y > FLOOR || p0.y > FLOOR ? autoSpeed(p.y - p.h + EDGE) - autoSpeed(FLOOR + EDGE / 2 - p.y) : 0;
+			turn = requestAnimationFrame(run); if (!moved || !edges) return; const EDGE = 24, LOW = see.edge ?? EDGE, dx = autoSpeed(p.x - p.w + EDGE) - autoSpeed(EDGE - p.x), dy = p.y > FLOOR || p0.y > FLOOR ? autoSpeed(p.y - p.h + LOW) - autoSpeed(FLOOR + LOW / 2 - p.y) : 0;
 			if ((dx || dy) && see.scroll(dx, dy)) again();
 		};
 		const mv = (n) => { if (n.pointerId !== e.pointerId) return; if (n.buttons === 0) { end(true); return; } p = spot(n); m = mods(n); if (!moved && Math.hypot(p.x - p0.x, p.y - p0.y) < least) return; moved = true; again(); };
@@ -113,7 +117,7 @@ export function createHand(canvas, hub, S, see) {
 					const out = s.do((d) => { if (by === 0 && down.by === 0) return { doc: d, ids }; const wide = down.fresh ? edits.addTrack(d, {}).doc : d; return copy ? edits.copyClips(wide, ids, by, down.by, { mode, alone }) : edits.moveClips(wide, ids, by, down.by, { mode, alone }); });
 					const went = out.by ?? by; see.tip([copy ? "copy" : "", byText(went, see.fps()), words(at.clip.at + went), m.ctrl ? "makes room" : "", down.fresh ? "new track" : ""].filter(Boolean).join("  ·  "), p.x, p.y);
 				},
-				up: (moved) => { if (moved) return; if (more) { if (had) hub.select([...hub.selection].filter((x) => !kin(false).includes(x))); } else hub.select(kin(m0.alt)); }
+				up: (moved) => { if (moved) return; if (more) { if (had) hub.select([...hub.selection].filter((x) => !kin(false).includes(x))); } else { hub.select(kin(m0.alt)); see.chose?.(at.clip); } }
 			});
 		},
 		copy(e, at) { drags.move(e, at, true); },
@@ -188,10 +192,11 @@ export function createHand(canvas, hub, S, see) {
 	/** What is seen when nothing is held: the cursor, the clip under the pointer, where a cut would be, what the pencil would put down. */
 	let over = null;
 	const hover = (p, m) => {
-		if (now) return; over = p; const at = under(p.x, p.y), id = at.clip?.id ?? null; canvas.style.cursor = cursorOf(at, hub.tool, id !== null && hub.selection.has(id), m.ctrl); S.cut = S.ghosts = S.snap = null;
+		if (now) return; over = p; const at = under(p.x, p.y), id = at.clip?.id ?? null; canvas.style.cursor = cursorOf(at, toolNow(), id !== null && hub.selection.has(id), m.ctrl); S.cut = S.ghosts = S.snap = null;
+		const hint = hintOf(at, toolNow(), id !== null && hub.selection.has(id)) || (see.hint ?? ""); if (canvas.title !== hint) canvas.title = hint;
 		S.guide = at.zone === "key" ? at.at : S.guides && p.y > FLOOR ? nearest(see.keys().stops, sOf(S.g, p.x), 3 / S.g.px) : null;
-		if (hub.tool === "razor" && at.clip) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt), y = rowTop(S.g, at.row); S.cut = m.shift ? { at: to } : { at: to, y: Math.max(FLOOR, y), h: at.row.height - Math.max(0, FLOOR - y) }; }
-		if (hub.tool === "draw" && !at.clip && (at.row || at.zone === "free") && p.y > FLOOR) { const b = see.brush(); if (b) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt); S.ghosts = [ghost(at, to, b)]; } }
+		if (toolNow() === "razor" && at.clip) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt), y = rowTop(S.g, at.row); S.cut = m.shift ? { at: to } : { at: to, y: Math.max(FLOOR, y), h: at.row.height - Math.max(0, FLOOR - y) }; }
+		if (toolNow() === "draw" && !at.clip && (at.row || at.zone === "free") && p.y > FLOOR) { const b = see.brush(); if (b) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt); S.ghosts = [ghost(at, to, b)]; } }
 		if (at.zone === "key") see.tip(`${words(at.at)}  ·  double click puts the chosen sound here`, p.x, p.y); else if (at.zone === "clip" && id !== null && at.box.right - at.box.x < 60) see.tip(see.nameOf(at.clip), p.x, p.y); else see.tip(null);
 		const dot = at.zone === "point" ? { clip: id, point: at.point } : at.zone === "lane-point" ? { track: at.row.track.id, point: at.point } : null; if (S.hover !== id || JSON.stringify(S.dot) !== JSON.stringify(dot)) { S.hover = id; S.dot = dot; see.moved(); } see.over();
 	};
@@ -199,7 +204,7 @@ export function createHand(canvas, hub, S, see) {
 	const ghost = (at, to, b) => { const row = at.row ?? null, y = row ? rowTop(S.g, row) + 1 : FLOOR + see.lay().total - S.g.y + 2; return { at: to - (b.hit ?? 0), length: b.length, hit: b.hit ?? 0, y, h: row ? row.height - 3 : 40, text: row ? b.name : `${b.name}  ·  new track` }; };
 
 	canvas.addEventListener("pointerdown", (e) => {
-		if (e.button === 1) { e.preventDefault(); pan(e); return; } if (e.button === 2 && now) return; const p = spot(e), at = under(p.x, p.y), what = meaning(at, hub.tool, mods(e), at.clip !== undefined && hub.selection.has(at.clip.id), e.button); if (what === "menu") return;
+		if (e.button === 1) { e.preventDefault(); pan(e); return; } if (e.button === 2 && now) return; const p = spot(e), at = under(p.x, p.y), what = meaning(at, toolNow(), mods(e), at.clip !== undefined && hub.selection.has(at.clip.id), e.button); if (what === "menu") return;
 		S.ghosts = S.cut = null; see.tip(null); erased = what === "erase"; if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur(); drags[what](e, at);
 	});
 	let erased = false;
@@ -209,8 +214,8 @@ export function createHand(canvas, hub, S, see) {
 	});
 	canvas.addEventListener("pointermove", (e) => { if (!now) hover(spot(e), mods(e)); });
 	canvas.addEventListener("pointerleave", () => { if (now) return; over = null; S.hover = null; clear(); see.moved(); });
-	canvas.addEventListener("dblclick", (e) => { const p = spot(e), at = under(p.x, p.y); if (at.zone === "key") void see.placeAt(at.at); else if (at.zone === "point" || at.zone === "lane-point") see.nextShape(at); else if (at.clip && hub.tool === "select" && ["clip", "line"].includes(at.zone)) see.open(at.clip); });
-	canvas.addEventListener("wheel", (e) => {
+	canvas.addEventListener("dblclick", (e) => { const p = spot(e), at = under(p.x, p.y); if (at.zone === "key") void see.placeAt(at.at); else if (at.zone === "point" || at.zone === "lane-point") see.nextShape(at); else if (at.clip && toolNow() === "select" && ["clip", "line"].includes(at.zone)) see.open(at.clip); });
+	if (!see.ownWheel) canvas.addEventListener("wheel", (e) => {
 		e.preventDefault(); const p = spot(e), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, s = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
 		if (e.ctrlKey || e.altKey) see.zoomAt(Math.exp(-d * .002), p.x); else if (e.shiftKey) see.scroll(d || s, 0); else see.scroll(s, d); if (!now && over) hover(p, mods(e));
 	}, { passive: false });

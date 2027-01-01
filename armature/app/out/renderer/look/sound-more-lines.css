@@ -1,0 +1,32 @@
+/* The page "Lines" (studio/sound-more/lines.js): a ruler, and under it one lane for each line. The canvases take their colours from here. */
+:root{--sl-bg:#17171d;--sl-grid:#202028;--sl-big:#2c2c36;--sl-line:#6a8dff;--sl-fill:rgba(106,141,255,.12);--sl-point:#c9d5ff;--sl-on:#ffd23f;--sl-moves:rgba(79,195,217,.22);--sl-text:#90909d;--sl-rule:#5f5f6b;--sl-set:#55555f;--sl-now:#ff5c5c}
+:root.light{--sl-bg:#fbfbfd;--sl-grid:#f0f0f5;--sl-big:#dfdfe8;--sl-line:#2f5bff;--sl-fill:rgba(47,91,255,.1);--sl-point:#1d3fb8;--sl-on:#a86a00;--sl-moves:rgba(11,114,133,.18);--sl-text:#67676c;--sl-rule:#a0a0a8;--sl-set:#a5a5b0;--sl-now:#d61f1f}
+.sl-page{position:relative;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;min-width:0}
+.sl-who{flex:0 1 220px}
+.sl-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;border-radius:8px}
+.sl-lanes{display:flex;flex-direction:column;gap:3px}
+.sl-row{display:grid;grid-template-columns:190px minmax(0,1fr);background:var(--fill);border-radius:8px;overflow:hidden}
+.sl-rule{position:sticky;top:0;z-index:2;background:var(--card);margin-bottom:3px}
+.sl-when{align-self:center;padding:0 8px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-head{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:4px 6px 4px 8px;min-width:0}
+.sl-top{display:flex;align-items:center;gap:6px;min-width:0}
+.sl-top .num{min-width:74px}
+.sl-says{color:var(--mute);white-space:nowrap}
+.sl-plot{position:relative;min-width:0;overflow:hidden;height:var(--tall,84px)}
+.sl-rule .sl-plot{height:26px}
+.sl-plot canvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none}
+.sl-plot canvas:focus{outline:none}
+.sl-plot canvas:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sl-now{position:absolute;top:0;bottom:0;left:0;width:1px;background:var(--sl-now);transform:translateX(var(--x,0));pointer-events:none}
+.sl-away .sl-now{display:none}
+.sl-tip{position:absolute;z-index:3;pointer-events:none;padding:2px 7px;border-radius:6px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 4px 14px rgba(0,0,0,.25);font-size:11px;white-space:nowrap}
+/* no room beside the line: its name and number stand above it */
+@container (max-width:520px){
+	.sl-row{grid-template-columns:minmax(0,1fr)}
+	.sl-head{flex-direction:row;align-items:center;padding:3px 6px 3px 8px}
+	.sl-head>.sl-top:first-child{flex:1}
+	.sl-head>.sl-top:last-child{order:-1}
+	.sl-says:not(.sl-value){display:none}
+	.sl-rule{grid-template-columns:minmax(0,1fr)}
+	.sl-when{padding:3px 8px 0}
+}

@@ -18,6 +18,7 @@ function round(objects) {
 /** What a layer or a bone takes up in the world: { p, r }. */
 export function extentOf(layer) {
 	const doc = app.store.doc, view = app.viewport, { frame, objects, partCF } = view.parts(), point = (id) => { const cf = partCF(id); return cf && ball(cf.p, POINT); };
+	if (app.isAnimCam(doc, layer)) return point(layer);
 	if (!app.isScene(doc)) return layer !== null ? round(objects(layer)) : round(BODY.flatMap((id) => id === "Weapon" && !partCF("Weapon") ? [] : objects(id)));
 	const f = frame(); if (!f) return null;
 	if (layer === null) {
@@ -32,7 +33,7 @@ export function extentOf(layer) {
 }
 export function lookAtPart() {
 	const { camera } = app; if (app.isFlat(app.store.doc)) return;
-	if (camera.source() === "layer") { app.timeline.notice("This view is the scene's own camera, so it stays as it is. Choose Front or a Custom View first."); return; }
+	if (camera.source() === "layer") { app.timeline.notice("You are looking through the camera, so the view stays as it is. Go back to your own view first (Escape)."); return; }
 	const it = extentOf(app.store.selection.layer); if (!it) return;
 	const c = camera.get(), el = document.getElementById("viewport"), half = Math.atan(Math.tan(c.zoom * Math.PI / 360) * Math.min(1, el.clientWidth / Math.max(1, el.clientHeight))), far = it.r * ROOM / Math.sin(half);
 	// from where the view is now, exactly: worked out from its turn, Top and Bottom could tip over by a rounding

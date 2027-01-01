@@ -32,12 +32,12 @@ function readPicked(file, read = (f) => fs.readFileSync(f)) {
 }
 
 /** What Claude's tools need of models; filled in by registerAssets. */
-const forClaude = { know: () => null, picture: () => null, load: () => [], add: async () => null, bones: () => ({}), keep: () => [] };
+const forClaude = { know: () => null, picture: () => null, load: () => [], add: async () => null, bones: () => ({}), keep: async () => [] };
 
 function registerAssets({ handle, showOpen, root, granted, converting }) {
 	const blender = converter({ home: converting }); let picked = null, count = 0;
 	const allowed = (scene) => typeof scene === "string" && path.isAbsolute(scene) && granted(scene);
-	const models = shelf({ ends: [".glb"], endOf: () => ".glb", most: LIMITS.file, root, allowed }), { find, keep } = models;
+	const models = shelf({ ends: [".glb"], endOf: () => ".glb", most: LIMITS.file, root, allowed }), { find } = models;
 	const pictures = shelf({ ends: PICTURE_ENDS.map((e) => `.${e}`), endOf: (b) => `.${lookAt(b).kind}`, most: PICTURE.file, root, allowed });
 	handle("assets:import", async () => {
 		const file = await showOpen({ title: "Import 3D Model", properties: ["openFile"], filters: [{ name: "3D models", extensions: ["glb", "gltf", "obj", "fbx", "blend"] }] });
@@ -75,7 +75,7 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	const kept = (on) => async (scene, ids) => {
 		if (!allowed(scene)) throw new Error("that scene is not a file this window opened or saved");
 		if (!Array.isArray(ids) || ids.length > 10000 || !ids.every(isId)) throw new Error("not a list of fingerprints");
-		return on.keep(scene, ids);
+		return on.store(scene, ids);
 	};
 	handle("assets:keep", kept(models));
 
@@ -153,10 +153,10 @@ function registerAssets({ handle, showOpen, root, granted, converting }) {
 	/** Learns the bones of a scene's models; a sentence for each that is missing. */
 	forClaude.load = (scene) => mine(scene).filter((l) => !forClaude.know(l.asset)).map((l) => `${l.id}: the model file of ${l.name} is missing, so its bones have no place`);
 	forClaude.bones = (scene, frame) => Object.fromEntries(mine(scene).flatMap((l) => (allBones(scene, l, frame) ?? []).map((cf, i) => [boneRow(l, i), cf])));
-	forClaude.keep = (file, scene) => {
+	forClaude.keep = async (file, scene) => {
 		const all = scene.stage ? scene.layers.filter((l) => assetsIn(l).length) : mine(scene);
-		if (scene.stage) try { const lost = pictures.keep(file, [...new Set(all.flatMap(assetsIn))]); return lost.length ? [`saved, but the picture file of ${all.filter((l) => assetsIn(l).some((id) => lost.includes(id))).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the project was saved, but not its pictures: ${e.message}`]; }
-		try { const lost = keep(file, all.map((l) => l.asset)); return lost.length ? [`saved, but the model file of ${all.filter((l) => lost.includes(l.asset)).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the scene was saved, but not its model: ${e.message}`]; }
+		if (scene.stage) try { const lost = await pictures.store(file, [...new Set(all.flatMap(assetsIn))]); return lost.length ? [`saved, but the picture file of ${all.filter((l) => assetsIn(l).some((id) => lost.includes(id))).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the project was saved, but not its pictures: ${e.message}`]; }
+		try { const lost = await models.store(file, all.map((l) => l.asset)); return lost.length ? [`saved, but the model file of ${all.filter((l) => lost.includes(l.asset)).map((l) => l.name).join(", ")} is missing`] : []; } catch (e) { return [`the scene was saved, but not its model: ${e.message}`]; }
 	};
 	return { stop: () => { picked = null; blender.stop(); }, busy: () => blender.step() !== null, shelves: { models, pictures }, take: { model: takeModel, pictures: takePictures, series: takeSeries } };
 }

@@ -39193,6 +39193,24 @@ function put3(doc, base, t, v) {
 	AXES$2.forEach((a, i) => d = put(d, `${base}.${a}`, t, v[i]));
 	return d;
 }
+/** The scene a doc's camera is worked out in: a scene itself, for an animation one that holds its camera alone (shared/camera.mjs). Null without a camera. */
+function camScene(d) {
+	if (isScene(d)) return d.layers.some((l) => l.kind === "camera") ? d : null;
+	return d.camera === void 0 ? null : layerKinds.base.part("camera").sceneOf(d);
+}
+/** Whether this row is the camera of an animation: its sums go through camScene and camEdit, not through the pose. */
+var isAnimCam = (d, id) => !isScene(d) && d.camera !== void 0 && id === "cam";
+/** An edit of a doc's camera: `fn` works on its scene. */
+function camEdit(d, fn) {
+	const s = camScene(d);
+	if (!s) return d;
+	return isScene(d) ? fn(s) : layerKinds.base.part("camera").back(d, fn(s));
+}
+/** Where an animation's camera is at t, as a scene's frame has it; null without one. */
+function animCamAt(d, t) {
+	const s = isScene(d) ? null : camScene(d);
+	return s ? sceneAt(s, () => null, t, () => void 0) : null;
+}
 /** The camera layer's own values at t (parent space), or null when the scene has no camera. */
 function cameraState(doc, t) {
 	const cam = doc.layers.find((l) => l.kind === "camera");
@@ -41464,6 +41482,7 @@ function onHandlesChange(fn) {
 // src/renderer/camera-tool.ts
 var KEY_CAMERA = "r6anim.camera";
 var KEY_CUSTOMS = "r6anim.customViews";
+var KEY_MOVES = "r6anim.moveWithView";
 var KEY_TOOL = "r6anim.cameraTool";
 function readJson(storage, key) {
 	try {
@@ -41490,9 +41509,9 @@ function viewFront$1(t) {
 function viewCustom1$1(t) {
 	t.goView("custom1");
 }
-/** F12 */
+/** F12: through the camera where there is one. */
 function viewActive$1(t) {
-	t.goView("active");
+	t.goView(t.through() ?? "active");
 }
 var ORBIT_DEG_PER_PX = .4;
 /** Wheel steps closer together than this are one wheel burst: one undo step on a camera layer. */
@@ -41502,6 +41521,12 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 	let cam = parseCamState(saved?.cam) ?? DEFAULT_CAM;
 	let active = parseCamState(saved?.active) ?? cam;
 	let view = typeof saved?.view === "string" ? saved.view : "active";
+	/** The view that was left to look through the camera: { view, cam, active }. Null when the tab was opened looking through it. */
+	let before = null;
+	/** Move with View: while looking through the camera, moving the view moves the camera. In scenes it does from the start, as it always did; in animations not. Each is remembered by itself. */
+	const savedMoves = readJson(storage, KEY_MOVES);
+	const moving = { scene: savedMoves?.scene !== false, animation: savedMoves?.animation === true };
+	const kindNow = () => store && isScene(store.doc) ? "scene" : "animation";
 	const savedCustoms = readJson(storage, KEY_CUSTOMS);
 	let customs = [
 		0,
@@ -41511,12 +41536,15 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 	const savedTool = readJson(storage, KEY_TOOL);
 	let tool = CAM_TOOLS.includes(savedTool) ? savedTool : "unified";
 	const listeners = /* @__PURE__ */ new Set();
-	/** The active tab's scene, when it has a camera layer. */
-	const cameraScene = () => {
-		const d = store?.doc;
-		return d && isScene(d) && d.layers.some((l) => l.kind === "camera") ? d : null;
-	};
-	const source = () => view === "active" && cameraScene() ? "layer" : "free";
+	/** The active tab's camera, as a scene: the scene itself, or what camScene makes of an animation with one. */
+	const cameraScene = () => store?.doc ? camScene(store.doc) : null;
+	/** The view that looks through the camera: "active" in a scene, as ever, "camera" in an animation, where "active" is the free view. Null without a camera. */
+	const through = () => cameraScene() ? isScene(store.doc) ? "active" : "camera" : null;
+	/** The free view: "active" too, but in a scene with a camera, where that one is taken. */
+	const free = () => through() === "active" ? "free" : "active";
+	/** `view`, where this tab has it. */
+	const viewNow = () => view === "camera" && through() !== "camera" || view === "free" && free() !== "free" ? "active" : view;
+	const source = () => viewNow() === through() ? "layer" : "free";
 	const twoNode = (d) => d.layers.some((l) => l.kind === "camera" && l.twoNode);
 	let lastSource = source();
 	const emit = () => {
@@ -41528,7 +41556,7 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 	const persist = () => writeJson(storage, KEY_CAMERA, {
 		cam,
 		active,
-		view
+		view: view === "camera" || view === "free" ? "active" : view
 	});
 	let pinned = null;
 	/** The camera in use: the layer's world view in 'layer' (as the viewport drew it last), else the free camera. */
@@ -41543,16 +41571,20 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 		get: inUse,
 		set(c) {
 			cam = c;
-			if (!cameraScene()) {
+			if (through() !== "active") {
 				active = c;
 				view = "active";
-			}
+				before = null;
+			} else if (view === "free") active = c;
 			persist();
 			emit();
 		},
 		source,
 		values() {
-			if (pinned) return cameraState(pinned.store.doc, pinned.t) ?? inUse();
+			if (pinned) {
+				const own = camScene(pinned.store.doc);
+				return own ? cameraState(own, pinned.t) : inUse();
+			}
 			const d = source() === "layer" ? cameraScene() : null;
 			return d && store && cameraState(d, store.time) || inUse();
 		},
@@ -41573,7 +41605,7 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 		edit(c, group) {
 			if (pinned) {
 				const { t } = pinned;
-				pinned.store.apply((d) => isScene(d) ? recorded(d, setCameraState(d, t, c), t) : d, "change the camera");
+				pinned.store.apply((d) => recorded(d, camEdit(d, (x) => setCameraState(x, t, c)), t), "change the camera");
 				return;
 			}
 			if (source() !== "layer" || !store) {
@@ -41581,7 +41613,7 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 				return;
 			}
 			const t = store.time;
-			store.apply((d) => isScene(d) ? recorded(d, setCameraState(d, t, c), t) : d, "change the camera", group);
+			store.apply((d) => recorded(d, camEdit(d, (x) => setCameraState(x, t, c)), t), "change the camera", group);
 		},
 		tool: () => tool,
 		setTool(t) {
@@ -41589,11 +41621,50 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 			writeJson(storage, KEY_TOOL, t);
 			emit();
 		},
-		view: () => view,
+		view: viewNow,
+		through,
+		/** The views of this tab, in the list's order. */
+		views: () => through() === null ? CAM_VIEWS : through() === "active" ? [...CAM_VIEWS, "free"] : ["camera", ...CAM_VIEWS],
 		goView(v) {
-			cam = v === "active" ? active : presetView(v, inUse(), customs);
+			if (v === "camera" && through() !== "camera" || v === "free" && free() !== "free") v = "active";
+			const on = v === through();
+			if (on && source() !== "layer") before = {
+				view,
+				cam,
+				active
+			};
+			else if (!on) {
+				before = null;
+			}
+			cam = v === "active" || v === "camera" || v === "free" ? active : presetView(v, inUse(), customs);
 			view = v;
 			persist();
+			emit();
+		},
+		/** Looks through the camera, or goes back to exactly the view that was left for it. Nothing of the file changes. */
+		look(on) {
+			if (through() === null || on === (source() === "layer")) return;
+			if (on) {
+				self.goView(through());
+				return;
+			}
+			const was = before ?? {
+				view: free(),
+				cam: active,
+				active
+			};
+			before = null;
+			({view, cam, active} = was);
+			persist();
+			emit();
+		},
+		locked: () => moving[kindNow()] && source() === "layer",
+		/** Looking through the camera because one went there from another view: then Escape leads back. */
+		entered: () => before !== null && source() === "layer",
+		lock(on) {
+			if (source() !== "layer" || on === moving[kindNow()]) return;
+			moving[kindNow()] = on;
+			writeJson(storage, KEY_MOVES, moving);
 			emit();
 		},
 		customs: () => customs,
@@ -41636,8 +41707,8 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 		trackZ: "track the camera in Z",
 		unified: "move the camera"
 	};
-	/** The game frame's height in px: the Zoom spans it (viewport.ts draws the same 16:9 box). */
-	const frameH = () => Math.min(el.clientHeight, el.clientWidth * 9 / 16);
+	/** The game frame's height in px: the Zoom spans it. */
+	const frameH = () => viewport.frameBox().h;
 	const layerDist = (c, two) => two ? Math.max(Math.hypot(...c.position.map((v, i) => v - c.poi[i])), .1) : 10;
 	/** A layer zoom as the view uses it (sceneAt clamps it to 1..120). */
 	const shown = (c) => ({
@@ -41652,8 +41723,9 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 			if (over || !store) return;
 			if (!g) {
 				const d = cameraScene();
-				const c = d && cameraState(d, store.time);
-				if (!d || !c) {
+				const c = d && self.locked() ? cameraState(d, store.time) : null;
+				if (!c) {
+					if (d) hooks.beside?.cameraStays?.();
 					over = true;
 					return;
 				}
@@ -41674,23 +41746,26 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 				...moved,
 				zoom: g.cur.zoom
 			};
-			g.gesture.apply(recorded(g.gesture.start, setCameraState(g.gesture.start, g.t, g.cur), g.t));
+			g.gesture.apply(recorded(g.gesture.start, camEdit(g.gesture.start, (x) => setCameraState(x, g.t, g.cur)), g.t));
 		};
 	}
 	let wheelGroup = null;
 	let wheelAt = -1e400;
 	function layerWheel(dz) {
 		if (!store) return;
+		if (!self.locked()) {
+			hooks.beside?.cameraStays?.();
+			return;
+		}
 		const now = performance.now();
 		if (now - wheelAt > WHEEL_BURST_MS) wheelGroup = {};
 		wheelAt = now;
 		const t = store.time;
-		store.apply((d) => {
-			const c = isScene(d) ? cameraState(d, t) : null;
-			if (!c || !isScene(d)) return d;
-			const two = twoNode(d);
-			return recorded(d, setCameraState(d, t, moveCamera(c, two, (s) => trackZ(s, dz * layerDist(c, two)))), t);
-		}, LABEL.trackZ, wheelGroup ?? void 0);
+		store.apply((d) => recorded(d, camEdit(d, (x) => {
+			const c = cameraState(x, t);
+			const two = twoNode(x);
+			return setCameraState(x, t, moveCamera(c, two, (s) => trackZ(s, dz * layerDist(c, two))));
+		}), t), LABEL.trackZ, wheelGroup ?? void 0);
 	}
 	let swallowClick = false;
 	el.addEventListener("click", (e) => {
@@ -41743,10 +41818,18 @@ function createCameraTool(el, viewport, storage = window.localStorage, tabs, sto
 		tabs.onSwitch(() => {
 			const now = tabs.key();
 			if (now === shown) return;
-			views.set(shown, view);
+			views.set(shown, {
+				view,
+				before
+			});
 			shown = now;
-			const v = views.get(now) ?? "active";
-			if (v !== view) self.goView(v);
+			const v = views.get(now) ?? {
+				view: "active",
+				before: null
+			};
+			if (v.view !== view) self.goView(v.view);
+			({before} = v);
+			emit();
 		});
 	}
 	if (store) {
@@ -42180,9 +42263,11 @@ function keyIds(doc, ids, t) {
 	}
 	return d;
 }
+/** These rows without those of an animation's camera: the camera is no part of the pose. */
+var bodyIds = (doc, ids) => isScene(doc) || doc.camera === void 0 ? ids : ids.filter((id) => !id.startsWith("cam."));
 /** Key Whole Pose: every body part (and the weapon, while one is held) keyed at t as it stands. */
 function keyWholePose(doc, t) {
-	return keepTransitions(doc, keyIds(doc, keyGroups(doc).flat().filter((id) => id.startsWith("Weapon.") ? doc.weapon !== null && (id !== HAND_ID$5 || stopwatchOn(doc, id)) : true), t));
+	return keepTransitions(doc, keyIds(doc, bodyIds(doc, keyGroups(doc).flat()).filter((id) => id.startsWith("Weapon.") ? doc.weapon !== null && (id !== HAND_ID$5 || stopwatchOn(doc, id)) : true), t));
 }
 /** Whether Auto Key records this property of a scene: parts of the kinds beside the bundle (bones) only. */
 function autoKeyed(doc, id) {
@@ -42190,10 +42275,10 @@ function autoKeyed(doc, id) {
 	const own = ownOf(doc, row);
 	return own !== null && own.k.records(own.l, row, id);
 }
-/** The groups an edit touched: an axis' keys changed, or its value without keys did. */
+/** The groups an edit touched: an axis' keys changed, or its value without keys did. A row apart, and the camera as in a scene, only once it has keys: the first one is the stopwatch's or Key Camera's. */
 function touched(before, after, t) {
 	const hand = (d) => isScene(d) ? null : d.handTrack;
-	return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
+	return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isAnimCam(after, ids[0].split(".")[0]) || ids.some((id) => before.tracks[id]?.length > 0)) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (id === HAND_ID$5 ? hand(before) !== hand(after) : before.tracks[id] !== after.tracks[id]) || valueAt(before, id, t) !== valueAt(after, id, t)));
 }
 /**
 * Auto Key: `after` is `before` with an edit at t; every group the edit touched gets a keyframe at t. An axis that had
@@ -42661,8 +42746,9 @@ function partMesh(part, size, colours = BODY_COLOURS) {
 // src/renderer/scene-view.ts
 /** A null's square, studs across. */
 var NULL_SIZE = .6;
-/** The camera's view cone: how deep it is drawn (studs) and its frame's width over height. */
-var CONE_DEPTH = 1.5;
+/** The camera's view cone: how deep it is drawn (studs), how far its frame reaches to a side at most, and its width over height. */
+var CONE_DEPTH = 1.2;
+var CONE_SIDE = .75;
 var CONE_ASPECT = 16 / 9;
 var NULL_COLOUR = 0xe6e6e6;
 var CAMERA_COLOUR = 0xd9d9d9;
@@ -42742,11 +42828,21 @@ function nullObject() {
 	]));
 	return g;
 }
-/** The cone's lines: apex to the four corners of the frame at CONE_DEPTH, and the frame itself. */
+/** From this near (studs) the camera isn't drawn: its lines would only cross the view. The line to what it looks at goes by itself. */
+var CAM_NEAR = 3;
+var POI_NEAR = 1.5;
+/** The camera's two film reels, standing on its body. */
+function reelPoints() {
+	const out = [];
+	for (const [z, r] of [[.17, .16], [.5, .19]]) for (let i = 0; i < 16; i++) for (const k of [i, i + 1]) out.push(0, CAM_BOX[1] / 2 + r + r * Math.sin(k * Math.PI / 8), z + r * Math.cos(k * Math.PI / 8));
+	return out;
+}
+/** The cone's lines: apex to the four corners of the frame, the frame itself, and the arrow over it that says which side is up. */
 function conePoints(fov) {
-	const hh = CONE_DEPTH * Math.tan(fov / 2 * Math.PI / 180);
-	const hw = hh * CONE_ASPECT;
-	const z = -1.5;
+	const wide = Math.tan(fov / 2 * Math.PI / 180) * CONE_ASPECT;
+	const z = -Math.min(CONE_DEPTH, CONE_SIDE / wide);
+	const hw = -z * wide;
+	const hh = hw / CONE_ASPECT;
 	const c = [
 		[
 			-hw,
@@ -42771,6 +42867,8 @@ function conePoints(fov) {
 	];
 	const out = [];
 	for (let i = 0; i < 4; i++) out.push(0, 0, 0, ...c[i], ...c[i], ...c[(i + 1) % 4]);
+	const up = [[-.2, hh + .08, z], [.2, hh + .08, z], [0, hh + .32, z]];
+	for (let i = 0; i < 3; i++) out.push(...up[i], ...up[(i + 1) % 3]);
 	return out;
 }
 function cameraObject() {
@@ -42781,6 +42879,7 @@ function cameraObject() {
 	const box = new LineSegments(new EdgesGeometry(new BoxGeometry(CAM_BOX[0], CAM_BOX[1], CAM_BOX[2])), new LineBasicMaterial({ color: CAMERA_COLOUR }));
 	box.position.z = CAM_BOX[2] / 2;
 	body.add(box);
+	body.add(lines(reelPoints(), CAMERA_COLOUR));
 	const pick = pickBox(CAM_BOX);
 	pick.position.z = CAM_BOX[2] / 2;
 	body.add(pick);
@@ -42813,6 +42912,23 @@ function createSceneView(stage, weapons, dye = (o) => o) {
 	const bodies = /* @__PURE__ */ new Map();
 	const nulls = /* @__PURE__ */ new Map();
 	let cam = null;
+	/** Where one looks from, or null where that doesn't matter (pictures). */
+	let eye = null;
+	const camAt = new Vector3();
+	const poiAt = new Vector3();
+	const nearest = new Vector3();
+	/** The camera is drawn, unless one looks through it or stands so near that its lines would cross the view. */
+	const showCamera = () => {
+		if (!cam) return;
+		const o = cam.obj;
+		camAt.setFromMatrixPosition(o.body.matrix);
+		o.group.visible = !cam.through && !(eye && eye.distanceTo(camAt) < CAM_NEAR);
+		o.poi.visible = cam.poi !== null;
+		if (!cam.poi || !eye) return;
+		poiAt.set(...cam.poi).sub(camAt);
+		const along = nearest.copy(eye).sub(camAt).dot(poiAt) / Math.max(poiAt.lengthSq(), 1e-9);
+		o.poi.visible = nearest.copy(camAt).addScaledVector(poiAt, Math.min(1, Math.max(0, along))).distanceTo(eye) >= POI_NEAR;
+	};
 	const dropBody = (id) => {
 		const b = bodies.get(id);
 		if (!b) return;
@@ -42881,7 +42997,8 @@ function createSceneView(stage, weapons, dye = (o) => o) {
 				root.add(cam.obj.group);
 			}
 			const o = cam.obj;
-			o.group.visible = !hideCamera;
+			cam.through = hideCamera;
+			cam.poi = c.poi;
 			cfMatrix(c.cf, o.body.matrix);
 			if (o.fov !== c.fov) {
 				o.fov = c.fov;
@@ -42890,7 +43007,6 @@ function createSceneView(stage, weapons, dye = (o) => o) {
 				pos.needsUpdate = true;
 				o.cone.geometry.computeBoundingSphere();
 			}
-			o.poi.visible = c.poi !== null;
 			if (c.poi) {
 				const pos = o.poi.geometry.getAttribute("position");
 				pos.setXYZ(0, c.cf.p[0], c.cf.p[1], c.cf.p[2]);
@@ -42898,6 +43014,7 @@ function createSceneView(stage, weapons, dye = (o) => o) {
 				pos.needsUpdate = true;
 				o.poi.geometry.computeBoundingSphere();
 			}
+			showCamera();
 		}
 		root.updateMatrixWorld(true);
 	}
@@ -42912,12 +43029,19 @@ function createSceneView(stage, weapons, dye = (o) => o) {
 		clear,
 		root,
 		count: () => bodies.size + nulls.size + (cam ? 1 : 0) + [...layerKinds.values()].reduce((n, k) => n + (k.count?.(root) ?? 0), 0),
+		/** The view looks from here now (studs). */
+		eyeAt(p) {
+			eye = (eye ?? new Vector3()).copy(p);
+			showCamera();
+		},
 		cameraShown: () => cam ? cam.obj.group.visible : null
 	};
 }
 // src/renderer/viewport.ts
 /** The game's picture (Active Camera's frame guide) and the shade over everything outside it. */
 var FRAME_ASPECT = 16 / 9;
+/** Between the buttons over the view and the frame, px. */
+var FRAME_GAP = 8;
 var FRAME_SHADE = "rgba(0, 0, 0, 0.55)";
 var BODY$1 = [
 	{
@@ -43287,47 +43411,62 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		outline: "1px solid rgba(255, 255, 255, 0.3)"
 	});
 	guide.appendChild(guideFrame);
-	/** The 16:9 frame in the viewport (px): full height when the viewport is wider than 16:9, else full width. */
-	const frameSize = () => {
-		const w = el.clientWidth;
-		const h = el.clientHeight;
-		return w / Math.max(h, 1) >= FRAME_ASPECT ? {
-			w: h * FRAME_ASPECT,
-			h
-		} : {
-			w,
-			h: w / FRAME_ASPECT
+	/** The 16:9 frame in the viewport (px): as large as fits and in the middle, but never under the buttons (the bar at the top, and the one at the bottom that says what is hidden), so that all of the picture is seen: then between them or beside them, where it is largest. */
+	const frameBox = () => {
+		const W = el.clientWidth;
+		const H = el.clientHeight;
+		const fit = (x, y, end) => {
+			const h = Math.max(1, Math.min(end - y, (W - x) / FRAME_ASPECT));
+			const w = h * FRAME_ASPECT;
+			return {
+				x: x + (W - x - w) / 2,
+				y: y + (end - y - h) / 2,
+				w,
+				h
+			};
 		};
+		const seen = (n) => n?.offsetWidth ? n : null;
+		const bar = seen(el.querySelector(".vp-toolbar"));
+		const chip = seen(el.querySelector("#hidden-parts"));
+		const right = (n) => n ? n.offsetLeft + n.offsetWidth + FRAME_GAP : 0;
+		const under = bar ? bar.offsetTop + bar.offsetHeight + FRAME_GAP : 0;
+		const over = chip ? chip.offsetTop - FRAME_GAP : H;
+		const free = (f) => (f.x >= right(bar) || f.y >= under) && (f.x >= right(chip) || f.y + f.h <= over);
+		const best = [0, right(bar), right(chip)].flatMap((x) => [0, under].flatMap((y) => [H, over].map((end) => fit(x, y, end)))).filter(free);
+		return best.length ? best.reduce((a, b) => b.h > a.h ? b : a) : fit(0, under, over);
 	};
-	function placeGuide() {
-		const f = frameSize();
+	function placeGuide(f) {
 		Object.assign(guideFrame.style, {
-			left: `${(el.clientWidth - f.w) / 2}px`,
-			top: `${(el.clientHeight - f.h) / 2}px`,
+			left: `${f.x}px`,
+			top: `${f.y}px`,
 			width: `${f.w}px`,
 			height: `${f.h}px`
 		});
 	}
 	/** Put the three.js camera where the view should be: the camera layer's world while looking through it, else freeCam. */
 	function applyView() {
-		const through = looking ? sceneFrame?.camera : null;
+		const through = looking ? (sceneFrame ?? camFrame)?.camera : null;
 		guide.style.display = through ? "" : "none";
 		if (through) {
 			const { p, r } = through.cf;
 			camera.matrix.set(r[0], r[1], r[2], p[0], r[3], r[4], r[5], p[1], r[6], r[7], r[8], p[2], 0, 0, 0, 1);
-			const fh = frameSize().h;
+			const f = frameBox();
+			const w = el.clientWidth;
 			const h = el.clientHeight;
 			const half = through.fov * Math.PI / 360;
-			camera.fov = h > fh + .5 ? Math.atan(Math.tan(half) * h / Math.max(fh, 1)) * 360 / Math.PI : through.fov;
-			placeGuide();
+			camera.fov = h > f.h + .5 ? Math.atan(Math.tan(half) * h / f.h) * 360 / Math.PI : through.fov;
+			if (w && h) camera.setViewOffset(w, h, w / 2 - f.x - f.w / 2, h / 2 - f.y - f.h / 2, w, h);
+			placeGuide(f);
 		} else {
 			viewM.fromArray(viewMatrix(freeCam));
 			camera.matrix.copy(viewM).invert();
 			camera.fov = freeCam.zoom;
+			camera.clearViewOffset();
 		}
 		camera.matrix.decompose(camera.position, camera.quaternion, camera.scale);
 		camera.updateProjectionMatrix();
 		camera.updateMatrixWorld(true);
+		sceneView.eyeAt(camera.position);
 	}
 	function setCamera(c) {
 		freeCam = c;
@@ -43364,6 +43503,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	const sceneView = createSceneView(scene, weapons, dye);
 	/** The scene drawn now (null in an animation tab). */
 	let sceneFrame = null;
+	/** An animation's own camera as it stands now, in the shape of a scene's frame (null without one). */
+	let camFrame = null;
 	/** A 2D project is shown: nothing here is drawn. */
 	let flatNow = false;
 	/** A picture is being taken: only what an export has too. */
@@ -43390,7 +43531,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 				veiled.push(o);
 			} else for (const c of o.children) walk(c);
 		};
-		walk(isScene(store.doc) ? sceneView.root : rig.body.root);
+		if (!isScene(store.doc)) walk(rig.body.root);
+		walk(sceneView.root);
 	};
 	/** The project as it is drawn: while something is dragged, without its effects that show other moments. */
 	const effectsShown = () => hooks.beside?.restShown?.(store.doc) ?? store.doc;
@@ -43404,7 +43546,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			world = null;
 			def = void 0;
 			drawnWeapon = false;
-			sceneFrame = null;
+			sceneFrame = camFrame = null;
 			rig.body.root.visible = false;
 			syncOverlay();
 			sceneView.clear();
@@ -43419,6 +43561,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			world = null;
 			def = void 0;
 			drawnWeapon = false;
+			camFrame = null;
 			sceneFrame = sceneAt(doc, scenes.anims, store.time, scenes.holds);
 			sceneView.setFrame(doc, sceneFrame, looking && sceneFrame.camera !== null);
 			veil();
@@ -43430,10 +43573,16 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			syncOnion();
 			return;
 		}
-		if (sceneFrame) {
+		const hadCam = camFrame !== null;
+		camFrame = animCamAt(doc, store.time);
+		if (sceneFrame || hadCam && !camFrame) {
 			sceneFrame = null;
 			syncOverlay();
 			sceneView.clear();
+			applyView();
+		}
+		if (camFrame) {
+			sceneView.setFrame(camScene(doc), camFrame, looking);
 			applyView();
 		}
 		pose = poseAt(doc, store.time);
@@ -43483,13 +43632,13 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 				});
 			});
 		};
-		if (!isScene(doc)) add(onionTimes(doc, propIds(doc), t, s.before, s.after), (at) => poseToWorld(poseAt(doc, at), scenes.holds(doc.weapon)), doc.weapon);
+		if (!isScene(doc)) add(onionTimes(doc, bodyIds(doc, propIds(doc)), t, s.before, s.after), (at) => poseToWorld(poseAt(doc, at), scenes.holds(doc.weapon)), doc.weapon);
 		else {
 			const l = layer === null ? void 0 : doc.layers.find((x) => x.id === layer);
 			const anim = l?.kind === "precomp" ? scenes.anims(l.src) : null;
 			if (l?.kind === "precomp" && anim) {
 				const times = [];
-				for (const id of propIds(anim)) for (const k of keyTimes(anim, id)) times.push(k + l.start);
+				for (const id of bodyIds(anim, propIds(anim))) for (const k of keyTimes(anim, id)) times.push(k + l.start);
 				for (const id of propIds(doc)) if (id.startsWith(`${l.id}.`)) times.push(...keyTimes(doc, id));
 				add(pickOnionTimes(times, t, s.before, s.after), (at) => sceneAt(doc, scenes.anims, at, scenes.holds).precomps[l.id]?.parts ?? null, anim.weapon);
 			}
@@ -43533,7 +43682,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	/** The objects that stand for a layer: a joint's part (Body is the Torso), the weapon, or a scene layer's objects. None for a hidden one, except with `all`. */
 	function objectsFor(layer, all = false) {
 		if (!all && hiddenNow(layer)) return [];
-		if (isScene(store.doc)) {
+		if (isScene(store.doc) || isAnimCam(store.doc, layer)) {
 			const out = [];
 			const walk = (o) => {
 				if (!o.visible && !all) return;
@@ -43601,7 +43750,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		ray.near = 0;
 		const targets = BODY$1.map((b) => meshes.get(b.part));
 		if (drawnWeapon) targets.push(weaponAnchor);
-		const hit = ray.intersectObjects(targets, true).find((h) => typeof h.object.userData["layer"] === "string" && shown(h.object));
+		if (camFrame) targets.push(sceneView.root);
+		const hit = ray.intersectObjects(targets, true).find((h) => typeof h.object.userData["layer"] === "string" && shown(h.object) && (!isAnimCam(store.doc, h.object.userData["layer"]) || h.object.isMesh && h.distance > PICK_NEAR));
 		return hit ? hit.object.userData["layer"] : null;
 	}
 	/** Where the line through a client point first meets this layer of a scene, in the world, or null. */
@@ -43631,6 +43781,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	}
 	function partCF(name) {
 		if (isScene(store.doc)) return scenePartCF(name);
+		if (isAnimCam(store.doc, name)) return camFrame?.camera.cf ?? null;
 		if (name === "Weapon") return drawnWeapon && world ? world.Weapon : null;
 		if (!BODY$1.some((b) => b.part === name) || !world) return null;
 		return world[name];
@@ -43711,6 +43862,10 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 				layer
 			};
 		}
+		if (isAnimCam(doc, layer)) return looking || !camFrame ? null : {
+			mode: handleMode() === "move" ? "translate" : "rotate",
+			layer
+		};
 		if (layer === "Weapon" && !drawnWeapon) return null;
 		if (!canRotate(layer)) return canMove(layer) ? {
 			mode: "translate",
@@ -43761,8 +43916,8 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		controls.showX = controls.showZ = !yawRing;
 		let p;
 		let q;
-		if (isScene(store.doc)) {
-			const g = sceneFrame ? sceneGizmoLocal(effectsShown(), sceneFrame, showing.layer) : null;
+		if (isScene(store.doc) || isAnimCam(store.doc, showing.layer)) {
+			const g = sceneFrame ? sceneGizmoLocal(effectsShown(), sceneFrame, showing.layer) : camFrame ? sceneGizmoLocal(camScene(effectsShown()), camFrame, showing.layer) : null;
 			if (!g) return;
 			cfMatrix(g.parent, gizmoFrame.matrix);
 			p = g.p;
@@ -43802,7 +43957,9 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 		const from = hooks.beside?.restShown?.(store.doc) ?? store.doc;
 		const all = showing.anchor ? anchoring.begin(press, from, t) : showing.all ? several.begin(mode, from, t) : null;
 		const gesture = snapshotGesture(store, `${mode === "translate" ? "move" : mode} ${all ? all.what : layerName(layer)}`);
-		const startPose = all || isScene(from) ? null : poseAt(from, t);
+		/** The camera of an animation is turned and moved as a scene's. */
+		const byScene = isScene(from) || isAnimCam(from, layer);
+		const startPose = all || byScene ? null : poseAt(from, t);
 		/** Ctrl or Shift held at the press: it may be a click that chooses what is under the handle, so it moves nothing before 3 px. */
 		let waits = press.ctrlKey || press.shiftKey;
 		let last = null;
@@ -43863,7 +44020,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			from,
 			startPose,
 			all,
-			near: startPose ? rotationOf(startPose, layer) : !all && isScene(from) && mode === "rotate" ? sceneAngles(from, layer, t) : [
+			near: startPose ? rotationOf(startPose, layer) : !all && byScene && mode === "rotate" ? sceneAngles(isScene(from) ? from : camScene(from), layer, t) : [
 				0,
 				0,
 				0
@@ -43904,7 +44061,17 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			stand.position.z
 		];
 		let next = start;
-		if (isScene(start)) {
+		if (isAnimCam(start, d.layer)) {
+			if (d.mode === "rotate") {
+				next = camEdit(start, (c) => setSceneRotation(c, d.layer, d.t, [
+					s.w,
+					s.x,
+					s.y,
+					s.z
+				], d.near));
+				d.near = sceneAngles(camScene(next), d.layer, d.t);
+			} else next = camEdit(start, (c) => setSceneTranslation(c, d.layer, d.t, p));
+		} else if (isScene(start)) {
 			if (d.mode === "rotate") {
 				next = setSceneRotation(start, d.layer, d.t, sceneTurn(d.layer, [
 					s.w,
@@ -44104,7 +44271,7 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 	/** A scene layer's name for undo labels ("move Null 1"); a joint's id in an animation. */
 	function layerName(id) {
 		const doc = store.doc;
-		return isScene(doc) ? layerDefs(doc).find((l) => l.id === id)?.label ?? id : id;
+		return isScene(doc) || isAnimCam(doc, id) ? layerDefs(doc).find((l) => l.id === id)?.label ?? id : id;
 	}
 	/** The turn a scene layer's rotate gizmo writes: a precomp's yaw alone. */
 	const sceneTurn = (id, q) => precompLayer(id) ? yawOnly(q) : q;
@@ -44117,8 +44284,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			store.apply((d) => isScene(d) ? recorded(d, setSceneRotation(d, layer, t, turn), t) : d, `rotate ${layerName(layer)}`);
 			return;
 		}
-		if (!canRotate(layer) || layer === "Weapon" && animOf(store.doc).weapon === null) return;
 		const t = store.time;
+		if (isAnimCam(doc, layer)) {
+			store.apply((d) => recorded(d, camEdit(d, (c) => setSceneRotation(c, layer, t, q)), t), `rotate ${layerName(layer)}`);
+			return;
+		}
+		if (!canRotate(layer) || layer === "Weapon" && animOf(store.doc).weapon === null) return;
 		store.apply((d) => recorded(animOf(d), setRotation(animOf(d), layer, t, gizmoRotation(poseAt(animOf(d), t), layer, q)), t), `rotate ${layer}`);
 	}
 	function applyGizmoMove(layer, p) {
@@ -44129,8 +44300,12 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			store.apply((d) => isScene(d) ? recorded(d, setSceneTranslation(d, layer, t, p), t) : d, `move ${layerName(layer)}`);
 			return;
 		}
-		if (!canMove(layer) || layer === "Weapon" && animOf(store.doc).weapon === null) return;
 		const t = store.time;
+		if (isAnimCam(doc, layer)) {
+			store.apply((d) => recorded(d, camEdit(d, (c) => setSceneTranslation(c, layer, t, p)), t), `move ${layerName(layer)}`);
+			return;
+		}
+		if (!canMove(layer) || layer === "Weapon" && animOf(store.doc).weapon === null) return;
 		store.apply((d) => recorded(animOf(d), setTranslation(animOf(d), layer, t, p), t), `move ${layer}`);
 	}
 	function resize() {
@@ -44189,11 +44364,15 @@ function createViewport(el, store, weapons, scenes = NO_SCENES) {
 			looking = on;
 			redraw();
 		},
-		sceneCamera: () => sceneFrame?.camera ?? null,
+		sceneCamera: () => (sceneFrame ?? camFrame)?.camera ?? null,
 		fov: () => camera.fov,
+		frameBox,
+		/** The buttons over the view took another size: the frame makes room. */
+		refit: applyView,
+		/** Where the view looks from. Through the camera it is the frame that counts, not what is round it. */
 		eye: () => ({
 			matrix: camera.matrix.clone(),
-			fov: camera.fov
+			fov: looking && (sceneFrame ?? camFrame)?.camera?.fov || camera.fov
 		}),
 		highlighted: () => highlightedLayer,
 		rest(on) {
@@ -44592,8 +44771,12 @@ var VIEW_LABEL = {
 	bottom: "Bottom",
 	custom1: "Custom View 1",
 	custom2: "Custom View 2",
-	custom3: "Custom View 3"
+	custom3: "Custom View 3",
+	camera: "Camera",
+	free: "Free View"
 };
+/** What a view is called in this tab: where an animation has a camera, its "active" view is the free one. */
+var viewLabel = (cam, v) => v === "active" && cam.through() === "camera" ? VIEW_LABEL.free : VIEW_LABEL[v];
 function el$2(tag, cls, text) {
 	const e = document.createElement(tag);
 	if (cls) e.className = cls;
@@ -44642,15 +44825,39 @@ function createCameraPanel(host, cam) {
 		tools.appendChild(b);
 	}
 	panel.appendChild(toolRow);
+	const nodeRow = el$2("div", "row");
+	nodeRow.appendChild(el$2("label", "lbl", "Type"));
+	const nodes = el$2("select", "view-select");
+	nodes.dataset["field"] = "nodes";
+	nodes.title = "Two-node looks at its Point of Interest. One-node turns by itself";
+	for (const [v, text] of [["one", "One-node"], ["two", "Two-node"]]) {
+		const o = el$2("option", void 0, text);
+		o.value = v;
+		nodes.appendChild(o);
+	}
+	nodes.addEventListener("change", () => {
+		const on = nodes.value === "two";
+		nodes.blur();
+		applyTwoNode(store, { notice: (t) => timeline.notice(t) }, "cam", on);
+	});
+	nodeRow.appendChild(nodes);
 	const views = el$2("div", "row");
 	views.appendChild(el$2("label", "lbl", "View"));
 	const select = el$2("select", "view-select");
 	select.dataset["field"] = "view";
-	for (const v of CAM_VIEWS) {
-		const o = el$2("option", void 0, VIEW_LABEL[v]);
-		o.value = v;
-		select.appendChild(o);
-	}
+	let listed = "";
+	/** The list has a view more where there is a camera. */
+	const list = () => {
+		const now = cam.views();
+		const text = `${now.join()} ${cam.through()}`;
+		if (text === listed) return;
+		listed = text;
+		select.replaceChildren(...now.map((v) => {
+			const o = el$2("option", void 0, viewLabel(cam, v));
+			o.value = v;
+			return o;
+		}));
+	};
 	select.addEventListener("change", () => {
 		cam.goView(select.value);
 		select.blur();
@@ -44668,6 +44875,7 @@ function createCameraPanel(host, cam) {
 	});
 	views.appendChild(reset);
 	panel.appendChild(views);
+	panel.appendChild(nodeRow);
 	const saves = el$2("div", "row saves");
 	saves.appendChild(el$2("label", "lbl", "Save"));
 	for (const n of [
@@ -44753,9 +44961,13 @@ function createCameraPanel(host, cam) {
 	const refresh = () => {
 		const c = cam.values();
 		const layer = cam.source() === "layer";
-		title.textContent = layer ? "Camera (camera layer)" : "Camera";
+		title.textContent = layer ? cam.through() === "camera" ? "Camera (its own view)" : "Camera (camera layer)" : cam.through() === "camera" ? "View" : "Camera";
 		reset.disabled = layer;
-		reset.title = layer ? "Active Camera shows the camera layer: Reset is for the free views" : RESET_TITLE;
+		reset.title = layer ? cam.through() === "camera" ? "This is the camera's own view: Reset is for the free views" : "Active Camera shows the camera layer: Reset is for the free views" : RESET_TITLE;
+		list();
+		// a scene's camera has this in the Layer panel
+		nodeRow.style.display = layer && cam.through() === "camera" ? "" : "none";
+		if (store.doc.camera) nodes.value = store.doc.camera.twoNode ? "two" : "one";
 		for (const f of fields) f.field.set(f.read(c));
 		Look.choose(tools, toolButtons.get(cam.tool()));
 		select.value = cam.view();
@@ -46078,9 +46290,9 @@ function basePaint(ctx, g, doc, row, top) {
 function drawTimeline(ctx, g, s) {
 	const { doc } = s;
 	const { fps, length, workArea } = doc.comp;
-	ctx.clearRect(0, 0, g.width, g.height);
+	ctx.clearRect(0, 0, g.width, g.height + g.foot);
 	ctx.fillStyle = C$1.bg;
-	ctx.fillRect(0, 0, g.width, g.height);
+	ctx.fillRect(0, 0, g.width, g.height + g.foot);
 	ctx.font = `11px ${Look.font}`;
 	ctx.textBaseline = "middle";
 	const floor = rowsFloor(s.rows);
@@ -46140,6 +46352,10 @@ function drawTimeline(ctx, g, s) {
 		drawKeys(r, yc);
 	});
 	ctx.restore();
+	// the zoom slider's strip: the rows end above it, the playhead's line goes on
+	ctx.fillStyle = C$1.line;
+	ctx.fillRect(0, g.height, g.width, 1);
+	keysDraw.line(ctx, timeX(g, s.time), g.height, g.height + g.foot);
 	if (floor > 40) {
 		ctx.fillStyle = C$1.layer;
 		ctx.fillRect(0, 40, g.width, 22);
@@ -46233,6 +46449,7 @@ function changedIds(doc, layer) {
 		if (stopwatchOn(doc, id)) return true;
 		const s = doc.statics[id];
 		if (s === void 0) return false;
+		if (isAnimCam(doc, layer)) return s !== (layerKinds.base.part("camera").REST[id] ?? 0);
 		if (id === HAND_ID$3 && !isScene(doc)) return (s >= .5 ? "left" : "right") !== defaultHand(doc.weapon);
 		return s !== (defaults[id] ?? 0);
 	});
@@ -46832,8 +47049,13 @@ function tabName(tab) {
 	return tab.store.doc.meta.name.trim() || "Untitled";
 }
 var tabKind = (tab) => tab.store.doc.stage ? "draw" : isScene(tab.store.doc) ? "scene" : "animation";
-/** An untouched Untitled tab: never saved, no unsaved changes, nothing to undo. Opening a file takes its place. */
-var isPristine = (tab) => tab.path === null && !tab.store.dirty && !tab.store.canUndo();
+/**
+* Recorded takes that lie beside a tab's doc and would go with it; the store of takes (studio/sound-more/takes.js) fills this in. waits: a tab
+* has some; settle: ends a recording that runs, then says how many; keep: puts them into the doc, true when all are in. It calls changed() after each change.
+*/
+var recordedTakes = { waits: () => false, settle: async () => 0, keep: async () => true, changed: () => {} };
+/** An untouched Untitled tab: never saved, no unsaved changes, nothing to undo, nothing recorded. Opening a file takes its place. */
+var isPristine = (tab) => tab.path === null && !tab.store.dirty && !tab.store.canUndo() && !recordedTakes.waits(tab);
 /** Windows paths (a drive letter or a backslash) compare without case, as main lists them. */
 function samePath(a, b) {
 	const flat = (p) => p.replace(/\//g, "\\").toLowerCase();
@@ -47077,11 +47299,12 @@ function applyParent(store, deps, id, ref) {
 * step. When its Point of Interest, Orientation or Rotation has keys it only switches, and the notice says so.
 */
 function applyTwoNode(store, deps, id, on) {
-	const doc = sceneOf(store);
-	const layer = doc?.layers.find((l) => l.id === id);
-	if (!doc || layer?.kind !== "camera" || layer.twoNode === on) return;
-	const r = switchTwoNode(doc, id, on, store.time);
-	store.apply((d) => d === doc ? r.doc : d, on ? "two-node camera" : "one-node camera");
+	const { doc } = store;
+	const own = camScene(doc);
+	const layer = own?.layers.find((l) => l.id === id);
+	if (!own || layer?.kind !== "camera" || layer.twoNode === on) return;
+	const r = switchTwoNode(own, id, on, store.time);
+	store.apply((d) => d === doc ? camEdit(d, () => r.doc) : d, on ? "two-node camera" : "one-node camera");
 	if (!r.keptView) deps.notice(`Switched without keeping the view: ${layer.name} has keys`);
 }
 /** A Parent drop-down for a layer: None, the layers and precomp parts that make no loop. */
@@ -47356,8 +47579,9 @@ function createScenePanel(host, store, deps) {
 var SAME_T$3 = 1e-6;
 var NOTICE_MS = 4e3;
 var HAND_ID$1 = "Weapon.hand";
-/** Room below the last row (px): the zoom slider sits there, over the bottom-right of the key area. */
-var SLACK_H = 30;
+/** The strip under the rows (px) in which the zoom slider stands, so that it never lies over a key. In a low window it is as low as the slider there (look/app.css, .tl-zoom). */
+var FOOT_H = 24;
+var FOOT_H_LOW = 14;
 /** Box select scrolls the rows / time when the pointer is this close to an edge of the key area, or past it. */
 var EDGE_PX = 24;
 var sameKey = (a, b) => a.id === b.id && Math.abs(a.t - b.t) <= SAME_T$3;
@@ -47483,7 +47707,6 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	head.append(clock, shyBtn, graphBtn);
 	const outlineEl = h("div", "tl-outline");
 	const rowsEl = h("div", "tl-rows");
-	rowsEl.style.paddingBottom = `${SLACK_H}px`;
 	outlineEl.appendChild(rowsEl);
 	left.append(head, outlineEl);
 	const right = h("div", "tl-right");
@@ -47543,7 +47766,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		changed: () => setScroll(scrollY)
 	};
 	const width = () => right.clientWidth;
-	const height = () => Math.max(0, right.clientHeight - lane.height());
+	const lowWindow = matchMedia("(max-height:600px)");
+	const foot = () => lowWindow.matches ? FOOT_H_LOW : FOOT_H;
+	/** Down to where the rows go: the slider's strip and the sounds are below. */
+	const height = () => Math.max(0, right.clientHeight - lane.height() - foot());
 	const span = () => Math.max(store.doc.comp.length, 1 / store.doc.comp.fps);
 	let held = null;
 	/** While keys are stretched the scale stays, also when the animation gets longer; afterwards the zoom is what shows the same. */
@@ -47562,6 +47788,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		if (held) return {
 			width: w,
 			height: height(),
+			foot: foot(),
 			scrollY,
 			...held
 		};
@@ -47571,6 +47798,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		return {
 			width: w,
 			height: height(),
+			foot: foot(),
 			t0,
 			pxPerSec,
 			scrollY
@@ -47600,8 +47828,9 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	};
 	/** The layer list may stand in a panel of its own, lower than the bars: the last row can be reached in both. */
 	const rowsHigh = () => Math.min(height() || Infinity, outlineEl.clientHeight + 40 || Infinity);
-	const maxScroll = () => Math.max(0, rows.length * 22 + SLACK_H - ((rowsHigh() === Infinity ? 0 : rowsHigh()) - 40));
+	const maxScroll = () => Math.max(0, rows.length * 22 - ((rowsHigh() === Infinity ? 0 : rowsHigh()) - 40));
 	const setScroll = (y) => {
+		root.style.setProperty("--zoom-strip", `${foot()}px`);
 		scrollY = Math.min(Math.max(0, y), maxScroll());
 		outlineEl.scrollTop = scrollY;
 		schedule();
@@ -47630,7 +47859,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		if (!right.clientWidth || graphOn) return;
 		const dpr = window.devicePixelRatio || 1;
 		const w = width();
-		const hh = height();
+		const hh = height() + foot();
 		const [pw, ph] = keysPixels(Math.round(w * dpr), Math.round(hh * dpr));
 		if (canvas.width !== pw || canvas.height !== ph || canvas.style.width !== `${w}px` || canvas.style.height !== `${hh}px`) {
 			canvas.width = pw;
@@ -47715,13 +47944,18 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			return other;
 		}
 		const rot = isAngle(id);
+		const zoom = id.endsWith(".zoom");
 		const as = fieldLook(store.doc, id);
 		let scrub = null;
 		const field = numberField({
 			value: 0,
-			step: rot ? .5 : .01,
+			...zoom ? {
+				min: 1,
+				max: 120
+			} : {},
+			step: rot ? .5 : zoom ? .1 : .01,
 			decimals: rot ? small ? 0 : 1 : 2,
-			suffix: rot ? "°" : "",
+			suffix: rot || zoom ? "°" : "",
 			...as,
 			...as && small && !as.file ? { decimals: Math.min(as.decimals, /\.scale\./.test(id) ? 2 : 0) } : {},
 			...axisField(store.doc, id),
@@ -48021,7 +48255,8 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			doc: store.doc,
 			hidden: besideHide.is(layer),
 			hide: besideHide.set,
-			link: layer === void 0 ? [] : linkItems(layer)
+			link: layer === void 0 ? [] : linkItems(layer),
+			remove: isCameraRow(store.doc, layer) ? () => dropCamera(layer) : null
 		}));
 	});
 	/** Solo or Shy of a part, on or off. */
@@ -48146,6 +48381,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const g = geo();
 		let best = null;
 		let bestD = 1e400;
+		if (y > g.height) return null;
 		rows.forEach((r, i) => {
 			if (!r.keys || r.kind === "all" !== onAll(y)) return;
 			const yc = rowPlace(g, rows, i) + 11;
@@ -48186,6 +48422,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	/** The precomp row whose bar is under (x, y), if any. */
 	function barAt(x, y) {
 		const g = geo();
+		if (y > g.height) return null;
 		for (const [i, r] of rows.entries()) {
 			if (!r.bar) continue;
 			const top = rowTop(g, i);
@@ -48826,6 +49063,16 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			return { zoom, t0, y: scrollY };
 		},
 		notice,
+		/** Scrolls until this layer's row is in sight, as little as it takes. */
+		showRow: (layer) => {
+			const i = rows.findIndex((r) => r.kind === "layer" && r.layer === layer);
+			const room = rowsHigh() - 40;
+			if (i < 0 || !Number.isFinite(room)) return;
+			// "All" stays at the top, over the rows that are scrolled
+			const first = i * 22 - (allOnTop(rows) ? 22 : 0);
+			if (first < scrollY) setScroll(first);
+			else if ((i + 1) * 22 > scrollY + room) setScroll((i + 1) * 22 - room);
+		},
 		shownIds: () => inGraph() ? graph.hooks.shown() : [...new Set(rows.filter((r) => r.keys && r.kind !== "all").flatMap((r) => r.ids))],
 		/** What "all before / after" takes from: the rows shown, with the parts of a folded model; the graph's own while it is open. */
 		takeIds: () => {
@@ -48866,6 +49113,7 @@ var keymap_default = {
 	toggleSound: "Shift+F4",
 	toggleWaveforms: [],
 	toggleTimelineSounds: [],
+	toggleSoundKeyframes: [],
 	importSounds: [],
 	soundsToRoblox: [],
 	toggleSplitRows: [],
@@ -49013,6 +49261,9 @@ var keymap_default = {
 	maximizePanel: "`",
 	panelTabs: [],
 	selectAllLayers: "Ctrl+Shift+A",
+	importRoblox: [],
+	// 1.6.0 camera
+	lookThroughCamera: "Num0",
 };
 // src/core/clip.ts
 var HAND_ID = "Weapon.hand";
@@ -49355,6 +49606,7 @@ var COMMAND_IDS = [
 	"toggleSound",
 	"toggleWaveforms",
 	"toggleTimelineSounds",
+	"toggleSoundKeyframes",
 	"importSounds",
 	"soundsToRoblox",
 	"toggleSplitRows",
@@ -49502,6 +49754,9 @@ var COMMAND_IDS = [
 	"maximizePanel",
 	"panelTabs",
 	"selectAllLayers",
+	"importRoblox",
+	// 1.6.0 camera
+	"lookThroughCamera",
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
 /** The only commands that still run while a text field has focus. */
@@ -49551,7 +49806,9 @@ var NAMED = {
 	arrowleft: "arrowleft",
 	left: "arrowleft",
 	arrowright: "arrowright",
-	right: "arrowright"
+	right: "arrowright",
+	num0: "num0",
+	numpad0: "num0"
 };
 for (let i = 1; i <= 24; i++) NAMED[`f${i}`] = `f${i}`;
 var MODS = {
@@ -49620,7 +49877,8 @@ var NAMED_LABEL = {
 	arrowleft: "Left",
 	arrowright: "Right",
 	arrowup: "Up",
-	arrowdown: "Down"
+	arrowdown: "Down",
+	num0: "Num0"
 };
 for (let i = 1; i <= 24; i++) NAMED_LABEL[`f${i}`] = `F${i}`;
 /**
@@ -49631,9 +49889,9 @@ function chordLabel(c) {
 	const one = `${c.ctrl ? "Ctrl+" : ""}${c.alt ? "Alt+" : ""}${c.shift ? "Shift+" : ""}${NAMED_LABEL[c.key] ?? c.key.toUpperCase()}`;
 	return c.double ? `${one} ${one}` : one;
 }
-/** The same for reading only, on menus, buttons and in messages: a lone ` is a speck, so it has its name. Never for the key file, which chordLabel writes. */
+/** The same for reading only, on menus, buttons and in messages: a lone ` is a speck, so it has its name, and so has the 0 of the number pad. Never for the key file, which chordLabel writes. */
 function layoutChord(c) {
-	return chordLabel(c).replaceAll("`", "Backtick");
+	return chordLabel(c).replaceAll("`", "Backtick").replaceAll("Num0", "Numpad 0");
 }
 var sameChord = (a, b) => a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
 var chordName = (c) => `${c.ctrl ? "Ctrl+" : ""}${c.shift ? "Shift+" : ""}${c.alt ? "Alt+" : ""}${c.key}${c.double ? ` ${c.key}` : ""}`;
@@ -49764,9 +50022,10 @@ var CODE_KEYS = {
 };
 /**
 * The key name of a keydown, as parseKey writes it. Letters come from the key (so the layout's own letter wins), else
-* from the key code; digits and punctuation from the key code, so Shift+5 is "5" and not "%".
+* from the key code; digits and punctuation from the key code, so Shift+5 is "5" and not "%". The 0 of the number pad has a name of its own, whether Num Lock is on or not.
 */
 function eventKey(e) {
+	if (e.code === "Numpad0") return "num0";
 	if (e.code === "Space" || e.key === " ") return "space";
 	if (e.key.length === 1) {
 		const lower = e.key.toLowerCase();
@@ -49822,12 +50081,18 @@ function ownedByFocus(e) {
 	const key = eventKey(e);
 	return isTextFocus(target) || isSelect(target) && SELECT_KEYS.has(key) || isButton(target) && key === "enter";
 }
+/** The key name of a keydown for these keys: the 0 of the number pad is an ordinary 0 (or Insert) where nothing is set for it. */
+function keyFor(e, map) {
+	const key = eventKey(e);
+	if (key !== "num0" || Object.values(map).some((chords) => chords.some((c) => c.key === key && c.ctrl === e.ctrl && c.shift === e.shift && c.alt === e.alt))) return key;
+	return e.key.length === 1 ? "0" : "insert";
+}
 /**
 * The command a single keydown runs, or null. Double-press chords are left to createKeyMatcher. While a text field has
 * focus only the file commands (TEXT_SAFE) match.
 */
 function matchEvent(e, map) {
-	const key = eventKey(e);
+	const key = keyFor(e, map);
 	const text = ownedByFocus(e);
 	for (const [command, chords] of Object.entries(map)) {
 		if (text && !TEXT_SAFE.has(command)) continue;
@@ -49856,7 +50121,7 @@ function createKeyMatcher(map, windowMs = 400) {
 			return matchEvent(e, map);
 		}
 		const chord = {
-			key: eventKey(e),
+			key: keyFor(e, map),
 			ctrl: e.ctrl,
 			shift: e.shift,
 			alt: e.alt,
@@ -50235,15 +50500,22 @@ function workAreaAt(store, end) {
 		return na === a && nb === b ? d : next;
 	}, end === 0 ? "work area start" : "work area end");
 }
-/** What Delete acts on in an animation: the selected keys, else the selected rows' or part's keys at the playhead. */
+/** What Delete acts on in an animation: the selected keys, else the selected rows' or part's keys at the playhead. Not the camera's: as in a scene only chosen keys go, never one that the playhead happens to stand on. */
 function keysToDelete(store) {
 	const sel = store.selection;
 	if (sel.keys.length || isScene(store.doc) || sel.layer === null) return sel.keys;
-	return keysAt(store.doc, sel.props.length ? sel.props : partIds(store.doc, sel.layer), store.time);
+	return keysAt(store.doc, (sel.props.length ? sel.props : partIds(store.doc, sel.layer)).filter((id) => !isAnimCam(store.doc, id.split(".")[0])), store.time);
 }
+/** A camera's own row: an animation's, or the layer of one in a scene. */
+var isCameraRow = (doc, layer) => isAnimCam(doc, layer) || isScene(doc) && doc.layers.some((l) => l.id === layer && l.kind === "camera");
+/** The camera with its keys goes, in one step (studio/camera-bar.js). */
+var dropCamera = (layer) => hooks.beside?.deleteCamera(layer);
+/** The camera of an animation chosen as a whole: its name, no row and no key of it. */
+var cameraChosen = ({ doc, selection: sel }) => isAnimCam(doc, sel.layer) && !sel.keys.length && !sel.props.length;
 /**
 * Delete or Backspace: the selected keys; with none, the selected part's keys at the playhead, or (in a scene) the
-* layer whose row is selected (keys win, as in AE). With nothing to delete it says how.
+* layer whose row is selected (keys win, as in AE). The camera of an animation goes like a layer.
+* With nothing to delete it says how.
 */
 function deleteKeys(ctx) {
 	if (effectsFirst("deleteKeys") !== void 0) return;
@@ -50253,7 +50525,9 @@ function deleteKeys(ctx) {
 	if (!keys.length) {
 		if (isScene(store.doc)) {
 			if (!deleteSceneLayer(store) && !hooks.beside?.deleteChosen?.() && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the one to delete, or select keys" : "No key is selected: click one, or click a layer's name to delete the whole layer");
-		} else ctx.timeline.notice("Nothing to delete here: click a key, or select a part and go to its key (J / K)");
+		} else if (cameraChosen(store)) dropCamera(sel.layer);
+		else if (isAnimCam(store.doc, sel.layer)) ctx.timeline.notice("No key is selected: click one, or click the camera's name to delete the whole camera");
+		else ctx.timeline.notice("Nothing to delete here: click a key, or select a part and go to its key (J / K)");
 		return;
 	}
 	store.apply((d) => keptCurves(d, removeKeys(d, keys)), new Set(keys.map((k) => k.t)).size === 1 ? "delete key" : "delete keys");
@@ -50370,12 +50644,17 @@ function revealScale(ctx) {
 /**
 * Escape: nothing selected (no keys, no layer, no rows). Not while a dialog is open: its own Escape closes it
 * (installKeymap also skips an Escape a dialog or field already handled). While it plays: only that ends, and the
-* playhead goes back to where it was when Play was pressed.
+* playhead goes back to where it was when Play was pressed. While one looks through the camera because one asked to: only
+* that ends.
 */
-function deselect(store) {
+function deselect(store, camera) {
 	if (document.querySelector(".modal")) return;
 	if (playing) {
 		playing.back();
+		return;
+	}
+	if (camera?.entered()) {
+		camera.look(false);
 		return;
 	}
 	store.setSelection({
@@ -50471,6 +50750,7 @@ var COMMANDS = {
 	toggleSound: () => besideSound("turn"),
 	toggleWaveforms: () => besideSound("flip", "waves"),
 	toggleTimelineSounds: () => besideSound("flip", "lane"),
+	toggleSoundKeyframes: () => besideSound("flip", "keyRow"),
 	importSounds: () => besideSound("import"),
 	soundsToRoblox: () => besideSound("toRoblox"),
 	zoomIn: ({ timeline }) => timeline.zoom("in"),
@@ -50497,7 +50777,7 @@ var COMMANDS = {
 	nudgeForward: (ctx) => nudge(ctx, 1),
 	nudgeBack10: (ctx) => nudge(ctx, -10),
 	nudgeForward10: (ctx) => nudge(ctx, 10),
-	deselect: ({ store }) => deselect(store),
+	deselect: ({ store, camera }) => deselect(store, camera),
 	keyboardShortcuts: () => hooks.hotkeys?.open(),
 	workAreaStartHere: ({ store }) => workAreaAt(store, 0),
 	workAreaEndHere: ({ store }) => workAreaAt(store, 1),
@@ -50514,7 +50794,7 @@ var COMMANDS = {
 	closeTab: () => runFile("closeTab"),
 	compSettings: ({ store }) => openCompSettings(store),
 	newNull: ({ store, timeline }) => newSceneLayer(store, "null", (t) => timeline.notice(t)),
-	newCamera: ({ store, timeline }) => newSceneLayer(store, "camera", (t) => timeline.notice(t)),
+	newCamera: ({ store, timeline }) => isScene(store.doc) ? newSceneLayer(store, "camera", (t) => timeline.notice(t)) : hooks.beside?.newCamera(),
 	renameLayer: ({ timeline }) => timeline.renameLayer(),
 	importModel: () => hooks.beside?.importModel(),
 	exportResult: () => hooks.beside?.exportResult(),
@@ -50618,6 +50898,9 @@ var COMMANDS = {
 	maximizePanel: () => layoutDock("maximize"),
 	panelTabs: () => layoutDock("tabs"),
 	selectAllLayers: () => hooks.beside?.selectAllLayers(),
+	importRoblox: () => hooks.beside?.importRoblox(),
+	// 1.6.0 camera
+	lookThroughCamera: () => hooks.beside?.lookThroughCamera(),
 };
 /** Presets have a switch of their own (hidden until asked for): the dock goes through it. */
 function layoutPresets(on) {
@@ -50637,7 +50920,10 @@ function runCommand(id, ctx) {
 	const fn = COMMANDS[id];
 	if (!fn) return;
 	ctx.timeline.notice(null);
-	if (!(soundActive() && besideSound("command", id) === true)) fn(ctx);
+	if (!(soundActive() && besideSound("command", id) === true)) {
+		if (!keysUnseen(id, ctx)) fn(ctx);
+		else if (id !== "deselect") ctx.timeline.notice(besideSound("editing") ? "The keyframes are under this page, so they were left as they are. Close on it goes back to them" : "The keyframes are hidden, so they were left as they are. Keyframes in the Sound tab shows them again");
+	}
 	previous = {
 		id,
 		at: performance.now()
@@ -50660,6 +50946,50 @@ var NEEDS_KEYS = /* @__PURE__ */ new Set([
 	"keyInterpolation",
 	"autoBezier"
 ]);
+/** The commands that choose, take, move, change or put down keyframes. */
+var ON_KEYFRAMES = /* @__PURE__ */ new Set([
+	...NEEDS_KEYS,
+	"deleteKeys",
+	"duplicate",
+	"paste",
+	"pasteToSelected",
+	"pasteMirrored",
+	"pasteEase",
+	"selectAllKeys",
+	"selectBefore",
+	"selectAfter",
+	"selectEqual",
+	"insertFrame",
+	"removeFrame",
+	"insertFrames",
+	"closeLoop",
+	"mirrorLater",
+	"effectsKeys" // puts other keyframes in the place of those that are there
+]);
+/** These key the pose at the playhead. In the 3D view what they do is seen, in the Sound view it isn't. */
+var ON_POSE = /* @__PURE__ */ new Set([
+	"mirrorPose",
+	"keyPose",
+	"inBetween",
+	"turnBack",
+	"placeBack",
+	"sizeBack",
+	"linkSwitch",
+	"unlinkHold",
+	"linkAll"
+]);
+/**
+* Whether a command would act on keyframes that nobody sees: the Sound view hides them, and the timeline is behind it. It doesn't run then (runCommand), and the
+* menu bar greys it out. What is selected stays so, and is there again when the keyframes are shown.
+*/
+function keysUnseen(id, { store }) {
+	if (besideSound("hidesKeys") !== true) return false;
+	if (soundActive()) return ON_KEYFRAMES.has(id) || ON_POSE.has(id) || id === "deselect" && playing === null;
+	if (!ON_KEYFRAMES.has(id) || layoutDock("shows", "timeline") !== false || layoutDock("shows", "graph") === true) return false;
+	// an effect or a whole layer is no keyframe
+	if (effectsFirst(id, true) !== void 0 || id === "paste" && hooks.beside?.layersTaken?.() || id === "copy" && hooks.beside?.wholeLayers?.()) return false;
+	return !(isScene(store.doc) && (id === "deleteKeys" || id === "duplicate") && !store.selection.keys.length);
+}
 /**
 * Whether a command has something to act on now (the menu bar greys it out otherwise). A key still runs a greyed
 * command, which then does nothing (or says why in the notice).
@@ -50669,6 +50999,8 @@ function commandEnabled(id, ctx) {
 	const sel = store.selection;
 	const keys = sel.keys.length > 0;
 	const scene = isScene(store.doc);
+	if (soundActive() && besideSound("can", id) === true) return true;
+	if (keysUnseen(id, ctx)) return false;
 	if (id === "paste" && hooks.beside?.layersTaken?.()) return true;
 	const effectsSay = effectsFirst(id, true);
 	if (effectsSay !== void 0) return effectsSay;
@@ -50678,7 +51010,7 @@ function commandEnabled(id, ctx) {
 		case "selectBefore": return sideOf(ctx, -1).length > 0;
 		case "selectAfter": return sideOf(ctx, 1).length > 0;
 		case "selectEqual": return keys || ctx.from !== void 0;
-		case "deleteKeys": return scene ? keys || sel.layer !== null : keysToDelete(store).length > 0;
+		case "deleteKeys": return scene ? keys || sel.layer !== null : keysToDelete(store).length > 0 || cameraChosen(store);
 		case "paste": return clipboard !== null;
 		case "pasteToSelected": return clipboard !== null && (ownPart(clipboard, store) || clipboard.layer !== null && (sel.layer === clipboard.layer || poseLayer(clipboard, sel.layer, store.doc) !== null));
 		case "mirrorPose":
@@ -50689,8 +51021,8 @@ function commandEnabled(id, ctx) {
 		case "pasteEase": return clipboard !== null && keys;
 		case "undo": return store.canUndo();
 		case "redo": return store.redoSteps().length > 0;
+		case "newCamera": return scene ? !store.doc.stage : store.doc.camera === void 0;
 		case "newNull":
-		case "newCamera":
 		case "newBox":
 		case "newBall":
 		case "newPlane":
@@ -50718,9 +51050,10 @@ function commandEnabled(id, ctx) {
 		case "cycleCamera":
 		case "viewFront":
 		case "viewCustom1":
+		case "lookThroughCamera":
 		case "viewActive": return !store.doc.stage;
 		case "renameLayer": return scene && sel.layer !== null;
-		case "deselect": return keys || sel.layer !== null || playing !== null;
+		case "deselect": return keys || sel.layer !== null || playing !== null || ctx.camera?.entered() === true;
 		case "duplicate": return keys || scene && sel.layer !== null;
 		case "duplicateLayer": return scene && sel.layer !== null;
 		case "turnBack":
@@ -50754,11 +51087,13 @@ function commandChecked(id, ctx) {
 	if (id === "toggleSound") return layoutDock("shows", "sound") ?? false;
 	if (id === "toggleWaveforms") return besideSound("shows", "waves") ?? false;
 	if (id === "toggleTimelineSounds") return besideSound("shows", "lane") ?? false;
+	if (id === "toggleSoundKeyframes") return besideSound("shows", "keyRow") ?? false;
 	if (id === "maximizePanel") return layoutDock("maximized") ?? false;
 	if (id === "panelTabs") return layoutDock("tabsShown") ?? false;
 	if (id === "togglePresets") return layoutDock("shows", "presets") ?? hooks.presets?.shown() ?? false;
 	if (id === "toggleOnionSkin") return onionSettings$1().on;
 	if (id === "showPath") return hooks.beside?.pathOn() ?? false;
+	if (id === "lookThroughCamera") return ctx.camera?.source() === "layer" && !ctx.store.doc.stage;
 	if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 	if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
 	if (id === "speedFull") return playSpeed() === 1;
@@ -51379,7 +51714,8 @@ var COMMAND_MENU = {
 	importPicture: file("Import Pictures…"),
 	importSeries: file("Import Picture Series…"),
 	importSounds: file("Import Sounds…"),
-	soundsToRoblox: file("Sounds to Roblox Studio…"),
+	importRoblox: file("Import from Roblox…"),
+	soundsToRoblox: { ...file("Sounds to Roblox Studio…"), tip: "Brings the sounds of this animation into Roblox Studio, as a file or straight into a place that is open there" },
 	exportResult: file("Export…"),
 	exportAgain: file("Export Again"),
 	closeTab: file("Close Tab"),
@@ -51460,6 +51796,7 @@ var COMMAND_MENU = {
 	toggleSound: view("Sound"),
 	toggleWaveforms: view("Waveforms"),
 	toggleTimelineSounds: view("Sounds on Timeline"),
+	toggleSoundKeyframes: view("Keyframes in Sound View"),
 	toggleSplitRows: view("Separate Axis Rows"),
 	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
@@ -51540,6 +51877,8 @@ var COMMAND_MENU = {
 	maximizePanel: layoutMenu("Maximize Panel under the Mouse"),
 	panelTabs: layoutMenu("Panel Tabs"),
 	selectAllLayers: edit("Select All Layers or Parts"),
+	// 1.6.0 camera
+	lookThroughCamera: view("Look Through Camera"),
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
 var MOUSE_HELP = [
@@ -51622,6 +51961,11 @@ var MOUSE_HELP = [
 		area: "Files",
 		input: "Drop an animation, a scene or a 2D project",
 		does: "Open it in a tab"
+	},
+	{
+		area: "Files",
+		input: "Drop a Roblox model file (.rbxm, .rbxmx)",
+		does: "Choose which of its animations come in"
 	},
 	{
 		area: "Files",
@@ -51959,6 +52303,7 @@ function createMenubar(host, ctx, keys) {
 			const it = el$1("div", "menu-item");
 			it.dataset["command"] = id;
 			it.setAttribute("role", "menuitem");
+			if (entry.tip) it.title = entry.tip;
 			it.append(el$1("span", "menu-check"), el$1("span", "menu-label", entry.label), el$1("span", "menu-key"));
 			if (id in LISTS) {
 				it.appendChild(el$1("span", "menu-more"));
@@ -52992,13 +53337,19 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		const shown = tabs.active();
 		const list = [shown, ...tabs.list().filter((t) => t !== shown)].map((t) => ({
 			path: t.path,
-			dirty: unsaved(t)
+			dirty: unsaved(t),
+			takes: recordedTakes.waits(t),
+			tab: t.id,
+			name: tabName(t)
 		}));
 		const key = JSON.stringify(list);
 		if (key === sent) return;
 		sent = key;
 		api.setOpenFiles(list);
 	};
+	recordedTakes.changed = report;
+	/** Closing asks about it. */
+	const asks = (tab) => unsaved(tab) || recordedTakes.waits(tab);
 	const updateTitle = () => {
 		const tab = tabs.active();
 		document.title = `${tabName(tab)}${tab.store.dirty ? "*" : ""} - ${APP}`;
@@ -53183,11 +53534,12 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	};
 	/**
 	* Before closing a tab or the window: AE's Save / Don't Save / Cancel, also while something is typed but not
-	* committed. True when it is fine to go on.
+	* committed. Recorded takes that are not in the doc are part of the same question. True when it is fine to go on.
 	*/
 	const resolveUnsaved = async (tab, action) => {
-		if (!unsaved(tab)) return true;
-		const a = await api.confirmUnsaved(tabName(tab), action);
+		const takes = await recordedTakes.settle(tab);
+		if (!unsaved(tab) && takes === 0) return true;
+		const a = await api.confirmUnsaved(tabName(tab), action, takes, unsaved(tab));
 		if (a === "cancel") return false;
 		if (a === "discard") return true;
 		commitTyping();
@@ -53197,6 +53549,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 			await Promise.resolve();
 			if (box.isConnected) return false;
 		}
+		if (a === "keep" && !await recordedTakes.keep(tab)) return false;
 		return save(tab);
 	};
 	/** Show the tab holding `p`; false when no tab has it. */
@@ -53296,8 +53649,10 @@ function createFiles(tabs, active, weapons, api = window.files) {
 					trimPastEnd: true,
 					draw: got.kind === "draw"
 				});
-				if (r.ok) opened?.(openTab(r.doc, null, { dirty: true }));
-				else bad.push([name, r.error]);
+				if (r.ok) {
+					const tab = openTab(r.doc, null, { dirty: true });
+					opened?.(tab);
+				} else bad.push([name, r.error]);
 			} else if (await load(got.path, got.text, (why) => bad.push([name, why]))) opened?.(tabs.byPath(got.path));
 		} catch (e) {
 			bad.push([name, message(e)]);
@@ -53550,7 +53905,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	const closeTab = (id) => guarded(void 0, async () => {
 		const tab = tabs.list().find((t) => t.id === id);
 		if (!tab) return;
-		if (unsaved(tab)) {
+		if (asks(tab)) {
 			if (tabs.active() !== tab) {
 				commitTyping();
 				tabs.switchTo(tab.id);
@@ -53567,7 +53922,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 			try {
 				const order = [tabs.active(), ...tabs.list().filter((t) => t !== tabs.active())];
 				for (const tab of order) {
-					if (!isOpen(tab) || !unsaved(tab)) continue;
+					if (!isOpen(tab) || !asks(tab)) continue;
 					if (tabs.active() !== tab) {
 						commitTyping();
 						tabs.switchTo(tab.id);
@@ -53682,6 +54037,12 @@ function createFilePanel(host, files, api = window.files) {
 			"Import…",
 			"Import an Orinate take or a game export (.json) as a new animation",
 			files.importFile
+		],
+		[
+			"importRoblox",
+			"Import from Roblox…",
+			"Roblox animations as new ones: from a file (.rbxm, .rbxmx), from a place that is open in Roblox Studio, or by id",
+			() => hooks.beside?.importRoblox()
 		]
 	];
 	const buttons = /* @__PURE__ */ new Map();
@@ -53937,7 +54298,7 @@ function subjectOf(docText, animTexts) {
 /**
 * The strip: `frames.length` pictures in one row, size x size each (16:9, size high, for the camera view), the frame
 * number drawn at the bottom of each picture. Rejects with one sentence when the request is wrong (the camera view of
-* an animation, or of a scene with no camera, included).
+* an animation or a scene with no camera included).
 */
 async function renderStrip(docText, animTexts, frames, view, size) {
 	const subject = subjectOf(docText, animTexts);
@@ -53946,7 +54307,7 @@ async function renderStrip(docText, animTexts, frames, view, size) {
 	const bad = badRequest(frames, view, size, Math.round(doc.comp.length * doc.comp.fps));
 	if (bad) throw new Error(bad);
 	if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);
-	if (view === "camera" && subject.kind === "animation") throw new Error("only scenes have a camera");
+	if (view === "camera" && subject.kind === "animation" && !camScene(subject.doc)) throw new Error("this animation has no camera");
 	if (view === "camera" && subject.kind === "scene" && !subject.doc.layers.some((l) => l.kind === "camera")) throw new Error("this scene has no camera");
 	const { renderer, rig, sceneView, weapons, canvas } = offscreen();
 	const width = view === "camera" ? Math.round(size * 16 / 9) : size;
@@ -53966,6 +54327,7 @@ async function renderStrip(docText, animTexts, frames, view, size) {
 		if (subject.kind === "animation") {
 			rig.body.root.visible = true;
 			rig.setPose(poseAt(subject.doc, t), subject.doc.weapon);
+			if (view === "camera") throughCamera(camera, animCamAt(subject.doc, t).camera);
 			return;
 		}
 		rig.body.root.visible = false;
@@ -54310,6 +54672,7 @@ createPlayControls(timeline.headEl, store, () => runCommand("play", commandCtx))
 createAutoKey(timeline.headEl, () => currentKeymap().map, (id) => runCommand(id, commandCtx), (text, keep) => timeline.notice(text, keep));
 installKeymap(commandCtx, keys.map);
 createViewportToolbar(host, () => currentKeymap().map, (id) => runCommand(id, commandCtx), store);
+new ResizeObserver(() => viewport.refit()).observe(host.querySelector(".vp-toolbar"));
 timeline.copyPose = (ids, what) => copyPoseOf(commandCtx, ids, what);
 timeline.onMenu = (x, y, items) => openKeyMenu(x, y, items, commandCtx, (id) => {
 	const chord = currentKeymap().map[id]?.[0];
@@ -54442,6 +54805,6 @@ var severalParts = {
 	removeLayer,
 	JOINTS
 };
-export { severalParts };
+export { severalParts, recordedTakes, newDoc };
 /** For out/renderer/studio: the registry, the app's own store, tabs and helpers, and its three.js. */
-export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, layoutChord, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose, openKeyMenu, snapLength, pastEnd, dropPastEnd, layoutPresets, playTime, playSpeed };
+export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, layoutChord, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose, openKeyMenu, snapLength, pastEnd, dropPastEnd, layoutPresets, playTime, playSpeed, camScene, isAnimCam, camEdit, animCamAt, bodyIds, cameraState, setCameraState, addLayer, removeLayer, throughCamera };

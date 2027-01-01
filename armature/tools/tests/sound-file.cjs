@@ -19,8 +19,8 @@ async function run(check, root) {
 			ok(`${what}: every field is there in memory`, r.doc.sound.clips[0].volume === 0 && r.doc.sound.clips[0].vary.volume === 0 && r.doc.sound.tracks[0].fx[0].decay === 1.4 && r.doc.sound.master.limiter === true, r.doc.sound.clips[0]);
 			const none = S.withSound(r.doc, { ...r.doc.sound, files: [], tracks: [], clips: [], patterns: [], master: S.soundOf({}).master }); ok(`${what}: without its sound the file has its old number and no word of it`, none.sound === undefined && JSON.parse(write(none)).schema < 4 && !/sound/.test(write(none)), write(none).slice(0, 200));
 			ok(`${what}: sound is nothing on top of the keys`, base.quiet(r.doc)); ok(`${what}: an older number may not hold it`, /unknown field/.test(read(J({ schema: n - 1, ...body })).error ?? "read"), read(J({ schema: n - 1, ...body })).error);
-			ok(`${what}: a newer number is refused`, !read(J({ schema: n + 1, ...body })).ok);
-			ok(`${what}: a safety copy opens as it was`, B !== W || write(read(L.copy(r.doc)).doc) === t); ok(`${what}: its copy is only for 1.3.0 and later`, base.era(n, body.kind === "draw") === 3 && base.era(n - 1, body.kind === "draw") === 2 && base.era() === 3);
+			ok(`${what}: a number above the newest is refused`, !read(J({ schema: n + 2, ...body })).ok);
+			ok(`${what}: a safety copy opens as it was`, B !== W || write(read(L.copy(r.doc)).doc) === t); ok(`${what}: its copy is only for 1.3.0 and later`, base.era(n, body.kind === "draw") === 3 && base.era(n - 1, body.kind === "draw") === 2 && base.era() === 4);
 		}
 	}
 	// refused, each with a sentence that names the place

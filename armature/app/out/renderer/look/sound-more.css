@@ -1,0 +1,8 @@
+/* The sound design places (studio/sound-more.js). Each page has a style sheet of its own beside this one: sound-more-<area>.css. */
+.sm-place{gap:8px}
+.sm-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+/* never wider than its panel: closer together when narrow, then a second row */
+.sp-root .sm-pages{flex:0 1 auto;min-width:0;flex-wrap:wrap;border-radius:14px}
+@container (max-width:320px){.sp-root .sm-pages button{padding:0 4px}}
+.sm-body,.sm-page{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;flex:1}
+.sm-editor{position:absolute;inset:0;z-index:6;background:var(--card)}

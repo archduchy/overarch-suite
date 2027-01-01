@@ -1,0 +1,15 @@
+/* The page "Grains" of the sound design panel (studio/sound-more/grains.js). Its colours are those of the sound panels. */
+/* One scroll, that of the panel: beside the tracks it is often only 250 px high, so nothing stays in sight at the cost of the picture. */
+.gr-page,.gr-page>*,.gr-body>*{flex:none}
+.gr-body,.gr-main,.gr-sources,.gr-source,.gr-more{display:flex;flex-direction:column;gap:6px;min-width:0}
+.gr-body{gap:10px}
+.gr-page [hidden]{display:none}
+.gr-head .sp-select{flex:1 1 120px;min-width:0}
+.gr-map{display:block;flex:none;width:100%;height:150px;border-radius:7px;background:var(--sp-plot);touch-action:none;cursor:crosshair}
+.gr-source{padding-left:8px;box-shadow:inset 2px 0 var(--sv-wave-1)}
+.gr-source[data-source="1"]{box-shadow:inset 2px 0 var(--sv-wave-3)}
+.gr-source[data-source="2"]{box-shadow:inset 2px 0 var(--sv-wave-4)}
+.gr-source .sp-select{flex:1 1 100px;min-width:0}
+.gr-main .sp-select{width:100%;min-width:0}
+.gr-state{min-height:17px}
+@container (min-width:620px){.gr-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}}

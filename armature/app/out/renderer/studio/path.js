@@ -39,6 +39,7 @@ const anchorIn = (doc, frame, id) => { const g = app.severalParts.sceneGizmoLoca
 /** Of the selected row: { row, at(t), keys: the channels whose keys get a bigger dot }, or null when it has no path. */
 function subjectOf(doc, layer) {
 	const holds = app.sceneDeps.holds, frameAt = (t) => app.sceneAt(doc, app.sceneDeps.anims, t, holds);
+	if (app.isAnimCam(doc, layer)) return { row: layer, keys: app.partIds(doc, layer), at: (t) => app.animCamAt(doc, t)?.camera.cf.p ?? null };
 	if (!app.isScene(doc)) {
 		const row = layer === "Body" ? "Root" : layer, part = PARTS[row], hold = holds(doc.weapon), end = /Shoulder|Hip/.test(row) ? [0, -1, 0] : [0, 0, 0];
 		return part && (row !== "Weapon" || doc.weapon !== null) ? { row, keys: app.partIds(doc, row), at: (t) => { const cf = app.poseToWorld(app.poseAt(doc, t), hold)[part]; return cf ? point(cf, end) : null; } } : null;
@@ -163,7 +164,7 @@ export function createPath(view) {
 	/** Once a picture, before it is drawn: does nothing while nothing changed and nothing waits. */
 	function place() {
 		if (!on && !S) return;
-		const next = [on, store.current(), store.doc, store.time, store.selection.layer, view.shown(), view.veils(), view.looking(), version, countsNow()], other = !same(next, key), m = camera.matrixWorld.elements, seen = [...m, camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5], el.clientWidth, el.clientHeight, window.devicePixelRatio];
+		const next = [on, store.current(), store.doc, store.time, store.selection.layer, view.shown(), view.veils(), view.looking(), version, countsNow()], other = !same(next, key), m = camera.matrixWorld.elements, seen = [...m, ...[0, 5, 8, 9].map((i) => camera.projectionMatrix.elements[i]), el.clientWidth, el.clientHeight, window.devicePixelRatio];
 		const changed = S !== null && key[2] !== store.doc; if (other) { key = next; find(); if (S) now = S.subject.at(store.time); sheet.style.display = S ? "block" : "none"; }
 		if (!S) return;
 		const more = work(changed ? DRAGGED : 1); if (!other && !more && !dirty && same(seen, eye)) return;

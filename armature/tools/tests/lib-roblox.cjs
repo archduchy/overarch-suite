@@ -40,4 +40,4 @@ function play(seq, t, way) {
 	}
 	return at;
 }
-module.exports = { read, play, angle, PARTS: Object.keys(RIG) };
+module.exports = { RIG, read, play, angle, PARTS: Object.keys(RIG) };

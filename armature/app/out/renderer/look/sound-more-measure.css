@@ -1,0 +1,43 @@
+/* The pages Loudness and Spectrum (studio/sound-more/loudness.js, spectrum.js). In a strip 260px wide one below the other, in a wide one side by side. */
+.ms-head{justify-content:space-between}
+.ms-head>select{flex:1 1 110px}
+.ms-body{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+.ms-column{display:flex;flex-direction:column;gap:8px;min-width:0}
+@container (min-width:620px){.ms-body{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px 14px}}
+.ms-meters,.ms-minute,.ms-plot{display:block;width:100%;border-radius:7px;background:var(--sp-plot)}
+.ms-meters{height:66px}
+.ms-minute{height:56px}
+.ms-plot{height:170px;cursor:crosshair}
+@container (min-width:620px){.ms-plot{height:210px}}
+.ms-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ms-table th{font-weight:400;color:var(--ink2);text-align:left;padding:2px 4px 2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:0;width:50%}
+.ms-table td,.ms-table tr:first-child th:not(:first-child){text-align:right;padding:2px 0 2px 6px;width:25%}
+.ms-table tr:first-child th{color:var(--mute);font-size:11px}
+.ms-table tr+tr{box-shadow:inset 0 1px 0 var(--line)}
+.ms-table .ms-old{color:var(--mute)}
+.ms-each td:last-child,.ms-each th:last-child:not(:first-child){width:20px}
+.ms-each svg,.ms-words svg{width:13px;height:13px;flex:none;color:var(--infofg)}
+.ms-each .ms-bad svg,.ms-words .ms-bad svg{color:var(--badfg)}
+.ms-words{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;line-height:1.4;user-select:text}
+.ms-words:empty{display:none}
+.ms-words li{display:flex;gap:6px;align-items:flex-start}
+.ms-words svg{margin-top:2px}
+.ms-clips{display:flex;flex-direction:column;gap:6px;padding-top:8px;box-shadow:inset 0 1px 0 var(--line)}
+.ms-run{min-width:74px}
+.sp-root .ms-run.ms-busy{background-image:linear-gradient(var(--on),var(--on));background-repeat:no-repeat;background-size:calc(var(--done,0)*100%) 100%}
+.ms-key{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--ink2);font-size:11px}
+.ms-key span{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-key span::before{content:"";width:10px;height:3px;border-radius:2px;flex:none;background:var(--c)}
+.ms-live{--c:var(--sp-meter)}.ms-hold{--c:var(--sp-meter-hold)}.ms-mine{--c:var(--sp-curve)}.ms-other{--c:var(--sp-point)}
+.ms-tools>select{flex:1 1 auto;width:auto}
+.ms-versus>select{flex:1 1 100px;width:0;min-width:100px}
+.ms-bands{display:flex;flex-direction:column;gap:3px}
+.ms-band,.ms-sides{display:grid;grid-template-columns:70px minmax(0,1fr) 46px;align-items:center;gap:6px;color:var(--ink2)}
+.ms-band b,.ms-sides b{font-weight:400;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ms-band i,.ms-rail{position:relative;display:block;height:7px;border-radius:4px;background:var(--sp-plot);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.ms-band i::after{content:"";position:absolute;inset:0 auto 0 calc(var(--from,0)*100%);width:calc(var(--long,0)*100%);background:var(--sp-meter)}
+.ms-diff i::after{background:var(--sp-point)}
+.ms-diff i::before{content:"";position:absolute;inset:0 auto 0 50%;width:1px;background:var(--sp-zero)}
+.ms-sides>span:last-of-type{grid-column:1/3}
+.ms-rail i{position:absolute;top:0;bottom:0;left:calc(var(--at,.5)*(100% - 6px));width:6px;border-radius:3px;background:var(--sp-meter)}
+.ms-rail.ms-against i{background:var(--sp-clip)}

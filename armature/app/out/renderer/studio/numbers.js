@@ -69,7 +69,7 @@ export const layerOfRow = (doc, row) => doc.layers.find((l) => l.id === row || a
 export function restOf(doc, id) {
 	if (isShakeId(id)) return id.endsWith("Amplitude") ? FIRST.amplitude : Math.min(FIRST.frequency, mostAt(doc.comp.fps));
 	const own = rule(id, doc); if (own) return own.rest ?? 0;
-	if (!app.isScene(doc)) return 0;
+	if (!app.isScene(doc)) return app.layerKinds.base.part("camera").REST[id] ?? 0;
 	const l = layerOfRow(doc, id.split(".")[0]); if (!l) return 0;
 	return (doc.stage ? startOf(doc, l)[id] : startsAt(l)?.[id] ?? app.layerDefaults(l)[id]) ?? 0;
 }

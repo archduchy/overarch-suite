@@ -60,7 +60,7 @@ async function run(check, root, record) {
 	for (const [side, B] of [["window", L.W], ["main", L.M]]) {
 		L.side(B); for (const [name, text] of Object.entries(all)) same(`${side}: ${name}`, await look(L, B, text));
 		// what 1.1.0 said to files of 1.2.0: with its features taken out for the moment
-		const real = ["links", "effects", "anchor", "auto", "sound"].map((n) => L.own.base?.part(n)).filter(Boolean); for (const p of real) L.own.base.drop(p.name);
+		const real = ["links", "effects", "anchor", "auto", "sound", "camera"].map((n) => L.own.base?.part(n)).filter(Boolean); for (const p of real) L.own.base.drop(p.name);
 		same(`${side}: wrong files`, Object.fromEntries(wrong(all).map((t, i) => { const k = JSON.parse(t)?.kind, r = k === undefined ? B.parse(t) : B.parseScene(t); return [`wrong ${i}`, r.ok ? "read" : r.error]; }))); for (const p of real) L.own.base.use(p);
 	}
 	for (const [name, text] of Object.entries(all)) {

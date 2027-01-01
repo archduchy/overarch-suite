@@ -87,6 +87,7 @@ var keymap_default = {
 	toggleSound: "Shift+F4",
 	toggleWaveforms: [],
 	toggleTimelineSounds: [],
+	toggleSoundKeyframes: [],
 	importSounds: [],
 	soundsToRoblox: [],
 	toggleSplitRows: [],
@@ -234,6 +235,9 @@ var keymap_default = {
 	maximizePanel: "`",
 	panelTabs: [],
 	selectAllLayers: "Ctrl+Shift+A",
+	importRoblox: [],
+	// 1.6.0 camera
+	lookThroughCamera: "Num0",
 };
 // src/core/curves.ts
 var oneSide = require("../shared/one-side.mjs");
@@ -1807,7 +1811,9 @@ var NAMED = {
 	arrowleft: "arrowleft",
 	left: "arrowleft",
 	arrowright: "arrowright",
-	right: "arrowright"
+	right: "arrowright",
+	num0: "num0",
+	numpad0: "num0"
 };
 for (let i = 1; i <= 24; i++) NAMED[`f${i}`] = `f${i}`;
 var MODS = {
@@ -1876,7 +1882,8 @@ var NAMED_LABEL = {
 	arrowleft: "Left",
 	arrowright: "Right",
 	arrowup: "Up",
-	arrowdown: "Down"
+	arrowdown: "Down",
+	num0: "Num0"
 };
 for (let i = 1; i <= 24; i++) NAMED_LABEL[`f${i}`] = `F${i}`;
 /**
@@ -1887,9 +1894,9 @@ function chordLabel(c) {
 	const one = `${c.ctrl ? "Ctrl+" : ""}${c.alt ? "Alt+" : ""}${c.shift ? "Shift+" : ""}${NAMED_LABEL[c.key] ?? c.key.toUpperCase()}`;
 	return c.double ? `${one} ${one}` : one;
 }
-/** The same for reading only, on menus, buttons and in messages: a lone ` is a speck, so it has its name. Never for the key file, which chordLabel writes. */
+/** The same for reading only, on menus, buttons and in messages: a lone ` is a speck, so it has its name, and so has the 0 of the number pad. Never for the key file, which chordLabel writes. */
 function layoutChord(c) {
-	return chordLabel(c).replaceAll("`", "Backtick");
+	return chordLabel(c).replaceAll("`", "Backtick").replaceAll("Num0", "Numpad 0");
 }
 var sameChord = (a, b) => a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
 var chordName = (c) => `${c.ctrl ? "Ctrl+" : ""}${c.shift ? "Shift+" : ""}${c.alt ? "Alt+" : ""}${c.key}${c.double ? ` ${c.key}` : ""}`;
@@ -2173,7 +2180,8 @@ var COMMAND_MENU = {
 	importPicture: file("Import Pictures…"),
 	importSeries: file("Import Picture Series…"),
 	importSounds: file("Import Sounds…"),
-	soundsToRoblox: file("Sounds to Roblox Studio…"),
+	importRoblox: file("Import from Roblox…"),
+	soundsToRoblox: { ...file("Sounds to Roblox Studio…"), tip: "Brings the sounds of this animation into Roblox Studio, as a file or straight into a place that is open there" },
 	exportResult: file("Export…"),
 	exportAgain: file("Export Again"),
 	closeTab: file("Close Tab"),
@@ -2254,6 +2262,7 @@ var COMMAND_MENU = {
 	toggleSound: view("Sound"),
 	toggleWaveforms: view("Waveforms"),
 	toggleTimelineSounds: view("Sounds on Timeline"),
+	toggleSoundKeyframes: view("Keyframes in Sound View"),
 	toggleSplitRows: view("Separate Axis Rows"),
 	togglePresets: view("Ease Presets"),
 	toggleOnionSkin: view("Onion Skin"),
@@ -2334,6 +2343,8 @@ var COMMAND_MENU = {
 	maximizePanel: layoutMenu("Maximize Panel under the Mouse"),
 	panelTabs: layoutMenu("Panel Tabs"),
 	selectAllLayers: edit("Select All Layers or Parts"),
+	// 1.6.0 camera
+	lookThroughCamera: view("Look Through Camera"),
 };
 // src/main/files.ts
 var EXT = ".r6anim";
@@ -2398,8 +2409,9 @@ var BEFORE = {
 	new: "making a new animation",
 	import: "importing a move"
 };
-/** AE's unsaved-changes question, worded for what the owner is about to do. */
-function unsavedMessage(name, action) {
+/** AE's unsaved-changes question, worded for what the owner is about to do. `takes`: how many recorded takes are not in the file. */
+function unsavedMessage(name, action, takes = 0, changed = true) {
+	if (takes > 0) return `${takes} recorded ${takes === 1 ? "take is" : "takes are"} not in "${name}" yet.${changed ? " It has other unsaved changes, too." : ""} What should happen before ${BEFORE[action] ?? BEFORE.close}?`;
 	return `Save changes to "${name}" before ${BEFORE[action] ?? BEFORE.close}?`;
 }
 /** The e2e tests' stand-in answer (R6ANIM_TEST_DIALOG); a packaged build always asks the owner. */
@@ -2645,8 +2657,8 @@ function inRecent(file, p) {
 }
 // src/main/library.ts
 /**
-* The page's open-file list (files:openFiles) as main keeps it: every entry with unsaved changes (the close prompt and
-* Claude's write rule must see them all), and the saved ones up to `maxClean`, in tab order.
+* The page's open-file list (files:openFiles) as main keeps it: every entry with unsaved changes or recorded takes that are
+* not in it yet (the close prompt and Claude's write rule must see them all), and the saved ones up to `maxClean`, in tab order.
 */
 function keepOpenFiles(list, maxClean) {
 	let clean = 0;
@@ -2654,9 +2666,12 @@ function keepOpenFiles(list, maxClean) {
 		const o = typeof x === "object" && x !== null ? x : {};
 		return {
 			path: typeof o.path === "string" && o.path !== "" ? o.path : null,
-			dirty: o.dirty === true
+			dirty: o.dirty === true,
+			...o.takes === true ? { takes: true } : {},
+			tab: Number.isSafeInteger(o.tab) ? o.tab : null,
+			name: typeof o.name === "string" ? o.name.slice(0, 200) : "Untitled"
 		};
-	}).filter((f) => f.dirty || clean++ < maxClean) };
+	}).filter((f) => f.dirty || f.takes || clean++ < maxClean) };
 }
 /** True when `p` is open in some tab with unsaved changes. */
 function dirtyOpen(open, p) {
@@ -3564,7 +3579,7 @@ function listTakesOf(root, p) {
 */
 async function writeAndNotify(root, p, doc, open, changed, expect) {
 	const r = await claudeWrite(root, p, doc, open, expect);
-	if (r.ok) changed(r.path);
+	if (r.ok) await changed(r.path);
 	return r;
 }
 // src/core/rig.ts
@@ -28691,7 +28706,7 @@ function text$1(x, what) {
 	return x;
 }
 function prop(x, scene) {
-	if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+	if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x) && !require("../shared/camera.mjs").isId(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
 	return x;
 }
 function hand(x, what) {
@@ -28844,7 +28859,7 @@ function check(raw, scene = false) {
 		case "weapon": {
 			if (scene) refuse$2("scenes have no weapon: the weapon op is for animations");
 			const o = only(raw, "weapon", ["op", "id"]);
-			if (o.id !== null && !WEAPON_IDS.includes(o.id)) refuse$2(`unknown weapon id ${JSON.stringify(o.id)}`);
+			if (o.id !== null && !WEAPON_IDS.includes(o.id)) refuse$2(`unknown weapon id ${JSON.stringify(o.id)}; it is one of ${WEAPON_IDS.join(", ")}, or null for none`);
 			return {
 				op: "weapon",
 				id: o.id
@@ -28977,6 +28992,7 @@ function applyShared(doc, op, notes) {
 	if (op.prop !== void 0 && layerKinds.shake.isShakeId(op.prop)) require("./shake-op.cjs").value(doc, op, refuse$2);
 	const ours = layerKinds.base.opOf(op.op);
 	if (ours) return ours.apply(doc, op, refuse$2, notes);
+	if (!isScene(doc) && doc.camera === void 0) for (const id of op.props ?? [op.prop]) if (require("../shared/camera.mjs").isId(id)) refuse$2("this animation has no camera: add one with the op camera first");
 	if (op.prop !== void 0 && layerKinds.base.wrong(op.prop, op.v, doc) !== null) refuse$2(layerKinds.base.wrong(op.prop, op.v, doc));
 	switch (op.op) {
 		case "shake":
@@ -30275,20 +30291,22 @@ async function severalViews(a, f) {
 	if (a.camera !== void 0 && !list.includes("own")) stop("refused: views has no own, so the camera given isn't used");
 	for (const v of list) {
 		if (v === "own" && a.camera === void 0) stop("refused: the view own needs camera");
-		if (v === "camera" && !f.doc.layers?.some((l) => l.kind === "camera")) stop("refused: there is no camera layer in it; give a camera of your own, or another view");
+		if (v === "camera" && !camScene(f.doc)) stop("refused: there is no camera in it; give a camera of your own, or another view");
 		const no = v === "own" ? wrongEye(a.camera, f.doc) : v === "game" ? wrongEye(v, f.doc) : null;
 		if (no) stop(`refused: ${no}`);
 	}
 	if (a.frames.length * list.length > MAX_PICTURES) stop(`refused: ${a.frames.length} frames from ${list.length} sides are more than ${MAX_PICTURES} pictures`);
 	return { views: list.map((v) => v === "own" ? a.camera : v), names: list.map((v) => NAMES[v] ?? v) };
 }
+/** The scene a doc's camera is worked out in, as the page's function of this name has it: a scene itself, for an animation one that holds its camera alone. Null without a camera. */
+var camScene = (d) => isScene(d) ? d.layers.some((l) => l.kind === "camera") ? d : null : require("../shared/camera.mjs").sceneOf(d);
 /** A file on this PC by its full path, links followed; the same refusals as below. */
 function localFile(source) {
 	if (/^[\\/]{2}/.test(source) || !node_path.default.isAbsolute(source) || !onThisPc(source)) throw new Error("give the full path of a file on this PC");
 	let real = ""; try { real = node_fs.default.realpathSync.native(node_path.default.resolve(source)); } catch (e) { throw new Error(e.code === "ENOENT" ? `${source} does not exist` : `${source} could not be read: ${message$1(e)}`); }
 	if (!onThisPc(real)) throw new Error(NOT_LOCAL); return real;
 }
-function readLocalJson(source, max = MAX_SOURCE, exts = [".json"]) {
+function readLocalJson(source, max = MAX_SOURCE, exts = [".json"], raw = false) {
 	if (/^[\\/]{2}/.test(source)) refuse$1(NOT_LOCAL);
 	if (!node_path.default.isAbsolute(source)) refuse$1(`refused: give the full path of the source (${source})`);
 	if (!onThisPc(source)) refuse$1(NOT_LOCAL);
@@ -30310,6 +30328,7 @@ function readLocalJson(source, max = MAX_SOURCE, exts = [".json"]) {
 	}
 	if (!st || !st.isFile()) return refuse$1(`${source} is not a file`);
 	if (st.size >= max) refuse$1(`refused: ${source} is too big (${st.size} bytes; the limit is ${Math.round(max / 1024 / 1024)} MB)`);
+	if (raw) return node_fs.default.readFileSync(real);
 	const text = node_fs.default.readFileSync(real, "utf8");
 	return text.charCodeAt(0) === 65279 ? text.slice(1) : text;
 }
@@ -30531,7 +30550,8 @@ async function loadPrecomps(deps, root, scene, more = []) {
 var HOLDS = (w) => WEAPONS.find((d) => d.id === w)?.hold;
 /** Apply scene ops all or nothing; a refusal names the op (or `label(index)`). */
 function sceneOpsOrStop(doc, ops, anims, t0, label = (i) => `op ${i}`) {
-	const r = applySceneOps(doc, ops, anims, HOLDS, t0, (asset) => require("./studio.cjs").forClaude.know(asset), (asset) => require("./studio.cjs").forClaude.picture(asset));
+	// sounds can go by how the scene's characters move, so their animations are at hand while the ops run
+	const r = require("./sound-more/whoosh.cjs").withAnims(anims, () => applySceneOps(doc, ops, anims, HOLDS, t0, (asset) => require("./studio.cjs").forClaude.know(asset), (asset) => require("./studio.cjs").forClaude.picture(asset)));
 	if (!r.ok) {
 		const at = r.index >= 0 && r.index < ops.length ? ops[r.index] : void 0;
 		const kind = at && typeof at === "object" && typeof at.op === "string" ? ` (${at.op})` : "";
@@ -30559,7 +30579,17 @@ function applyOrStop(doc, ops, what = "op") {
 		notes: done.notes
 	};
 }
-var withOps = (doc, ops, what = "op") => applyOrStop(doc, ops, what).doc;
+/** What the ops had to say, for an answer: the ids of what an op "sound" made are no warnings. */
+var told = (notes) => {
+	const made = notes.filter((n) => /^sound \w+ made /.test(n)), warnings = notes.filter((n) => !made.includes(n));
+	return { ...made.length ? { made } : {}, ...warnings.length ? { warnings } : {} };
+};
+/** `notes`: takes what the ops have to say, such as how far a pin stays away. */
+var withOps = (doc, ops, what = "op", notes = []) => {
+	const done = applyOrStop(doc, ops, what);
+	notes.push(...done.notes);
+	return done.doc;
+};
 /** Whole frame numbers in [0, last frame]. */
 function checkFrames(doc, frames) {
 	const last = Math.round(doc.comp.length * doc.comp.fps);
@@ -30637,17 +30667,52 @@ function runImport(src, name, weapon, more) {
 		return stop(`refused: ${message(e)}`);
 	}
 }
+/** What roblox-import.cjs makes an animation with: an empty one as the base. */
+var robloxMake = {
+	base: (name, weapon, author, note) => importFrames(parseFrames({
+		fps: 60,
+		frames: [Object.fromEntries(Object.entries(poseToWorld(restPose())).map(([part, { p, r }]) => [part, [...p, ...r]]))]
+	}), {
+		name,
+		weapon,
+		author,
+		note,
+		weapons: WEAPONS
+	}).doc
+};
 async function createOrStop(deps, name, doc, warnings = []) {
 	const r = await deps.create(name, doc);
 	if (!r.ok) stop(/^refused:/.test(r.error) ? r.error : `refused: ${r.error}`);
 	warnings.push(...r.sounds ?? []);
 	return r.path;
 }
-var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?,keep?} (keep \"frames\" with a new fps: every key keeps its frame number and all plays faster or slower, but animations inside a scene keep their own speed, and sounds go along by their hit but keep their length and speed; else keys keep their times) | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there; in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"pin\",layer,from,to,at?:[x,y,z],by?,bones?} (keeps that end, a planted foot or a hand on something, on one place in the world from time from to time to, also while the body moves: as few straight keys as hold it, the ones in between are replaced; at: the place, else where the end is at from; an R6 limb is one stiff piece: by \"limb\" only turns it towards the place, \"both\" also moves the body so that the end is exactly there, \"body\" only moves the body; the answer says how near it stays) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100). In an animation of a character: {op:\"link\",layer,on?,t?,after?,own?} unlinks the torso from the rest of the body, so that it moves alone while the others stay where they are: layer \"Root\" is the switch of all parts, or one part (\"Neck\", \"RightShoulder\", \"LeftShoulder\", \"RightHip\", \"LeftHip\"), which then has a switch of its own; on false unlinks and true links again, from t on (a Hold key), or for the whole animation without t; after: how many frames a part takes back to its joint once it is linked again (10 unless given; 0: it stays where it is); own true: a switch of its own as the torso's is now, own false: it follows the torso's again. The rows are the props Root.linked, Neck.linked, ... (1 linked, 0 unlinked). A part stays where the torso had it at that moment, so give the torso keys at that t too before you move it later on. In a scene and in 2D: {op:\"anchor\",layer,to,keep?} moves the point a model, an object (no light), a null or a 2D layer turns and scales around, and the thing stays exactly where it is: to is [x,y,z] (2D: [x,y]) in its own measure before its scale, \"center\", \"bottom\" or \"reset\". Where its turn or scale has keys, its Position gets the keys that takes; keep true adds none, and it stays put at the keys Position has. Effects (any number on top of each other on a part, first one first, the keyframes stay as they are; layer as for shake, or layers with a list; read_animation shows each with its id, and \"shake\" is the id of a part's first shake): {op:\"addEffect\",layer|layers,effect,at?,on?,name?,...} with the effect's own numbers, all optional: shake {amount,speed,position,rotation,seed,loop}, sway {amount,speed,position,rotation,phase,loop} (even, to and fro), overshoot {amount,speed,damping,held} and bounce {amount,speed,bounciness} (after each movement), delay {time} in seconds, steps {rate} pictures a second, smooth {amount,time}, loop {mode:\"again\"|\"back\"|\"on\",after,before} (the part's keyframes go on), these from overshoot on also position and rotation true or false; only on pictures and drawings of a 2D project blur {radius}, glow {amount,radius,own,color}, dropShadow {opacity,direction,distance,softness,color,only}, outline {width,opacity,color}, tint {amount,color,shading}, brightnessContrast {brightness,contrast}, hueSaturation {hue,saturation}. amount, brightness, contrast and saturation are plain numbers, 1 is normal; opacity is 0 to 100; position and rotation of shake and sway are lists for X, Y, Z as in the op shake | {op:\"setEffect\",layer,id,...} (the same numbers; a number set this way loses its keyframes) | {op:\"moveEffect\",layer,id,to} (0 is first) | {op:\"removeEffect\",layer,id|all:true} | {op:\"copyEffects\",from,ids?,to:[layer..],sameMovement?,shift?} (added after those that are there; each shake moves in its own way unless sameMovement is true; shift moves their keyframes, in seconds) | {op:\"applyPreset\",preset,layer|layers,t?} (by name: \"Hand Tremble\", \"Camera Hit\", \"Explosion\", \"Handheld Camera\" or one of the owner's; its keyframes begin at t; a name that isn't there lists them all; sizes change between studs and pixels by themselves) | {op:\"effectsToKeys\",layer|layers} (movement effects become ordinary keyframes). Keyframes on an effect's number: the op key with the prop <layer>.<id> and the name with a capital, such as RightShoulder.fx1Amount, a plain number; for the id shake it is <layer>.shakeAmplitude in percent." + require("./keys-op.cjs").HELP + " " + require("./sound-op.cjs").describe);
-var pathSchema = string().min(1).describe("Full path of a file in the animations folder: <root>\\<Name>\\<file>.r6anim, a scene <root>\\<Name>\\<Name>.r6scene, or a 2D project <root>\\<Name>\\<Name>.r6draw");
+var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} (a new key is linear on both sides unless in and out say otherwise, an existing one keeps its eases; {interp:\"bezier\"} alone is an Easy Ease: speed 0, influence 33.33) | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?,keep?} (keep \"frames\" with a new fps: every key keeps its frame number and all plays faster or slower, but animations inside a scene keep their own speed, and sounds go along by their hit but keep their length and speed; else keys keep their times) | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there (an arm raised sideways sinks into the torso: describe_rig, arms, says how far its slide.out has to go); in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"pin\",layer,from,to,at?:[x,y,z],by?,bones?} (keeps that end, a planted foot or a hand on something, on one place in the world from time from to time to, also while the body moves: as few straight keys as hold it, the ones in between are replaced; at: the place, else where the end is at from; an R6 limb is one stiff piece: by \"limb\" only turns it towards the place, \"both\" also moves the body so that the end is exactly there, \"body\" only moves the body; the answer says how near it stays, and in which direction it is off) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100). In an animation of a character: {op:\"link\",layer,on?,t?,after?,own?} unlinks the torso from the rest of the body, so that it moves alone while the others stay where they are: layer \"Root\" is the switch of all parts, or one part (\"Neck\", \"RightShoulder\", \"LeftShoulder\", \"RightHip\", \"LeftHip\"), which then has a switch of its own; on false unlinks and true links again, from t on (a Hold key), or for the whole animation without t; after: how many frames a part takes back to its joint once it is linked again (10 unless given; 0: it stays where it is); own true: a switch of its own as the torso's is now, own false: it follows the torso's again. The rows are the props Root.linked, Neck.linked, ... (1 linked, 0 unlinked). A part stays where the torso had it at that moment, so give the torso keys at that t too before you move it later on. In a scene and in 2D: {op:\"anchor\",layer,to,keep?} moves the point a model, an object (no light), a null or a 2D layer turns and scales around, and the thing stays exactly where it is: to is [x,y,z] (2D: [x,y]) in its own measure before its scale, \"center\", \"bottom\" or \"reset\". Where its turn or scale has keys, its Position gets the keys that takes; keep true adds none, and it stays put at the keys Position has. Effects (any number on top of each other on a part, first one first, the keyframes stay as they are; layer as for shake, or layers with a list; read_animation shows each with its id, and \"shake\" is the id of a part's first shake): {op:\"addEffect\",layer|layers,effect,at?,on?,name?,...} with the effect's own numbers, all optional: shake {amount,speed,position,rotation,seed,loop}, sway {amount,speed,position,rotation,phase,loop} (even, to and fro), overshoot {amount,speed,damping,held} and bounce {amount,speed,bounciness} (after each movement), delay {time} in seconds, steps {rate} pictures a second, smooth {amount,time}, loop {mode:\"again\"|\"back\"|\"on\",after,before} (the part's keyframes go on), these from overshoot on also position and rotation true or false; only on pictures and drawings of a 2D project blur {radius}, glow {amount,radius,own,color}, dropShadow {opacity,direction,distance,softness,color,only}, outline {width,opacity,color}, tint {amount,color,shading}, brightnessContrast {brightness,contrast}, hueSaturation {hue,saturation}. amount, brightness, contrast and saturation are plain numbers, 1 is normal; opacity is 0 to 100; position and rotation of shake and sway are lists for X, Y, Z as in the op shake | {op:\"setEffect\",layer,id,...} (the same numbers; a number set this way loses its keyframes) | {op:\"moveEffect\",layer,id,to} (0 is first) | {op:\"removeEffect\",layer,id|all:true} | {op:\"copyEffects\",from,ids?,to:[layer..],sameMovement?,shift?} (added after those that are there; each shake moves in its own way unless sameMovement is true; shift moves their keyframes, in seconds) | {op:\"applyPreset\",preset,layer|layers,t?} (by name: \"Hand Tremble\", \"Camera Hit\", \"Explosion\", \"Handheld Camera\" or one of the owner's; its keyframes begin at t; a name that isn't there lists them all; sizes change between studs and pixels by themselves) | {op:\"effectsToKeys\",layer|layers} (movement effects become ordinary keyframes). Keyframes on an effect's number: the op key with the prop <layer>.<id> and the name with a capital, such as RightShoulder.fx1Amount, a plain number; for the id shake it is <layer>.shakeAmplitude in percent." + require("./keys-op.cjs").HELP + " " + require("./camera-op.cjs").HELP + " " + require("./sound-op.cjs").describe);
+/** The same ops where they are only one of several inputs: explained once, or the list of tools is twice as long (each explanation is 16,000 characters). */
+var opsToo = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing: the same as in edit_animation, whose ops explains every one of them.");
+var pathSchema = string().min(1).describe("Full path of a .r6anim, .r6scene or .r6draw file in the animations folder, as list_animations gives it");
 var animPathSchema = string().min(1).describe("Full path of a .r6anim in the animations folder: <root>\\<Name>\\<file>.r6anim");
 var nameSchema = string().describe("Animation name: becomes <root>\\<Name>\\<Name>.r6anim");
 var weaponSchema = _enum(WEAPON_IDS);
+/** sample_pose with feet: the R6 character of an animation, or every one in a scene (main/feet.cjs). */
+async function sampleFeet(deps, root, f, a) {
+	const { fps, length } = f.doc.comp, last = Math.round(length * fps);
+	if (a.world) stop("refused: give feet or world, not both");
+	if (f.doc.stage) stop("refused: a 2D project has no feet");
+	if (a.frames === void 0 && last >= MAX_SAMPLES) stop(`refused: it has ${last + 1} frames, and at most ${MAX_SAMPLES} fit; name the frames`);
+	const frames = a.frames ?? Array.from({ length: last + 1 }, (_, n) => n), { feetOf } = require("./feet.cjs"), narrow = "ask for fewer frames";
+	checkFrames(f.doc, frames);
+	if (f.kind !== "scene") {
+		const holds = holdsOf(f.doc.weapon);
+		return ok({ fps, length, ...await feetOf(frames, (n) => poseToWorld(poseAt(f.doc, n / fps), holds)) }, narrow);
+	}
+	const pre = await loadPrecomps(deps, root, f.doc), seen = new Map(frames.map((n) => [n, sceneAt(f.doc, pre.anims, n / fps, HOLDS).precomps])), characters = {};
+	for (const l of f.doc.layers) if (l.kind === "precomp") {
+		if ([...seen.values()].every((p) => p[l.id]?.parts)) characters[l.id] = { name: l.name, ...await feetOf(frames, (n) => seen.get(n)[l.id].parts) };
+		else pre.warnings.push(`${l.id}: the animation of ${l.name} is missing`);
+	}
+	if (!f.doc.layers.some((l) => l.kind === "precomp")) stop("refused: there is no R6 character in this scene; for the bones of a model use world, or check_movement with feet");
+	return ok({ kind: "scene", fps, length, unsavedPrecomps: pre.unsaved, characters, warnings: pre.warnings }, narrow);
+}
 /** One server's tools (a fresh server per request: stateless). */
 function buildServer(deps, port) {
 	const mcp = new McpServer({
@@ -30662,7 +30727,7 @@ function buildServer(deps, port) {
 		const at = i && i.path.length ? ` at ${i.path.map(String).join(".")}` : "";
 		throw new Error(sentence(`refused: the input for ${name} is not valid${at}: ${i ? i.message : "unknown problem"}`));
 	};
-	const tool = (name, description, shape, fn) => {
+	const tool = (name, description, shape, fn, strict = false) => {
 		const cb = async (a) => {
 			try {
 				return await fn(a);
@@ -30672,7 +30737,7 @@ function buildServer(deps, port) {
 		};
 		mcp.registerTool(name, {
 			description,
-			inputSchema: object(shape)
+			inputSchema: strict ? object(shape).strict() : object(shape)
 		}, cb);
 	};
 	tool("status", "The app: version, animations folder, open (the active tab's file), dirty (whether any tab has unsaved changes), MCP port, game folder, whether Lune was found.", {}, () => {
@@ -30801,13 +30866,16 @@ function buildServer(deps, port) {
 			unsavedPrecomps: []
 		}, narrow);
 	});
-	tool("sample_pose", "The pose at whole frame numbers (0 to length*fps, at most 600 frames), exactly as the app shows it; with world, each part's world CFrame ({p, r} row-major, the weapon included when present). On a scene, per frame: precomps {id: {pose, place}} (parts too with world), nulls (every model's and object's place too, without its Scale), with world the bones of each model {m1_b0: {p, r}}, camera {cf, fov} or null, and warnings; on a 2D project, per frame: layers {id: {position, rotation, scale, anchor, opacity, frame}} (frame: which of a drawing's frames shows, 1 is the first); precomps are read from disk, and unsavedPrecomps names those open with unsaved changes.", {
+	tool("sample_pose", "The pose at whole frame numbers (0 to length*fps, at most 600 frames), exactly as the app shows it; with world, each part's world CFrame ({p, r} row-major, the weapon included when present), and camera {cf, fov} where the animation has one. On a scene, per frame: precomps {id: {pose, place}} (parts too with world), nulls (every model's and object's place too, without its Scale), with world the bones of each model {m1_b0: {p, r}}, camera {cf, fov} or null, and warnings; on a 2D project, per frame: layers {id: {position, rotation, scale, anchor, opacity, frame}} (frame: which of a drawing's frames shows, 1 is the first); precomps are read from disk, and unsavedPrecomps names those open with unsaved changes." + require("./feet.cjs").HELP, {
 		path: pathSchema,
-		frames: array(number().int().min(0)).min(1).max(MAX_SAMPLES),
-		world: boolean().optional()
+		frames: array(number().int().min(0)).min(1).max(MAX_SAMPLES).optional().describe("Needed unless feet is true"),
+		world: boolean().optional(),
+		feet: boolean().optional()
 	}, async (a) => {
 		const root = deps.root();
 		const f = readAnimOrScene(root, a.path);
+		if (a.feet) return sampleFeet(deps, root, f, a);
+		if (a.frames === void 0) stop("refused: frames is missing; name the frames (only with feet: true it can be left out)");
 		checkFrames(f.doc, a.frames);
 		if (f.kind === "scene") {
 			const s = f.doc;
@@ -30858,6 +30926,11 @@ function buildServer(deps, port) {
 		}
 		const doc = f.doc;
 		const holds = holdsOf(doc.weapon);
+		const eye = camScene(doc);
+		const eyeAt = (s, t) => {
+			const { cf, fov } = sceneAt(s, () => null, t, HOLDS).camera;
+			return { cf, fov };
+		};
 		return ok({
 			fps: doc.comp.fps,
 			length: doc.comp.length,
@@ -30869,6 +30942,7 @@ function buildServer(deps, port) {
 					frame,
 					t,
 					pose,
+					...eye ? { camera: eyeAt(eye, t) } : {},
 					...layerKinds.base.sampled(doc, t),
 					...a.world ? { world: poseToWorld({
 						...pose,
@@ -30884,7 +30958,7 @@ function buildServer(deps, port) {
 		weapon: weaponSchema.optional(),
 		fps: number().optional(),
 		length: number().optional(),
-		ops: opsSchema.optional()
+		ops: opsToo.optional()
 	}, async (a) => {
 		const name = nameFor(a.name);
 		const settings = [];
@@ -30902,12 +30976,12 @@ function buildServer(deps, port) {
 			text: a.note
 		});
 		let doc = withOps(newDoc(name), settings, "setting");
-		doc = withOps(doc, a.ops);
-		const soundNotes = [];
-		const made = await createOrStop(deps, name, doc, soundNotes);
+		const notes = [];
+		doc = withOps(doc, a.ops, "op", notes);
+		const made = await createOrStop(deps, name, doc, notes);
 		return ok({
 			path: made,
-			...soundNotes.length ? { warnings: soundNotes } : {}
+			...told(notes)
 		});
 	});
 	tool("new_scene", "A new scene of Claude's at <root>\\<Name>\\<Name>.r6scene: length (seconds), fps (default 60), and precomps by path below the animations folder (\"<Name>/<file>.r6anim\", / between folders), each with an optional start (seconds) and look (the first is the player, later ones victims, unless look is given). An existing name is refused.", {
@@ -30966,7 +31040,7 @@ function buildServer(deps, port) {
 		fps: number().optional(),
 		length: number().optional(),
 		note: string().max(1e4).optional(),
-		ops: opsSchema.optional()
+		ops: opsToo.optional()
 	}, async (a) => {
 		const name = nameFor(a.name);
 		const blank = newScene(name);
@@ -31005,13 +31079,13 @@ function buildServer(deps, port) {
 		return ok({
 			path: r.path,
 			ids: made.ids,
-			warnings: [...require("./studio.cjs").forClaude.keep(r.path, made.doc), ...r.sounds ?? [], ...made.notes]
+			warnings: [...await require("./studio.cjs").forClaude.keep(r.path, made.doc), ...r.sounds ?? [], ...made.notes]
 		});
 	});
 	tool("new_take", "A new take beside a master (<Name> take <N>.r6anim, N never reused): from 'copy' (default) starts from the master's content, 'empty' from a blank doc with the master's comp and weapon; then note and ops.", {
 		of: animPathSchema,
 		note: string().max(1e4).optional(),
-		ops: opsSchema.optional(),
+		ops: opsToo.optional(),
 		from: _enum(["copy", "empty"]).optional()
 	}, async (a) => {
 		const root = deps.root();
@@ -31033,12 +31107,14 @@ function buildServer(deps, port) {
 			op: "note",
 			text: a.note
 		}], "setting");
-		doc = withOps(doc, a.ops);
+		const notes = [];
+		doc = withOps(doc, a.ops, "op", notes);
 		const r = await deps.newTake(a.of, doc);
 		if (!r.ok) stop(r.error);
+		notes.push(...r.sounds ?? []);
 		return ok({
 			path: r.path,
-			...r.sounds?.length ? { warnings: r.sounds } : {}
+			...told(notes)
 		});
 	});
 	tool("edit_animation", "Apply ops to one of Claude's own animations, scenes or 2D projects (author claude, never saved by the owner, not open with unsaved changes in any tab), all or nothing. On a scene the reply's ids lists the layers addLayer made, and warnings the precomps that could not be read and the ops that did less than asked (a keyed layer only linked, a keyed camera switched without keeping its view); t0 (seconds, default 0) is the time parent and twoNode ops keep layers in place (and the camera's view) at, worked out with the precomps on disk.", {
@@ -31059,13 +31135,14 @@ function buildServer(deps, port) {
 			const done = sceneOpsOrStop(s, a.ops, pre.anims, t0);
 			const w = await deps.write(a.path, done.doc, f.bytes);
 			if (!w.ok) stop(w.error);
-			pre.warnings.push(...studio.keep(w.path, done.doc), ...w.sounds ?? []);
+			pre.warnings.push(...await studio.keep(w.path, done.doc), ...w.sounds ?? []);
 			return ok({
 				path: w.path,
 				changed: done.changed,
 				ids: done.ids,
 				unsavedPrecomps: [...new Set([...pre.unsaved, ...unsavedPrecomps(deps, root, done.doc)])],
-				warnings: [...pre.warnings, ...done.notes]
+				warnings: [],
+				...told([...pre.warnings, ...done.notes])
 			});
 		}
 		if (a.t0 !== void 0) stop("refused: t0 is for scenes only");
@@ -31077,7 +31154,7 @@ function buildServer(deps, port) {
 		return ok({
 			path: w.path,
 			changed: done.changed,
-			...notes.length ? { warnings: notes } : {}
+			...told(notes)
 		});
 	});
 	tool("import_frames", "Import a world-frames .json (an Orinate take or tools/export_blender.luau output; read only, any folder, under 50 MB) as a new animation of Claude's, with the import report (frames, keys, worst error in degrees and studs, warnings). Pass weapon when the frames hold a Sword.", {
@@ -31169,7 +31246,7 @@ function buildServer(deps, port) {
 			keptAs: done.keptAs
 		});
 	});
-	tool("render_frames", "One PNG strip of an animation, scene or 2D project at whole frame numbers (at most 24), from front, left, top or three-quarter (size x size px each, size at most 512), or camera: through a scene's camera layer at 16:9 (size is the height). game: from behind as a player sees it in Roblox at the start. views: the same frames from up to 4 sides at once, one row each (frames times views at most 24). camera: from anywhere, 16:9, {from:[x,y,z],at:[x,y,z],fov (first choice 40),follow}; with follow (a body part, or in a scene a layer id or id.Part) from and at are counted from its middle at every moment. A 2D project is drawn as its stage (size is the height, no view). Drawn from the files on disk, precomps included.", {
+	tool("render_frames", "One PNG strip of an animation, scene or 2D project at whole frame numbers (at most 24), from front, left, top or three-quarter (size x size px each, size at most 512), or camera: through the camera of the scene or the animation at 16:9 (size is the height). game: from behind as a player sees it in Roblox at the start. views: the same frames from up to 4 sides at once, one row each (frames times views at most 24). camera: from anywhere, 16:9, {from:[x,y,z],at:[x,y,z],fov (first choice 40),follow}; with follow (a body part, or in a scene a layer id or id.Part) from and at are counted from its middle at every moment. A 2D project is drawn as its stage (size is the height, no view). Drawn from the files on disk, precomps included.", {
 		path: pathSchema,
 		frames: array(number().int().min(0)).min(1).max(MAX_PICTURES),
 		view: _enum([
@@ -31190,7 +31267,7 @@ function buildServer(deps, port) {
 		const view = several ?? a.view ?? "three-quarter";
 		const size = a.size ?? 256;
 		if (f.kind === "animation") {
-			if (view === "camera") stop("refused: only scenes have a camera; pick front, left, top or three-quarter");
+			if (view === "camera" && !camScene(f.doc)) stop("refused: this animation has no camera; add one (edit_animation, the op camera) or pick front, left, top or three-quarter");
 			checkFrames(f.doc, a.frames);
 			return png(await deps.render({
 				docText: f.text,
@@ -31236,6 +31313,26 @@ function buildServer(deps, port) {
 			choice: _enum
 		}
 	});
+	require("./make-tools.cjs").makeTools({
+		tool,
+		ok,
+		stop,
+		deps,
+		pathSchema,
+		read: readAnimOrScene,
+		precomps: loadPrecomps,
+		may: (p) => claudeMayWrite(deps.root(), p, deps.openFiles()),
+		z: {
+			string,
+			number,
+			boolean,
+			array,
+			record,
+			unknown,
+			choice: _enum,
+			either: union
+		}
+	});
 	tool("snapshot", "A PNG of what the owner sees now: the viewport, the timeline (the graph editor when it is open) or the whole window.", { area: _enum([
 		"viewport",
 		"timeline",
@@ -31245,7 +31342,7 @@ function buildServer(deps, port) {
 	});
 	require("./check-tool.cjs").checkTool({ tool, ok, stop, deps, pathSchema, read: readAnimOrScene, precomps: loadPrecomps, z: { string, number, array, record, choice: _enum }, at: { poseAt, poseToWorld, holdsOf, sceneAt, HOLDS, bones: (s, f) => require("./studio.cjs").forClaude.bones(s, f), load: (s) => require("./studio.cjs").forClaude.load(s) } });
 	require("./describe-tool.cjs").describeTool({ tool, ok, stop, deps, pathSchema, read: readAnimOrScene, precomps: loadPrecomps, z: { string }, at: { poseAt, poseToWorld, layerDefs, sceneAt, HOLDS, WEAPONS, blank: () => newDoc("Body"), load: (s) => require("./studio.cjs").forClaude.load(s), bones: (s, f) => require("./studio.cjs").forClaude.bones(s, f), addModel: (f) => require("./studio.cjs").forClaude.add(f), realFile: localFile } });
-	require("./studio-tools.cjs").studioTools({ tool, ok, stop, deps, pathSchema: animPathSchema, nameSchema, weaponSchema, read: readAnimOrScene, nameFor, create: (name, doc) => createOrStop(deps, name, doc), importer: (frames, name, weapon) => runImport(parseSourceText("the animation", JSON.stringify(frames)), name, weapon, {}), readText: (source, exts, max) => { try { return readLocalJson(source, max, exts); } catch (e) { return stop(message(e)); } }, z: { string, number, boolean, choice: _enum }, at: { poseAt, poseToWorld } });
+	require("./studio-tools.cjs").studioTools({ tool, ok, stop, deps, pathSchema: animPathSchema, nameSchema, weaponSchema, read: readAnimOrScene, nameFor, create: (name, doc) => createOrStop(deps, name, doc), roblox: robloxMake, readBytes: (source, exts, max) => { try { return readLocalJson(source, max, exts, true); } catch (e) { return stop(message(e)); } }, z: { string, number, boolean, choice: _enum }, at: { poseAt, poseToWorld } });
 	require("./layout.cjs").layoutTool(tool, { string, boolean, record, unknown, object, enum: _enum }, deps.layout);
 	return mcp;
 }
@@ -31534,10 +31631,35 @@ var soundFiles = null;
 var soundFoley = null;
 var studioLink = null;
 var soundJobs = null;
+var soundMaker = null;
 /** The files open when the app closes, and those it is started with (session.cjs). */
 var session = null;
 /** Whether this one runs without a window, for Claude (main/background.cjs). */
-var background = require("./background.cjs").createBackground({ argv: process.argv, app: electron.app, busy: () => !!exporter?.busy() || !!models?.busy(), stop: () => { exporter?.stop(); models?.stop(); soundFoley?.stop(); studioLink?.quit(); } });
+var background = require("./background.cjs").createBackground({ argv: process.argv, app: electron.app, busy: () => !!exporter?.busy() || !!models?.busy() || !!soundMaker?.busy(), stop: () => { exporter?.stop(); models?.stop(); soundFoley?.stop(); studioLink?.quit(); void soundMaker?.stop(); } });
+/** What asks about unsaved work when the page stops or hangs, or after a fault in here (main/crash-save.cjs). */
+var crashSave = require("./crash-save.cjs").createCrashSave({
+	dialog: electron.dialog,
+	window: () => win,
+	files: () => open.files,
+	copies: () => copiesKept,
+	shelves: () => ({ ...models.shelves, sounds: soundFiles.shelf }),
+	textFor: savedText,
+	write: writeDoc,
+	place: askPlace,
+	log: () => node_path.default.join(electron.app.getPath("userData"), "faults.log"),
+	version: electron.app.getVersion(),
+	ready: () => electron.app.isReady(),
+	quiet: background.on,
+	again: () => win?.webContents.reload(),
+	shut: () => win?.close(),
+	close: (fault) => {
+		if (win && !win.isDestroyed()) windowLook.keepPlace(win);
+		if (!fault) return win?.destroy();
+		for (const part of [exporter, models, soundFoley, soundMaker]) part?.stop();
+		studioLink?.quit();
+		electron.app.exit(1);
+	}
+});
 /** Paths handed out in this session; the only ones the page may read or write. */
 var grants = new Grants();
 /** Paths the Takes list showed (beside a granted file); the page may open them, as it may a recent file. */
@@ -31612,17 +31734,64 @@ function namedDoc(doc, file, always) {
 		}
 	};
 }
-async function writeDoc(file, body) {
+/** `check` (crash-save.cjs) is called right before the file is replaced, and may throw. `since`: when the text came from the page. */
+async function writeDoc(file, body, check = null, since = Date.now()) {
 	const bad = checkDocText(body) ?? checkWriteKind(file, body);
 	if (bad) throw new Error(bad);
-	await withLibraryLock(rootDir, () => writeAtomic(file, body));
+	await withLibraryLock(rootDir, async () => {
+		await writeAtomic(file, body, check ? { rename: (from, to) => {
+			check();
+			return node_fs_promises.default.rename(from, to);
+		} } : {});
+		crashSave.wrote(file, body, since);
+	});
 	grants.allow(file);
 	pushRecent(recentFile(), file);
 	notifyChanged(file);
 }
+/** A safety copy's text as the page's own save writes it into `file`; `fresh`: into another one than its own, by the rules of Save As. */
+function savedText(body, file, fresh) {
+	const r = isSceneText(body) ? parseScene(body, { trimPastEnd: true }) : parse$2(body, { trimPastEnd: true });
+	if (!r.ok) throw new Error(`The copy would not open again: ${r.error}`);
+	const doc = namedDoc({
+		...r.doc,
+		meta: {
+			...r.doc.meta,
+			...fresh && r.doc.meta.name === "Untitled" ? { name: stem(file) } : {},
+			ownerEdited: true,
+			modified: now()
+		}
+	}, file, fresh);
+	return isScene(doc) ? serializeScene(doc) : serialize(doc);
+}
+/** The Save box for a doc's text: the file, or null when it was cancelled. `from`: the file it has now, or null; `others`: files open in other tabs, which it may not become. */
+async function askPlace(suggested, t, from, others) {
+	const n = checkAnimName(typeof suggested === "string" ? suggested : "");
+	const name = n.ok ? n.name : "Untitled";
+	ensureRoot();
+	const folder = node_path.default.join(rootDir, name);
+	const ext = extOfText(t);
+	const opts = {
+		title: ext === DRAW_EXT ? "Save 2D Project As" : ext === ".r6scene" ? "Save Scene As" : "Save Animation As",
+		defaultPath: typeof from === "string" && samePath(node_path.default.dirname(node_path.default.dirname(from)), rootDir) ? node_path.default.join(node_path.default.dirname(from), name + ext) : node_fs.default.existsSync(folder) ? node_path.default.join(folder, name + ext) : node_path.default.join(rootDir, name + ext),
+		filters: [{
+			name: ext === DRAW_EXT ? "2D projects" : ext === ".r6scene" ? "R6 scenes" : "R6 animations",
+			extensions: [ext.slice(1)]
+		}]
+	};
+	const r = win ? await electron.dialog.showSaveDialog(win, opts) : await electron.dialog.showSaveDialog(opts);
+	if (r.canceled || !r.filePath) return null;
+	let file = r.filePath;
+	if (node_path.default.extname(file).toLowerCase() !== ext) {
+		file += ext;
+		if (node_fs.default.existsSync(file)) throw new Error(`${file} already exists; pick it in Save As to replace it`);
+	}
+	if (!(typeof from === "string" && from !== "" && sameFile(from, file)) && others.some((p) => sameFile(p, file))) throw new Error("That file is open in another tab. Close it first.");
+	return file;
+}
 /** Tell the page a file was written (files:changed, absolute path): by the page's own save or by Claude. */
 function notifyChanged(file) {
-	if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("files:changed", { path: file });
+	if (win && !win.isDestroyed() && !win.webContents.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send("files:changed", { path: file });
 }
 /**
 * Read a file for the page; one that parses becomes writable and goes on the recent list. The owner's open trims keys
@@ -31637,7 +31806,7 @@ async function readForPage(file) {
 * another program took that number meanwhile, the next one is tried. Gives the new path, which the page may then write.
 */
 async function saveNextTake(from, body) {
-	const file = text(from, "path"), t = text(body, "the animation");
+	const file = text(from, "path"), t = text(body, "the animation"), since = Date.now();
 	if (!grants.has(file)) throw new Error(`refusing to write beside ${file}: it is not a file this window opened or saved`);
 	const parsed = node_path.default.extname(file).toLowerCase() === EXT ? parse$2(t) : null;
 	if (!parsed?.ok || isScene(parsed.doc)) throw new Error("Takes are for animations.");
@@ -31671,6 +31840,7 @@ async function saveNextTake(from, body) {
 		}
 		throw new Error(`Another program keeps taking the next numbers of ${name}. Nothing was saved; try again.`);
 	});
+	crashSave.wrote(saved, undefined, since);
 	grants.allow(saved);
 	pushRecent(recentFile(), saved);
 	notifyChanged(saved);
@@ -31680,6 +31850,7 @@ async function saveNextTake(from, body) {
 function grantForPage(file, body, recent = true) {
 	if ((isSceneText(body) ? parseScene(body, { trimPastEnd: true }) : parse$2(body, { trimPastEnd: true })).ok) {
 		grants.allow(file);
+		crashSave.read(file, body);
 		if (recent) pushRecent(recentFile(), file);
 	}
 	return {
@@ -31687,20 +31858,23 @@ function grantForPage(file, body, recent = true) {
 		text: body
 	};
 }
-async function confirmUnsaved(name, action) {
+/** The answers in the order of their buttons. With recorded takes there is one more: put them into the file. */
+function unsavedAnswers(takes, changed) {
+	if (takes === 0) return [["save", "Save"], ["discard", "Don't Save"], ["cancel", "Cancel"]];
+	const put = ["keep", takes === 1 ? "Put It In and Save" : "Put Them In and Save"], it = takes === 1 ? "It" : "Them";
+	return changed ? [put, ["save", `Save Without ${it}`], ["discard", "Don't Save"], ["cancel", "Cancel"]] : [put, ["discard", `Close Without ${it}`], ["cancel", "Cancel"]];
+}
+async function confirmUnsaved(name, action, takes = 0, changed = true) {
 	const stub = testAnswer(process.env["R6ANIM_TEST_DIALOG"], electron.app.isPackaged);
 	if (stub) return stub;
+	const answers = unsavedAnswers(takes, changed);
 	const opts = {
 		type: "warning",
 		title: "Armature",
-		message: unsavedMessage(name, action),
-		buttons: [
-			"Save",
-			"Don't Save",
-			"Cancel"
-		],
+		message: unsavedMessage(name, action, takes, changed),
+		buttons: answers.map(([, text]) => text),
 		defaultId: 0,
-		cancelId: 2,
+		cancelId: answers.length - 1,
 		noLink: true
 	};
 	if (win) {
@@ -31708,16 +31882,12 @@ async function confirmUnsaved(name, action) {
 		win.focus();
 	}
 	const inPage = await windowLook.ask({
-		title: "Unsaved changes",
+		title: takes > 0 ? "Recorded takes" : "Unsaved changes",
 		text: opts.message,
 		buttons: opts.buttons,
-		cancel: 2
+		cancel: opts.cancelId
 	});
-	return [
-		"save",
-		"discard",
-		"cancel"
-	][inPage ?? (win ? await electron.dialog.showMessageBox(win, opts) : await electron.dialog.showMessageBox(opts)).response] ?? "cancel";
+	return answers.map(([answer]) => answer)[inPage ?? (win ? await electron.dialog.showMessageBox(win, opts) : await electron.dialog.showMessageBox(opts)).response] ?? "cancel";
 }
 /** Why a picked file cannot be a precomp (outside the animations folder, a scene, unreadable), or null. */
 async function precompProblem(file) {
@@ -31791,42 +31961,24 @@ function registerFiles() {
 		await writeDoc(file, text(body, "the animation"));
 	});
 	handle("files:saveAs", async (suggested, body, from) => {
-		const t = text(body, "the animation");
+		const t = text(body, "the animation"), since = Date.now();
 		const bad = checkDocText(t);
 		if (bad) throw new Error(bad);
-		const n = checkAnimName(typeof suggested === "string" ? suggested : "");
-		const name = n.ok ? n.name : "Untitled";
-		ensureRoot();
-		const folder = node_path.default.join(rootDir, name);
-		const ext = extOfText(t);
-		const opts = {
-			title: ext === DRAW_EXT ? "Save 2D Project As" : ext === ".r6scene" ? "Save Scene As" : "Save Animation As",
-			defaultPath: typeof from === "string" && samePath(node_path.default.dirname(node_path.default.dirname(from)), rootDir) ? node_path.default.join(node_path.default.dirname(from), name + ext) : node_fs.default.existsSync(folder) ? node_path.default.join(folder, name + ext) : node_path.default.join(rootDir, name + ext),
-			filters: [{
-				name: ext === DRAW_EXT ? "2D projects" : ext === ".r6scene" ? "R6 scenes" : "R6 animations",
-				extensions: [ext.slice(1)]
-			}]
-		};
-		const r = win ? await electron.dialog.showSaveDialog(win, opts) : await electron.dialog.showSaveDialog(opts);
-		if (r.canceled || !r.filePath) return null;
-		let file = r.filePath;
-		if (node_path.default.extname(file).toLowerCase() !== ext) {
-			file += ext;
-			if (node_fs.default.existsSync(file)) throw new Error(`${file} already exists; pick it in Save As to replace it`);
-		}
-		if (!(typeof from === "string" && from !== "" && sameFile(from, file)) && open.files.some((f) => f.path !== null && sameFile(f.path, file))) throw new Error("That file is open in another tab. Close it first.");
-		const doc = ext === EXT ? parse$2(t) : null;
+		const file = await askPlace(suggested, t, from, open.files.map((f) => f.path).filter((p) => p !== null));
+		if (file === null) return null;
+		const doc = extOfText(t) === EXT ? parse$2(t) : null;
 		const at = doc?.ok ? namedDoc(doc.doc, file, true) : null;
-		await writeDoc(file, at && at !== doc.doc ? serialize(at) : t);
+		await writeDoc(file, at && at !== doc.doc ? serialize(at) : t, null, since);
 		return file;
 	});
 	handle("files:nextTake", saveNextTake);
 	handle("files:create", async (name, body, kind) => {
 		const n = text(name, "name");
-		const b = text(body, "the animation");
+		const b = text(body, "the animation"), since = Date.now();
 		const make = kind === "draw" ? createDraw : kind === "scene" ? createScene : createAnimation;
 		const r = await withLibraryLock(rootDir, () => make(rootDir, n, b));
 		if (r.ok) {
+			crashSave.wrote(r.path, undefined, since);
 			grants.allow(r.path);
 			pushRecent(recentFile(), r.path);
 			notifyChanged(r.path);
@@ -31921,10 +32073,24 @@ function registerFiles() {
 		},
 		reveal: (p, file) => file ? electron.shell.showItemInFolder(p) : electron.shell.openPath(p)
 	});
+	const { lookAt, readSlow, allowed } = require("./dropped.cjs");
+	const robloxFiles = require("./roblox-import.cjs").registerRobloxImport({
+		handle,
+		showOpen: soundOpen,
+		link: studioLink,
+		lookAt,
+		readSlow,
+		allowed,
+		make: robloxMake,
+		called: (name) => {
+			const n = checkAnimName(name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").slice(0, 60));
+			return n.ok ? n.name : "Imported";
+		}
+	});
 	require("./dropped.cjs").registerDropped({
 		preset: effectPresets.bring,
 		handle,
-		take: { ...models.take, sounds: soundFiles.take },
+		take: { ...models.take, sounds: soundFiles.take, roblox: robloxFiles.file },
 		open: (file, body) => grantForPage(file, body),
 		most: MAX_FILE
 	});
@@ -31947,8 +32113,12 @@ function registerFiles() {
 		knows: (p, kind) => (process.platform !== "win32" || /^[A-Za-z]:[\\/]/.test(p)) && node_path.default.isAbsolute(p) && node_path.default.extname(p).toLowerCase() === (kind === "draw" ? DRAW_EXT : kind === "scene" ? SCENE_EXT : EXT) && (grants.has(p) || inRecent(recentFile(), p) || relOf(rootDir, p) !== null),
 		grant: (p) => {
 			grants.allow(p);
+			crashSave.granted(p);
 			pushRecent(recentFile(), p);
 		}
+	});
+	electron.ipcMain.on("recovery:hurried", (e, n, whole) => {
+		if (fromOurWindow(e)) crashSave.hurried(n, whole);
 	});
 	exporter = require("./export.cjs").registerExport({
 		handle,
@@ -32036,7 +32206,7 @@ function registerFiles() {
 			return row;
 		});
 	});
-	handle("files:confirm", async (name, action) => confirmUnsaved(typeof name === "string" ? name : "Untitled", action === "open" || action === "new" || action === "import" || action === "closeTab" ? action : "close"));
+	handle("files:confirm", async (name, action, takes, changed) => confirmUnsaved(typeof name === "string" ? name : "Untitled", action === "open" || action === "new" || action === "import" || action === "closeTab" ? action : "close", Number.isSafeInteger(takes) && takes > 0 ? takes : 0, changed !== false));
 	const presetsFile = () => node_path.default.join(electron.app.getPath("userData"), "presets.json");
 	handle("presets:read", async () => {
 		try {
@@ -32058,12 +32228,17 @@ function registerFiles() {
 		if (!fromOurWindow(e) || !Array.isArray(list)) return;
 		open = keepOpenFiles(list, MAX_OPEN);
 	});
+	soundMaker = require("./sound-maker.cjs").createSoundMaker({
+		ask: (msg) => soundAsk.ask("mcp:sound", msg),
+		sounds: soundFiles
+	});
 	soundJobs = require("./sound-tools.cjs").createSoundJobs({
 		handle,
 		ask: (msg) => soundAsk.ask("mcp:sound", msg),
 		exporter,
 		sounds: soundFiles,
-		foley: soundFoley
+		foley: soundFoley,
+		maker: soundMaker
 	});
 	electron.ipcMain.on("mcp:soundAnswer", (e, r) => {
 		if (fromOurWindow(e)) soundAsk.answer(r);
@@ -32079,7 +32254,7 @@ function registerFiles() {
 }
 /** Every file open in the app (a tab each) and whether it has unsaved changes, as the page last reported. */
 function openFiles() {
-	return { files: open.files.map((f) => ({ ...f })) };
+	return { files: open.files.map(({ tab, name, ...f }) => f) };
 }
 /** The active tab's file (the page lists it first) and whether any tab has unsaved changes (the e2e hooks; MCP status). */
 function currentFile() {
@@ -32097,6 +32272,7 @@ var libraryRoot = () => rootDir;
 function reloadIfOpen(p) {
 	const f = open.files.find((x) => x.path !== null && sameFile(x.path, p));
 	if (!win || !f || f.path === null || f.dirty) return false;
+	crashSave.rereads(f.path);
 	win.webContents.send("files:reload", { path: f.path });
 	return true;
 }
@@ -32106,13 +32282,13 @@ function claudeWrote(p) {
 	notifyChanged(p);
 }
 /** After Claude wrote a document its sounds are put beside it; `sounds` in the answer says what is missing. Before the open tab reads it again, so it finds them. */
-var soundWrote = (doc) => (p) => {
-	soundFiles?.keepFor(p, doc.sound);
+var soundWrote = (doc) => async (p) => {
+	await soundFiles?.keepFor(p, doc.sound);
 	claudeWrote(p);
 };
-var soundKept = (r, doc) => r.ok && doc.sound ? {
+var soundKept = async (r, doc) => r.ok && doc.sound ? {
 	...r,
-	sounds: soundFiles?.keepFor(r.path, doc.sound) ?? []
+	sounds: await soundFiles?.keepFor(r.path, doc.sound) ?? []
 } : r;
 /**
 * Claude's write of a doc under the write rule (library.ts claudeWrite), then the open file's reload. `expect`: the
@@ -32160,19 +32336,19 @@ async function promoteForClaude(takeFile) {
 }
 /** A new animation of Claude's, <root>\<Name>\<Name>.r6anim, made inside the library lock (library.ts). */
 async function newAnimationForClaude(name, doc) {
-	const r = soundKept(await newClaudeAnimation(rootDir, name, doc), doc);
+	const r = await soundKept(await newClaudeAnimation(rootDir, name, doc), doc);
 	if (r.ok) notifyChanged(r.path);
 	return r;
 }
 /** A new scene of Claude's, <root>\<Name>\<Name>.r6scene, made inside the library lock (library.ts). */
 async function newSceneForClaude(name, doc) {
-	const r = soundKept(await newClaudeScene(rootDir, name, doc), doc);
+	const r = await soundKept(await newClaudeScene(rootDir, name, doc), doc);
 	if (r.ok) notifyChanged(r.path);
 	return r;
 }
 /** A new take of Claude's beside a master, numbered and made inside the library lock, under the write rule. */
 async function newTakeForClaude(masterPath, doc) {
-	const r = soundKept(await newTake(rootDir, masterPath, doc, openFiles), doc);
+	const r = await soundKept(await newTake(rootDir, masterPath, doc, openFiles), doc);
 	if (r.ok) notifyChanged(r.path);
 	return r;
 }
@@ -32307,6 +32483,9 @@ async function startMcpServer() {
 			asked: () => background.asked(),
 			get sounds() {
 				return soundJobs;
+			},
+			get maker() {
+				return soundMaker;
 			}
 		}, {
 			port: p.port,
@@ -32355,6 +32534,10 @@ function createWindow() {
 		}
 	});
 	const w = win;
+	soundFiles.microphone(w.webContents, (url) => isAppPage(url, {
+		dev: devUrl(),
+		index: indexFile()
+	}));
 	let askingExport = false;
 	const askFirst = (e) => {
 		if (exporter?.busy()) {
@@ -32367,7 +32550,7 @@ function createWindow() {
 			});
 			return;
 		}
-		if (!open.files.some((f) => f.dirty) || closeAllowed) return;
+		if (!open.files.some((f) => f.dirty || f.takes) || closeAllowed) return;
 		e.preventDefault();
 		w.webContents.send("recovery:now");
 		w.webContents.send("files:close-request");
@@ -32381,7 +32564,8 @@ function createWindow() {
 		}
 	});
 	w.on("query-session-end", askFirst);
-	windowLook.attach(w, background.on);
+	windowLook.attach(w, crashSave, background.on);
+	crashSave.begin();
 	w.webContents.on("render-process-gone", () => {
 		exporter?.stop();
 		models?.stop();
@@ -32438,6 +32622,7 @@ else electron.app.on("second-instance", (_e, argv, cwd) => {
 	focusWindow();
 	session?.ask(argv?.slice(1), cwd);
 });
+if (firstInstance) crashSave.watch(process);
 if (firstInstance) electron.app.whenReady().then(async () => {
 	electron.Menu.setApplicationMenu(null);
 	keymapNow = await readKeymap();
@@ -32460,7 +32645,7 @@ if (firstInstance) electron.app.whenReady().then(async () => {
 		promoteForClaude
 	};
 	createWindow();
-});
+}).catch((e) => crashSave.fault("start", e));
 electron.app.on("window-all-closed", () => {
 	background.closing();
 	electron.app.quit();
@@ -32468,6 +32653,7 @@ electron.app.on("window-all-closed", () => {
 electron.app.on("will-quit", () => {
 	// Ending needs turns of its own: on a full PC a program that waits at the usual priority can take half a minute to go.
 	try { node_os.default.setPriority(node_os.default.constants.priority.PRIORITY_HIGH); } catch {}
+	void soundMaker?.stop();
 	studioLink?.quit();
 	const s = mcpServer;
 	if (s === null) return;
@@ -32498,3 +32684,4 @@ exports.writeForClaude = writeForClaude;
 exports.layerKinds = layerKinds;
 require("../shared/kinds.mjs").register(layerKinds, { cfMul, nullLocal, valueAt, setValue, layerDefs, torsoAt: baseTorso, poseToWorld, poseFromWorld, restPose });
 require("./ops-120.cjs")(layerKinds.base);
+require("./sound-more/whoosh.cjs").connect({ poseAt, poseToWorld, holds: HOLDS, sceneAt });

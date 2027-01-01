@@ -94,6 +94,8 @@ page shownAt(doc, `${base}.x`, t),
 page shownAt(doc, `${base}.y`, t),
 page shownAt(doc, `${base}.z`, t)
 page return Math.abs(shownAt(doc, id, t) - v) <= EPS$1 ? doc : setShown(doc, id, t, v);
+page return d.camera === void 0 ? null : layerKinds.base.part("camera").sceneOf(d);
+page return isScene(d) ? fn(s) : layerKinds.base.part("camera").back(d, fn(s));
 page const own = ownOf(doc, id);
 page const world = nullLike(l) ? frame.nulls[id] : l.kind === "precomp" ? frame.precomps[id]?.place : frame.camera?.id === id ? frame.camera.cf : void 0;
 page const local = l.anchor === void 0 ? own : layerKinds.base.standing(doc, l, frame.t, own);
@@ -106,9 +108,11 @@ page for (let i = 0; i < 3; i++) d = setShown(d, ids[i], t, z(v[i]));
 page return cfMul(pose.hangs?.[j.joint] ?? world[j.part0], {
 page for (const k of layerKinds.values()) k.ghosts?.(group, own?.kind === k ? own.doc : null, own?.layer, own?.list ?? [], (side, step) => ({
 page hooks.beside?.pathRow?.(box);
+page if (d) hooks.beside?.cameraStays?.();
+page hooks.beside?.cameraStays?.();
 page if (!baseQuiet(doc) && !ids.every(layerKinds.base.apart)) ids = ids.filter((id) => !layerKinds.base.apart(id));
 page const own = ownOf(doc, row);
-page return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isScene(after) || autoKeyed(after, ids[0])) && ids.some((id) => (
+page return keyGroups(after).filter((ids) => (baseQuiet(after) || !layerKinds.base.apart(ids[0]) || before.tracks[ids[0]]?.length > 0) && (!isAnimCam(after, ids[0].split(".")[0]) || ids.some((id) => before
 page return keptCurves(before, !isScene(after) || after.layers.some(ownKind) ? layerKinds.base.recorded(before, recordKeys(before, after, t), t) : after);
 page for (const k of layerKinds.values()) k.draw?.(root, doc, frame);
 page for (const k of layerKinds.values()) k.clear?.(root);
@@ -142,6 +146,7 @@ page function basePaint(ctx, g, doc, row, top) {
 page for (const p of layerKinds.base?.painters() ?? []) {
 page hooks.beside?.drawCels?.(ctx, g, s, {
 page basePaint(ctx, g, doc, r, yc - 11);
+page if (isAnimCam(doc, layer)) return s !== (layerKinds.base.part("camera").REST[id] ?? 0);
 page const there = (id) => doc.layers.some((l) => l.id === id) || ownOf(doc, id) !== null;
 page const part = ref.part === void 0 ? void 0 : ownKind(l)?.partLabel?.(l, ref.part);
 page const k = ref?.part === void 0 ? void 0 : ownKind(doc.layers.find((l) => l.id === ref.layer));
@@ -178,6 +183,7 @@ page hooks.beside?.forgetLayers?.();
 page var effectsFirst = (id, can) => hooks.beside?.onEffects?.(id, can);
 page if (hooks.beside?.pasteLayers?.()) return;
 page if (commandEnabled("duplicateLayer", ctx)) hooks.beside?.duplicateLayer?.();
+page var dropCamera = (layer) => hooks.beside?.deleteCamera(layer);
 page if (!deleteSceneLayer(store) && !hooks.beside?.deleteChosen?.() && chosenRows(store.doc, sel).size) ctx.timeline.notice(chosenRows(store.doc, sel).size > 1 ? "Several layers are selected: click the on
 page hooks.beside?.forgetLayers?.();
 page hooks.beside?.forgetLayers?.();
@@ -194,6 +200,7 @@ page Object.assign(hooks, h, h.beside && hooks.beside ? { beside: {
 page ...hooks.beside,
 page ...h.beside
 page copy: ({ store }) => void (effectsFirst("copy") ?? (copySelected(store) || hooks.beside?.copyLayers?.())),
+page newCamera: ({ store, timeline }) => isScene(store.doc) ? newSceneLayer(store, "camera", (t) => timeline.notice(t)) : hooks.beside?.newCamera(),
 page importModel: () => hooks.beside?.importModel(),
 page exportResult: () => hooks.beside?.exportResult(),
 page newBox: () => hooks.beside?.newObject("box"),
@@ -273,9 +280,12 @@ page effectsKeys: () => hooks.beside?.effects("effectsKeys"),
 page effectsClear: () => hooks.beside?.effects("effectsClear"),
 page keyInterpolation: () => hooks.beside?.keyInterpolation(),
 page selectAllLayers: () => hooks.beside?.selectAllLayers(),
+page importRoblox: () => hooks.beside?.importRoblox(),
+page lookThroughCamera: () => hooks.beside?.lookThroughCamera(),
 page return hooks.beside?.dock?.[what]?.(...a);
 page return hooks.beside?.comp?.[what]?.(...a);
 page var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
+page if (effectsFirst(id, true) !== void 0 || id === "paste" && hooks.beside?.layersTaken?.() || id === "copy" && hooks.beside?.wholeLayers?.()) return false;
 page if (id === "paste" && hooks.beside?.layersTaken?.()) return true;
 page if (id === "copy" && hooks.beside?.wholeLayers?.()) return true;
 page case "addShake": return hooks.beside?.canShake?.() ?? false;
@@ -307,6 +317,7 @@ page await showMessage(`Could not reload ${baseName(p)}`, `${p}\n\n${r.error}`);
 page const got = await hooks.beside?.askProject(await api.root());
 page for (const l of gone) if (l.kind === "precomp") notice(`the file ${baseName(l.src)} stays in the library`, KEEP_NOTE_MS);
 page if (await showMessage(title, "The scene must be saved first: its new animation is written beside it in the library. Save the scene now?", ["Save", "Cancel"]) !== "Save" || !await firstSave(tab) || tab
+page () => hooks.beside?.importRoblox()
 page const o = el$2("option", void 0, baseName(p));
 page if (view && typeof view === "object") return hooks.beside.viewStrip(subject, frames, view, size);
 page if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);
@@ -437,7 +448,7 @@ main if (schOrEnv === void 0) throw new ref_error_1.default(it.opts.uriResolver,
 main const msg = `required property "${requiredKey}" is not defined at "${it.schemaEnv.baseId + it.errSchemaPath}" (strictRequired)`;
 main sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
 main if (sch === void 0) throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
-main if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
+main if (typeof x !== "string" || (scene ? x === "" : !PROPS.has(x) && !layerKinds.base.apart(x) && !require("../shared/camera.mjs").isId(x))) return refuse$2(`unknown prop ${JSON.stringify(x)}`);
 main const ours = layerKinds.base.opOf(raw["op"]);
 main if (op.prop !== void 0 && layerKinds.shake.isShakeId(op.prop)) require("./shake-op.cjs").value(doc, op, refuse$2);
 main const ours = layerKinds.base.opOf(op.op);

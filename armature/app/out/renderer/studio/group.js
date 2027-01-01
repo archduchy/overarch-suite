@@ -12,11 +12,11 @@ const rowPart = (id) => id.slice(0, id.indexOf("."));
 
 // --- what is chosen ---
 const memo = new WeakMap(), none = [];
-/** The rows chosen as things: not those of which only keys are selected, so that Ctrl+A and a drag of one arm still turn that arm alone. Gone ones are left out. */
+/** The rows chosen as things: not those of which only keys are selected, so that Ctrl+A and a drag of one arm still turn that arm alone. Gone ones are left out, and the camera of an animation: it is moved by itself, never with the body. */
 export function chosenThings(doc = app.store.doc, sel = app.store.selection) {
 	if (sel.layer === null && !sel.props.length) return none;
 	const had = memo.get(sel); if (had && had.layers === doc.layers && had.split === app.editPrefs().splitRows) return had.rows;
-	const rows = [...app.chosenRows(doc, sel.keys.length ? { ...sel, keys: [] } : sel)].filter((id) => !app.isScene(doc) || layerOf(doc, id));
+	const rows = [...app.chosenRows(doc, sel.keys.length ? { ...sel, keys: [] } : sel)].filter((id) => app.isScene(doc) ? layerOf(doc, id) : !app.isAnimCam(doc, id));
 	memo.set(sel, { layers: doc.layers, split: app.editPrefs().splitRows, rows }); return rows;
 }
 /** The layer a row belongs to: its own, or the model of a bone. */

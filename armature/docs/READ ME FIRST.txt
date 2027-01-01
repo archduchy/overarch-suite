@@ -35,6 +35,21 @@ NEW IN 1.2.0
 - Ctrl+Alt+K: how a keyframe goes in and out. Ctrl+click on a keyframe switches it.
 - A file in which you use one of these can't be opened by 1.1.0. All others can.
 
+IF ARMATURE CRASHES (the question is new in 1.6.0)
+- When the window stops working, or Armature runs into a fault, it asks: Save changes to "your file" before closing? Save, Don't Save, and after a stopped window also Open It Again.
+- When Armature does not respond, you can Wait or Close Armature. If you close it, you are then asked about your unsaved work: Save, Don't Save or Cancel.
+- Save uses Armature's safety copy, so the last few seconds may be missing. A file that something else changed is not written over: you pick another place (Choose a Place).
+- Save also puts recordings you haven't put in yet into your file, each on a track of its own.
+- Don't Save throws the unsaved changes away, those recordings too. Closing the box with its X keeps the copies for the next start.
+- If something can't be saved, Armature says why and keeps its copy.
+
+GETTING WORK AND RECORDINGS BACK
+- After a power cut or Task Manager nothing can be asked. The next start shows "Unsaved work was found".
+- Choose Restore or Throw Away for each one and press the button below. Later asks again at the next start.
+- A copy you leave for later is kept at least 30 days. Recordings stay until you restore or throw them away.
+- Restored recordings are on the page Record (Make, in the Sound tab). Put in places them in the timeline.
+- A recording that was still running can lose its last second or so.
+
 YOUR OWN 3D MODELS
 - File > Import 3D Model... takes .glb, .gltf and .obj files, and since 0.5.1 also .fbx and .blend.
 - For .fbx and .blend it needs Blender 4.2 or newer on this PC. Armature runs it unseen for a few seconds and changes nothing in your file; Stop ends it.
@@ -47,10 +62,27 @@ YOUR OWN 3D MODELS
 - The diamond in a bone's row makes a keyframe. Everything else (undo, Easy Ease, graphs) works as usual.
 - The model is copied into an "assets" folder beside your scene. Keep that folder with the scene.
 
+ANIMATIONS FROM ROBLOX (new in 1.6.0)
+- File > Import from Roblox... (also in the Files panel). Then pick one of three:
+  From a File: a model file (.rbxm or .rbxmx). In Roblox Studio, right-click the animation and choose Save to File... You can also drop the file on the window.
+  From Open Studio: pick an open place, then its animations. Nothing in the place changes.
+  By ID or Link: your open, signed-in Studio loads it. Your own, your groups', public ones and Roblox's own work; other people's private ones don't.
+- Tick what you want (up to 20) and click Import. Each one opens in a new tab, not saved yet.
+- Only R6 characters, and at most 60 seconds.
+
 OBJECTS, LIGHTS AND THINGS THAT HANG TOGETHER (new in 0.4.0, in scenes)
 - Box, Ball, Plane and Point Light: the buttons in the Layer panel, or the Layer menu. Colour and a light's Brightness are in that panel too.
 - Parent, in the Layer panel, hangs a layer from another one, also from a bone of a model ("Robot > Hand"). It stays where it is and goes along from then on.
 - View > Onion Skin shows ghosts of a model or an object too, at its keys before and after.
+
+THE CAMERA (in scenes; in animations new in 1.6.0)
+- Add Camera, in the bar over the 3D view, puts a camera where you are looking from, with its own row in the timeline: Point of Interest, Position, Orientation, Rotation, Field of View.
+- Camera and Leave Camera (Numpad 0) look through it and back. Escape leaves too, and your own view is as you left it.
+- Move with View: dragging and the wheel move the camera. It is on in a scene and off in an animation, until you change it.
+- Key Camera sets a keyframe on all of it. Keyframes, easing and the graph work as for a body part.
+- Auto Key records the camera once it has keyframes. Delete Camera, in the menu of its row, takes it away with them; Ctrl+Z brings it back.
+- To remove it: click the name of its row, with no keyframe selected, and press Delete.
+- The frame is 16:9. A tall or square export shows less at the sides.
 
 2D PROJECTS (new in 0.6.0)
 - File > New 2D Project... asks for a name, the size of the stage and its background. It is a .r6draw file, opened like any other.
@@ -68,9 +100,101 @@ PIXEL ART (new in 0.6.2)
 
 SAVE THE RESULT AS A VIDEO OR PICTURES (new in 0.5.0)
 - File > Export... makes a video (MP4, or WebM), a PNG series (one picture per frame, for video programs) or a sprite sheet (all pictures in one PNG, for games).
+- With a camera, the view Camera is the first choice. A Roblox export only moves the character: the camera stays in Armature.
 - The small picture shows how it will look. Pick the view, the size, the frame rate and the background; pictures and sheets can be see-through.
 - With a work area on the timeline, only that part is saved, unless you pick All.
 - Stop ends it at any time and leaves nothing behind. A file that is there already is only replaced after you say so.
+
+SOUND: THE BASICS (new in 1.6.0 unless said otherwise)
+- The Sound tab, beside the timeline (Shift+F4), has tracks. A sound on a track is a clip. Its "hit" is the moment that should meet the picture, such as the instant a punch lands. Volume is counted in dB: 0 leaves it as it is, below 0 is quieter.
+- Put a sound in: drag it from the library or from a Windows folder onto a track or onto the keyframes, or use Import.... Sounds from Foley work too.
+- When a file has sounds, a strip under the keyframes shows them (View > Sounds on Timeline). You can work on them right there.
+- Move: drag the clip. Shorten or lengthen: drag its left or right end. Fade: drag the top corner at either end. Volume: click the clip, then drag the line across it up or down. The mouse pointer and a line of help say what a drag will do.
+- Click a sound on the strip, or right-click any sound > Edit Sound..., for the card with everything: Pitch, Speed, Keep Pitch, Reverse, Volume, Pan, fades, Split at Playhead and Reset.
+- Right-click a sound for Cut Here, Cut at Playhead (Ctrl+K), Shorten Start to Playhead, Pitch Up a Half Tone, Speed, Fades, Reverse, Reverse, Hit Stays in Time, Mute, Duplicate to the Right and Put the Hit (on the playhead, or on the nearest keyframe or marker).
+- Pitch and Speed change how long the sound is, as on a tape. Keep Pitch changes the length alone; Roblox can't do that by itself.
+- In the Sound tab: Select (V), Razor (C) to cut, Slip (Y) to move the sound inside its clip, Snap (S). Hold Alt while dragging to drag once without snapping.
+- The sound file itself is never changed. Ctrl+Z takes a step back.
+
+FOLDERS, AND WHAT YOU SEE
+- Drop a folder on the Sound tab or the timeline, or use Add Folder... (library) or Import... > Folder of Sounds.... Its sounds, subfolders too, are listed under Folders in the library. The files stay where they are. Rescan looks again. Remove from Library deletes nothing on your disk.
+- Keyframes, beside Waveforms in the Sound tab's bar, hides the row of the animation's keyframes there. Sound Keys hides the volume and pan lines of the sounds, which you still hear. Nothing is deleted, and keys and menus leave what is hidden as it is. Waveforms shows or hides the drawings of the sounds.
+
+MAKING A SOUND (Make, in the Sound tab's bar)
+- Synth: pick a kind (Punch / Body Hit, Footstep, Explosion, Magic and more) and a style. Move Size, Weight, Hardness, Brightness, Length, Grit, Air and Randomness. Dice gives another one, Mutate changes the one you have a little. Nothing is in your file until you press Add at Playhead, Replace or Make 8 Variations. A sound put in is named after what it is, such as Footstep or Impact, and goes on a track for that kind.
+- Whoosh and Steps: sounds from your own animation. Choose what moves (a hand, a foot, a weapon tip...). Its swings are listed. Pick a kind, set the sliders, press Add This or Add All. After you change the animation, Make Again renders them anew and Move to Swings puts them in place.
+  Line from Motion (same page) lets volume, pan, pitch or a filter follow the movement. Footsteps, folded away at the bottom of this page, puts a sound of yours on every step and landing. A foot has to leave the ground for it to count, and only the first 3 minutes are looked at.
+- Grains: a new sound out of small pieces of a sound you have. Pick a ready-made setting, or draw the way over the picture.
+- Record: a microphone while the animation plays. Do Delay Test once for each microphone, so takes land where you made them. Then Record, and Put in. Record says Get ready… until the sound output runs; if none starts, it says so after five seconds. When you close a file or Armature with takes you haven't put in, it asks: Put Them In and Save, Save Without Them, Don't Save or Cancel (with nothing else unsaved: Put Them In and Save, Close Without Them or Cancel).
+- A sound you made keeps its settings, so you can open it and change it again.
+
+CHANGING A SOUND ITSELF
+- Right-click a clip > Edit Waveform.... Select a part with the mouse, then use Edit, Level, Time, Repair or Loop and Slice: cut, fade, Normalise (make its loudest point a set level), Stretch and Pitch, Trim Silence, Remove Clicks, Find a Loop, Slice. Space plays. Apply changes all clips of that sound, Make New keeps the old one. Each step can be taken back later.
+- Right-click a clip > Repair in the Spectrogram.... The picture shows time across and pitch upwards. Mark an unwanted spot with Box, Outline, Brush or Harmonics and press Delete, or use Heal. For steady noise, mark a place where only the noise is heard and press Noise: it is learnt there and taken from the whole sound. Hum, Clicks, Clipping and Reverb are there too. Press Apply.
+
+EFFECTS: PICK BY WHAT YOU WANT
+Choose a clip and open Clip, or press FX on a track in Mixer. Then Add Effect. In Mixer the effects open beside the strips; in a small window they take their place, and the arrow at their top goes back.
+- Clearer or less muddy: EQ, Low Cut. Muffled, as behind a wall: High Cut or Filter.
+- Even loudness: Compressor. Quiet between hits: Gate / Expander.
+- A harder or longer start or tail of a hit: Transient Shaper.
+- More bass: Low End Enhancer. More bite and dirt: Saturation, Distortion, Clipper, Exciter.
+- A room or a space: Reverb, Convolution (Small Room, Hall, Cave, Metal Pipe, Plate, Spring, Outdoors, Helmet, Phone Speaker, Radio Speaker; for the last three set Mix to 100 %).
+- Echo: Delay, Tape Echo, Multi-Tap Echo. Magic or dreamy: Shimmer, Freeze, Grain Cloud.
+- Movement: Chorus, Flanger, Phaser, Tremolo / Auto Pan, Vibrato. Something flying past: Doppler.
+- Monster or robot: Pitch Shifter, Formant Shifter, Ring Modulator, Vocoder, Resonator, Frequency Shifter.
+- Wider: Stereo Width, Stereo Maker.
+
+MAKING A VALUE MOVE
+- Right-click a setting of an effect (or its small button) > Automate draws a line for it over time. Or add an LFO (swings up and down), Envelope (rises and falls once), Follow Loudness, Random or Knob, and set how far it moves the setting.
+- Right-click a clip > Lines... shows the lines large. Click to add a point, drag it, double-click it for another shape, Delete removes it.
+- Keep settings for later: Save as Preset, in Clip. To use them: Library > Presets, click a preset, click clips in the timeline, Apply to Chosen. It gives volume, pan, fades, variation, lines and effects. Place, length, trim, speed and Reverse stay, unless the preset was saved with another speed, pitch or Reverse; the button's hint says which. Double-click on a preset puts a new clip at the playhead.
+
+SEVERAL TRACKS TOGETHER
+- Right-click a track > Duplicate Track makes a second track with the same sounds, effects and lines.
+- A bus is a strip that several tracks go through: Add Bus in the Mixer, or a track's menu > Goes To > New Bus....
+- Sends put part of a track into another strip, such as one reverb for many: Add Send, or Add Return for a bus with an effect.
+- Duck... makes one track quieter while another one sounds. Effects that can listen have Listen to, such as the Ducker or the Gate.
+- Right-click a clip or a track to Bounce it (one new sound with its effects in it). Undo the Bounce, in the new sound's menu, brings back what it was made from, as long as those tracks and sounds are still there. It is not offered after Bounce in Place, which stays for good, or when very many clips went. Freeze a track to save work for the PC; Unfreeze brings it back.
+
+LOUDNESS (Measure > Loudness)
+- Play and read, or press Measure for the whole animation. Aim at Phone (-16), Handheld (-18), TV and Console (-24) or your own number, then Set Master. When the mix goes too high, the warning says what helps, such as the ceiling to set on the limiter. Match Loudness evens out chosen clips.
+- Roblox names no loudness for games; these numbers are advice. Small Speaker and Mono let you hear roughly what a phone would play. Spectrum shows which pitches are loud.
+
+FOR ROBLOX
+- Roblox plays a sound by its id. Armature uploads nothing: you upload, then paste the id. Sound files must be under 20 MB and 7 minutes. Send to Studio... and To Roblox Studio... show what is missing.
+- Roblox can play itself: which sound, when, its trimming, volume and fades, pitch and speed, a volume line.
+- Roblox can't: effects, reversed sounds, lines on effects, modulators, sends and listening to another track. Bake... (or Bake All...) puts them into a new sound file, which you upload like any other. A changed clip has to be baked again.
+- The Limiter is left out, pan is left out, and Roblox stops at 10 times the file's loudness and 20 times the speed.
+
+VERSIONS, SETS AND DISTANCE (Measure)
+- Versions: choose all clips of one sound (say three layers of a punch), press Use Chosen Clips. You get six versions, each a little different. Keep the good ones, New Ones makes the rest again. Make Clips or Make Files... .
+- Versions to Roblox Studio...: a folder for Studio that plays the versions in shuffled order, never the same twice in a row, with a little spread of pitch and volume.
+- Distance: Listen From There plays the mix as from some studs away, by a slider or from the camera. It changes nothing in your file.
+
+SOUND RECIPES
+A heavier punch
+1. Right-click the punch > Edit Sound..., take Pitch down 2 to 4.
+2. Add Effect > Transient Shaper, raise Attack. Add Low End Enhancer and raise Octave Below (for phone speakers, Overtones).
+3. Add a low hit under it: Make > Synth > Punch / Body Hit > Heavy Hit, turn up Weight.
+4. Right-click each > Put the Hit > On the Nearest Key or Marker, on the key where the fist lands.
+
+Footsteps that never sound the same
+1. Make > Synth > Footstep, pick the floor, and add one step.
+2. Make > Whoosh and Steps > Footsteps: choose that sound, keep A Little Different on, press Put on Steps.
+3. For a game: choose a step's clips, Measure > Versions > Use Chosen Clips, then Versions to Roblox Studio....
+
+A swing that sounds like its swing
+1. Make > Whoosh and Steps, choose the hand or the weapon tip.
+2. Add All, then Play with Picture.
+
+A voice or noise cleaned up
+1. Make > Record (or import it).
+2. Right-click the clip > Repair in the Spectrogram..., mark a place with only noise, press Noise.
+3. Edit Waveform... > Time > Trim Silence.
+
+Far away, or inside a helmet
+- Far: High Cut and a little Reverb, and turn it down.
+- Helmet: Convolution, Space: Helmet, Mix 100 %.
 
 SHORTCUTS
 Space            Play / stop
@@ -80,6 +204,7 @@ Delete           Delete the selected keys
 Ctrl+X / C / V   Cut / copy / paste keys
 F9               Easy ease
 Shift+F3         Graph editor
+Shift+F4         Sound tab
 Ctrl+Z           Undo
 Ctrl+Shift+Z     Redo
 Ctrl+N / O / S   New / open / save
@@ -89,5 +214,8 @@ USE IT WITH CLAUDE CODE (optional)
 1. Open the app. In the "Claude (MCP)" panel on the right, click "Copy setup command".
 2. Paste it into a terminal once, then restart Claude Code.
 3. Keep the app open while Claude uses it.
+What Claude can do with sound (new in 1.6.0): make one (Synth, Grains, whooshes, footsteps), change or repair one, put it on a moment or a frame, even out loudness, measure, add effects, lines and sends.
+Ask in your own words, for example "a heavy metal hit on frame 24". Claude can't hear: listen yourself. A room or a cave is an effect on a track; ask for a reverb.
+Claude can also add and move the camera and make pictures or a video through it.
 The command has a private key in it for your PC. Don't share it.
 Importing the game's own moves also needs the game's script folder and Lune on your PC. Everything else works without them.

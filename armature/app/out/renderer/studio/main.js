@@ -4,6 +4,7 @@ import { register } from "../../shared/kinds.mjs";
 import { drawing } from "./models.js";
 import { objectDrawing, newObject, panelRows } from "./objects.js";
 import { importModel, addModel, saved } from "./import.js";
+import { openImportRoblox } from "./import-roblox.js";
 import { exportResult, exportAgain } from "./export.js";
 import { addPictures, arrange, askProject, importPictures, layerRow, pictureRows, savedFlat, stageSettings, warning } from "./flat-edit.js";
 import { heldNow, look, ready } from "./flat-pictures.js";
@@ -41,6 +42,7 @@ import { hasOtherSide, selectOtherSide } from "./other-side.js";
 import { keyInterpolation } from "./interpolation.js";
 import { createGroup, setTurnRound, turnRound } from "./group.js";
 import { anchorReset, anchorTool, anchorToMiddle, anchorValue, canAnchor, createAnchor, createAnchorPanel, setKeepKeys } from "./anchor.js";
+import { cameraStays, deleteCamera, lookThroughCamera, newCamera } from "./camera-bar.js";
 import { copyLayers, deleteChosen, forgetLayers, layersTaken, pasteLayers, selectAllLayers, severalValue, wholeLayers } from "./several.js";
 import { createSound } from "./sound.js";
 import { createLane } from "./sound-lane.js";
@@ -50,15 +52,16 @@ Object.assign(app.layerKinds.get("model"), drawing);
 Object.assign(app.layerKinds.get("object"), objectDrawing);
 app.layerKinds.get("picture").warning = app.layerKinds.get("drawing").warning = warning;
 const effectControls = createEffects(document.getElementById("side"));
-app.registerCommandHooks({ beside: { dock, comp, keyInterpolation, anchorReset, anchorTool, anchorToMiddle, anchorValue, canAnchor, selectAllLayers, deleteChosen, severalValue, wholeLayers, copyLayers, pasteLayers, layersTaken, forgetLayers, addShake: effectControls.addShake, canShake, effects, effectsCan, onEffects, commandName, commandTip, restBegin, restEnd, restKept, restShown, unfold, openSaves, recentFresh, recentRows, lookAtPart, hidePart, partHidden, showAllParts, anyHidden, rowMade: mark, selectOtherSide, hasOtherSide, showPath, pathOn, pathRow, partRows, importModel, exportResult, exportAgain, saved, newObject, panelRows: (body, store, layer) => pictureRows(body, layer) ?? frameRows(body, layer) ?? panelRows(body, store, layer), importPictures, importSeries: () => void importSeries(), savedFlat, arrange, askProject, stageSettings, layerRow, setTool, sizeBy, toolNow: () => tool().name, celUnder, deleteFrame, drawCels, holdFrame, newDrawing, newFrame, pressCel, flatStrip, viewStrip, frames, askFrames, reverseKeys, closeLoop, mirrorLater, pasteEase, dropFiles, backToRest, duplicateLayer, inBetween, numberMenu, readSum, refuse, restOf, typeTime } });
+app.registerCommandHooks({ beside: { dock, comp, keyInterpolation, anchorReset, anchorTool, anchorToMiddle, anchorValue, canAnchor, selectAllLayers, deleteChosen, severalValue, wholeLayers, copyLayers, pasteLayers, layersTaken, forgetLayers, addShake: effectControls.addShake, canShake, effects, effectsCan, onEffects, commandName, commandTip, restBegin, restEnd, restKept, restShown, unfold, openSaves, recentFresh, recentRows, lookAtPart, hidePart, partHidden, showAllParts, anyHidden, rowMade: mark, selectOtherSide, hasOtherSide, showPath, pathOn, pathRow, partRows, importModel, importRoblox: () => void openImportRoblox(), exportResult, exportAgain, saved, newObject, panelRows: (body, store, layer) => pictureRows(body, layer) ?? frameRows(body, layer) ?? panelRows(body, store, layer), importPictures, importSeries: () => void importSeries(), savedFlat, arrange, askProject, stageSettings, layerRow, setTool, sizeBy, toolNow: () => tool().name, celUnder, deleteFrame, drawCels, holdFrame, newDrawing, newFrame, pressCel, flatStrip, viewStrip, frames, askFrames, reverseKeys, closeLoop, mirrorLater, pasteEase, dropFiles, backToRest, duplicateLayer, inBetween, numberMenu, readSum, refuse, restOf, typeTime } });
 comp.show(document.querySelector(".tl-comp"), app.store.doc); // the timeline was drawn before this file was there
 window.__animator.studio = { dock, hiding: app.viewport.hides(createHiding), path: app.viewport.traces(createPath), several: Object.assign(app.viewport.severals(createGroup), { setTurnRound, turnRound }), extentOf, recovery, session, effects: { ...effectControls, openList }, pulls: Object.assign(app.viewport.pulls(createPulls), { setCount }), addModel, flat: { addPictures, stageAt, holdsAt, groupAt, heldNow, look, ready, tool, setSize, keptNow, forget, gridOf, keptPixels, forgetPixels, addColour, changeColour, removeColour, coloursOf, importSeries } };
+app.registerCommandHooks({ beside: { lookThroughCamera: () => void lookThroughCamera(), newCamera, deleteCamera, cameraStays } });
 app.registerCommandHooks({ beside: { linkSwitch, unlinkHold: () => unlinkHold(), linkAll, canLink, anyLinks, linkItems, rowMade: (row, layer) => { mark(row, layer); linkMark(row, layer); } } });
 window.__animator.studio.link = createLink((text, keep) => app.timeline.notice(text, keep));
 window.__animator.studio.anchor = Object.assign(app.viewport.anchors(createAnchor), { setKeepKeys, panel: createAnchorPanel(document.getElementById("side")) });
 // The Sound view: a panel like any other, at the start a tab beside the timeline (docs/130-layout-contract.md). Made before createDock, so that a kept layout knows it
 const soundHost = document.createElement("div"); soundHost.className = "sound-panel"; window.__animator.studio.sound = createSound(soundHost); app.registerCommandHooks({ beside: { sound: window.__animator.studio.sound.door } });
-dock.add({ id: "sound", name: "Sound", el: soundHost, home: { with: "timeline" }, min: [480, 160], shown: (on) => window.__animator.studio.sound.door.show(on) });
+dock.add({ id: "sound", name: "Sound", el: soundHost, home: { with: "timeline" }, min: [480, 216], shown: (on) => window.__animator.studio.sound.door.show(on) });
 window.__animator.studio.folds = createFolds();
 createDock();
 window.__animator.studio.lane = createLane(window.__animator.studio.sound, app.timeline); // the sounds under the keyframes, and dropping them there

@@ -20,6 +20,7 @@ export function drawCels(ctx, g, s, { rowTop, timeX, C }) {
 }
 /** The frame under the pointer: { layer, i, edge } (edge: its right end), or null. */
 export function celUnder(rows, g, x, y, { rowTop, timeX }) {
+	if (y > g.height) return null;
 	const { doc } = app.store; if (!isFlat(doc)) return null;
 	for (const [n, r] of rows.entries()) {
 		const top = rowTop(g, n); if (r.kind !== "layer" || top < 29 || y < top || y >= top + 22) continue;

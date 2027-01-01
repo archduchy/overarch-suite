@@ -45,6 +45,11 @@ async function run(check, root, out) {
 	}
 	// --- sending ---
 	const listed = async (plan, limits) => { const t = setUp(plan, limits), r = await t.link.list(); return { ...t, places: r.places }; };
+	// a busy Studio leaves out for a moment which file it has open
+	const F1 = { id: "ffff", mode: "Edit", name: "Hall.rbxlx", file: "C:\\maps\\Hall.rbxlx" }, { file: _, ...F0 } = F1;
+	{ const t = await listed({ lists: [[F1], [F0], [F0], [F1]] }), r = await t.link.send(t.places[0].key, sounds(), {}); check("a place that doesn't name its file for a moment is waited for", r.done && ran(t).length === 1, r); await ended(t); }
+	{ const t = await listed({ lists: [[F1], [F0]] }), r = await t.link.send(t.places[0].key, sounds(), {}); check("one that never names it again isn't taken for the same", r.why === WHY.changed && !ran(t).length && await ended(t), r); }
+	{ const t = await listed({ lists: [[F1], [F0], [{ ...F1, file: "C:\\maps\\Other.rbxlx" }]] }), r = await t.link.send(t.places[0].key, sounds(), {}); check("nor one that names another file afterwards", r.why === WHY.changed && !ran(t).length && await ended(t), r); }
 	{
 		const t = await listed({ lists: [[A, A2, PLAY]] }), r = await t.link.send(t.places[1].key, sounds(), {}), c = ran(t); check("sent: what was made, and what has no id yet", J(r) === J({ done: { folder: "ReplicatedStorage.Slash", sounds: 1, without: ["Whoosh"], animation: false, replaced: false } }), r);
 		check("with several places listed, only the picked one ever gets a call", c.length === 1 && c[0].params.arguments.studio_id === "bbbb" && t.calls().every((x) => x.method !== "tools/call" || x.params.name === "list_roblox_studios" && J(x.params.arguments) === "{}" || x === c[0] || x.params.arguments.studio_id === "bbbb"), c.map((x) => x.params.arguments.studio_id)); check("in the place itself, never in a test that runs", c[0].params.arguments.datamodel_type === "Edit");

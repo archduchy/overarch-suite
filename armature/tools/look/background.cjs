@@ -10,6 +10,7 @@ ps.stdout.on("data", (d) => { rest += d; let i; while ((i = rest.indexOf("\n")) 
 const next = () => new Promise((r) => waits.push(r)), ask = (l) => { const p = next(); ps.stdin.write(l + "\n"); return p; }, cmd = `"${exe}" --user-data-dir="${profile}"`;
 /** The main processes that run with this test's settings folder. */
 const mains = () => { const o = spawnSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name='Armature.exe'" | Where-Object { $_.CommandLine -like '*test-runs\\background\\profile*' -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { $_.ProcessId }`], { encoding: "utf8", windowsHide: true }).stdout; return o.split(/\s+/).filter(Boolean).map(Number); };
+const runs = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { if (e.code === "ESRCH") return false; throw e; } };
 const tool = async (name, args = {}) => { const key = fs.readFileSync(path.join(profile, "mcp-token"), "utf8").trim(), r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: J({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }), j = await r.json(), c = j.result?.content?.[0]; return { bad: !!j.result?.isError || !!j.error, text: c?.text ?? J(j.error ?? ""), kind: c?.type, size: c?.data?.length ?? 0 }; };
 const answers = async () => { try { return !(await tool("status")).bad; } catch { return false; } };
 (async () => {
@@ -23,4 +24,11 @@ const answers = async () => { try { return !(await tool("status")).bad; } catch 
 	await ask("also " + cmd + ` "${file}"`); check("the owner's start: a window opens", await until(async () => await ask("windows") === 1)); check("the hidden one is gone", await until(() => { const m = mains(); return m.length === 1 && m[0] !== first; }), mains());
 	check("Claude is answered there too, by an ordinary Armature with the file open", await until(async () => { try { const x = JSON.parse((await tool("status")).text); return x.background === undefined && String(x.open).endsWith("Hidden.r6anim"); } catch { return false; } }));
 	const [own] = mains(); await ask("also " + cmd + " --background"); await nap(4000); check("a start for Claude while it is open leaves it alone", J(mains()) === J([own]) && await ask("windows") === 1, mains());
+	// The window is closed and Claude starts one without a window before it is gone: that start is not lost (1.5.0: nothing came)
+	for (const ms of [0, 100, 200, 350]) {
+		const [was] = mains(), shut = await ask("msg 10 0 0"); await nap(ms); const still = runs(was); await ask("also " + cmd + " --background"); // asked of Windows by its id: a list of processes takes longer than the closing
+		const came = await until(async () => { try { return JSON.parse((await tool("status")).text).background === true; } catch { return false; } }, 25), now = mains(); check(`closed, and started for Claude ${ms} ms later${still ? "" : " (it was gone already)"}: one without a window answers`, came && now.length === 1 && now[0] !== was && await ask("windows") === 0, { shut, came, was, now });
+		await ask("also " + cmd); if (!await until(async () => await ask("windows") === 1)) throw new Error("no window to close again");
+	}
+	// Not covered here: a start that asks within the few hundredths of a second between the accepted close and the end. It is hit only by chance from outside; tools/tests/background.cjs has it step by step.
 })().catch((e) => check("ran to the end", false, String(e.stack ?? e))).finally(() => { for (const p of mains()) spawnSync("taskkill", ["/PID", String(p), "/T", "/F"], { windowsHide: true }); console.log(`background: ${res.filter(Boolean).length}/${res.length} pass`); ps.stdin.write("kill\nquit\n"); ps.on("exit", () => process.exit(res.every(Boolean) ? 0 : 1)); setTimeout(() => process.exit(1), 20000).unref(); });
