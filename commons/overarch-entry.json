@@ -1,0 +1,11 @@
+{
+  "id": "commons",
+  "name": "Commons",
+  "about": "A shared whiteboard: start a board here, others join from their browser with a link.",
+  "folder": "D:\\claude\\commons",
+  "icon": "icon/app-1.ico",
+  "run": ["C:\\Users\\you\\AppData\\Local\\Programs\\Python\\Python310\\pythonw.exe", "Commons.pyw"],
+  "log": "window-data/app.log",
+  "version": { "file": "version.json", "key": "version" },
+  "updated": { "files": ["Commons.pyw", "app/*.py", "app/page/*", "app/page/js/*", "app/page/shared/*", "host/*.mjs"] }
+}

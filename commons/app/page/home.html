@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-name="{{NAME}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{NAME}}</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="/p/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/p/logo/icon-192.png">
+<link rel="apple-touch-icon" href="/p/logo/apple-touch-180.png">
+<link rel="stylesheet" href="/p/suite.css">
+<link rel="stylesheet" href="/p/home.css">
+<script src="/p/icons.js"></script>
+<script src="/p/icons-board.js"></script>
+<script src="/p/js/start.js"></script>
+</head>
+<body>
+<header class="chrome">
+  <div class="tbar"><span class="wtitle"><span class="wlogo"><img class="mark" src="/p/icon.svg" alt=""><span class="word" role="img" aria-label="{{NAME}}"><img class="onlight" src="/p/logo/word.svg" alt=""><img class="ondark" src="/p/logo/word-on-dark.svg" alt=""></span></span></span></div>
+  <div class="top">
+    <div class="brand"><img src="/p/icon.svg" alt="" width="22" height="22"><span class="word" role="img" aria-label="{{NAME}}"><img class="onlight" src="/p/logo/word.svg" alt=""><img class="ondark" src="/p/logo/word-on-dark.svg" alt=""></span></div>
+    <nav class="tabs" aria-label="Views" hidden>
+      <button type="button" data-v="boards">Boards</button>
+      <button type="button" data-v="templates">Templates</button>
+      <button type="button" data-v="sharing">Sharing</button>
+      <button type="button" data-v="bin">Bin</button>
+    </nav>
+    <div class="tright"><button class="iconbtn" id="settings" type="button" title="Settings" aria-label="Settings"><svg class="ic" data-ic="gear"></svg></button></div>
+  </div>
+</header>
+<main class="scroller" tabindex="-1">
+  <div class="shell">
+    <div id="notes" role="status"></div>
+
+    <section id="v-wait"><p class="empty">Loading your boards…</p></section>
+
+    <section id="v-nokey" hidden>
+      <div class="card lone"><div class="chead"><h3 id="nk-title">You need a link to a board</h3></div>
+      <p id="nk-text"></p></div>
+    </section>
+
+    <section id="v-boards" hidden>
+      <div class="titlerow"><h1>Boards</h1><span class="count" id="count"></span>
+        <div class="ctrls">
+          <button class="btn" id="import" type="button">Open a file…</button>
+          <button class="btn joinbtn" type="button">Join a board…</button>
+          <button class="btn primary" id="new" type="button">New board…</button>
+        </div></div>
+      <div class="bar" id="bar">
+        <label class="search" title="Search names and everything written on the boards (Ctrl+F)"><svg class="ic" data-ic="search"></svg><input type="search" id="find" placeholder="Search in all boards" aria-label="Search in all boards" spellcheck="false" autocomplete="off"></label>
+        <span id="which"></span>
+        <span class="grow"></span>
+        <button class="btn" id="sort" type="button" title="Order of the boards"></button>
+        <span id="shape"></span>
+      </div>
+      <div class="folders" id="folders" role="group" aria-label="Folders" hidden></div>
+      <button class="reachline" id="reachline" type="button"><svg class="ic" data-ic="monitor"></svg><span></span></button>
+      <div class="card listcard" id="boards" role="list"></div>
+      <p class="empty" id="none" hidden></p>
+      <div id="hits" hidden></div>
+      <div id="first" hidden><span class="ic-at"></span><h2>No boards yet</h2><p>Make your first board, join somebody else’s, or open a saved file.</p><button class="btn primary" type="button">New board…</button></div>
+      <section id="joinedpart" aria-labelledby="joinedhead" hidden><h2 id="joinedhead">Boards you joined</h2><div class="card listcard" id="joined" role="list"></div></section>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </section>
+
+    <section id="v-templates" hidden>
+      <div class="titlerow"><h1>Your templates</h1><div class="ctrls"><button class="btn" id="browse" type="button">Browse ready-made ones</button></div></div>
+      <p class="lead">Boards you want to begin with again and again. Only you see this list.</p>
+      <div class="card listcard" id="tpls" hidden></div>
+      <p class="empty" id="notpl">No templates of your own yet. On a board’s menu, choose “Make a template…”.</p>
+    </section>
+
+    <section id="v-sharing" hidden>
+      <div class="titlerow"><h1>Sharing</h1></div>
+      <p class="lead">Who can reach this? Nobody gets into a board without its link. Here you choose from where the links work.</p>
+      <div class="btns" id="waysback" hidden></div>
+      <div class="setgrid" id="ways"></div>
+    </section>
+
+    <section id="v-bin" hidden>
+      <div class="titlerow"><h1>Bin</h1><div class="ctrls"><button class="btn" id="emptybin" type="button" hidden></button></div></div>
+      <p class="lead">Boards stay here for 90 days. Then they are deleted for good.</p>
+      <div class="card listcard" id="binned"></div>
+      <p class="empty" id="nobin" hidden>The bin is empty.</p>
+    </section>
+  </div>
+</main>
+<script src="/p/suite.js"></script>
+<script src="/p/js/window.js"></script>
+<script type="module" src="/p/js/home.js"></script>
+</body>
+</html>

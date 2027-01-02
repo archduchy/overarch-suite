@@ -1,0 +1,36 @@
+name: Windows tests
+on:
+  push:
+    branches: [windows-tests]
+permissions: {}
+defaults:
+  run:
+    shell: bash
+env:
+  TESTS_SILENT: 1
+jobs:
+  commons:
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2, 3]
+        part:
+          - { name: a, files: "erase disk rights talk keep licence stroke" }
+          - { name: b, files: "hostile more together told size miro-words numbers" }
+          - { name: c, files: "join miro-place review unread board-parts miro-map home standin miro-sift" }
+    name: commons ${{ matrix.part.name }}${{ matrix.round }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Get these files
+        run: git -c core.autocrlf=false clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" /c/t
+      - name: Node 24 and the one package
+        run: |
+          node=$(ls -d "$(cygpath "$RUNNER_TOOL_CACHE")"/node/24.*/x64 | sort -V | tail -1)
+          cygpath -w "$node" >> "$GITHUB_PATH"
+          cd /c/t/commons && PATH="$node:$PATH" && node -v && npm ci --ignore-scripts --no-audit --no-fund
+          echo "TEMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          cd /c/t/commons; node -v; python -V; echo "cores $NUMBER_OF_PROCESSORS, temp $TEMP"
+          node tests/run.mjs --at-once 3 $(printf '%s.test.mjs ' ${{ matrix.part.files }})

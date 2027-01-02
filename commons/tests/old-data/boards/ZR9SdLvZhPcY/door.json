@@ -1,0 +1,49 @@
+{
+ "id": "ZR9SdLvZhPcY",
+ "name": "Old board",
+ "created": 1798337130092,
+ "links": {
+  "edit": "7sNL9DjCAnsNmYKDrvXV9H_05hKMGBFD",
+  "comment": "-rmwtphGFdE0ndLFXFUaY2jYMIWCME1c",
+  "view": "Gp8jAyBvJI4MbWNWFE0tn84ZR6I9MI0V"
+ },
+ "members": {
+  "Uss-Vq4spw": {
+   "h": "12a8ce8088edb07529285f5b1f031c2a2f811cb3fc5a4b1ee8fb226b61779a5e",
+   "role": "edit",
+   "name": "Ann",
+   "color": 1,
+   "seen": 1798337130162,
+   "did": 1
+  },
+  "yoUBTGWMlg": {
+   "h": "ac1ea049df1f7b5eb956bb7de88444ea2ed39013cf4bd63970c1605b13ff2b0a",
+   "role": "comment",
+   "name": "Bob",
+   "color": 1,
+   "seen": 1798337130163,
+   "did": 1,
+   "set": 1
+  },
+  "TeZY5AGNbc": {
+   "h": "719b58ca467c3e23105634750ca2167f0b7d9e8eb4f646cb42a372f653285f1a",
+   "role": "edit",
+   "name": "Gone",
+   "color": 1,
+   "seen": 1798337130816,
+   "did": 1,
+   "ban": true
+  },
+  "the-host": {
+   "role": "host",
+   "name": "Hanna",
+   "color": 1,
+   "seen": 1798337130163
+  }
+ },
+ "opened": 1798337130163,
+ "named": {
+  "1798337130545": "Before lunch"
+ },
+ "star": 1
+}

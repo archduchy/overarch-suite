@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>{{NAME}}</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="/p/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/p/logo/icon-192.png">
+<link rel="apple-touch-icon" href="/p/logo/apple-touch-180.png">
+<link rel="stylesheet" href="/p/suite.css">
+<link rel="stylesheet" href="/p/board.css">
+<link rel="stylesheet" href="/p/things.css">
+<script src="/p/icons.js"></script>
+<script src="/p/icons-board.js"></script>
+<script src="/p/js/start.js"></script>
+</head>
+<body class="onboard">
+<header class="chrome">
+ <div class="tbar"><span class="wtitle"><span class="name">{{NAME}}</span></span></div>
+ <div class="top">
+  <div class="tleft">
+   <a class="iconbtn" id="home" href="/" title="All boards" aria-label="All boards" hidden><svg class="ic" data-ic="home"></svg></a>
+   <button type="button" id="title" class="bname" title="Name of this board">{{NAME}}</button>
+   <span id="state" class="badge" role="status" aria-live="polite">Opening</span>
+  </div>
+  <div class="mid" id="mid"></div>
+  <div class="tright" id="right" hidden></div>
+ </div>
+</header>
+<main id="stage" tabindex="0" aria-label="Board">
+ <canvas id="under" aria-hidden="true"></canvas><canvas id="above" aria-hidden="true"></canvas>
+ <div id="ring" hidden><span></span></div>
+ <div id="strips"></div>
+ <nav id="tools" class="float" role="toolbar" aria-label="Tools" hidden></nav>
+ <div id="bar" class="float" role="toolbar" aria-label="Selected things" hidden></div>
+ <div id="corner" hidden><canvas id="map" class="float" aria-label="Small map" role="img"></canvas><div id="zoom" class="float" role="toolbar" aria-label="Zoom"></div></div>
+ <aside id="side" class="float scrolls" hidden></aside>
+</main>
+<script src="/p/suite.js"></script>
+<script src="/p/js/window.js"></script>
+<script type="module" src="/p/js/board.js"></script>
+</body>
+</html>

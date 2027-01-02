@@ -1,0 +1,9 @@
+{
+  "name": "commons",
+  "private": true,
+  "type": "module",
+  "description": "A shared whiteboard you host yourself.",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node host/main.mjs", "test": "node tests/run.mjs" },
+  "dependencies": { "ws": "8.23.4" }
+}
