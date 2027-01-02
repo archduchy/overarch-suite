@@ -42,7 +42,7 @@ const several = (n) => free() && !B.editing && B.sel.size >= n, more1 = (l) => l
 // The right-click menu by the keyboard, at the middle of what is selected (or of the screen)
 let menuAt = -1e9; addEventListener('contextmenu', (e) => { if (performance.now() - menuAt < 1000 && !e.button) e.preventDefault(); }, true); // the key's own event would open the browser's menu on top
 function menuHere() { menuAt = performance.now(); const b = some() && selBox()?.box, v = viewBox(), at = b ? [b.x + b.w / 2, b.y + b.h / 2] : [v.x + v.w / 2, v.y + v.h / 2], [sx, sy] = toScreen(...at), into = (n, max) => Math.max(20, Math.min(max - 20, n)); say('menu', { x: B.size.left + into(sx, B.size.w), y: B.size.top + into(sy, B.size.h), at, id: b ? [...B.sel][0] : '' }); }
-// native: the browser does the key itself (copy events); hide: not in the list of keys; once: a held key counts once; writes: also while a text is written; text may be a function
+// native: the browser does the key itself (copy events); asks: something is still asked after the press, so menus put dots behind it; hide: not in the list of keys; once: a held key counts once; writes: also while a text is written; text may be a function
 export const ACTIONS = {
   undo: { group: 'Change', text: 'Undo', icon: 'undo', keys: ['Ctrl+Z'], when: canEdit, run: () => turn('undo') },
   redo: { group: 'Change', text: 'Redo', icon: 'redo', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], when: canEdit, run: () => turn('redo') },
@@ -62,7 +62,7 @@ export const ACTIONS = {
   textUp: { group: 'Change', text: 'Larger text', keys: ['Ctrl+Shift+.'], once: true, writes: true, when: () => free() && hasSize(), run: () => sizeText(1) },
   textDown: { group: 'Change', text: 'Smaller text', keys: ['Ctrl+Shift+,'], once: true, writes: true, when: () => free() && hasSize(), run: () => sizeText(-1) },
   takeColour: { group: 'Change', text: 'Take a colour from the board', icon: 'pipette', keys: ['I', 'Alt+I'], once: true, when: () => free() && !B.editing && giveColours(), run: () => takeTool('dropper') },
-  linkTo: { group: 'Change', text: 'Link', icon: 'link', keys: ['Ctrl+K'], when: () => free() && goes(), run: () => say('linkto', $('#bar')) },
+  linkTo: { group: 'Change', text: 'Link', icon: 'link', asks: true, keys: ['Ctrl+K'], when: () => free() && goes(), run: () => say('linkto', $('#bar')) },
   openLink: { group: 'Change', text: 'Open the link', icon: 'openlink', keys: ['Alt+Enter'], when: () => goes() && !!selected()[0].url, run: () => openLink(selected()[0].url) },
   react: { group: 'Change', text: 'React', icon: 'smileadd', hide: true, when: () => canTalk() && may('react') && some() && B.sel.size <= 50, run: () => reactMenu($('#bar'), [...B.sel]) },
   tags: { group: 'Change', text: 'Tags', icon: 'tag', hide: true, when: () => free() && selected().every((o) => o.t === 'note' || o.t === 'card'), run: () => tagPop($('#bar')) },
@@ -101,7 +101,7 @@ export const ACTIONS = {
   toCard: { group: 'Change', text: 'Turn into card', icon: 'card', hide: true, when: () => can3('card'), run: () => turnInto('card') },
   openCard: { group: 'Change', text: 'Open the card', icon: 'card', keys: ['Ctrl+Shift+Enter'], when: () => oneOf('card'), run: () => openCard([...B.sel][0]) },
   cardDone: { group: 'Change', text: 'Done or not done', icon: 'check', hide: true, when: () => free() && all('card'), run: allDone },
-  replace: { group: 'More', text: 'Another picture', icon: 'picture', hide: true, when: () => free() && B.sel.size === 1 && selected()[0].t === 'img', run: () => say('swap', [...B.sel][0]) },
+  replace: { group: 'More', text: 'Another picture', icon: 'picture', asks: true, hide: true, when: () => free() && B.sel.size === 1 && selected()[0].t === 'img', run: () => say('swap', [...B.sel][0]) },
   saveImg: { group: 'More', text: 'Save this picture', icon: 'download', hide: true, when: () => oneOf('img') && may('save'), run: () => say('saveimg', selected()[0]) },
   nodeChild: { group: 'Change', text: 'New thought below it', icon: 'plus', hide: true, when: () => free() && oneOf('node'), run: () => child([...B.sel][0]) },
   nodeNext: { group: 'Change', text: 'New thought beside it', hide: true, when: () => free() && oneOf('node') && hangs(selected()[0]), run: () => sibling([...B.sel][0]) },
@@ -116,8 +116,9 @@ export const ACTIONS = {
   link: { group: 'More', text: 'Copy link to this', icon: 'link', hide: true, when: () => B.sel.size === 1, run: async () => { const ok = await toClipboard(`${boardAt()}#~${[...B.sel][0]}`); S.toast(ok ? 'Link copied. It works for people who were on this board before.' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); } },
   comment: { group: 'More', text: 'Comment on this', icon: 'comment', hide: true, when: () => canTalk() && B.sel.size === 1, run: () => { const o = selected()[0], b = boxOf(o); say('comment', { x: b.x + b.w, y: b.y, o: o.id }); } },
   copyPicture: { group: 'More', text: 'Copy as picture', keys: ['Ctrl+Shift+C'], when: () => some() && may('save'), run: () => say('copypng', [...B.sel]) },
-  picture: { group: 'More', text: 'Save as picture or PDF', icon: 'picture', hide: true, when: () => may('save') && B.sync.view.size > 0, run: () => say('export', [...B.sel]) },
-  template: { group: 'More', text: 'Make a template', icon: 'template', hide: true, when: () => B.sync?.me?.role === 'host' && !!B.key && B.sync.view.size > 0, run: () => say('template', [...B.sel]) },
+  picture: { group: 'More', text: 'Save as picture or PDF', icon: 'picture', asks: true, hide: true, when: () => may('save') && B.sync.view.size > 0, run: () => say('export', [...B.sel]) },
+  miro: { group: 'More', text: 'Bring in from Miro', icon: 'upload', asks: true, also: 'import csv', hide: true, when: canEdit, run: () => say('miro') },
+  template: { group: 'More', text: 'Make a template', icon: 'template', asks: true, hide: true, when: () => B.sync?.me?.role === 'host' && !!B.key && B.sync.view.size > 0, run: () => say('template', [...B.sel]) },
   pdf: { group: 'More', text: 'Save as PDF', icon: 'download', hide: true, when: () => may('save'), run: () => say('pdf', [...B.sel]) },
   menu: { group: 'More', text: 'Menu of what is selected', keys: ['Shift+F10', 'ContextMenu'], once: true, when: () => [stage, document.body].includes(document.activeElement), run: menuHere },
   search: { group: 'More', text: 'Search', icon: 'search', keys: ['Ctrl+F'], run: () => say('search') },
@@ -127,7 +128,7 @@ export const ACTIONS = {
   larger: { group: 'View', text: 'Zoom in', icon: 'plus', keys: ['Ctrl+=', 'Ctrl++', '+', '='], run: () => zoomBy(1.3) },
   smaller: { group: 'View', text: 'Zoom out', icon: 'mini', keys: ['Ctrl+-', '-'], run: () => zoomBy(1 / 1.3) },
   full: { group: 'View', text: 'Zoom to 100%', keys: ['Ctrl+0'], run: () => zoomTo(1) },
-  fit: { group: 'View', text: 'Show everything', icon: 'fit', keys: ['Alt+1', 'Shift+1'], run: fitAll },
+  fit: { group: 'View', text: 'Show everything', icon: 'fit', keys: ['Alt+1', '0', 'Shift+1'], run: fitAll },
   show: { group: 'View', text: 'Show the selection', keys: ['Alt+2', 'Shift+2'], when: some, run: () => { loose(); showBox(selBox()?.box); } },
   zoomArea: { group: 'View', text: 'Zoom to an area: drag over it', icon: 'zoomin', keys: ['Z'], once: true, run: () => takeTool('zoom') },
   keepTool: { group: 'Tools', text: 'Keep the tool in the hand: on or off', icon: 'lock', keys: ['Q'], once: true, when: canTalk, run: keepTool },
@@ -143,11 +144,11 @@ const nice = (k) => k.replace('ArrowDown', '↓').replace('ArrowUp', '↑').repl
 export const keyOf = (id) => (ACTIONS[id].keys ? nice(ACTIONS[id].keys[0]) : ''), can = (id) => !ACTIONS[id].when || !!ACTIONS[id].when();
 const reached = (id) => { const l = byKey.get(ACTIONS[id].keys?.[0]); return !l?.includes(id) || l.find(can) === id; }; // one key may do two things; it stands only where it does this one
 export function menuOf(list, arg) { // rows for Suite.menu; what makes no sense now is left out
-  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: typeof a.text === 'function' ? a.text() : a.text, icon: a.icon, danger: a.danger, also: a.also, count: reached(id) ? keyOf(id) : '', run: () => a.run(arg) }); }
+  const out = []; for (const id of list) { if (typeof id !== 'string') { out.push(id); continue; } if (id === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; } if (!can(id)) continue; const a = ACTIONS[id]; out.push({ text: (typeof a.text === 'function' ? a.text() : a.text) + (a.asks ? '…' : ''), icon: a.icon, danger: a.danger, also: a.also, count: reached(id) ? keyOf(id) : '', run: () => a.run(arg) }); }
   while (out[out.length - 1] === '-') out.pop(); return out;
 }
 export const ON_THING = ['write', 'nodeChild', 'nodeNext', 'nodeFold', 'nodeOwn', 'nodeAgain', 'tabName', 'tabHead', 'tabCsv', 'openCard', 'cardDone', 'large', 'crop', 'replace', 'openLink', 'cut', 'copy', 'copyText', 'paste', 'pasteSame', 'duplicate', '-', 'allKind', 'allColour', '-', 'copyStyle', 'pasteStyle', 'takeColour', 'linkTo', 'tags', 'author', 'stack', 'toNote', 'toText', 'toShape', 'toCard', 'turn', '-', 'front', 'up', 'down', 'back', '-', 'group', 'ungroup', 'pile', 'unpile', 'unturn', 'cover', 'uncover', 'shrinkFrame', 'inFrame', 'outFrame', 'lock', 'lockHost', 'unlock', '-', 'react', 'comment', 'link', 'show', 'copyPicture', 'picture', 'pdf', 'saveImg', 'csv', 'template', '-', 'nodeOnly', 'remove', 'removeAll'];
-export const ON_BOARD = ['paste', 'pasteSame', 'all', 'drawn', 'unlockAll', '-', 'fit', 'full', 'map', 'screen', 'toolset', 'talk', 'words', 'picture', 'template', '-', 'search', 'find', 'keys'];
+export const ON_BOARD = ['paste', 'pasteSame', 'all', 'drawn', 'unlockAll', '-', 'fit', 'full', 'map', 'screen', 'toolset', 'talk', 'words', 'picture', 'template', 'miro', '-', 'search', 'find', 'keys'];
 
 // ---- keys
 export function combo(e) { // 'Ctrl+Shift+G'; letters and digits by what they are, also with Shift or on another keyboard

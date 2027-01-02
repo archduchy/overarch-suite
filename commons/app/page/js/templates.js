@@ -40,11 +40,11 @@ export async function saveOwn(ids) { // the selected things, or the whole board
 on('template', saveOwn);
 const pickFile = () => new Promise((f) => { const i = el('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/webp'; i.onchange = () => f(i.files[0]); i.oncancel = () => f(null); i.click(); });
 async function menu(t, at, d) {
-  const v = await S.menu(at, [{ text: 'Name and description', value: 'edit', icon: 'edit' }, { text: 'Another picture…', value: 'pic', icon: 'picture' }, '-', { text: 'Delete for good', value: 'drop', icon: 'trash', danger: true }], { label: t.name }); if (!v) return;
+  const v = await S.menu(at, [{ text: 'Name and description…', value: 'edit', icon: 'edit' }, { text: 'Another picture…', value: 'pic', icon: 'picture' }, '-', { text: 'Delete', value: 'drop', icon: 'trash', danger: true }], { label: t.name }); if (!v) return;
   try {
     if (v === 'edit') { const x = await form('Name and description', 'Save', { name: t.name, about: t.was }); if (!x) return; await api(`templates/${t.id}/name`, x); }
     if (v === 'pic') { const f = await pickFile(); if (!f) return; const m = await createImageBitmap(f), c = el('canvas'), k = Math.min(1, 1000 / Math.max(m.width, m.height)); c.width = Math.max(1, m.width * k); c.height = Math.max(1, m.height * k); c.getContext('2d').drawImage(m, 0, 0, c.width, c.height); await api(`templates/${t.id}/thumb`, await shot(c)); }
-    if (v === 'drop') { if (!(await S.confirm({ title: `Delete the template “${t.name}” for good?`, text: 'This can’t be undone. What was made from it stays.', ok: 'Delete for good', danger: true }))) return; await api(`templates/${t.id}/remove`, {}); }
+    if (v === 'drop') { if (!(await S.confirm({ title: `Delete the template “${t.name}” for good?`, text: 'This can’t be undone. What was made from it stays.', ok: 'Delete', danger: true }))) return; await api(`templates/${t.id}/remove`, {}); }
     d.fresh(await mine(() => d));
   } catch (e) { wrong(e); }
 }
@@ -56,7 +56,7 @@ on('templates', () => open(false));
 const start = el('div', 'start'); start.hidden = true; stage.append(start); let first = true;
 const bare = () => !!B.sync?.me && B.sync.state === 'live' && !B.sync.view.size && canEdit();
 function begin() { // once for each visit: what the home page chose, or the picker on a board that has never had anything on it
-  if (!first || B.sync?.state !== 'live' || !B.sync.me) return; first = false; const k = 'start:' + B.id, id = keep.get(k, null); if (id) { keep.drop(k); if (id === 'none') return; if (bare() && typeof id === 'string') { put(id); return; } }
+  if (!first || B.sync?.state !== 'live' || !B.sync.me) return; first = false; const k = 'start:' + B.id, id = keep.get(k, null); if (id) { keep.drop(k); if (id === 'none') return; if (bare() && typeof id === 'string') { if (id === 'miro') say('miro', { fresh: true }); else put(id); return; } }
   if (bare() && host() && B.set.picker !== false && !B.sync.rev && !document.querySelector('.veil')) open(true);
 }
 function empty() {

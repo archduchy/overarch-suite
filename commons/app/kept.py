@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import threading
 import traceback
 from pathlib import Path
@@ -94,6 +95,8 @@ class Saving:
         self.open: dict[str, list] = {}   # ticket: [where, file beside it, open file, bytes so far]
         self.to: Path | None = None       # the tests' answer to the save window
         self.done: list[str] = []
+        self.saved: dict[str, Path] = {}  # ticket: what the page saved last, for "Show in folder"
+        self.shown: list[str] = []        # instead of Explorer in a hidden window (tests)
 
     def fits(self, name, args) -> bool:
         if name == "save_begin":
@@ -102,6 +105,8 @@ class Saving:
             return len(args) == 2 and all(type(a) is str for a in args) and len(args[1]) <= PIECE
         if name == "save_end":
             return len(args) == 2 and type(args[0]) is str and type(args[1]) is bool
+        if name == "save_show":
+            return len(args) == 1 and type(args[0]) is str
         return False
 
     def begin(self, name: str) -> dict:
@@ -149,11 +154,25 @@ class Saving:
                 with self.lock:
                     self.open.pop(ticket, None)
                 self.done.append(str(x[0]))
+                self.saved[ticket] = x[0]
+                while len(self.saved) > 20:
+                    self.saved.pop(next(iter(self.saved)))
                 return {"ok": True, "name": x[0].name}
             except OSError:
                 self.win.log(traceback.format_exc())
         self._drop(ticket)
         return {"ok": False}
+
+    def show(self, ticket: str) -> dict:
+        """Explorer with the saved file marked. The page names only its ticket, never a place."""
+        to = self.saved.get(ticket)
+        if not to or not to.is_file():
+            return {"ok": False}
+        if self.win.hidden:
+            self.shown.append(str(to))
+        else:
+            subprocess.Popen(f'explorer.exe /select,"{to}"')  # Explorer wants its own quoting; a path has no quotes
+        return {"ok": True}
 
     def _drop(self, ticket: str) -> None:
         with self.lock:

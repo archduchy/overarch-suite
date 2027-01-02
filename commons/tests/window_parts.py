@@ -808,7 +808,7 @@ def words(tmp):
         flip = "document.querySelector('[aria-label=\"Mark misspelled words\"]')"
         check("Settings has the switch, and it is on", until(lambda: a.js(f"!!{flip}&&{flip}.getAttribute('aria-checked')==='true'"), 5))
         a.js(flip + ".click()")
-        check("switched off it is kept", until(lambda: json.loads((tmp / "window" / "look.json").read_text(encoding="utf-8")).get("spelling") is False if (tmp / "window" / "look.json").is_file() else False, 5))
+        check("switched off it is kept", until(lambda: kept(tmp, "look.json").get("spelling") is False, 5))
         a.js("dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
         until(lambda: a.js("!document.querySelector('.dialog')"), 5)
         edit()

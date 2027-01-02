@@ -28,7 +28,7 @@ const SAY = {
   bad: 'This file is not a saved board.', big: 'This file is too big.', disk: 'The disk is full or does not take the file.', full: 'There is no more room.',
   busy: 'Too many boards are open at once. Close one and try again.', wait: 'Too many tries. Wait a minute.', key: 'This page may no longer do that. Open the app again.',
   address: 'This is not a web address. Example: https://boards.example.org', version: 'This older version cannot be read any more.', board: 'This board is gone.',
-  unread: 'The file of this board cannot be read right now. Older versions are in its menu.', net: 'The host does not answer.', name: 'Give it a name first.', folder: 'This folder is gone.', template: 'This template is gone.', empty: 'There is nothing on this board yet.', picture: 'This picture cannot be used.', error: 'Something went wrong. The host\'s log says what.',
+  unread: 'The file of this board cannot be read right now. Older versions are in its menu.', net: 'The host does not answer.', name: 'Give it a name first.', folder: 'This folder is gone.', template: 'This template is gone.', empty: 'There is nothing on this board yet.', picture: 'This picture cannot be used.', error: 'Something went wrong. Try again. If it stays, close the app and open it again.',
 };
 const say = (e) => SAY[e.why] || SAY.error;
 class Trouble extends Error { constructor(why) { super(why); this.why = why; } }
@@ -86,7 +86,7 @@ async function load() {
     if (shareOf) { cameFrom = s.boards.some((x) => x.id === shareOf) ? shareOf : ''; shareOf = ''; go('sharing'); }
   } catch (e) {
     if (mine !== turn) return;
-    if (e.why === 'key') return locked('This page is locked', 'The key kept in this browser does not fit any more. Open the app again, or use the address that the start window shows.');
+    if (e.why === 'key') return locked('This page is locked', 'This browser may not open your boards any more. Open the app again, or use the address that the start window shows.');
     if (++lost > 1 || !state) { note([['bad', 'The host does not answer. This page tries again by itself.']]); if (!state) $('#v-wait .empty').textContent = 'Waiting for the host…'; }
   }
   timer = setTimeout(load, lost ? 1500 : state?.tunnel.state === 'starting' ? 1000 : document.hidden ? 15_000 : 4000);
@@ -169,7 +169,7 @@ function drawBoards() {
   });
   if (held && held !== document.activeElement && box.contains(held)) held.focus({ preventScroll: true });
   box.hidden = !list.length; $('#first').hidden = !!all.length; $('#new').hidden = !all.length;
-  const none = $('#none'); none.hidden = !!list.length || !all.length; none.hidden ||= !!some; none.textContent = want.length ? (want.join(' ').length > 1 ? 'No board has this in its name or on it.' : 'No board has this name.') : folders.folder.id && !starred ? 'This folder is empty. Drag boards onto it, or use “Move to a folder” in the menu of a board.' : 'No starred boards yet. Press the star on a board to find it here.';
+  const none = $('#none'); none.hidden = !!list.length || !all.length; none.hidden ||= !!some; none.textContent = want.length ? (want.join(' ').length > 1 ? 'No board has this in its name or on it.' : 'No board has this name.') : folders.folder.id && !starred ? 'This folder is empty. Drag boards onto it, or use “Move to a folder…” in the menu of a board.' : 'No starred boards yet. Press the star on a board to find it here.';
   if (fresh('bar', [like, starred, stars > 0])) {
     const s = $('#sort'); s.replaceChildren(SORT[like.sort], S.arrow()); s.setAttribute('aria-label', 'Order: ' + SORT[like.sort]);
   }
@@ -182,7 +182,6 @@ function drawBoards() {
 $('#which').append(S.seg([['all', 'All'], ['star', 'Starred']], 'all', (v) => { starred = v === 'star'; if (state) drawBoards(); }, 'Which boards'));
 $('#find').addEventListener('input', () => { if (state) { finds.look(); drawBoards(); joins.draw(); } });
 $('#find').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; finds.look(); drawBoards(); joins.draw(); } if (e.key === 'Enter') { const a = $('#boards a.nm'); if (a && e.target.value.trim()) location.href = a.href; } });
-addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && state?.boards.length && !S.busy()) { e.preventDefault(); if (view !== 'boards') go('boards'); setTimeout(() => { $('#find').focus(); $('#find').select(); }); } });
 $('#sort').onclick = async (e) => { const v = await S.menu(e.currentTarget, Object.entries(SORT).map(([value, text]) => ({ value, text, on: value === like.sort })), { list: true, label: 'Order' }); if (v && v !== like.sort) { like.sort = v; keepLike(); drawBoards(); } };
 const shape = S.seg([['grid', ''], ['list', '']], like.grid ? 'grid' : 'list', (v) => { like.grid = v === 'grid'; keepLike(); drawBoards(); }, 'How the boards are shown');
 for (const [v, ic, t] of [['grid', 'grid', 'Show as pictures'], ['list', 'list', 'Show as a list']]) { const b = $(`[data-v=${v}]`, shape); b.append(icon(ic)); b.title = t; b.setAttribute('aria-label', t); }
@@ -222,11 +221,11 @@ $('#file').onchange = async (e) => {
 function whole(p, at) { const m = [...document.querySelectorAll('.menu')].pop(); if (m && m.scrollHeight > m.clientHeight + 1) { m.style.maxHeight = innerHeight - 16 + 'px'; m.style.top = Math.round(Math.max(8, Math.min(m.getBoundingClientRect().top, innerHeight - 8 - m.offsetHeight))) + 'px'; if (at instanceof Element) { const A = at.getBoundingClientRect(), w = m.offsetWidth, right = A.right + 6; m.style.left = Math.round(right + w <= innerWidth - 8 ? right : Math.max(8, A.left - 6 - w)) + 'px'; } m.dispatchEvent(new Event('scroll')); /* it looks again whether more rows are below */ } return p; }
 async function more(b, at) {
   const tab = document.documentElement.classList.contains('inwin') ? [] : [{ text: 'Open in a new tab', value: 'tab', icon: 'openlink' }];
-  const what = await whole(S.menu(at, b.broken || b.unread ? [...(b.broken ? [] : [{ text: 'Try to open it', value: 'open', icon: 'right' }]), { text: 'Older versions', value: 'old', icon: 'history' }, '-', { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }] : [
-    { text: 'Open', value: 'open', icon: 'right' }, ...tab, '-', { text: 'Rename', value: 'name', icon: 'edit' }, { text: b.star ? 'Take the star away' : 'Star', value: 'star', icon: 'star' }, { text: 'Duplicate', value: 'copy', icon: 'copy' }, { text: 'Move to a folder', value: 'folder', icon: 'folder' }, { text: 'Make a template', value: 'tpl', icon: 'template' }, { text: 'Change the picture', value: 'cover', icon: 'picture' }, ...(b.cover ? [{ text: 'Use the board’s own picture', value: 'uncover', icon: 'undo' }] : []), '-',
+  const what = await whole(S.menu(at, b.broken || b.unread ? [...(b.broken ? [] : [{ text: 'Try to open it', value: 'open', icon: 'right' }]), { text: 'Older versions', value: 'old', icon: 'history' }, '-', { text: 'Move to Bin', value: 'bin', icon: 'trash', danger: true }] : [
+    { text: 'Open', value: 'open', icon: 'right' }, ...tab, '-', { text: 'Rename', value: 'name', icon: 'edit' }, { text: b.star ? 'Take the star away' : 'Star', value: 'star', icon: 'star' }, { text: 'Duplicate', value: 'copy', icon: 'copy' }, { text: 'Move to a folder…', value: 'folder', icon: 'folder' }, { text: 'Make a template…', value: 'tpl', icon: 'template' }, { text: 'Change the picture…', value: 'cover', icon: 'picture' }, ...(b.cover ? [{ text: 'Use the board’s own picture', value: 'uncover', icon: 'undo' }] : []), '-',
     { text: 'Share', value: 'share', icon: 'share' }, { text: 'Copy link to edit', value: 'link', icon: 'link' }, '-',
     { text: 'Older versions', value: 'old', icon: 'history' }, { text: 'Save as a file', value: 'file', icon: 'download' }, { text: 'Details', value: 'info', icon: 'note' }, '-',
-    { text: 'Move to the bin', value: 'bin', icon: 'trash', danger: true }], { label: b.name }), at);
+    { text: 'Move to Bin', value: 'bin', icon: 'trash', danger: true }], { label: b.name }), at);
   const ctl = at instanceof Element ? at : null;
   if (what === 'open') location.href = '/b/' + b.id;
   if (what === 'tab') open('/b/' + b.id, '_blank', 'noopener');
@@ -246,8 +245,8 @@ async function more(b, at) {
 }
 const made = (text, id) => toast(text, { kind: 'ok', ms: 6000, button: { text: 'Open', run: () => { location.href = '/b/' + id; } } });
 async function toBin(b, ctl) {
-  const sure = await S.confirm({ title: 'Move to the bin?', text: `“${b.name}” closes for everybody${b.people ? ', also for the ' + (b.people === 1 ? 'person' : b.people + ' people') + ' on it now' : ''}. You can bring it back for 90 days.`, ok: 'Move to the bin', danger: true });
-  if (sure) await busy(ctl, async () => { await ask(`boards/${b.id}/remove`, {}); await load(); toast('Moved to the bin', { kind: 'ok', ms: 6000, button: { text: 'Bring back', run: () => busy(null, async () => { const x = state.bin.find((f) => f.id === b.id); if (x) await back(x); }) } }); });
+  const sure = !b.people || await S.confirm({ title: `Move “${b.name}” to Bin?`, text: `It closes for the ${b.people === 1 ? 'person' : b.people + ' people'} on it now. You can put it back for 90 days.`, ok: 'Move to Bin', danger: true }); // with nobody on it, the message takes it back
+  if (sure) await busy(ctl, async () => { await ask(`boards/${b.id}/remove`, {}); await load(); toast(`“${b.name}” moved to Bin`, { kind: 'ok', ms: 8000, button: { text: 'Undo', run: () => busy(null, async () => { const x = state.bin.find((f) => f.id === b.id); if (x) await back(x); }) } }); });
 }
 function details(b) {
   const say = (t) => el('span', 'mute', t); S.dialog({ title: b.name, quick: true, body: [S.row('Made', say(time(b.created))), S.row('Last changed', say(time(b.changed))), S.row('Last opened by you', say(b.opened ? time(b.opened) : 'never')), ...(b.objects === undefined ? [] : [S.row('Things on it', say(String(b.objects)))]), S.row('On it now', say(b.people ? String(b.people) : 'nobody')), S.row('Password', say(b.pass ? 'yes' : 'no')), S.row('Folder', say(b.folder ? folders.folder.name(b.folder) : 'none'))] });
@@ -261,7 +260,7 @@ async function save(b) {
 async function versions(b, ctl) {
   let got = await busy(ctl, () => ask(`boards/${b.id}/versions`)); if (!got) return;
   const V = `boards/${b.id}/versions`, list = el('div', 'vers'), top = el('div', 'keepnow'), again = async () => { got = await ask(V); fill(); };
-  const keep = btn('Keep this version', 'primary', async () => { const name = await line('Keep this version', 'Name for it', '', 'Keep'); if (name) await busy(keep, async () => { await ask(V, { keep: name }); await again(); toast(`Kept: “${name}”`, { kind: 'ok' }); }); });
+  const keep = btn('Keep this version…', 'primary', async () => { const name = await line('Keep this version', 'Name for it', '', 'Keep'); if (name) await busy(keep, async () => { await ask(V, { keep: name }); await again(); toast(`Kept: “${name}”`, { kind: 'ok' }); }); });
   top.append(el('p', 'mute', 'Older versions are kept by themselves. Named ones stay until you take the name away.'), keep);
   if (got.unread) top.replaceChildren(el('p', 'mute', 'The file of this board cannot be read right now. It stays as it is. An older version can be opened as a new board.'));
   // seconds only where two versions in the list would read the same
@@ -274,7 +273,7 @@ async function versions(b, ctl) {
       const r = el('div', 'row'), t = el('div', 'txt'), n = btn('', 'asnew', () => asNew(v, n)), m = el('button', 'iconbtn'); t.append(el('b', '', v.name || when(v))); if (v.name) t.append(el('small', '', when(v)));
       n.append(el('span', 'long', 'Open as a new board'), el('span', 'short', 'Open')); n.setAttribute('aria-label', 'Open as a new board'); if (got.unread) { r.append(t, n); return r; }
       m.type = 'button'; m.title = 'More'; m.setAttribute('aria-label', 'More for this version'); m.append(icon('more')); const menu = async (at) => {
-        const what = await S.menu(at, [{ text: 'Open as a new board', value: 'new', icon: 'copy' }, { text: 'Go back to this', value: 'back', icon: 'undo' }, '-', { text: v.name ? 'Change the name' : 'Give it a name', value: 'name', icon: 'edit' }, ...(v.name ? [{ text: 'Take the name away', value: 'none', icon: 'x' }] : [])]);
+        const what = await S.menu(at, [{ text: 'Open as a new board', value: 'new', icon: 'copy' }, { text: 'Go back to this', value: 'back', icon: 'undo' }, '-', { text: v.name ? 'Change the name…' : 'Give it a name…', value: 'name', icon: 'edit' }, ...(v.name ? [{ text: 'Take the name away', value: 'none', icon: 'x' }] : [])]);
         if (what === 'new') asNew(v, m); if (what === 'back') goBack(v, m); if (what === 'name') call(v, m); if (what === 'none') busy(m, async () => { await ask(V, { at: v.at, name: '' }); await again(); });
       };
       m.onclick = () => menu(m); r.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }); }); r.append(t, n, m); return r;
@@ -338,6 +337,7 @@ function drawBack() {
   const b = state.boards.find((x) => x.id === cameFrom), box = $('#waysback'), ready = state.at.some((a) => a.kind !== 'pc'); if (!fresh('waysback', [b?.id, b?.name, ready])) return; box.hidden = !b; box.replaceChildren(); if (!b) return;
   const k = btn('', ready ? 'primary' : '', () => { try { sessionStorage.setItem('view', 'boards'); } catch (e) { console.error(e); } location.href = '/b/' + b.id; }); k.append(icon('back'), el('span', '', `Back to “${b.name}”`)); box.append(k);
 }
+const aside = (n, text) => { const d = el('details'); d.append(el('summary', '', 'Details'), text); n.append(d); return n; }; // what only some people want to know
 function drawWays() {
   drawBack();
   const { at, home, homeWhy, address, tunnel: t, listen } = state, box = $('#ways'); if (box.contains(document.activeElement) && document.activeElement.type === 'text') return; // somebody is typing the address
@@ -347,11 +347,11 @@ function drawWays() {
 
   const far = listen !== '127.0.0.1', on = el('span', 'badge', 'On'); on.dataset.k = 'warn';
   const net = way('wifi', 'Home network', 'Everybody on the same Wi-Fi or cable network can open the links you give them.', far ? on : flip(home, 'Home network', { title: 'Open it to your home network?', text: 'Phones and PCs on your network can then open your links. The way there is not encrypted, so only do this in a network you trust.\n\nWindows may ask whether to let the program through: allow it for private networks only.', ok: 'Switch on' }, 'home'));
-  if (far) net.append(alertNote(`The host was started with --listen ${listen}, so it is open to the network until it is started without that.`)); else if (home) net.append(...(urls('home').length ? urls('home') : [alertNote(homeWhy ? `That did not work (${homeWhy}).` : 'This PC has no network right now.')]));
+  if (far) net.append(aside(alertNote('This PC was set to let the whole network in. That ends when the app is closed and opened the usual way.'), `The host was started with --listen ${listen}.`)); else if (home) net.append(...(urls('home').length ? urls('home') : [homeWhy ? aside(alertNote('That did not work. Switch it off and on again.'), homeWhy) : alertNote('This PC has no network right now.')]));
 
   const going = t.state !== 'off', web = way('globe', 'Internet', 'Anybody with a link can open that board from anywhere, through a free tunnel by Cloudflare.', t.found || going ? flip(going, 'Internet', { title: 'Open it to the internet?', text: 'Everybody who has a link can then open that board, wherever they are. The links are long and cannot be guessed, but they can be passed on.\n\nEverything runs through the company Cloudflare. The address is new each time, so give out new links each time. It ends when you switch this off or close the app.', ok: 'Switch on' }, 'internet') : null);
   if (t.state === 'starting') web.append(alertNote('Getting an address. This can take up to a minute…', 'info')); web.append(...urls('internet'));
-  if (!going && !t.found) web.append(alertNote('This needs the free program “cloudflared”, which is not on this PC. The guide docs/hosting.md says how to get it.', 'info')); else if (!going && t.why) web.append(alertNote(t.why === 'ended' ? 'The tunnel stopped by itself. Switch it on again; the address will be a new one.' : 'No address came. Is this PC online? Try again in a few minutes.'));
+  if (!going && !t.found) web.append(aside(alertNote('This needs a small free program by Cloudflare that is not on this PC yet.', 'info'), 'The program is called cloudflared. The guide “hosting.md” in the folder “docs” of this app says how to get it.')); else if (!going && t.why) web.append(alertNote(t.why === 'ended' ? 'The tunnel stopped by itself. Switch it on again; the address will be a new one.' : 'No address came. Is this PC online? Try again in a few minutes.'));
 
   const line = el('div', 'line'), i = el('input'), set = async () => { const v = i.value.trim(); if (v === address) return; if (v && !(await S.confirm({ title: 'Use this address?', text: `Links are then made with ${v}, and this app answers at that address. It works only if you have set the address up to lead to this PC.`, ok: 'Use it' }))) return; i.blur(); if (!(await reach({ address: v }, v ? 'Address saved' : 'Address removed'))) i.focus(); };
   i.type = 'text'; i.id = 'way-address'; i.placeholder = 'https://boards.example.org'; i.value = address; i.spellcheck = false; i.setAttribute('aria-label', 'Your own address'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); set(); } });
@@ -361,11 +361,11 @@ function drawWays() {
 }
 
 // ---- bin
-async function back(x) { const r = await ask('bin', { file: x.file }); await load(); if (r.ok) toast(`“${x.name}” is back`, { kind: 'ok' }); else toast('Could not bring it back: a board with the same number is there already.', { kind: 'error' }); }
+async function back(x) { const r = await ask('bin', { file: x.file }); await load(); if (r.ok) toast(`“${x.name}” is back`, { kind: 'ok' }); else toast('It could not be put back: this board is in your list already.', { kind: 'error' }); }
 function drawBin() {
-  const l = state.bin; if (!fresh('bin', [l, new Date().toDateString()])) return; $('#nobin').hidden = !!l.length; $('#emptybin').hidden = !l.length; const box = $('#binned'); box.hidden = !l.length;
+  const l = state.bin; if (!fresh('bin', [l, new Date().toDateString()])) return; $('#nobin').hidden = !!l.length; $('#emptybin').hidden = !l.length; $('#emptybin').textContent = l.length === 1 ? 'Delete 1 board' : `Delete all ${l.length} boards`; const box = $('#binned'); box.hidden = !l.length;
   box.replaceChildren(...l.map((x) => {
-    const r = el('div', 'row'), p = el('div', 'pic'), t = el('div', 'txt'), n = el('span', 'nm', x.name), b = btn('Bring back', '', () => busy(b, () => back(x))), g = el('button', 'iconbtn'); g.type = 'button'; g.title = 'Delete for good'; g.setAttribute('aria-label', `Delete ${x.name} for good`); g.append(icon('trash')); g.onclick = () => own.drop([x], g); p.append(icon('sticky')); n.title = x.name;
+    const r = el('div', 'row'), p = el('div', 'pic'), t = el('div', 'txt'), n = el('span', 'nm', x.name), b = btn('Put back', '', () => busy(b, () => back(x))), g = el('button', 'iconbtn'); g.type = 'button'; g.title = 'Delete'; g.setAttribute('aria-label', `Delete ${x.name}`); g.append(icon('trash')); g.onclick = () => own.drop([x], g); p.append(icon('sticky')); n.title = x.name;
     const left = Math.max(0, Math.ceil(((x.until || x.at + 90 * 864e5) - Date.now()) / 864e5)); const meta = el('div', 'meta'); parts(meta, [`In the bin since ${time(x.at).replace(/ (?=[AP]M)/, "\u00a0")}`, `${left === 1 ? '1 day' : left + ' days'} left`]); t.append(n, meta); r.append(p, t, b, g); return r;
   }));
 }
@@ -373,12 +373,22 @@ function drawBin() {
 // ---- settings
 $('#settings').onclick = () => {
   if (!state) return;
-  const where = el('span', 'path copyable', state.data), text = (s) => el('span', 'mute', s);
+  const where = el('details', 'where'), text = (s) => el('span', 'mute', s);
+  where.append(el('summary', '', 'Show'), el('span', 'path copyable', state.data)); const keys = btn('Show', 'small', allKeys); keys.setAttribute('aria-label', 'Show all keys');
   S.dialog({ title: 'Settings', quick: true, body: [
     S.row('Look', S.seg(Look.ways(), Look.now(), (v) => Look.set(v), 'Look'), Look.ways().length > 2 ? 'Automatic follows your system.' : ''),
     S.row('Less motion', S.toggle(Look.calm(), (on) => { Look.setCalm(on); dispatchEvent(new Event('look')); }, 'Less motion'), 'Nothing slides or grows.'), ...(window.wordsRow?.() || []),
-    S.row('Your boards take up', text(size(state.size))), S.row('Where they are', where, 'Copy this folder to back everything up.'), S.row('Version', text(state.version || '?'))] });
+    S.row('Your boards take up', text(size(state.size))), S.row('Where they are', where, 'Copy this folder to back everything up.'), S.row('Version', text(state.version || '?')), S.row('All keys', keys)] });
 };
+
+function allKeys() {
+  const b = el('div', 'keys one'), s = el('section'); for (const [what, ...k] of [['Search in all boards', 'Ctrl+F', '/'], ['Settings', 'Ctrl+,'], ['Full screen', 'F11'], ['Close or leave', 'Esc'], ['This list', '?']]) { const r = el('div', 'keyrow'), q = el('span'); q.append(...k.map((x) => el('kbd', '', x))); r.append(el('span', '', what), q); s.append(r); } b.append(s); S.dialog({ title: 'All keys', body: b, quick: true });
+}
+addEventListener('keydown', (e) => { // the same keys as in all apps. Ctrl+E stays: it was the search before
+  if (!state || e.defaultPrevented || e.isComposing || e.altKey || S.busy()) return; const k = e.key.toLowerCase(), ctrl = (e.ctrlKey || e.metaKey) && !e.shiftKey, plain = !e.ctrlKey && !e.metaKey && !e.target.closest('input,textarea,select,[contenteditable]');
+  if ((ctrl && (k === 'f' || k === 'e')) || (plain && k === '/')) { if (!state.boards.length) return; e.preventDefault(); if (view !== 'boards') go('boards'); setTimeout(() => { $('#find').focus(); $('#find').select(); }); }
+  else if (ctrl && k === ',') { e.preventDefault(); $('#settings').click(); } else if (plain && k === '?') { e.preventDefault(); allKeys(); }
+});
 
 $('#browse').onclick = () => own.browse();
 $('#emptybin').onclick = (e) => own.drop(state.bin, e.currentTarget);

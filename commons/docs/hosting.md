@@ -111,7 +111,7 @@ Start the host with `--name boards.example.org --no-open`, or enter the address 
 
 ## Joining somebody else's board inside the app
 
-1. Open Commons. Press **Join a board** on the page with your boards.
+1. Open Commons. Press **Join a board…** on the page with your boards.
 2. Paste the link your friend sent (`https://…/b/…#…`) and press **Join**. If asked, type your name, and the password if the board has one.
 3. The board stays under **Boards you joined**. Click it to open it again. The button with the three dots has: open, copy the link, put in a new link, take it off the list.
 
@@ -122,10 +122,10 @@ The links are in `data/joined.json`. Whoever has that file can open those boards
 ## C. Backups
 - Everything is in the folder `data` (Settings shows where). Close the app, then copy the whole folder. To go back, close the app and put the copy in its place.
 - The folder also holds the host key (`host.json`). Keep copies private.
-- One board: Boards > … > **Save as a file**. **Open a file** makes a new board out of it, on any host.
+- One board: Boards > … > **Save as a file**. **Open a file…** makes a new board out of it, on any host.
 - Older versions: Boards > … > **Older versions**. The app makes them by itself while people work and clears old ones away. **Keep this state** keeps the board as it is now under a name, and that one stays. From an older state you can go back, or open it as a new board and leave the present one alone.
 - The app keeps one older version for each hour of change and one each time everybody has left, for 90 days, as long as they fit into 200 MB for one board. The newest ones, one a day for two weeks and those with a name always stay.
-- Deleted boards stay in the Bin for 90 days. **Delete for good** in the Bin can't be undone, not from an older version either.
+- Deleted boards stay in the Bin for 90 days. **Delete** in the Bin can't be undone, not from an older version either.
 - Folders and your own templates are in `data` too (`home.json`, `templates`), so a copy of `data` holds them.
 - Docker: `docker stop commons`, then `docker cp commons:/data ./commons-backup`, then `docker start commons`.
 

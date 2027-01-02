@@ -1,0 +1,21 @@
+/* The window "Bring in a Miro board" (js/miro.js). Loaded together with it. */
+.miro{display:flex;flex-direction:column;gap:14px}
+.miro ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45}
+.miro .mdrop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 14px;border:1.5px dashed var(--mute);border-radius:14px;text-align:center}
+.miro .mdrop.over{border-color:var(--blue);border-style:solid;background:var(--fill)}
+.miro .mfiles{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.miro .mfiles:empty{display:none}
+.miro .mfiles li{display:flex;align-items:center;gap:8px;min-width:0;font-size:13.5px}
+.miro .mfiles li>.mname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.miro .mfiles .tip{flex:none}
+.miro>:empty{margin-top:-14px} /* nothing in it, no gap for it */
+.miro .mpick:not(:empty){border-bottom:1px solid var(--line)} /* as much room below a row as above it */
+.mseen::before{background:none;-webkit-backdrop-filter:none;backdrop-filter:none} /* what came in can be seen beside the window */
+.miro .mready{margin:0;font-size:14.5px;line-height:1.5}
+.miro .ask{margin:0}
+.dialog:has(.mbar) .chead>.btn{display:none} /* Cancel stands below and does the same */
+.miro .mbar{height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
+.miro .mbar>i{display:block;height:100%;width:100%;border-radius:3px;background:var(--blue);transform-origin:left;transform:scaleX(0)}
+.miro .msum{margin:0;font-size:14px;line-height:1.5}
+.miro .msum .btn{margin-left:8px}
+@media (forced-colors:active){.miro .mbar{border:1px solid CanvasText}.miro .mbar>i{background:Highlight}}

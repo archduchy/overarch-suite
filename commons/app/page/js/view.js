@@ -43,15 +43,15 @@ function floats() {
   const { w, h, left, top } = B.size, r = [0, 0, 0, 0], at = (s) => { const n = $(s); if (!n || n.hidden) return null; const b = n.getBoundingClientRect(); return b.width && b.height ? { l: b.left - left, t: b.top - top, r: b.right - left, b: b.bottom - top } : null; };
   const t = at('#tools'), z = at('#corner'), s = at('#side'); if (t) { if (w > 640) r[0] = t.r; else r[3] = h - t.t; } if (s && w > 640) r[2] = w - s.l; if (z && z.t < h / 2) r[1] = z.b; return { r, corner: z && z.t >= h / 2 ? [Math.max(0, w - z.l), Math.max(0, h - z.t)] : null };
 }
-export function camFor(box, pad = 60, max = 1.5) {
+export function camFor(box, pad = 60, max = 1.5, below = 0) { // below: so much at the top is covered by a window
   if (pad < 30) { const z = clampZ(Math.min(max, (B.size.w - 2 * pad) / Math.max(1, box.w), (B.size.h - 2 * pad) / Math.max(1, box.h))); return { x: box.x + box.w / 2 - B.size.w / 2 / z, y: box.y + box.h / 2 - B.size.h / 2 / z, z }; }
-  pad = Math.min(pad, B.size.w * 0.06); const { r, corner: c } = floats(), way = ([l, t, q, b]) => { const w = Math.max(60, B.size.w - l - q), h = Math.max(60, B.size.h - t - b), z = clampZ(Math.min(max, (w - 2 * pad) / Math.max(1, box.w), (h - 2 * pad) / Math.max(1, box.h))); return { x: box.x + box.w / 2 - (l + w / 2) / z, y: box.y + box.h / 2 - (t + h / 2) / z, z }; };
+  pad = Math.min(pad, B.size.w * 0.06); const { r, corner: c } = floats(); if (B.size.h - below - r[3] >= 160) r[1] = Math.max(r[1], below); const way = ([l, t, q, b]) => { const w = Math.max(60, B.size.w - l - q), h = Math.max(60, B.size.h - t - b), z = clampZ(Math.min(max, (w - 2 * pad) / Math.max(1, box.w), (h - 2 * pad) / Math.max(1, box.h))); return { x: box.x + box.w / 2 - (l + w / 2) / z, y: box.y + box.h / 2 - (t + h / 2) / z, z }; };
   if (!c) return way(r); const all = way(r), cx = (box.x + box.w - all.x) * all.z, cy = (box.y + box.h - all.y) * all.z; if (cx < B.size.w - c[0] - 8 || cy < B.size.h - c[1] - 8) return all; // it ends before the map
   const p = way([r[0], r[1], Math.max(r[2], c[0]), r[3]]), q = way([r[0], r[1], r[2], Math.max(r[3], c[1])]); return p.z > q.z ? p : q;
 }
 export function goTo(cam, t = 85) { if (still() || document.hidden) { goal = null; put(cam.x, cam.y, cam.z); return; } goal = { ...cam, z: clampZ(cam.z), t }; paint(false); }
 export const jumpTo = (cam) => { goal = null; put(cam.x, cam.y, cam.z); };
-export const showBox = (box, pad, max) => { if (box) goTo(camFor(box, pad, max)); };
+export const showBox = (box, pad, max, below) => { if (box) goTo(camFor(box, pad, max, below)); };
 export const fitAll = () => { loose(); const b = whole(); if (b) showBox(b, 70, 1); else goTo({ x: -B.size.w / 2, y: -B.size.h / 2, z: 1 }); };
 export const stopGlide = () => { goal = null; };
 function glide(dt) {

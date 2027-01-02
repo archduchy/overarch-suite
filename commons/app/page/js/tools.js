@@ -229,7 +229,7 @@ Object.assign(TOOLS, {
   text: { key: 'T', icon: 'type', name: 'Text', need: 'edit', cursor: 'text', start(e, x, y) { let w = 0; const put = (X) => { const wide = w * B.cam.z > 20; again(); newText(round(Math.min(x, wide ? X : x)), round(wide ? y : y - B.style.text.fs * 0.66), wide ? round(w) : 0); }; return { move(ev, X) { w = Math.abs(X - x); this.box = { x: Math.min(x, X), y, w, h: B.style.text.fs * 1.32 }; paint(false); }, up: (ev, X) => put(X), tap: () => put(x) }; } },
   shape: { key: 'S', icon: 'shapes', name: 'Shapes', need: 'edit', cursor: 'crosshair', start() { return pull(shapeOf(B.style.kind), 100, 100, (o) => { if (add([o]).length) again(); }); } },
   line: { key: 'L', icon: 'connector', name: 'Line', need: 'edit', cursor: 'crosshair', start(e, x, y) { const g = grip(x, y); return newLine(g.p, g.o?.id); } },
-  pen: { key: 'P', icon: 'pen', name: 'Pen', need: 'edit', stays: true, cursor: 'crosshair', start: () => draw(false) },
+  pen: { key: 'P', also: 'B', icon: 'pen', name: 'Pen', need: 'edit', stays: true, cursor: 'crosshair', start: () => draw(false) },
   marker: { key: 'Shift+P', icon: 'marker', name: 'Marker', need: 'edit', stays: true, cursor: 'crosshair', start: () => draw(true) },
   eraser: { key: 'E', icon: 'eraser', name: 'Eraser for drawings', need: 'edit', stays: true, cursor: 'cell', start: () => (B.style.rub === 'part' ? rubber() : erase()) },
   lasso: { key: 'Shift+L', icon: 'lasso', name: 'Select with a drawn line', need: 'edit', hidden: true, stays: true, cursor: 'crosshair', start: (e, x, y) => loop(x, y, e.shiftKey) },

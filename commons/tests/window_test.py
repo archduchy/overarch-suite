@@ -84,7 +84,7 @@ def drive(app):
         n = app.refused
         said = [later(f"pywebview.api.{call}") for call in ("win_theme('evil')", "page_keep({hostkey:'x'})", "page_keep({'link:abc':'x'})", "save_begin('../x')", "host_again(1)")]
         check("bridge: anything else is refused", app.refused == n + 5 and all(str(x).startswith("error: ") for x in said), f"{app.refused - n} {said}")
-        check("bridge: a name it does not have is not there", js("Object.keys(pywebview.api).filter(k=>!/^(win_|host_again$|end_now$|page_start$|page_keep$|save_begin$|save_part$|save_end$)/.test(k)).join()+typeof pywebview.api.run_anything") == "undefined")
+        check("bridge: a name it does not have is not there", js("Object.keys(pywebview.api).filter(k=>!/^(win_|host_again$|end_now$|page_start$|page_keep$|save_begin$|save_part$|save_end$|save_show$)/.test(k)).join()+typeof pywebview.api.run_anything") == "undefined")
         js("location.href='http://127.0.0.1:9/elsewhere';0")
         check("the window goes to no other page", until(lambda: app.blocked) and js("location.origin") == app.origin, app.blocked)
         r = later("Suite.call('win_zoom')")
@@ -100,6 +100,9 @@ def drive(app):
         js("[...document.querySelectorAll('.menu .item')].find(n=>n.textContent==='Save as a file').click();0")
         f = until(lambda: app.saving.done)
         check("save as a file goes through the window", f and json.loads(Path(f[0]).read_text(encoding="utf-8"))["name"] == "Window test", f)
+
+        js("[...document.querySelectorAll('.toast button')].find(n=>n.textContent==='Show in folder').click();0")
+        check("show in folder: the saved file, and nothing else", until(lambda: app.saving.shown == f) and later("pywebview.api.save_show('../x')") == {"ok": False} and app.saving.shown == f, app.saving.shown)
 
         if (ROOT / "app" / "page" / "board.html").is_file():
             app.go(app.origin + "/b/" + board)

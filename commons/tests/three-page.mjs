@@ -17,6 +17,9 @@ const print = (p) => p.js("import('/p/shared/schema.js').then(m=>JSON.stringify(
 const same = async (...l) => { let all; await until(async () => { all = await Promise.all(l.map(print)); return all.every((a) => a[0] === all[0][0] && a[1] === all[0][0] && !a[3]); }, () => 'the same board: ' + JSON.stringify(all?.map((a) => [a[0] === all[0][0], a[1] === all[0][0], a[2], a[3]])), 30_000); return all[0][2]; };
 const write = async (p, x, y, words) => { await p.key('Escape'); await p.key('n'); await p.click(x, y); await p.type(words); await p.key('Escape'); await p.key('Escape'); }, has = (p, words) => until(() => p.js(`board.objects.some(o=>o.tx===${JSON.stringify(words)})`), 'to have: ' + words);
 
+// What the host's page writes when the host ends while the small picture for the list is on its way: only this request, from this place
+const lostPicture = [/^Failed to load resource: net::ERR_CONNECTION_REFUSED https?:\/\/[^/ ]+\/api\/host\/boards\/[^/ ]+\/thumb$/, /^TypeError: Failed to fetch\n(?:\s+at window\.fetch \(<anonymous>:\d+:\d+\)\n)?\s+at (?:async )?api \(\S+\/p\/js\/people\.js:\d+:\d+\)\n\s+at (?:async )?make \(\S+\/p\/js\/together-board\.js:\d+:\d+\)$/];
+
 try {
   b = await host.board('Four browsers'); let H, A, C, P;
   await step('three browsers come in: everybody sees everybody', async () => {
@@ -49,6 +52,13 @@ try {
     await sleep(450); await host.kill(); await work; await sleep(500); await host.start(); for (const p of [H, A, C, P]) await until(() => p.js("board.sync.state==='live'"), 'the line again', 40_000);
     await same(H, A, C, P); assert.equal(await H.js("board.objects.filter(o=>o.id.startsWith('crash-')).length"), 80, 'all 80, none twice');
   });
+  await step('the host ends while the small picture for the list is on its way: it is sent again once the host is back', async () => {
+    const M = "import('/p/js/together-board.js')", made = await H.js(`${M}.then(m=>{const f=window.fetch;window.fetch=async(u,o)=>{if(String(u).endsWith('/thumb')){window.fetch=f;await new Promise(go=>{window.letGo=go});}return f(u,o)};m.thumbs.rest=200;m.thumbs.gap=500;return m.thumbs.made})`);
+    await write(A, 350, 250, 'For the small picture'); await has(H, 'For the small picture'); await until(() => H.js('!!window.letGo'), 'the picture on its way', 80_000);
+    await host.kill(); await until(() => H.js("board.sync.state!=='live'"), 'no line'); await H.js('window.letGo()'); await H.expected(...lostPicture); assert.equal(await H.js(`${M}.then(m=>m.thumbs.made)`), made, 'it did not arrive');
+    await host.start(); for (const p of [H, A, C, P]) await until(() => p.js("board.sync.state==='live'"), 'the line again', 40_000); await until(() => H.js(`${M}.then(m=>m.thumbs.made>${made})`), 'the picture was sent again', 30_000);
+    assert.ok((await host.api(`boards/${b.id}/thumb`, undefined, { raw: true })).ok, 'the host has it'); await H.js(`${M}.then(m=>{m.thumbs.rest=8000;m.thumbs.gap=60000})`); await same(H, A, C, P);
+  });
   await step('who may only look sees all and changes nothing', async () => {
     const V = await guest('Vic', 'view'); await same(H, V); const n = await H.js('board.sync.view.size'); await V.key('n'); await V.click(500, 400); await V.type('Not allowed'); await V.js("board.sync.edit([['+',{id:'forged-note1',t:'note',x:0,y:0,w:200,h:200,c:'red',tx:'Forged',z:1}]])"); await sleep(900);
     assert.equal(await H.js('board.sync.view.size'), n); assert.ok(!(await A.js("board.objects.some(o=>/Forged|Not allowed/.test(o.tx||''))")));
@@ -63,7 +73,7 @@ try {
     const before = await print(H); await host.stop(); await host.start(); for (const p of [H, A, P]) await until(() => p.js("board.sync.state==='live'"), 'the line again', 40_000); await same(H, A, P); assert.equal((await print(H))[0], before[0]);
   });
 } catch (e) { failed++; console.log(String(e.stack || e).slice(0, 900)); } finally {
-  for (const [n, p] of Object.entries(pages)) bad.push(...p.errors.filter((e) => !cutOff('ERR_CONNECTION_REFUSED').test(e)).map((e) => n + ': ' + e)); // the host is ended twice on purpose
+  for (const [n, p] of Object.entries(pages)) bad.push(...p.errors.filter((e) => !cutOff('ERR_CONNECTION_REFUSED').test(e) && !(n === 'Hanna' && lostPicture.some((re) => re.test(e)))).map((e) => n + ': ' + e)); // the host is ended three times on purpose
   await Promise.all(browsers.map((w) => w.stop())); await host.stop();
 }
 console.log(`${done} steps right, ${failed} wrong, ${browsers.length} browsers, ${bad.length} errors in the console`); for (const e of [...new Set(bad)].slice(0, 20)) console.log('  ' + e.slice(0, 400)); process.exit(failed || bad.length ? 1 : 0);

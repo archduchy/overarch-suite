@@ -15,6 +15,7 @@ import { noteSize } from './tools.js';
 import { finish, richOf } from './text.js';
 import { api } from './people.js';
 import { plural, strip } from './ui.js';
+import { ONLY_WORDS, RTB, fromMiro } from './miro-words.js';
 import { newCard } from './kind-card.js';
 import { seatsNow } from './kind-kanban.js';
 import { cellsOf, copyCells, cutCells, pasteCells, picks, tableFrom, words1 } from './kind-table.js';
@@ -56,6 +57,7 @@ function take(d, at, same) {
   if (picks() && !d.getData(KIND) && pasteCells(d)) return;
   const own = d.getData(KIND), text = d.getData('text/plain'); if (own) { let p; try { p = JSON.parse(own); } catch { p = null; } if (p) { insert(p, at); return; } }
   const mem = keep.get('clip', null); if (mem && text && mem.text === text.replace(/\r\n/g, '\n')) { insert(mem.p, at); return; }
+  if (text && fromMiro(d.getData('text/html'))) { putText(text, at); S.toast(ONLY_WORDS, { ms: 9000, button: { text: 'Bring in from Miro', run: () => say('miro') } }); return; }
   const files = [...(d.files || [])]; if (files.length && !(text && /\t/.test(text))) { putFiles(files, at); return; } // a copied table carries a picture of itself along
   if (text && (linkOn(text) || asMap(text, at))) return; const rich = !/\t/.test(text) && richOf(d); if (rich) { const l = oneText(rich.tx, at, rich.rt), n = lines(rich.tx); if (l.length && n.length > 1) S.toast('Text put on the board', { ms: 8000, button: { text: 'Notes instead', run: () => { remove(l.map((o) => o.id)); notes(inRows(first(n)), at); } } }); return; }
   if (text) putText(text, at);
@@ -111,7 +113,7 @@ export function putText(text, at) {
   if (l.length < 2) return oneText(text, at); const n = notes(inRows(first(l)), at); if (n.length) instead(n, plural(n.length, 'note') + ' made, one for each line', ['Cards instead', () => cardsOf(l, at)]); return n;
 }
 on('many', () => { // Enter: the next note; Ctrl+Enter or the button: put them on the board
-  const t = proofed(el('textarea', 'many')), row = el('div', 'btns'), count = el('p', 'tip'), go = S.btn('Done', 'primary', () => { const l = lines(t.value); d.close(); if (l.length) notes(inRows(first(l)), middle()); }); t.placeholder = 'Write a note, Enter begins the next one'; t.setAttribute('aria-label', 'Notes, one on each line'); t.oninput = () => { const n = lines(t.value).length; count.textContent = n ? plural(n, 'note') : 'Ctrl+Enter puts them on the board'; }; t.oninput(); row.append(S.btn('Make cards', '', () => { const l = lines(t.value); d.close(); if (l.length) cardsOf(l, middle()); }), go);
+  const t = proofed(el('textarea', 'many')), row = el('div', 'btns'), count = el('p', 'tip'), go = S.btn('Make notes', 'primary', () => { const l = lines(t.value); d.close(); if (l.length) notes(inRows(first(l)), middle()); }); t.placeholder = 'Write a note, Enter begins the next one'; t.setAttribute('aria-label', 'Notes, one on each line'); t.oninput = () => { const n = lines(t.value).length; count.textContent = n ? plural(n, 'note') : 'Ctrl+Enter puts them on the board'; }; t.oninput(); row.append(S.btn('Make cards', '', () => { const l = lines(t.value); d.close(); if (l.length) cardsOf(l, middle()); }), go);
   const d = S.dialog({ title: 'Many notes at once', body: [t, count, row], quick: true }); t.focus(); t.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go.click(); } };
 });
 // The words of what is selected, for any other program
@@ -141,6 +143,7 @@ export const wait = (x, y, w, h) => { const box = { x, y, w, h, tx: 'Getting rea
 const waiting = new Set(); // pictures on their way: a box with a word, until they are there
 overlays.push((k) => { for (const w of waiting) { const [x, y] = toScreen(w.x, w.y); k.fillStyle = look.light ? 'rgba(120,120,140,.25)' : 'rgba(160,160,180,.22)'; k.strokeStyle = look.blue; k.setLineDash([6, 5]); k.fillRect(x, y, w.w * B.cam.z, w.h * B.cam.z); k.strokeRect(x, y, w.w * B.cam.z, w.h * B.cam.z); k.setLineDash([]); k.fillStyle = look.ink; k.font = '13px "Segoe UI",system-ui,sans-serif'; k.textAlign = 'center'; k.textBaseline = 'middle'; const X = x + w.w * B.cam.z / 2, Y = y + w.h * B.cam.z / 2, W = Math.min(160, w.w * B.cam.z - 24); if (W < 30) continue; k.fillText(`${w.tx} ${Math.round(w.p * 100)} %`, X, Y - 8, w.w * B.cam.z - 8); k.fillStyle = 'rgba(128,128,140,.4)'; k.beginPath(); k.roundRect(X - W / 2, Y + 8, W, 5, 2.5); k.fill(); k.fillStyle = look.blue; k.beginPath(); k.roundRect(X - W / 2, Y + 8, Math.max(5, W * w.p), 5, 2.5); k.fill(); } });
 export async function putFiles(files, at) {
+  if (files.some((f) => /\.rtb$/i.test(f.name))) { S.toast(RTB, { kind: 'error', ms: 12000 }); files = files.filter((f) => !/\.rtb$/i.test(f.name)); if (!files.length) return []; }
   const papers = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)); if (papers.length) { const P = await import('./thing-pdfin.js').catch((e) => { console.error(e); return null; }); if (!P) S.toast('PDFs cannot be opened here', NOTHING); else for (const f of papers) await P.putPdf(f, at); if (papers.length === files.length) return []; }
   const boards = files.filter((f) => /\.(commons|json)$/i.test(f.name)), pics = files.filter((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(f.name)).slice(0, 30), texts = files.filter((f) => /^text\/(plain|csv|tab)/.test(f.type) && f.size < 2e6);
   for (const f of boards) try { const p = JSON.parse(await f.text()); await insert({ ...p, other: true }, at); } catch { S.toast(`"${f.name}" is not a board file`, NOTHING); }
@@ -163,10 +166,11 @@ on('swap', (id) => { // another picture in the same place: from this PC, or one 
   d = S.dialog({ title: 'Another picture', body: [file, el('p', 'tip', 'Or one that is on this board'), grid] }); Promise.resolve(d.done).finally(() => links.forEach((u) => URL.revokeObjectURL(u)));
 });
 on('pick', (id) => { // choose files; with an id: another picture in the same place
-  const i = el('input'); i.type = 'file'; i.accept = 'image/*' + (id ? '' : ',.pdf,.json,.csv,.txt'); i.multiple = !id; i.hidden = true; document.body.append(i); i.oncancel = () => i.remove();
+  const i = el('input'); i.type = 'file'; i.accept = 'image/*' + (id ? '' : ',.pdf,.json,.csv,.txt,.rtb'); i.multiple = !id; i.hidden = true; document.body.append(i); i.oncancel = () => i.remove();
   i.onchange = async () => { const l = [...i.files]; i.remove(); if (!l.length) return; if (!id) { putFiles(l, middle()); return; } const was = get(id), b = was && boxOf(was), place = wait(b?.x || 0, b?.y || 0, b?.w || 200, b?.h || 200); try { const m = await bringPicture(l[0], place.tell), o = get(id); if (o) instead(id, m.src, m.w, m.h); if (m.stopped) stands(m.stopped); } catch (e) { S.toast(`${(l[0].name || 'The picture').slice(0, 40)}: ${why(e)}`, { kind: 'error' }); } place.end(); }; i.click();
 });
 on('saveimg', async (o) => { try { const b = await blobOf(o.src); download((o.tx || 'picture').replace(/\.\w{3,4}$/, '') + ({ 'image/png': '.png', 'image/jpeg': '.jpg' }[b.type] || '.webp'), b); } catch { S.toast('The picture could not be loaded', NOTHING); } });
+on('miro', (o) => import('./miro.js').then((m) => m.open(o)).catch((e) => { console.error(e); S.toast('That could not be opened', { kind: 'error' }); }));
 // Dropped from outside
 let over = 0; const shade = (y) => stage.classList.toggle('dropping', y);
 stage.addEventListener('dragenter', (e) => { e.preventDefault(); over++; shade(true); }); stage.addEventListener('dragleave', () => { if (--over <= 0) { over = 0; shade(false); } }); stage.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = canEdit() ? 'copy' : 'none'; });

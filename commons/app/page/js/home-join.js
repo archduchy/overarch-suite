@@ -30,10 +30,10 @@ function which(r) {
 const waiting = (id) => { try { return Object.keys(localStorage).some((k) => k.startsWith(`g/q:${id}:`)); } catch (e) { console.error(e); return false; } };
 function forget(id) { try { for (const k of Object.keys(localStorage)) if (k.split(':').includes(id)) localStorage.removeItem(k); } catch (e) { console.error(e); } }
 async function menu(b, anchor) {
-  const v = await S.menu(anchor, [{ text: 'Open', value: 'open', icon: 'sticky' }, { text: 'Copy the link', value: 'copy', icon: 'link' }, { text: 'New link', value: 'new', icon: 'refresh' }, '-', { text: 'Take off the list', value: 'drop', icon: 'x', danger: true }], { label: b.name || 'Joined board' });
+  const v = await S.menu(anchor, [{ text: 'Open', value: 'open', icon: 'sticky' }, { text: 'Copy the link', value: 'copy', icon: 'link' }, { text: 'New link…', value: 'new', icon: 'link' }, '-', { text: 'Remove from the list', value: 'drop', icon: 'x', danger: true }], { label: b.name || 'Joined board' });
   if (v === 'open') open(b.id); if (v === 'new') dialog(b);
   if (v === 'copy') await H.busy(null, async () => { const { link } = await H.ask(`joined/${b.id}/link`), ok = await H.copy(link); H.toast(ok ? 'Link copied' : 'Copying did not work', { kind: ok ? 'ok' : 'warn' }); });
-  if (v === 'drop' && await S.confirm({ title: `Take “${b.name || 'this board'}” off your list?`, text: 'The board itself stays as it is. To open it again you need its link.' + (waiting(b.id) ? ' You have changes that have not reached it yet: they are lost then.' : ''), ok: 'Take it off', danger: true })) await H.busy(null, async () => { await H.ask(`joined/${b.id}/remove`, {}); forget(b.id); await H.load(); });
+  if (v === 'drop' && await S.confirm({ title: `Remove “${b.name || 'this board'}” from your list?`, text: 'The board itself stays as it is. To open it again you need its link.' + (waiting(b.id) ? ' You have changes that have not reached it yet: they are lost then.' : ''), ok: 'Remove', danger: true })) await H.busy(null, async () => { await H.ask(`joined/${b.id}/remove`, {}); forget(b.id); await H.load(); });
 }
 function row(b) {
   const r = el('div', 'row'), pic = el('div', 'pic'), txt = el('div', 'txt'), nm = el('a', 'nm', b.name || 'A board'), meta = el('div', 'meta'), m = el('button', 'iconbtn'); r.setAttribute('role', 'listitem'); r.dataset.id = b.id; pic.append(icon('users')); nm.href = '/j/' + b.id; nm.draggable = false; nm.title = nm.textContent;

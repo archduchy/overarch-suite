@@ -43,12 +43,12 @@
     <section id="v-boards" hidden>
       <div class="titlerow"><h1>Boards</h1><span class="count" id="count"></span>
         <div class="ctrls">
-          <button class="btn" id="import" type="button">Open a file</button>
-          <button class="btn joinbtn" type="button">Join a board</button>
-          <button class="btn primary" id="new" type="button">New board</button>
+          <button class="btn" id="import" type="button">Open a file…</button>
+          <button class="btn joinbtn" type="button">Join a board…</button>
+          <button class="btn primary" id="new" type="button">New board…</button>
         </div></div>
       <div class="bar" id="bar">
-        <label class="search" title="Search names and everything written on the boards (Ctrl+E)"><svg class="ic" data-ic="search"></svg><input type="search" id="find" placeholder="Search in all boards" aria-label="Search in all boards" spellcheck="false" autocomplete="off"></label>
+        <label class="search" title="Search names and everything written on the boards (Ctrl+F)"><svg class="ic" data-ic="search"></svg><input type="search" id="find" placeholder="Search in all boards" aria-label="Search in all boards" spellcheck="false" autocomplete="off"></label>
         <span id="which"></span>
         <span class="grow"></span>
         <button class="btn" id="sort" type="button" title="Order of the boards"></button>
@@ -59,7 +59,7 @@
       <div class="card listcard" id="boards" role="list"></div>
       <p class="empty" id="none" hidden></p>
       <div id="hits" hidden></div>
-      <div id="first" hidden><span class="ic-at"></span><h2>No boards yet</h2><p>Make your first board, join somebody else’s, or open a saved file.</p><button class="btn primary" type="button">New board</button></div>
+      <div id="first" hidden><span class="ic-at"></span><h2>No boards yet</h2><p>Make your first board, join somebody else’s, or open a saved file.</p><button class="btn primary" type="button">New board…</button></div>
       <section id="joinedpart" aria-labelledby="joinedhead" hidden><h2 id="joinedhead">Boards you joined</h2><div class="card listcard" id="joined" role="list"></div></section>
       <input type="file" id="file" accept=".json,application/json" hidden>
     </section>
@@ -68,7 +68,7 @@
       <div class="titlerow"><h1>Your templates</h1><div class="ctrls"><button class="btn" id="browse" type="button">Browse ready-made ones</button></div></div>
       <p class="lead">Boards you want to begin with again and again. Only you see this list.</p>
       <div class="card listcard" id="tpls" hidden></div>
-      <p class="empty" id="notpl">No templates of your own yet. On a board’s menu, choose “Make a template”.</p>
+      <p class="empty" id="notpl">No templates of your own yet. On a board’s menu, choose “Make a template…”.</p>
     </section>
 
     <section id="v-sharing" hidden>
@@ -79,7 +79,7 @@
     </section>
 
     <section id="v-bin" hidden>
-      <div class="titlerow"><h1>Bin</h1><div class="ctrls"><button class="btn" id="emptybin" type="button" hidden>Delete all for good</button></div></div>
+      <div class="titlerow"><h1>Bin</h1><div class="ctrls"><button class="btn" id="emptybin" type="button" hidden></button></div></div>
       <p class="lead">Boards stay here for 90 days. Then they are deleted for good.</p>
       <div class="card listcard" id="binned"></div>
       <p class="empty" id="nobin" hidden>The bin is empty.</p>

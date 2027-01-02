@@ -99,4 +99,4 @@ const L = [
 ];
 export const LIST = L.map(([id, name, cat, words, make]) => ({ id, name, cat: D[cat], words, make: () => make().map((o) => ({ ...o, id: o.id || newId() })) }));
 export const byId = (id) => LIST.find((t) => t.id === id);
-export const find = (cat, q, loved) => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return LIST.filter((t) => (cat === 'All' || (cat === 'Favourites' ? loved.has(t.id) : t.cat === cat)) && w.every((s) => `${t.name} ${t.cat} ${t.words}`.toLowerCase().includes(s))); };
+export const find = (cat, q, loved) => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return LIST.filter((t) => (cat === 'All' || (cat === 'Starred' ? loved.has(t.id) : t.cat === cat)) && w.every((s) => `${t.name} ${t.cat} ${t.words}`.toLowerCase().includes(s))); };

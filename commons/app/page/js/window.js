@@ -39,7 +39,7 @@
       for (let i = 0; i < blob.size; i += 2_999_997) { const r = await api.save_part(t.ticket, await text(blob.slice(i, i + 2_999_997))); if (!r || !r.ok) throw 0; }
       done = await api.save_end(t.ticket, true); if (!done || !done.ok) throw 0;
     } catch { if (t && t.ticket) api.save_end(t.ticket, false).catch(console.error); S.toast('The file could not be saved. Is there room on the disk, and may you write there?', { kind: 'error', ms: 6000 }); return false; }
-    S.toast(`Saved: ${done.name}`, { kind: 'ok', ms: 6000 }); return true;
+    S.toast(`Saved: ${done.name}`, { kind: 'ok', ms: 8000, button: { text: 'Show in folder', run: async () => { let r = null; try { r = await api.save_show(t.ticket); } catch (e) { console.error(e); } if (!r || !r.ok) S.toast('The file is not there any more.', { kind: 'warn' }); } } }); return true;
   };
 
   // ---- full screen for a page's own button: the window's (F11), not the engine's, which would take the frame apart

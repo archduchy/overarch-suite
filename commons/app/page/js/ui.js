@@ -2,7 +2,9 @@
 import { paper, color } from './draw.js';
 import { $, B, S, el, icon, say } from './core.js';
 
-export const iconBtn = (name, label, run, cls = 'tool') => { const b = el('button', cls); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label.replace(/ \(.*\)$/, '')); b.append(icon(name)); if (run) b.onclick = (e) => run(e, b); return b; };
+export const iconBtn = (name, label, run, cls = 'tool') => { const b = el('button', cls); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label.replace(/ \(.*\)$/, '')); b.append(icon(name)); if (name === 'more') b.dataset.more = ''; if (run) b.onclick = (e) => run(e, b); return b; };
+// A right-click on a row opens the menu of its button with the three dots
+document.addEventListener('contextmenu', (e) => { if (!getSelection().isCollapsed || e.target.closest('input,textarea,[contenteditable]')) return; const m = [...(e.target.closest('.prow,.slide,.said,.oldvote')?.querySelectorAll('[data-more]') || [])].find((b) => !b.disabled && b.getClientRects().length); if (m) { e.preventDefault(); m.click(); } });
 export const sep = () => el('i', 'sep');
 export const NAMES = { auto: 'Black or white', none: 'None', softgray: 'Light gray', softred: 'Light red', softorange: 'Light orange', softyellow: 'Light yellow', softgreen: 'Light green', softteal: 'Light teal', softblue: 'Light blue', softviolet: 'Light violet', softpink: 'Light pink' };
 // Icons this part needs besides the set (Lucide, ISC License)

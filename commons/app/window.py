@@ -606,6 +606,9 @@ class Api(suitewin.WinApi):
     def save_end(self, ticket, whole):
         return self._win.saving.end(ticket, whole)
 
+    def save_show(self, ticket):
+        return self._win.saving.show(ticket)
+
 
 def find_window(app_id: str) -> int:
     found = []

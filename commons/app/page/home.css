@@ -130,6 +130,9 @@
 .vers{display:grid}
 .vers .row{padding:8px}
 .vers .row span{flex:1;font-variant-numeric:tabular-nums}
+.keys.one{columns:auto;min-width:min(340px,80vw)}
+.where summary,.notice details summary{cursor:pointer;color:var(--mute);font-size:12.5px}
+.notice details{margin-top:6px;overflow-wrap:anywhere}
 .path{font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--ink2);text-align:right;max-width:290px}
 
 .linkrow.off .linkbox{color:var(--mute);text-decoration:line-through}
@@ -181,7 +184,7 @@ mark{background:color-mix(in srgb,var(--orange) 34%,transparent);color:inherit;b
 #tpls .pic{width:58px;border-radius:9px}
 .field textarea{width:100%;resize:vertical;min-height:70px;font:inherit}
 .names2{margin:0 0 12px;padding-left:20px;overflow-wrap:anywhere}
-#begin{max-width:100%}#begin [data-v=pick]{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.setrow>:has(>#begin){max-width:100%;min-width:0}#begin{max-width:100%}.field+.setrow:has(#begin){margin-top:-8px}#begin button{flex:none}#begin [data-v=pick]{flex:0 1 auto;min-width:0}#begin [data-v=pick]{max-width:190px;overflow:hidden;text-overflow:ellipsis}
 
 @media (max-width:640px){
  .bar .search{width:100%}

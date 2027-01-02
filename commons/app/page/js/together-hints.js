@@ -29,8 +29,8 @@ on('ready', plan); on('peers', () => { if (at < 0 && !wait && !off() && TIPS.som
 
 const HELP = [
   ['Get around', ['Hold Space and drag, or drag with the middle button. On a phone: two fingers.', 'Ctrl and the wheel zooms. Shift+1 shows everything.', 'The small map at the bottom right jumps to another place.']],
-  ['Make things', ['The bar at the left has all tools. N note, T text, L line, F frame, C comment.', 'Drag a frame round things that belong together.', 'Ctrl+Z takes back only what you did yourself.', 'Ctrl+K finds any action by its name.']],
-  ['Together', ['Click a face to follow that person. Your own mouse, a press or Esc ends it.', '/ writes at your mouse, K is a pointer.', 'Timer, voting and private notes are under More.', 'Write @ and a name to tell somebody. The bell keeps it.']],
+  ['Make things', ['The bar at the left has all tools. N note, T text, L line, F frame, C comment.', 'Drag a frame round things that belong together.', 'Ctrl+Z takes back only what you did yourself.', 'Ctrl+K finds any action by its name.', 'Right-click the board for “Bring in from Miro”: words from a Miro board become notes.']],
+  ['Together', ['Click a face to follow that person. Your own mouse, a press or Esc ends it.', 'Press / to write where your mouse is, K to point at something.', 'Timer, voting and private notes are under More.', 'Write @ and a name to tell somebody. The bell keeps it.']],
   ['Show it', ['The button with the screen shows the frames one after the other. The others come along and can look around.', 'The list of frames sets the order.']],
   ['Saving', ['Everything is saved on the host\u2019s PC while you work.', 'Without a connection you can go on working. It is sent later.', 'Deleted things stay in the bin of this board for up to 90 days.']],
 ];
