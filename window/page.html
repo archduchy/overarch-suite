@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Trial</title><body style="margin:0;background:rgb(20,120,220)"><script>
+bridge.ask('colour').then((a) => { document.title = a; });
+// Really codes half a second of picture and sound, instead of only asking whether it could.
+async function video(codec, w = 640, h = 360) {
+  let n = 0, bad = ''; const o = { codec, width: w, height: h, bitrate: 1e6, framerate: 30 };
+  if (!(await VideoEncoder.isConfigSupported(o).catch(() => null))?.supported) return 'no';
+  const e = new VideoEncoder({ output: () => n++, error: (x) => { bad = x.message; } }); e.configure(o);
+  const c = new OffscreenCanvas(w, h), g = c.getContext('2d');
+  for (let i = 0; i < 15; i++) { g.fillStyle = `hsl(${i * 20} 80% 50%)`; g.fillRect(0, 0, w, h); const f = new VideoFrame(c, { timestamp: i * 33333 }); e.encode(f); f.close(); }
+  await e.flush().catch((x) => { bad = x.message; }); return bad || `${n} pictures`;
+}
+async function sound(codec) {
+  let n = 0, bad = ''; const o = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 };
+  if (!(await AudioEncoder.isConfigSupported(o).catch(() => null))?.supported) return 'no';
+  const e = new AudioEncoder({ output: () => n++, error: (x) => { bad = x.message; } }); e.configure(o);
+  for (let i = 0; i < 25; i++) { const d = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: 1024, numberOfChannels: 2, timestamp: i * 21333, data: new Float32Array(2048).map((_, k) => Math.sin(k / 9) / 4) }); e.encode(d); d.close(); }
+  await e.flush().catch((x) => { bad = x.message; }); return bad || `${n} packets`;
+}
+async function codecs() {
+  const r = {};
+  for (const c of ['avc1.42E034', 'avc1.640034', 'vp8', 'vp09.00.10.08']) r[c] = await video(c).catch((e) => 'fault: ' + e.message);
+  for (const c of ['mp4a.40.2', 'opus']) r[c] = await sound(c).catch((e) => 'fault: ' + e.message);
+  return r;
+}
+</script></body>

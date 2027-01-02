@@ -1,0 +1,18 @@
+name: Linux and Mac trial
+on:
+  push:
+    branches: [linux-mac-trial]
+permissions: {}
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Get these files
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" "$HOME/trial files"
+      - name: Try everything
+        run: python3 -u "$HOME/trial files/run.py"
