@@ -231,7 +231,8 @@ def block(src):
     o = {}; d = Path(tempfile.mkdtemp()); put = d / "disk"; put.mkdir(); inner = bundle(src, d / "Inner.app", "com.overarch.trial.inner", "1.0", "-")
     i = put / "Install.app"; (i / "Contents/MacOS").mkdir(parents=True); (i / "Contents/Resources").mkdir()
     (i / "Contents/Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.overarch.trial.install</string><key>CFBundleExecutable</key><string>go</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>')
-    (i / "Contents/MacOS/go").write_text('#!/bin/sh\nmkdir -p "$HOME/Overarch apps/put" && tar -xzf "$(dirname "$0")/../Resources/apps.tgz" -C "$HOME/Overarch apps/put"\n'); (i / "Contents/MacOS/go").chmod(0o755)
+    (i / "Contents/MacOS/go").write_text('#!/bin/sh\nmkdir -p "$HOME/Overarch apps/put" && "$(dirname "$0")/../Resources/python/bin/python3" -I -c "import sys,tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter=\'tar\')" "$(dirname "$0")/../Resources/apps.tgz" "$HOME/Overarch apps/put"\n')
+    with tarfile.open(fetch("python")) as z: z.extractall(i / "Contents/Resources", filter="tar"); (i / "Contents/MacOS/go").chmod(0o755)
     sh("tar", "-czf", i / "Contents/Resources/apps.tgz", "-C", d, "Inner.app"); o["sign"] = sh("codesign", "--force", "--sign", "-", i)[0]
     dmg = d / "t.dmg"; o["dmg"] = sh("hdiutil", "create", "-quiet", "-srcfolder", put, "-volname", "Trial", dmg)[0]
     mark = f"0083;{int(time.time()):x};Safari;"; sh("xattr", "-w", "com.apple.quarantine", mark, dmg)
@@ -253,7 +254,7 @@ def main():
         result("signing", sh("codesign", "--force", "--deep", "--sign", "-", app)[0])
     else: linux(exe)
     if not MAC: attempt("line", line, exe)
-    if MAC: permissions(app); attempt("block", block, app)
+    if MAC: attempt("block", block, app)
 
 
 if __name__ == "__main__":
