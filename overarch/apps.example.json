@@ -1,0 +1,315 @@
+{
+  "hub": {
+    "name": "Overarch",
+    "window_title": "Overarch",
+    "icon": "icon/overarch-hub-2.ico",
+    "app_id": "Overarch.Desktop.3",
+    "version": {
+      "file": "version.json",
+      "key": "version"
+    }
+  },
+  "apps": [
+    {
+      "id": "keystone",
+      "name": "Keystone",
+      "about": "Write long novels and keep track of every character and plot thread.",
+      "folder": "{SUITE}\\keystone",
+      "icon": "tools/keystone.ico",
+      "run": [
+        "{PYTHONW}",
+        "NovelBible.pyw"
+      ],
+      "also_commands": [
+        [
+          "novel.py",
+          "app"
+        ]
+      ],
+      "log": "app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "wordmark": {
+        "dark": "logo/keystone/svg/keystone-wordmark-on-dark.svg",
+        "light": "logo/keystone/svg/keystone-wordmark.svg",
+        "baseline": 320
+      },
+      "updated": {
+        "files": [
+          "NovelBible.pyw",
+          "tools/novelkit/*.py",
+          "tools/novelkit/*.html",
+          "tools/novelkit/page/*",
+          "tools/novelkit/features/*.py"
+        ]
+      }
+    },
+    {
+      "id": "relay",
+      "name": "Relay",
+      "about": "See every Claude session on this PC and answer them from one place.",
+      "folder": "{SUITE}\\relay",
+      "icon": "desktop/control-hub-m2.ico",
+      "run": [
+        "{PYTHONW}",
+        "ControlHub.pyw"
+      ],
+      "log": "data/desktop/app.log",
+      "version": {
+        "file": "package.json",
+        "key": "version"
+      },
+      "wordmark": {
+        "dark": "logo/relay/svg/relay-wordmark-on-dark.svg",
+        "light": "logo/relay/svg/relay-wordmark.svg",
+        "baseline": 320
+      },
+      "server": {
+        "port": 4317,
+        "program": "node.exe",
+        "pid_file": "data/hub.pid"
+      },
+      "updated": {
+        "record": "backups/versions/*/manifest.json",
+        "time": "createdAt",
+        "note": "label"
+      }
+    },
+    {
+      "id": "easel",
+      "name": "Easel",
+      "about": "Look through, review and version your art and animations.",
+      "folder": "{SUITE}\\easel",
+      "icon": "logo/icons/art-hub-m1.ico",
+      "run": [
+        "{PYTHONW}",
+        "PixelArtHub.pyw"
+      ],
+      "also_runs_as": [
+        ".pixelhub/versions/*/PixelArtHub.pyw"
+      ],
+      "log": ".pixelhub/app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "wordmark": {
+        "dark": "logo/easel/svg/easel-wordmark-on-dark.svg",
+        "light": "logo/easel/svg/easel-wordmark.svg",
+        "baseline": 320
+      },
+      "updated": {
+        "record": ".pixelhub/versions/*/meta.json",
+        "time": "time",
+        "note": "label"
+      }
+    },
+    {
+      "id": "emboss",
+      "name": "Emboss",
+      "about": "Design app screens and interfaces, on your own or together with Claude.",
+      "folder": "{SUITE}\\emboss",
+      "start_in": "app",
+      "icon": "app/icon/emboss-2.ico",
+      "run": [
+        "app\\Emboss.exe"
+      ],
+      "edge_profile": "app/data/window-profile",
+      "browser_file": "app/data/browser.json",
+      "log": "app/data/logs/server.log",
+      "version": {
+        "file": "app/version.json",
+        "key": "version"
+      },
+      "wordmark": {
+        "dark": "logo/svg/emboss-wordmark-on-dark.svg",
+        "light": "logo/svg/emboss-wordmark.svg",
+        "baseline": 320
+      },
+      "start_seconds": 120,
+      "updated": {
+        "record": "app/data/builds/*/build.json",
+        "time": "builtAt",
+        "current": "app/data/builds/current.json"
+      }
+    },
+    {
+      "id": "marquee",
+      "name": "Checkpoint",
+      "about": "See where every Roblox game stands and open its places in Studio.",
+      "folder": "{SUITE}\\checkpoint",
+      "icon": "icon/checkpoint-1.ico",
+      "wordmark": {
+        "dark": "logo/checkpoint/svg/checkpoint-wordmark-on-dark.svg",
+        "light": "logo/checkpoint/svg/checkpoint-wordmark.svg",
+        "baseline": 320
+      },
+      "run": [
+        "{PYTHONW}",
+        "Marquee.pyw"
+      ],
+      "log": "data/app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "Marquee.pyw",
+          "games.json",
+          "marquee/*.py",
+          "marquee/page/*"
+        ]
+      }
+    },
+    {
+      "id": "foley",
+      "name": "Foley",
+      "about": "Find, hear and see every sound and asset on this PC, and copy them into a game.",
+      "folder": "{SUITE}\\foley",
+      "icon": "icon/foley-2.ico",
+      "wordmark": {
+        "dark": "logo/foley/svg/foley-wordmark-on-dark.svg",
+        "light": "logo/foley/svg/foley-wordmark.svg",
+        "baseline": 320
+      },
+      "run": [
+        "{PYTHONW}",
+        "Foley.pyw"
+      ],
+      "log": "data/app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "Foley.pyw",
+          "app/*.py",
+          "app/page/*"
+        ]
+      }
+    },
+    {
+      "id": "airtime",
+      "name": "Airtime",
+      "about": "See the post calendar, drafts waiting for your OK, and results per brand.",
+      "folder": "{SUITE}\\airtime",
+      "icon": "icon/airtime-1.ico",
+      "wordmark": {
+        "dark": "logo/airtime/svg/airtime-wordmark-on-dark.svg",
+        "light": "logo/airtime/svg/airtime-wordmark.svg",
+        "baseline": 320
+      },
+      "run": [
+        "{PYTHONW}",
+        "Airtime.pyw"
+      ],
+      "log": "data/app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "Airtime.pyw",
+          "app/*.py",
+          "app/*/*.py",
+          "app/page/*"
+        ]
+      }
+    },
+    {
+      "id": "tether",
+      "name": "Tether",
+      "about": "See and control this PC from your phone, at home on your own Wi-Fi.",
+      "folder": "{SUITE}\\tether",
+      "icon": "icon/tether-1.ico",
+      "wordmark": {
+        "dark": "logo/tether/svg/tether-wordmark-on-dark.svg",
+        "light": "logo/tether/svg/tether-wordmark.svg",
+        "baseline": 320
+      },
+      "run": [
+        "{PYTHONW}",
+        "Tether.pyw"
+      ],
+      "log": "data/app.log",
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "Tether.pyw",
+          "server.py",
+          "pc_tools.py",
+          "tether/*.py",
+          "tether/page/*",
+          "static/*"
+        ]
+      }
+    },
+    {
+      "id": "armature",
+      "name": "Armature",
+      "about": "Pose and animate Roblox R6 characters and your own 3D models.",
+      "folder": "{SUITE}\\armature",
+      "start_in": "beta",
+      "icon": "icon/armature-1.ico",
+      "wordmark": {
+        "dark": "logo/armature/svg/armature-wordmark-on-dark.svg",
+        "light": "logo/armature/svg/armature-wordmark.svg",
+        "baseline": 320
+      },
+      "run": [
+        "beta\\Armature.exe"
+      ],
+      "window_class": "Chrome_WidgetWin_",
+      "start_seconds": 60,
+      "version": {
+        "file": "beta/version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "beta/version.json",
+          "beta/resources/app.asar"
+        ]
+      }
+    },
+    {
+      "id": "commons",
+      "name": "Commons",
+      "about": "A shared whiteboard: start a board here, others join from their browser with a link.",
+      "folder": "{SUITE}\\commons",
+      "icon": "icon/app-1.ico",
+      "run": [
+        "{PYTHONW}",
+        "Commons.pyw"
+      ],
+      "log": "window-data/app.log",
+      "wordmark": {
+        "dark": "logo/svg/commons-wordmark-on-dark.svg",
+        "light": "logo/svg/commons-wordmark.svg",
+        "baseline": 320
+      },
+      "version": {
+        "file": "version.json",
+        "key": "version"
+      },
+      "updated": {
+        "files": [
+          "Commons.pyw",
+          "app/*.py",
+          "app/page/*",
+          "app/page/js/*",
+          "app/page/shared/*",
+          "host/*.mjs"
+        ]
+      }
+    }
+  ]
+}

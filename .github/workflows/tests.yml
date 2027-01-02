@@ -10,6 +10,7 @@ env:
   TESTS_SILENT: 1
 jobs:
   commons:
+    if: contains(github.event.head_commit.message, 'Commons')
     strategy:
       fail-fast: false
       matrix:
@@ -34,3 +35,23 @@ jobs:
         run: |
           cd /c/t/commons; node -v; python -V; echo "cores $NUMBER_OF_PROCESSORS, temp $TEMP"
           node tests/run.mjs --at-once 3 $(printf '%s.test.mjs ' ${{ matrix.part.files }})
+  overarch:
+    if: contains(github.event.head_commit.message, 'Overarch')
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    name: overarch ${{ matrix.part }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Get these files
+        run: git -c core.autocrlf=false clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" /c/t
+      - name: Python 3.10 with its two packages, Node 24
+        run: |
+          tools=$(cygpath "$RUNNER_TOOL_CACHE"); py=$(ls -d "$tools"/Python/3.10.*/x64 | sort -V | tail -1); node=$(ls -d "$tools"/node/24.*/x64 | sort -V | tail -1)
+          printf '%s\n' "$(cygpath -w "$node")" "$(cygpath -w "$py")" >> "$GITHUB_PATH"
+          "$py/python" -m pip install -q --only-binary :all: --disable-pip-version-check -r /c/t/overarch/requirements.txt
+          echo "TEMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"
+      - name: Tests
+        run: cd /c/t && python -V && node -v && python -B groups.py ${{ matrix.part }} 6

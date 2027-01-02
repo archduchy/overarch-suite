@@ -1,0 +1,48 @@
+/* This app's own parts: the tiles. Colours, type, bars, buttons, cards, menus and motion are suite.css, before this one. */
+.mid .search{width:min(320px,100%)}
+#banner{margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,390px),1fr));gap:18px}
+.grid .card{display:flex;flex-direction:column;min-height:238px}
+.grid .card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 2px var(--blue);opacity:0}
+.grid .card.sel::after{opacity:1}
+.head{display:flex;align-items:center;gap:14px}
+.ico{flex:none;width:52px;height:52px;border-radius:12px;object-fit:contain}
+span.ico{display:grid;place-items:center;background:var(--soft);font:700 24px var(--disp);color:var(--ink2)}
+.who{flex:1;min-width:0}
+h2{font:600 20px/1.2 var(--disp);letter-spacing:-.01em;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nameline{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}.nameline h2{min-width:0;max-width:100%}
+h2 .word{display:none;max-width:100%;object-fit:contain;object-position:left} /* a pixel of room on the right, or a last stem (the l of Easel) is cut thin */
+h2.mark .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+h2.mark .word.dark,:root.light h2.mark .word.light{display:inline}
+:root.light h2.mark .word.dark{display:none}
+@media (forced-colors:active){h2.mark .word{display:none!important}h2.mark .name{position:static;width:auto;height:auto;clip-path:none}.card.sel{outline:3px solid Highlight}}
+/* Keystone's beta pill, centred on the drawn name rather than standing on its baseline */
+.beta{align-self:center;font:600 11px var(--sans);padding:1px 7px;border-radius:99px;color:var(--ink);background:var(--fill);box-shadow:inset 0 0 0 1px var(--rim);white-space:nowrap}
+.ver{font:500 12px var(--sans);color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.about{margin:14px 0 0;color:var(--ink2);font-size:13.5px}
+.meta{margin:8px 0 0;color:var(--mute);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.srv{margin:4px 0 0;color:var(--mute);font-size:12.5px}
+.msg{display:flex;gap:10px;align-items:flex-start;margin-top:12px}
+.msg span{flex:1;min-width:0;padding-top:3px;user-select:text;-webkit-user-select:text;cursor:text}
+.acts{display:flex;gap:8px;margin-top:auto;padding-top:18px}
+.acts .btn{flex:none}
+.acts .main{flex:0 1 88px} /* gives way first where a card is narrow: the four buttons and the folder stay on one line */
+.acts .iconbtn{margin-left:auto}
+/* an open app lights its three buttons, each in its own colour; dark words on all three, as the signs in the window buttons */
+.acts .btn{transition:transform .35s var(--spring),background-color var(--oa-t-exit) var(--oa-ease),color var(--oa-t-exit) var(--oa-ease),filter .2s var(--ease)}
+.acts .main{--lit:var(--green)}.acts .re{--lit:#febc2e}.acts .cl{--lit:var(--red)}
+/* the beta is a program of its own: it lights by itself, whether the app is open or not, in a colour none of the others has */
+.acts .be{--lit:color-mix(in srgb,var(--purple) 80%,#fff)}
+.acts .be.wait{box-shadow:inset 0 0 0 2px var(--lit)}
+.card.up .acts .btn.btn:not(.be),.acts .btn.be.on{background:var(--lit);color:#111115;box-shadow:0 0 14px color-mix(in srgb,var(--lit) 34%,transparent);transition-duration:.35s,var(--oa-t-warp),var(--oa-t-warp),.2s}
+.card.up .acts .btn:not(.be):hover,.acts .be.on:hover{filter:brightness(1.1)}
+.card.up .acts .btn:not(.be):focus-visible,.acts .be.on:focus-visible{outline-offset:2px} /* the blue ring stands off the button, on the card */
+.asktitle{margin:0 0 10px;font-size:17px;font-weight:600;letter-spacing:-.015em}
+.setrow.linkrow{flex-direction:column;align-items:stretch;gap:12px} /* up to four buttons: under the text, over as many lines as they need */
+.setrow.linkrow .hint{max-width:none}
+.linkctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.linkrow .ctl{flex:0 1 auto}
+.ask+.notice{margin:-4px 0 18px}
+.badge.linked{color:var(--ink)}
+.kbds{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:0;font-size:13px}
+.kbds dt{justify-self:start}.kbds dd{margin:0;color:var(--ink2)}
