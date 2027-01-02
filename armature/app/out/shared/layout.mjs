@@ -292,7 +292,9 @@ export const usable = (layout, panels) => !!layout?.tree && lives(layout.tree, p
 
 // --- workspaces ---
 const g = (...tabs) => group(tabs), row = (sizes, ...kids) => split("row", kids, sizes), col = (sizes, ...kids) => split("col", kids, sizes);
-const wide = (w) => ({ px: w <= 640 ? 232 : w >= 1400 ? 380 : 300 }), L = (tree, tabs = true, closed = {}) => ({ tree, closed, order: null, tabs });
+/** The sections of the right column in the order they are used in: the file, what is chosen, then how it is looked at. Only for the ready-made workspaces; a layout that was saved keeps its own. */
+const SECTIONS = ["file", "pose", "layer", "link", "anchor", "effects", "camera", "note", "presets", "mcp"];
+const wide = (w) => ({ px: w <= 640 ? 232 : w >= 1400 ? 380 : 300 }), L = (tree, tabs = true, closed = {}) => ({ tree, closed, order: [...SECTIONS], tabs });
 /** The ready-made ones, for a window of this size. Standard has the css grid's own numbers (look/app.css, "#app"): the page leaves it to the css as long as nothing was changed.
  * Other numbers here than there, and the places to grab lie over the panels instead of between them: `layout-math` reads the css and compares. */
 export const READY = {

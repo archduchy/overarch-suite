@@ -1,6 +1,7 @@
 /* The panels when they are laid out freely (studio/dock.js). The start look is look/app.css alone, "#app": only the places to grab lie over it. */
-:root{--dock-drop:color-mix(in srgb,var(--blue) 24%,transparent)}
-:root.light{--dock-drop:color-mix(in srgb,var(--blue) 16%,transparent)}
+/* --dock-bar: the ground of the strip of tabs; --dock-behind: a tab that isn't chosen; --dock-over: with the mouse on it; --dock-edge: the line round the tabs */
+:root{--dock-drop:color-mix(in srgb,var(--blue) 24%,transparent);--dock-bar:#2b2b34;--dock-behind:#222229;--dock-over:#1c1c22;--dock-edge:#41414e}
+:root.light{--dock-drop:color-mix(in srgb,var(--blue) 16%,transparent);--dock-bar:#dcdce4;--dock-behind:#ebebf0;--dock-over:#f5f5f8;--dock-edge:#bdbdc9}
 #app.laid{display:block}
 .laid>:is(#stage,#side,#bottom,.dock-host,.dock-panel){position:absolute}
 :is(.dock-host,.dock-panel){box-sizing:border-box;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;font-size:12px}
@@ -12,19 +13,24 @@
 /* a group with tabs: a card with the tabs on it, the panel in front fills the rest */
 .dock-frame{position:absolute;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden}
 .dock-tabbed,.dock-tabbed>#viewport{border-radius:0 0 var(--r) var(--r)!important;box-shadow:none!important}
-.dock-strip{display:flex;height:24px;box-sizing:border-box;overflow:auto hidden;scrollbar-width:none;padding:0 8px;background:var(--tl-ruler);border-bottom:1px solid var(--line);user-select:none}
+.dock-strip{display:flex;height:24px;box-sizing:border-box;overflow:auto hidden;scrollbar-width:none;align-items:flex-end;gap:3px;padding:0 8px;background:linear-gradient(0deg,var(--dock-edge) 1px,var(--dock-bar) 1px);user-select:none}
 .dock-strip::-webkit-scrollbar{width:0;height:0}
 .dock-strip.more-left{-webkit-mask:linear-gradient(90deg,transparent,#000 28px);mask:linear-gradient(90deg,transparent,#000 28px)}
 .dock-strip.more-right{-webkit-mask:linear-gradient(270deg,transparent,#000 28px);mask:linear-gradient(270deg,transparent,#000 28px)}
 .dock-strip.more-left.more-right{-webkit-mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
-/* the room on the right is the x's, so that it never lies over the name */
-.dock-tab{position:relative;flex:none;display:flex;align-items:center;padding:0 16px 0 12px;font-size:12px;line-height:23px;color:var(--mute);white-space:nowrap;cursor:pointer;outline-offset:-3px}
-.dock-tab:hover{color:var(--ink)}
-.dock-tab[aria-selected=true]{color:var(--ink);font-weight:600;background:var(--card)}
-.dock-tab.at::after{content:"";position:absolute;left:8px;right:12px;bottom:0;height:2px;border-radius:1px;background:var(--blue)}
-.dock-tab.dock-part[data-tab=layers]{margin-left:auto}
+/* A tab stands on the line under the strip. The chosen one is a little higher, lies over that line and has the colour its panel begins with (--top), so the two are one piece.
+   It is made bolder by a stroke, as the suite's tabs are: another weight would make it wider and push its neighbours. The room on the right is the x's, so that it never lies over the name. */
+.dock-tab{--top:var(--card);position:relative;flex:none;display:flex;align-items:center;box-sizing:border-box;height:19px;margin-bottom:1px;padding:0 15px 0 11px;border:1px solid var(--dock-edge);border-bottom:0;border-radius:7px 7px 0 0;background:var(--dock-behind);font-size:12px;line-height:18px;color:var(--mute);white-space:nowrap;cursor:pointer;outline-offset:-3px}
+.dock-tab:is([data-tab=timeline],[data-tab=graph],[data-tab=sound]){--top:var(--tl-ruler)}
+.dock-tab[data-tab=view]{--top:var(--v3-bg)}
+.dock-tab:hover{color:var(--ink);background:var(--dock-over)}
+.dock-tab[aria-selected=true]{height:21px;margin-bottom:0;color:var(--ink);-webkit-text-stroke:.35px currentColor;background:var(--top)}
+/* the strip over a tab is the tab's too, for the mouse */
+.dock-tab::before{content:"";position:absolute;inset:-5px -1px 100%}
+/* the panel in use */
+.dock-tab.at::after{content:"";position:absolute;left:7px;right:7px;top:0;height:2px;border-radius:1px;background:var(--blue)}
 .dock-name{max-width:180px;overflow:hidden;text-overflow:ellipsis}
-.dock-x{--i:var(--i-x);position:absolute;right:0;top:4px;display:none;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--card);color:var(--mute);cursor:pointer}
+.dock-x{--i:var(--i-x);position:absolute;right:0;bottom:2px;display:none;place-items:center;width:15px;height:15px;border-radius:50%;color:var(--mute);cursor:pointer}
 .dock-x::before{width:9px;height:9px}
 .dock-tab:hover .dock-x{display:grid}
 .dock-x:hover{background:var(--ctlh);color:var(--ink)}
@@ -87,7 +93,10 @@ html.dock-ns{cursor:ns-resize!important}
 @media (prefers-reduced-motion:reduce){.dock-drop,.dock-line::after,.dock-grip i{transition:none}}
 
 /* the length and the frame rate by the clock (studio/comp-quick.js) */
-.tl-clock{flex:none;display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:80px}
+.tl-clock{position:relative;flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-width:96px}
+/* the seconds beside the frames: the bar's gaps and buttons give them the room (look/app.css), and the frame that is typed has the whole place */
+.tl-secs{position:absolute;right:0;top:4px;color:var(--mute);font-size:10px;line-height:12px;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.tl-time:has(.time-edit)+.tl-secs{display:none}
 .tl-comp{display:block;width:84px;margin:0 -4px 0 -3px;padding:1px 3px;border:0;border-radius:5px;background:none;color:var(--mute);font:inherit;font-size:10px;line-height:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;font-variant-numeric:tabular-nums}
 .tl-comp:hover{color:var(--ink);background:var(--ctlh)}
 .comp-end{position:absolute;z-index:6;top:0;bottom:0;width:2px;background:var(--blue);pointer-events:none}
@@ -101,4 +110,4 @@ html.dock-ns{cursor:ns-resize!important}
 .comp-rate .txt{flex:1 0 68px;min-width:68px}
 .comp-rate .seg{flex:none}
 .comp-rate>.hint{min-width:0}
-@media (max-width:640px){.tl-clock{min-width:64px}.tl-comp{width:68px;font-size:9px}}
+@media (max-width:640px){.tl-clock{min-width:64px}.tl-comp{width:68px;font-size:9px}.tl-secs{display:none}}

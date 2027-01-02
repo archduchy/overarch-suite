@@ -8,6 +8,7 @@ import { session } from "./session.js";
 import { came } from "./effects-list.js";
 import { openImportRoblox, takeDrop } from "./import-roblox.js";
 import { takeFolders } from "./sound-library.js";
+import { tellBad } from "./saves.js";
 
 const TITLE = "Drop Files", NO_STAGE = "Pictures go into a 2D project. Open one or make one with File > New 2D Project…, then drop them on it.";
 const isScene3d = (tab) => app.isScene(tab.store.doc) && !app.isFlat(tab.store.doc), isOpen = (tab) => app.tabs.list().includes(tab);
@@ -17,7 +18,7 @@ const free = () => !busy && session.started() && !document.querySelector(".modal
 
 const ONLY_SOUNDS = "Of a folder Armature takes only the sounds: open it and drop its other files themselves.";
 /** One sentence for each thing that can't come in. */
-const refuse = (bad) => app.showMessage(TITLE, bad.slice(0, 8).map(([name, why]) => `${name}\n${why}`).join("\n\n") + (bad.length > 8 ? `\n\nand ${bad.length - 8} more` : ""));
+const refuse = (bad) => tellBad(TITLE, bad);
 /** Folders go into the library, wherever they are dropped, and only the files come in here. `sound`: dropped on the sound part, where a folder is added also when it has no sounds yet. */
 async function bring(dropped, place, sound) {
 	const files = await takeFolders(window.__animator.studio.sound, dropped, sound ? null : (without) => void refuse(without.map(([name, why]) => [name, `${why} ${ONLY_SOUNDS}`]))); if (!files.length) return;

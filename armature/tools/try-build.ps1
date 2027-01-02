@@ -3,6 +3,7 @@
 # dialog on that hidden desktop; a helper here types the test model's name into it. The program is started through a second
 # name of the same file (a hard link), because Windows remembers the last folder of a dialog per program name.
 param([string]$Exe = "$PSScriptRoot\..\Armature\Armature.exe", [int]$Port = 9333)
+if ($env:ARMATURE_SILENT -ne '1') { Write-Output 'Not started, it could be heard: bash tools/look/finished.sh try-build'; exit 2 }
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -118,7 +119,7 @@ $models = [string[]]@($model, "$run\side\Built Crane.gltf", "$run\side\Built Cra
   "$run\exports\Built Wave.rbxmx")
 if (Test-Path $link) { Remove-Item -Force $link }
 New-Item -ItemType HardLink -Path $link -Target $exePath | Out-Null
-$id = [HiddenDesk]::Start("r6test$PID", "`"$link`" --user-data-dir=`"$run\profile`" --remote-debugging-port=$Port", (Split-Path $exePath))
+$id = [HiddenDesk]::Start("r6test$PID", "`"$link`" --mute-audio --user-data-dir=`"$run\profile`" --remote-debugging-port=$Port", (Split-Path $exePath))
 New-Item -ItemType Directory -Force "$run\icons" | Out-Null
 try { [HiddenDesk]::SaveWindowIcons("$run\icons", 90); [HiddenDesk]::PickInDialog($models, 860); node "$PSScriptRoot\try-build.cjs" $Port $run; $code = $LASTEXITCODE
   python "$PSScriptRoot\exe_icon.py" $exePath "$root\icon\armature-1.ico" "$run\icons"; if ($LASTEXITCODE) { $code = 1 }

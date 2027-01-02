@@ -89,7 +89,7 @@ module.exports = async (h) => {
 	h.check("Space stops", !playing[0], playing);
 	// graph editor
 	await h.click(...await h.js(`__animator.screenOf("Right Arm")`));
-	await h.key("Shift+F3"); await h.nap(100);
+	await h.key("Shift+F3"); await h.nap(100); await h.press("[data-graph=transition]"); await h.nap(100);
 	const g = await h.js(`({mode:__animator.graph.mode(),shown:__animator.graph.shown(),tr:__animator.graph.transition(),a:__animator.graph.transitionXY("out"),b:__animator.graph.transitionXY("in")})`);
 	h.note(["graph", g]);
 	await h.shot("features-graph");

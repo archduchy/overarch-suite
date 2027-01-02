@@ -23,7 +23,7 @@ module.exports = async (h) => {
 	});
 	await step("06-dialog-weapon", async () => {
 		const at = { Head: [0, 4.5, 0], Torso: [0, 3, 0], "Left Arm": [-1.5, 3, 0], "Right Arm": [1.5, 3, 0], "Left Leg": [-.5, 1, 0], "Right Leg": [.5, 1, 0], HumanoidRootPart: [0, 3, 0], Sword: [1.5, 2, -2] }, pose = Object.fromEntries(Object.entries(at).map(([k, v]) => [k, [...v, 1, 0, 0, 0, 1, 0, 0, 0, 1]]));
-		h.queue.open.push(S.file("slash.json", Buffer.from(JSON.stringify({ name: "Slash", fps: 30, frames: [pose, pose, pose] })))); await h.press("#side .btn", "Import…"); if (!await h.until(`!!document.querySelector('[data-dialog="weapon"]')`)) throw new Error("no weapon dialog: " + await h.modal()); await shot("06-dialog-weapon"); await out();
+		h.queue.open.push(S.file("slash.json", Buffer.from(JSON.stringify({ name: "Slash", fps: 30, frames: [pose, pose, pose] })))); await h.press("#side .btn", "Import .json…"); if (!await h.until(`!!document.querySelector('[data-dialog="weapon"]')`)) throw new Error("no weapon dialog: " + await h.modal()); await shot("06-dialog-weapon"); await out();
 	});
 	await step("07-presets", async () => { await run("togglePresets"); await shot("07-presets"); await h.press('[data-custom="save"]'); await shot("07-preset-name"); await out(); await run("togglePresets"); });
 	await step("08-select-open", async () => { for (const [n, sel] of [["view", '[data-field="view"]'], ["weapon", '[data-field="weapon"]'], ["speed", "[data-play-speed]"]]) { if (!await h.js("!!window.Suite")) break; const p = await h.at(sel); await h.click(...p); await shot("08-select-" + n); await h.key("Escape"); await h.nap(300); } });

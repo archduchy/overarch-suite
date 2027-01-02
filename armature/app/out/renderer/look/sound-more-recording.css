@@ -1,12 +1,14 @@
 /* The page "Record" (studio/sound-more/recording.js). */
-.smr{display:flex;flex-direction:column;gap:8px}
+.smr{display:flex;flex-direction:column;gap:6px}
+.smr>.sp-field{grid-template-columns:76px minmax(0,1fr)} /* the words beside the fields in a narrow panel too: so microphone and channels are in sight above the bar with Record */
 .smr-go{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
-.smr-level{position:relative;height:10px;border-radius:5px;background:var(--sp-plot);overflow:hidden}
+.smr-level{position:relative;height:10px;border-radius:5px;background:var(--sp-plot);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
 .smr-level>i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);background:var(--sp-meter)}
 .smr-level.high>i{background:var(--sp-meter-high)}
 .smr-level.over>i{background:var(--sp-clip)}
 .smr-count{min-height:56px;font-size:44px;line-height:56px;text-align:center;font-variant-numeric:tabular-nums}
-.smr-says{margin:0;line-height:1.4;min-height:1.4em}
+.smr-says{margin:0;line-height:1.4}
+.smr-says:empty{display:none}
 .smr-takes{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
 .smr-take{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:4px 6px;border-radius:6px}
 .smr-take.on{background:var(--on)}

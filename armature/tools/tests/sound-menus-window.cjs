@@ -1,0 +1,37 @@
+// The right click on a row of the Sound view opens what its "…" opens: a strip of the Mixer, the head of a pattern and its rows, an added folder, a layer of the synth, a line. Numbers and fields keep their own. One after the other, with real clicks.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const X = require("./lib-sound.cjs")(h), { S, wait, sound } = X, { attempt } = require("./lib.cjs")(h), { fs, path } = h, D = require("./lib-drag.cjs"); await h.js("window.__animator.quiet=true;0"); const faults = await X.faults(); h.win.setContentSize(1500, 950); await wait(300); await X.open();
+	const has = (q) => h.js(`!!document.querySelector(${J(q)})`), menu = () => h.js(`[...document.querySelectorAll(".menu:not(.leaving,.number-menu) [role^=menuitem]")].filter(e=>e.getClientRects().length).map(e=>e.textContent.trim())`), away = async () => { if ((await menu()).length || await has(".number-menu")) { await h.key("Escape"); await wait(250); } };
+	const right = async (q, fx = .5, fy = .5) => { await X.centre(q); await wait(100); await h.click(...await X.centre(q, fx, fy), { button: "right" }); await wait(300); }, pick = async (text) => { await h.js(`[...document.querySelectorAll(".menu:not(.leaving) [role^=menuitem]")].find(e=>e.textContent.trim()===${J(text)}).setAttribute("data-picked","")`); await h.press("[data-picked]"); await wait(300); };
+	/** The right click on `q` opens the same as its "…", `more`. */
+	const same = async (what, q, more, fx, fy) => { await X.press(more); await wait(300); const a = await menu(); await away(); await right(q, fx, fy); const b = await menu(); h.check(`${what}: the right click opens what "…" opens`, a.length > 1 && J(a) === J(b), [a, b]); return b; };
+	await h.js(`(async()=>{const hub=${S};await hub.made({name:"Hit",channels:[new Float32Array(9000).fill(.1)],by:"recording",version:1,data:{}},{at:0});return 0})()`);
+
+	await attempt("the Mixer", async () => {
+		await X.panel("mixer"); const id = (await sound()).tracks[0].id, strip = `.sp-strip[data-strip="${id}"]`;
+		await same("a strip", `${strip} .sp-fxb`, `${strip} button[aria-label^="More"]`); await pick("Add Send…"); h.check("and what it opens comes at the same place", (await menu()).length > 0, await menu()); await away();
+		await same("the Master", ".sp-strip.master .sp-master-name", '.sp-strip.master button[aria-label^="More"]'); await away();
+		await right(`${strip} .sp-fader`); h.check("the fader keeps what moves it", (await menu()).includes("Add LFO"), await menu()); await away(); await right(`${strip} .sp-name`); h.check("the name keeps its own, that of a text box", J(await menu()) === J(["Cut", "Copy", "Paste", "Select all"]), await menu()); await away();
+	});
+	await attempt("the Pattern", async () => {
+		await X.panel("pattern"); const P = '[data-panel="pattern"]', file = (await sound()).files[0].id; await X.button("pattern", "New Pattern"); await wait(300); await h.js(`(()=>{const hub=${S},p=hub.sound().patterns[0].id;for(let i=0;i<2;i++)hub.edit(d=>hub.edits.addRow(d,p,{file:${J(file)}}),"row");return 0})()`); await wait(300); const rows = async () => (await sound()).patterns[0].rows;
+		h.check("two rows", (await rows()).length === 2, await rows()); await same("the head", `${P} .sp-head`, `${P} button[aria-label="More for patterns"]`, .98, .05); await away();
+		const second = (await rows())[1].id, head = `${P} .sp-line[data-row="${second}"] .sp-rowhead`; await right(`${head} .sp-ms`); h.check("a row: the right click opens its menu", (await menu()).includes("Delete Row") && (await menu()).includes("Rotate Left"), await menu()); await pick("Delete Row"); h.check("for the row under the mouse", J((await rows()).map((r) => r.id)) === J([(await rows())[0].id]) && (await rows()).every((r) => r.id !== second), await rows());
+		const steps = async () => (await rows())[0].steps.length, n = await steps(); await right(`${P} .sp-step[data-i="3"]`); h.check("a step: no menu, the right button switches off", (await menu()).length === 0 && await steps() <= n, await menu()); await away();
+	});
+	await attempt("Folders", async () => {
+		await X.panel("library"); const F = '[data-panel="library"] [data-pane=folders]', dir = path.join(X.dir, "..", "menus"); for (const [n, hz] of [["One/Kick.wav", 260], ["One/Deep/Low.wav", 180], ["Two/Bell.wav", 500]]) { const f = path.join(dir, n); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, D.tone(.2, .02, hz)); }
+		await X.drop([path.join(dir, "One"), path.join(dir, "Two")], ...await X.centre('[data-panel="library"]')); await h.until(`document.querySelectorAll('${F} .sp-dir').length===2`, 20000); await h.until("window.sounds.folders.progress().then(p=>p===null)", 20000); await wait(700); const names = () => h.js(`[...document.querySelectorAll('${F} .sp-dir .sp-title')].map(e=>e.textContent)`), mark = (n) => h.js(`(()=>{document.querySelectorAll("[data-row-now]").forEach(e=>delete e.dataset.rowNow);[...document.querySelectorAll('${F} .sp-dir')].find(e=>e.querySelector(".sp-title").textContent===${J(n)}).dataset.rowNow="";return 0})()`);
+		h.check("two added folders", J(await names()) === J(["One", "Two"]), await names()); await mark("One"); await X.press(`${F} [data-row-now]`); await wait(400); h.check("one of them is open", J(await names()) === J(["Deep"]), await names());
+		await mark("Deep"); await right(`${F} [data-row-now]`); const off = await h.js(`[...document.querySelectorAll(".menu:not(.leaving) [role^=menuitem]")].filter(e=>e.disabled||e.getAttribute("aria-disabled")==="true").map(e=>e.textContent.trim())`); h.check("a folder inside one: the menu is there, and can't take out the one around it", (await menu()).includes("Refresh") && off.includes("Remove from Library"), [await menu(), off]); await away();
+		await h.js(`[...document.querySelectorAll('${F} .sp-crumb')][0].click()`); await wait(400); await mark("Two"); await right(`${F} [data-row-now]`); h.check("an added folder: the same menu", J(await menu()) === J(["Refresh", "Remove from Library"]), await menu()); await pick("Remove from Library"); await wait(500); h.check("for the folder under the mouse, whose files stay", J(await names()) === J(["One"]) && fs.existsSync(path.join(dir, "Two", "Bell.wav")), await names());
+	});
+	await attempt("a layer of the synth, a line", async () => {
+		await h.js(`(${S}.design("synth"),0)`); const Q = '.sm-make [data-page="synth"]'; await h.until(`!!document.querySelector(${J(`${Q} .sy-deep`)})`, 8000); await wait(500); await h.js(`[...document.querySelectorAll(${J(`${Q} button`)})].find(b=>b.textContent==="All Settings").click()`); await wait(500);
+		const item = `${Q} [data-item="l1"]>.sp-head`; await same("a layer", `${item} .sp-fold`, `${item} button[aria-label="More for this layer"]`); await away();
+		await h.js(`(()=>{const hub=${S},t=hub.sound().tracks[0].id;hub.edit(d=>hub.edits.setLine(d,{track:t},"volume",[[0,0],[48000,-6]]),"line");return 0})()`); await X.panel("mixer"); const id = (await sound()).tracks[0].id; await X.press(`.sp-strip[data-strip="${id}"] button[aria-label^="More"]`); await wait(300); await pick("Lines"); await wait(500);
+		const row = '.sl-row[data-line="volume"] .sl-head'; if (!await has(row)) { h.check("the line is shown", false); return; } await same("a line", `${row} .sp-title`, `${row} button[aria-label^="What else"]`); await away();
+	});
+	const f = await faults(); h.check("no faults", f.length === 0, f);
+};

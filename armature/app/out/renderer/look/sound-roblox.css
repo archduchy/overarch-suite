@@ -1,5 +1,10 @@
 /* Sound view > To Roblox Studio… (studio/sound-to-roblox.js). Only the page's own colours. */
 .modal>.rbx-dialog{width:min(640px,100%)}
+/* only the middle scrolls: what is exported with stays in sight */
+:is(.modal,.modal-ghost)>.dialog:has(>.rbx-mid){display:flex;flex-direction:column;overflow:hidden}
+.dialog:has(>.rbx-mid)>*{flex:none}
+.dialog>.rbx-mid{flex:0 1 auto;min-height:0;overflow:auto;margin:0 -24px;padding:0 24px}
+.rbx-mid .rbx-list{max-height:none}
 .rbx-about{margin:2px 0 4px}
 .rbx-head{display:flex;align-items:center;gap:10px;min-height:31px;margin-top:10px}
 .rbx-dialog .rbx-head h3{flex:1;margin:0}

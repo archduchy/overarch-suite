@@ -2,7 +2,7 @@
 import { soundOf } from "../../../shared/sound.mjs";
 import { BANDS, HIGH, LOW, POINTS, SMOOTH, averageOf, balanceOf, compare, curveOf, hzAt, placeOf, sayHz } from "../../../shared/sound-more/spectrum.mjs";
 import { sayLevel } from "../../../shared/sound-more/loudness-words.mjs";
-import { button, choice, el, fill, iconButton, makeSwitch, select, showSwitch } from "../sound-fx-panel.js";
+import { button, choice, el, fill, iconButton, makeSwitch, select, showSwitch, withFoot } from "../sound-fx-panel.js";
 import { INK, colour, createHead, createPlot, deskOf, measureButton, perFile } from "./loudness-desk.js";
 
 const FALL = 26, DEEP = 84, HZ = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000], NONE = -180, short = (hz) => hz < 1000 ? String(hz) : `${hz / 1000}k`;
@@ -45,7 +45,7 @@ function createPage(host, hub) {
 		const { found, lost: gone } = await desk.files(doc, list, (p) => progress(.5 + p / 2), tab); if (gone.length) says(gone[0], tab); f.other = found.length ? { power: averageOf(found.map((x) => x.spec.power)), name } : null; redraw(); if (f.other && f.mine && !compare(f.mine.spec.power, f.other.power)) says("One of the two is silent.", tab); show();
 	}, says), measureRow = el("div", "sp-acts"), versusRow = el("div", "sp-acts ms-versus"); measureRow.append(part.el, run); versusRow.append(el("span", "sp-label", "Compare"), versus, doCompare);
 
-	const body = el("div", "ms-body"), one = el("div", "ms-column"), two = el("div", "ms-column"); one.append(plot.el, key, tools, acts); two.append(bands, sides, measureRow, versusRow, hint); body.append(one, two); host.append(head.el, body);
+	const body = el("div", "ms-body"), one = el("div", "ms-column"), two = el("div", "ms-column"); one.append(plot.el, key, tools, acts); two.append(bands, sides, versusRow); body.append(one, two); withFoot(host, [head.el, body], [hint, measureRow]);
 	const write = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 	/** The bands of what plays or was measured; while comparing: how much more or less than the other sound. */
 	function figures() {

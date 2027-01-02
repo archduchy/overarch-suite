@@ -67,18 +67,18 @@ export function createClipPanel(host, hub) {
 	root.append(none, body);
 	const fields = createFields(hub, body, () => clips), { row, num, same, act, times, run, ids, shows } = fields;
 
-	const head = el("div", "sp-head"), name = nameField("Name of the clip", (v) => run((d) => edits().setClip(d, ids(), { name: v }, alone), "rename clip")), many = el("h3"); head.append(name.el, many); body.append(head);
+	const head = el("div", "sp-head"), name = nameField("Name of the clip", (v) => run((d) => edits().setClip(d, ids(), { name: v }, alone), "rename clip")), many = el("h3"); head.append(many, name.el); body.append(head);
 
 	const keep = fields.keep(), back = fields.reverse();
-	fields.volume(); fields.pan(); fields.pitch(); const speedRow = fields.speed(); row("", "", keep, back, fields.mute());
-	const side = choice("Side", [["both", "Both"], ["left", "Left", "Only the left side of the recording"], ["right", "Right", "Only the right side of the recording"]], (v) => run((d) => edits().setClip(d, ids(), { side: v }, alone), "side"));
-	const sideRow = row("Side", "Which side of a stereo sound is used", side.el); shows.push(() => side.set(same((c) => c.side)));
-
+	fields.volume();
 	for (const [key, label] of [["fadeIn", "Fade In"], ["fadeOut", "Fade Out"]]) {
 		const curveKey = `${key}Curve`, curve = select(`${label} curve`, [...CURVES.map((v) => [v, CURVE_WORDS[v]]), ["", "–"]], (v) => { if (v) run((d) => edits().setFades(d, ids(), { [curveKey]: v }, alone), `${label.toLowerCase()} curve`); });
 		fields.fade(key, curve);
 		shows.push(() => { curve.value = same((c) => c[curveKey]) ?? ""; curve.lastElementChild.hidden = curve.value !== ""; });
 	}
+	fields.pan(); fields.pitch(); const speedRow = fields.speed(); row("", "", keep, back, fields.mute());
+	const side = choice("Side", [["both", "Both"], ["left", "Left", "Only the left side of the recording"], ["right", "Right", "Only the right side of the recording"]], (v) => run((d) => edits().setClip(d, ids(), { side: v }, alone), "side"));
+	const sideRow = row("Side", "Which side of a stereo sound is used", side.el); shows.push(() => side.set(same((c) => c.side)));
 
 	const vary = (key, value) => (d, i) => {
 		const next = { pitch: clips[0]?.vary?.pitch ?? 0, volume: clips[0]?.vary?.volume ?? 0, [key]: value };
@@ -96,26 +96,27 @@ export function createClipPanel(host, hub) {
 	const hitRow = row("", "", setHit);
 
 	const tools = el("div", "sp-acts"), atHits = act("Cut at Hits", "Cut it in front of every hit", () => run((d) => edits().cutAtHits(d, ids(), alone), "cut at hits"));
-	const sides = act("Left and Right on Own Tracks", "The two sides of the recording as two linked clips", () => run((d) => edits().separateSides(d, ids(), alone), "left and right on own tracks"));
+	const sides = act("Left and Right on Two Tracks", "The two sides of the recording as two linked clips", () => run((d) => edits().separateSides(d, ids(), alone), "left and right on two tracks"));
 	const unique = act("Make Unique", "A pattern of their own for these clips: changing it leaves the others as they are", () => run((d) => edits().makeUnique(d, ids(), alone), "make unique"));
 	const naming = nameField("Name of the preset", (v) => { naming.el.hidden = true; save.hidden = false; const c = clips[0]; if (c) void savePreset(hub, c.id, v); }, "sp-preset-name");
 	const save = act("Save as Preset", "Keep this clip, with all its settings, for later", () => { const c = clips[0]; if (!c) return; save.hidden = true; naming.el.hidden = false; naming.set(""); naming.el.value = c.name || hub.sound().files.find((f) => f.id === c.file)?.name || "Preset"; naming.el.focus(); naming.el.select(); });
 	naming.el.hidden = true; naming.el.addEventListener("blur", () => { naming.el.hidden = true; save.hidden = false; });
 	tools.append(atHits, sides, unique, save, naming.el); body.append(tools, roblox);
 
-	const fx = createFxList(hub, () => clips.length ? { clip: ids() } : null); body.append(fx.el);
+	const fx = createFxList(hub, () => clips.length ? { clip: ids() } : null, { title: "Effects on this clip only" }), whole = button("sp-whole", "For the whole track", "", () => { const c = clips[0]; if (c) hub.trackEffects(c.track); }); fx.el.firstElementChild.after(whole); body.append(fx.el);
 
 	function refresh() {
 		if (!shown) return;
 		clips = chosenClips(hub.sound(), hub.selection); none.hidden = clips.length > 0; body.hidden = !clips.length;
 		if (!clips.length) return;
 		const one = clips.length === 1 ? clips[0] : null, sounds = clips.every((c) => c.file !== null), at = hub.sample();
-		name.el.hidden = !one; many.hidden = !!one; many.textContent = `${clips.length} clips`; if (one) { name.set(one.name); name.el.placeholder = hub.sound().files.find((f) => f.id === one.file)?.name ?? hub.sound().patterns.find((p) => p.id === one.pattern)?.name ?? ""; }
+		name.el.hidden = !one; many.textContent = one ? "This clip" : `${clips.length} clips`; if (one) { name.set(one.name); name.el.placeholder = hub.sound().files.find((f) => f.id === one.file)?.name ?? hub.sound().patterns.find((p) => p.id === one.pattern)?.name ?? ""; }
 		fields.show(); robloxNow();
 		for (const part of [speedRow, keep, back, sideRow, hitRow]) part.hidden = !sounds;
 		const stereo = clips.some((c) => hub.sound().files.find((f) => f.id === c.file)?.channels === 2); sideRow.hidden = sides.hidden = !sounds || !stereo;
 		atHits.hidden = !sounds; unique.hidden = clips.every((c) => c.pattern === null);
 		setHit.disabled = !one || at < one.at || at >= endOf(one); setHit.title = setHit.disabled ? "Put the playhead inside one chosen clip first" : "The hit of this sound is what is heard at the playhead";
+		fx.el.querySelector("h3").textContent = one ? "Effects on this clip only" : "Effects on these clips only"; whole.title = `Opens the Mixer at the effects of ${hub.sound().tracks.find((t) => t.id === clips[0].track).name}, which all clips on it go through`;
 		fx.refresh();
 	}
 	hub.on("doc", refresh); hub.on("selection", refresh);

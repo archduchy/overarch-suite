@@ -150,7 +150,10 @@ var keymap_default = {
 	toolSelect: "V",
 	toolBrush: "B",
 	toolEraser: "E",
-	toolFill: "G",
+	toolFill: ["G", "F"],
+	toolPick: "I",
+	toolHand: "H",
+	stageFit: "0",
 	brushSmaller: "[",
 	brushLarger: "]",
 	newFrame: "F7",
@@ -238,6 +241,10 @@ var keymap_default = {
 	importRoblox: [],
 	// 1.6.0 camera
 	lookThroughCamera: "Num0",
+	importJson: [],
+	firstSteps: [],
+	mouseHelp: [],
+	whatsNew: [],
 };
 // src/core/curves.ts
 var oneSide = require("../shared/one-side.mjs");
@@ -1916,10 +1923,12 @@ function parseKeymapText(text, defaults) {
 	}
 	return loadKeymap(input, defaults);
 }
-/** Commands that may have one key together, as each belongs to other documents: that key holds a drawing's frame in a 2D project, and puts an empty frame in or takes one out elsewhere. */
+/** Commands that may have one key together, as each belongs to other documents: what F5, Shift+F5, F and H do in a 2D project is the second of a pair, elsewhere the first. */
 var SHARED_KEYS = {
 	insertFrame: "holdLonger",
-	removeFrame: "holdShorter"
+	removeFrame: "holdShorter",
+	lookAtPart: "toolFill",
+	hidePart: "toolHand"
 };
 var sharesKey = (a, b) => SHARED_KEYS[a] === b || SHARED_KEYS[b] === a;
 /**
@@ -2159,6 +2168,10 @@ var layoutMenu = (label) => ({
 	menu: "Window",
 	label
 });
+var helpMenu = (label) => ({
+	menu: "Help",
+	label
+});
 /** head: the heading above this entry in its menu. */
 var effectsMenu = (label, head) => ({
 	menu: "Effect",
@@ -2172,7 +2185,7 @@ var COMMAND_MENU = {
 	newDraw: file("New 2D Project…"),
 	open: file("Open…"),
 	openRecent: file("Open Recent"),
-	openSave: file("Open Save…"),
+	openSave: { ...file("Open Save…"), tip: "All saves and backups, newest first, to search and open" },
 	save: file("Save"),
 	saveAs: file("Save As…"),
 	saveNextTake: file("Save as Next Take"),
@@ -2200,15 +2213,18 @@ var COMMAND_MENU = {
 	toolBrush: edit("Brush Tool"),
 	toolEraser: edit("Eraser Tool"),
 	toolFill: edit("Fill Tool"),
+	toolPick: edit("Pick a Colour"),
+	toolHand: edit("Hand Tool"),
+	stageFit: edit("Show the Whole Stage"),
 	brushSmaller: edit("Smaller Brush"),
 	brushLarger: edit("Larger Brush"),
-	keyboardShortcuts: edit("Keyboard Shortcuts…"),
+	keyboardShortcuts: { ...edit("Keyboard Shortcuts…"), tip: "Shows every key and lets you change it. ? opens it too" },
 	compSettings: comp("Composition Settings…"),
 	stageSettings: comp("2D Stage Settings…"),
 	addMarker: comp("Add Marker"),
-	workAreaStartHere: comp("Work Area Start Here"),
-	workAreaEndHere: comp("Work Area End Here"),
-	newNull: layer("New Null"),
+	workAreaStartHere: { ...comp("Work Area Start Here"), tip: "The work area is the part of the time that plays and is exported. It begins at the playhead then" },
+	workAreaEndHere: { ...comp("Work Area End Here"), tip: "The work area is the part of the time that plays and is exported. It ends at the playhead then" },
+	newNull: { ...layer("New Null"), tip: "An empty helper that is never in the picture: make it the parent of other layers, and they move along with it" },
 	newCamera: layer("New Camera"),
 	newBox: layer("New Box"),
 	newBall: layer("New Ball"),
@@ -2231,12 +2247,12 @@ var COMMAND_MENU = {
 	deleteFrame: anim("Delete Frame"),
 	holdLonger: anim("Hold Frame Longer"),
 	holdShorter: anim("Hold Frame Shorter"),
-	easyEase: anim("Easy Ease"),
+	easyEase: { ...anim("Easy Ease"), tip: "Starts and stops softly" },
 	easyEaseIn: anim("Easy Ease In"),
 	easyEaseOut: anim("Easy Ease Out"),
-	linearKeys: anim("Linear"),
-	autoBezier: anim("Auto Bezier"),
-	toggleHold: anim("Toggle Hold Keyframe"),
+	linearKeys: { ...anim("Linear"), tip: "Even speed from key to key" },
+	autoBezier: { ...anim("Auto Bezier"), tip: "A smooth curve through the keys" },
+	toggleHold: { ...anim("Toggle Hold Keyframe"), tip: "Stays still until the next key, then jumps" },
 	keyVelocity: anim("Keyframe Velocity…"),
 	keyInterpolation: anim("Keyframe Interpolation…"),
 	toggleAutoKey: anim("Auto Key"),
@@ -2316,7 +2332,7 @@ var COMMAND_MENU = {
 	effectsBounce: effectsMenu("Bounce"),
 	effectsDelay: effectsMenu("Delay", "Time"),
 	effectsSteps: effectsMenu("Stepped Time"),
-	effectsSmooth: effectsMenu("Smooth"),
+	effectsSmooth: effectsMenu("Smooth Out"),
 	effectsLoop: effectsMenu("Loop"),
 	effectsBlur: effectsMenu("Blur", "Look"),
 	effectsGlow: effectsMenu("Glow"),
@@ -2325,7 +2341,7 @@ var COMMAND_MENU = {
 	effectsTint: effectsMenu("Tint"),
 	effectsBrightnessContrast: effectsMenu("Brightness & Contrast"),
 	effectsHueSaturation: effectsMenu("Hue & Saturation"),
-	effectsCopy: effectsMenu("Copy Effects", "Effects of the Selected Part"),
+	effectsCopy: effectsMenu("Copy Effects"),
 	effectsPaste: effectsMenu("Paste Effects"),
 	effectsPasteOriginal: effectsMenu("Paste Effects at Original Times"),
 	effectsPasteSame: effectsMenu("Paste with Same Movement"),
@@ -2345,6 +2361,11 @@ var COMMAND_MENU = {
 	selectAllLayers: edit("Select All Layers or Parts"),
 	// 1.6.0 camera
 	lookThroughCamera: view("Look Through Camera"),
+	// 1.9.0
+	importJson: file("Import .json…"),
+	firstSteps: helpMenu("First Steps…"),
+	mouseHelp: helpMenu("Mouse…"),
+	whatsNew: helpMenu("What's New…"),
 };
 // src/main/files.ts
 var EXT = ".r6anim";
@@ -31960,13 +31981,13 @@ async function precompProblem(file) {
 	}
 	return null;
 }
-/** Main's own refusal box (one OK button). */
+/** Main's own refusal box (one Close button). */
 async function refuse(title, message) {
 	const opts = {
 		type: "warning",
 		title,
 		message,
-		buttons: ["OK"],
+		buttons: ["Close"],
 		defaultId: 0,
 		noLink: true
 	};
@@ -32008,6 +32029,12 @@ function registerFiles() {
 			throw new Error(`${file} no longer exists`);
 		}
 		return readForPage(file);
+	});
+	handle("files:show", async (p) => {
+		const file = text(p, "path");
+		if (!grants.has(file)) throw new Error(`${file} is not a file this window opened or saved`);
+		if (!node_fs.default.existsSync(file)) throw new Error(`${file} no longer exists`);
+		electron.shell.showItemInFolder(file);
 	});
 	handle("files:save", async (p, body) => {
 		const file = text(p, "path");
@@ -32274,6 +32301,13 @@ function registerFiles() {
 		}
 	});
 	handle("presets:write", async (body) => writeAtomic(presetsFile(), text(body, "the presets")));
+	/** A file that can't be read makes room for a new one; it stays beside it under a name of its own. */
+	handle("presets:aside", async () => {
+		let n = 1;
+		const at = () => presetsFile().replace(/\.json$/, `.damaged-${n}.json`);
+		while (node_fs.default.existsSync(at())) n++;
+		await node_fs.default.promises.rename(presetsFile(), at());
+	});
 	handle("mcp:status", async () => mcpStatus());
 	handle("mcp:copySetup", async () => {
 		const s = mcpState;

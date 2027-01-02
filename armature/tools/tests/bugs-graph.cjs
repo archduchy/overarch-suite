@@ -3,7 +3,7 @@ module.exports = async (h) => {
 	const tr = () => h.js("__animator.graph.transition()");
 	const btn = (re) => h.js(`(()=>{const b=[...document.querySelectorAll("#bottom button")].find(b=>b.offsetParent&&${re}.test(b.title+"|"+b.textContent));if(!b)return [...document.querySelectorAll("#bottom button")].filter(b=>b.offsetParent).map(b=>b.title+"|"+b.textContent);b.click();return true})()`);
 	const top = () => h.js(`[...document.querySelectorAll("#bottom canvas")].map(c=>c.getBoundingClientRect()).find(r=>r.width>200).top+10`);
-	let on = false; const graph = async (mode) => { if (!on) { await h.key("Shift+F3"); on = true; } await h.nap(120); const m = await h.js("__animator.graph.mode()"); if (m !== mode) await btn(mode === "transition" ? "/Transition/" : "/Value/"); await h.nap(80); };
+	let on = false; const graph = async (mode) => { if (!on) { await h.key("Shift+F3"); on = true; } await h.nap(120); const m = await h.js("__animator.graph.mode()"); if (m !== mode) await btn(mode === "transition" ? "/Easing/" : "/Value/"); await h.nap(80); };
 
 	await attempt("scrub", async () => {
 		await fresh({ [P]: [K(0, 0), K(0.5, 40), K(3, 0), K(4, 40)] }, { length: 5, workArea: [0, 5] }); await select("RightShoulder"); await graph("transition");

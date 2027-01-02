@@ -70,7 +70,7 @@ module.exports = async (h) => {
 	});
 	await attempt("the keys", async () => {
 		const map = await h.js("JSON.parse(JSON.stringify(window.keymap.get()))"); check("F5 and Shift+F5 belong to both, without a warning", map.keymap.insertFrame === "F5" && map.keymap.holdLonger === "F5" && map.keymap.removeFrame === "Shift+F5" && map.keymap.pasteEase === "Ctrl+Alt+E" && !map.warnings.length, [map.warnings, map.keymap.insertFrame, map.keymap.holdLonger]);
-		check("the menu shows them", await tip("insertFrame") === "F5" && await tip("holdLonger") === "F5" && await tip("pasteEase") === "Ctrl+Alt+E", [await tip("insertFrame"), await tip("holdLonger")]);
+		const flat = await h.js("!!__animator.store.doc.stage"); check("the menu shows each key at the command that has it in this kind of file", await tip("insertFrame") === (flat ? "" : "F5") && await tip("holdLonger") === (flat ? "F5" : "") && await tip("pasteEase") === "Ctrl+Alt+E", [await tip("insertFrame"), await tip("holdLonger")]);
 		check("both sides have the same commands and keys", J(Object.keys(map.keymap)) === J(await h.js("Object.keys(window.keymap.get().keymap)")));
 	});
 };

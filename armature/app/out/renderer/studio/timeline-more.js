@@ -85,16 +85,16 @@ export function timelineMore(core) {
 	// hotkey does something else, so it isn't shown } or { key, label, run, off }. "-" is a line. Commands that don't exist are left out by the menu itself.
 	/** On a diamond: { t, ids } are its time and its row's channels. */
 	const keyItems = (from) => [
-		{ id: "deleteKeys", label: "Delete" }, { id: "cut", label: "Cut" }, { id: "copy", label: "Copy" }, { id: "duplicate", label: "Duplicate" }, "-",
+		{ id: "cut", label: "Cut" }, { id: "copy", label: "Copy" }, { id: "duplicate", label: "Duplicate" }, "-",
 		{ id: "easyEase", label: "Easy Ease" }, { id: "linearKeys", label: "Linear" }, { id: "autoBezier", label: "Auto Bezier" }, { id: "toggleHold", label: "Toggle Hold" }, { id: "keyInterpolation" }, { id: "pasteEase" }, { id: "reverseKeys" }, "-",
-		{ id: "selectBefore", label: "Select Previous", from, bare: true }, { id: "selectAfter", label: "Select Following", from, bare: true }, { id: "selectEqual", label: "Select Equal", from }
+		{ id: "selectBefore", label: "Select Previous", from, bare: true }, { id: "selectAfter", label: "Select Following", from, bare: true }, { id: "selectEqual", label: "Select Equal", from }, "-", { id: "deleteKeys", label: "Delete" }
 	];
 	const workArea = (at) => [{ id: "workAreaStartHere", label: "Work Area Starts Here", at }, { id: "workAreaEndHere", label: "Work Area Ends Here", at }];
 	const marker = (doc, at) => ({ id: "addMarker", label: "Add Marker Here", at, off: doc.markers.some((m) => same(m.t, at)) });
 	/** On empty space among the rows. */
 	const spaceItems = (doc, at) => [{ id: "paste", label: "Paste Here", at }, marker(doc, at), "-", ...workArea(at), "-", { id: "selectBefore", label: "Select Keys Before Here", at, from: { t: at } }, { id: "selectAfter", label: "Select Keys After Here", at, from: { t: at } }];
 	/** On the ruler; `on` = { edit, remove } when a marker was pressed. */
-	const rulerItems = (doc, at, on) => [...on ? [{ key: "editMarker", label: "Edit Marker…", run: on.edit }, { key: "deleteMarker", label: "Delete Marker", run: on.remove }] : [marker(doc, at)], "-", ...workArea(at)];
+	const rulerItems = (doc, at, on) => [on ? { key: "editMarker", label: "Edit Marker…", run: on.edit } : marker(doc, at), "-", ...workArea(at), ...on ? ["-", { key: "deleteMarker", label: "Delete Marker", run: on.remove }] : []];
 	/** On a part's name, or on "All". */
 	const nameItems = ({ take, hasKeys, copy, solo, soloed, doc, hidden, hide, link = [], remove = null }) => [
 		{ key: "partKeys", label: "Select All Keys", run: take, off: !hasKeys }, { key: "copyPose", label: "Copy Pose", run: copy }, ...solo ? ["-", { id: "turnBack" }, { id: "placeBack" }, { id: "sizeBack" }, ...isScene(doc) ? ["-", { id: "anchorToMiddle" }, { id: "anchorReset" }] : [], "-", ...isScene(doc) ? [] : [{ id: "selectOtherSide" }], ...doc.stage ? [] : [{ id: "hidePart", label: hidden ? "Show Again" : "Hide", run: () => hide(!hidden) }], { key: "solo", label: soloed ? "Stop Solo" : "Solo", run: solo }] : [], ...link, ...remove ? ["-", { key: "deleteCamera", label: "Delete Camera", run: remove }] : []

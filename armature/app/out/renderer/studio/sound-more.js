@@ -40,5 +40,5 @@ export function createMore(strip, big, hub) {
 		close() { editor?.show(false); }, key: (e) => editor !== null && !editor.el.hidden && editor.key(e), get editing() { return editor !== null && !editor.el.hidden; }
 	};
 }
-/** Lines for the menu of chosen clips, from the areas: [{ text, run } | "-"]. */
+/** Lines for the menu of chosen clips, from the areas: [{ text, run, first } | "-"]. `first`: it opens the sound where it was made and stands at the top, all others are in the list Effects and Tools. */
 export const clipLines = (hub, ids) => PAGES.clip.flatMap((fn) => fn(hub, ids));

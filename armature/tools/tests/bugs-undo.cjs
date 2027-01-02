@@ -36,7 +36,7 @@ module.exports = async (h) => {
 		await fresh({}); await h.key("Ctrl+k"); await h.nap(200); await h.js(`document.querySelector('[data-comp="fps"]').select()`); await h.type("0.0001"); await h.press('[data-comp="ok"]'); await h.nap(100); const l = (await h.doc()).comp.length; h.check("a tiny frame rate cannot make a huge comp", l === 2, l);
 	});
 	await attempt("camera panel", async () => {
-		await h.key("Ctrl+Alt+n"); await h.nap(300); await h.type("CamScene"); await h.key("Enter"); await h.until("__animator.store.doc.layers", 4000); await h.key("Ctrl+Alt+Shift+c"); await h.nap(300); const ids = await h.js(`JSON.stringify([__animator.store.doc.layers.map(l=>l.id),__animator.camera.view?.()])`);
+		await h.unfold("camera.numbers"); await h.key("Ctrl+Alt+n"); await h.nap(300); await h.type("CamScene"); await h.key("Enter"); await h.until("__animator.store.doc.layers", 4000); await h.key("Ctrl+Alt+Shift+c"); await h.nap(300); const ids = await h.js(`JSON.stringify([__animator.store.doc.layers.map(l=>l.id),__animator.camera.view?.()])`);
 		if (!ids.includes("cam")) throw new Error("no camera layer: " + ids);
 		await h.store(`s.setTime(0)`); await h.js(`(()=>{const e=document.querySelector('[data-panel="camera"] .view-select');e.value="active";e.dispatchEvent(new Event("change"))})()`); await h.nap(150);
 		const field = '[data-panel="camera"] [data-field="position.x"]'; const key = (await h.js(`JSON.stringify(Object.keys({...__animator.store.doc.statics,...__animator.store.doc.tracks}).filter(k=>k.startsWith("cam.position.x")))`));

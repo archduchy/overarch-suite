@@ -1,5 +1,6 @@
 // Drawings in a file: saved and opened again, projects of 0.6.0, a save that fails or is broken off, Save As, and that scenes stay what they were.
 const J = JSON.stringify;
+const { messageOf, DAMAGED } = require("./lib-message.cjs");
 module.exports = async (h) => {
 	const D = require("./lib-ink.cjs")(h), { check, fs, path } = h, { seen, like, attempt, tool, set, line, click, pen, cels, whole } = D, root = D.dir, read = (f) => fs.readFileSync(f, "utf8");
 	const R = [255, 0, 0], strip = (x) => x.replace(/"modified": "[^"]*"/, "");
@@ -33,6 +34,6 @@ module.exports = async (h) => {
 	});
 	await attempt("beside", async () => {
 		await D.newScene("Room"); await h.press("[data-action=new-box]"); await D.save(); const r = JSON.parse(read(path.join(root, "Room", "Room.r6scene"))); check("a scene's file knows nothing of drawings", r.schema === 2 && r.kind === "scene" && !("stage" in r) && !/cels/.test(J(r)));
-		const f = path.join(root, "Odd2", "Odd2.r6scene"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, J({ ...r, layers: [{ id: "d1", kind: "drawing", name: "x", parent: null, visible: true, locked: false, cels: [] }] })); const m = await D.load(f); check("a scene with a drawing in it is refused", m !== null, m); if (m) await h.key("Enter");
+		const f = path.join(root, "Odd2", "Odd2.r6scene"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, J({ ...r, layers: [{ id: "d1", kind: "drawing", name: "x", parent: null, visible: true, locked: false, cels: [] }] })); const m = await D.load(f); const M1 = messageOf(h), seen = m === null ? null : await M1.look(); check("a scene with a drawing in it is refused", seen && DAMAGED.test(seen.text) && /drawing|kind/.test(seen.fault), seen); if (seen) check("Close closes the message", await M1.close());
 	});
 };

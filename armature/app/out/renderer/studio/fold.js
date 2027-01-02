@@ -1,8 +1,9 @@
 // The sections of the right column fold by a click on their heading, all in the same way; Alt+click folds or opens all of them. Which are folded is remembered by the
 // section's name (data-panel), so a section that only shows for some selections keeps its state too. What is folded away is hidden by css alone (.panel.folded).
 // A section can stand in a panel of its own (studio/dock.js). There it is always open; back in the column it is as it was.
-const KEY = "r6anim.folded", side = document.getElementById("side");
-let folded = new Set(); try { const l = JSON.parse(localStorage.getItem(KEY) ?? "[]"); if (Array.isArray(l)) folded = new Set(l.filter((n) => typeof n === "string" && n.length < 40).slice(0, 100)); } catch (x) { console.warn("the folded sections can't be kept:", x.message); }
+// A few rows inside a section can fold too ([data-fold], see foldRows): they are folded until somebody opens them.
+const KEY = "r6anim.folded", OPEN = "r6anim.openRows", FIRST = ["mcp"], side = document.getElementById("side");
+let folded = new Set(FIRST); try { const l = JSON.parse(localStorage.getItem(KEY) ?? JSON.stringify(FIRST)); if (Array.isArray(l)) folded = new Set(l.filter((n) => typeof n === "string" && n.length < 40).slice(0, 100)); } catch (x) { console.warn("the folded sections can't be kept:", x.message); }
 const panels = () => [...side.querySelectorAll(":scope>.panel[data-panel]")], name = (p) => p.dataset.panel, find = (which) => [...document.querySelectorAll(".panel[data-panel]")].find((p) => name(p) === which), inColumn = (p) => p.parentElement === side;
 export const headOf = (p) => p.querySelector(":scope>h2,:scope>.shake-head>h2,:scope>.side-head>h2");
 
@@ -30,8 +31,18 @@ export function revealIn(which) {
 export const unfold = (which) => { if (dock && !dock.inPlace(which)) dock.show(which); else unfoldIn(which); };
 const unfoldIn = (which) => { const p = find(which); if (p && inColumn(p) && folded.has(which)) set([p], false); };
 
+/** Rows that are seldom needed, under a small heading of their own. */
+function foldRows() {
+	let open = new Set(); try { const l = JSON.parse(localStorage.getItem(OPEN) ?? "[]"); if (Array.isArray(l)) open = new Set(l.filter((n) => typeof n === "string").slice(0, 100)); } catch (x) { console.warn("which rows are open can't be read:", x.message); }
+	for (const box of document.querySelectorAll("[data-fold]")) {
+		const key = box.dataset.fold, b = document.createElement("button"), arrow = document.createElement("span"); b.type = "button"; b.className = "shake-fold"; b.dataset.foldRows = key; arrow.className = "twirl ico"; b.append(arrow, box.dataset.foldName); b.title = "Click to fold or open"; box.prepend(b);
+		const draw = () => { const on = open.has(key); box.classList.toggle("open", on); arrow.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); }; draw();
+		b.addEventListener("click", () => { b.blur(); if (!open.delete(key)) open.add(key); draw(); try { localStorage.setItem(OPEN, JSON.stringify([...open])); } catch (x) { console.warn("which rows are open can't be kept:", x.message); } });
+	}
+}
 /** Call when every section is there. */
 export function createFolds() {
+	foldRows();
 	for (const p of panels()) {
 		const h = headOf(p); if (!h) continue; const bar = h.parentElement === p ? h : h.parentElement; h.id ||= `side-${name(p)}`; p.setAttribute("aria-labelledby", h.id);
 		h.tabIndex = 0; h.setAttribute("role", "button"); h.classList.add("fold"); bar.classList.add("fold-bar"); h.title = "Click to fold or open. Alt+click does it to every section"; show(p);

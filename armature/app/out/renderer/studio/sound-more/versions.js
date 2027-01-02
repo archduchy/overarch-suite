@@ -7,7 +7,7 @@ import { writeWav } from "../../../shared/sound-wav.mjs";
 import { namer } from "../../../shared/sound-out.mjs";
 import { AMOUNTS, MOST, LINKS, chance, newSet, withCount, withLayer, again, fresh, marked, chosenOf, alike, wordsOf, missing, takeOf, nameOf, bagOf } from "../../../shared/sound-more/versions.mjs";
 import { placeVersions } from "../../../shared/sound-more/versions-edit.mjs";
-import { el, button, iconButton, setIcon, press, select, fill, nameField } from "../sound-fx-panel.js";
+import { el, button, iconButton, setIcon, press, select, fill, nameField, withFoot } from "../sound-fx-panel.js";
 import { soundsReady } from "../sound-export.js";
 import { openSetToRoblox } from "../sound-to-roblox.js";
 
@@ -51,7 +51,7 @@ function create(host, hub) {
 	const list = el("div", "vr-list"); list.setAttribute("role", "list"); const rows = [];
 	const pattern = nameField("How they are called. {n} is the number, {nn} the number with a zero before it, {name} the sound's name", (v) => { state().pattern = v; draw(); }, "vr-pattern"), sample = el("span", "sp-hint vr-sample"), named = el("div", "sp-field"); named.append(el("span", "sp-label", "Names"), pattern.el);
 	const files = button("btn sp-small", "Make Files…", "Save each version as a WAV, all in one folder", () => void makeFiles()), clips = button("btn sp-small", "Make Clips", "Put them on the timeline behind everything else on their tracks, layer by layer. One step to undo", makeClips), roblox = button("btn sp-small", "Versions to Roblox Studio…", "Brings all versions into Roblox Studio as one folder, with a small script that plays them in turn", () => void toRoblox()), out = el("div", "sp-acts"); out.append(files, clips, roblox);
-	const says = el("p", "sp-hint vr-says"); says.setAttribute("role", "status"); body.append(values, one, acts, list, named, sample, out, says); host.append(head, hint, body); host.classList.add("vr-page");
+	const says = el("p", "sp-hint vr-says"); says.setAttribute("role", "status"); body.append(values, one, acts, list, named, sample); const [, low] = withFoot(host, [head, hint, body], [says, out]); host.classList.add("vr-page");
 
 	const row = (i) => {
 		const r = el("div", "vr-row"), n = el("span", "vr-n"), words = el("span", "vr-words"), b = { play: iconButton("play", "Play", () => now === i ? quiet() : void play([i])), keep: iconButton("star", "Keep", () => { const s = state().set; put(marked(s, i, s.takes[i].state === "keep" ? "open" : "keep")); }), again: iconButton("refresh", "Make this one again; the others stay", () => { put(again(state().set, i)); void play([i]); }), out: iconButton("x", "Remove", () => { const s = state().set; if (now === i) quiet(); put(marked(s, i, s.takes[i].state === "out" ? "open" : "out")); }) };
@@ -59,7 +59,7 @@ function create(host, hub) {
 	};
 	function marks() { for (const [i, x] of rows.entries()) { const on = now === i; x.r.classList.toggle("vr-now", on); setIcon(x.b.play, on ? "pause" : "play", on ? "Stop" : `Play version ${i + 1}`); } all.textContent = now === null ? "Play All" : "Stop"; }
 	function draw() {
-		if (!shown) return; const { set, layer, pattern: p } = state(), can = hub.selection.size > 0; take.disabled = !can || busy !== null; body.hidden = !set; from.textContent = set ? `${title(set)}${set.layers.length > 1 ? ` (${set.layers.length} layers)` : ""}` : "No sound chosen";
+		if (!shown) return; const { set, layer, pattern: p } = state(), can = hub.selection.size > 0; take.disabled = !can || busy !== null; body.hidden = low.hidden = !set; from.textContent = set ? `${title(set)}${set.layers.length > 1 ? ` (${set.layers.length} layers)` : ""}` : "No sound chosen";
 		const gone = set && missing(hub.sound(), set); hint.hidden = !!set && !gone; hint.textContent = gone || "Choose all clips of one sound on the timeline, such as the three layers of a punch, then press Use Chosen Clips."; if (!set) { marks(); return; }
 		const names = layerNames(set), l = layer === null ? null : set.layers[layer], open = set.layers.filter((x) => !x.lock); fill(which, [["", set.layers.length > 1 ? "All Layers" : "The Sound"], ...set.layers.length > 1 || l ? names.map((n, i) => [String(i), `${i + 1}. ${n}${set.layers[i].lock ? " (locked)" : ""}`]) : []]); which.value = layer === null ? "" : String(layer);
 		count.n.set(set.takes.length); for (const [k, f] of amounts) { const of = l ? [l] : open.length ? open : set.layers; f.n.set(of[0][k]); const differs = of.some((x) => x[k] !== of[0][k]); f.n.el.classList.toggle("sp-mixed", differs); if (differs && !f.n.el.querySelector("input")) f.n.el.textContent = "–"; f.box.classList.toggle("sp-off", l ? l.lock : !open.length); }
@@ -97,7 +97,7 @@ function create(host, hub) {
 	async function everyOne(check) { const { set } = state(), some = chosenOf(set), name = namer(), l = []; for (const [n, i] of some.entries()) { tell(`Mixing ${n + 1} of ${some.length}…`); l.push({ name: name(called(set, n + 1)), channels: (await mixed(i, check)).channels }); await breathe(); check(); } return l; }
 	const makeFiles = () => working("Mixing…", async (check) => {
 		const made = await everyOne(check), got = await window.results.begin("clips", together(state().set), { path: null, tab: -1 }, {}); if (!got) { tell(""); return; }
-		try { for (const m of made) { await window.results.sound(got.id, `${m.name}.wav`, writeWav(m.channels, { bits: 24 }), null); check(); } const end = await window.results.end(got.id); tell(`${made.length} file${made.length === 1 ? " is" : "s are"} in the folder ${end.name} in ${end.folder}.`); } catch (e) { await window.results.stop(got.id).catch((x) => console.warn("the half folder:", x.message)); throw e; }
+		try { for (const m of made) { await window.results.sound(got.id, `${m.name}.wav`, writeWav(m.channels, { bits: 24 }), null); check(); } const end = await window.results.end(got.id); tell(`${made.length} file${made.length === 1 ? " is" : "s are"} in the folder ${end.name} in ${end.folder}.`); says.append(" ", button("btn sp-small", "Show in Folder", "Open it in Explorer", () => void window.results.show())); } catch (e) { await window.results.stop(got.id).catch((x) => console.warn("the half folder:", x.message)); throw e; }
 	});
 	function makeClips() { const { set, pattern: p } = state(), name = p.replaceAll("{name}", () => title(set)), r = hub.edit((d) => placeVersions(d, set, { name }), "versions"); if (r?.clips?.length) { hub.select(r.clips); tell(`${chosenOf(set).length} versions are on the timeline now, behind everything else on their tracks.`); } }
 	const toRoblox = async () => { const s = state(), sounds = await working("Mixing…", everyOne); if (!sounds) return; tell(""); await openSetToRoblox(hub, { name: together(s.set), sounds, kept: s.kept }); };

@@ -17,12 +17,17 @@ export function nearest(t, pxPerSec, ...places) {
 export const fixtures = (doc) => [...doc.markers.map((m) => m.t), ...doc.comp.workArea];
 
 let box = null;
-/** A few words by the pointer; null puts them away. */
-export function label(text, x = 0, y = 0) {
+/** A few words by the pointer; null puts them away. With `within` (left, top, right, bottom) they stand beside that place, never over it and never outside. */
+export function label(text, x = 0, y = 0, within = null) {
 	if (text === null) { if (box) box.hidden = true; return; }
 	if (!box) { box = document.createElement("div"); box.id = "graph-tip"; document.body.append(box); }
 	if (box.textContent !== text) box.textContent = text;
 	box.hidden = false;
+	if (within) {
+		const w = box.offsetWidth, h = box.offsetHeight, [left, top, right, bottom] = within, mid = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
+		box.style.left = (x + 14 + w <= right ? x + 14 : x - 14 - w >= left ? x - 14 - w : mid(x - w / 2, left, right - w)) + "px";
+		box.style.top = (y - 12 - h >= top ? y - 12 - h : y + 16 + h <= bottom ? y + 16 : mid(y - h / 2, top, bottom - h)) + "px"; return;
+	}
 	box.style.left = Math.max(4, Math.min(x + 14, innerWidth - box.offsetWidth - 6)) + "px"; box.style.top = Math.max(4, y - box.offsetHeight - 12) + "px";
 }
 

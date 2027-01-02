@@ -34,7 +34,7 @@ export function linkItems(layer) {
 const back = (list) => app.store.apply((d) => toJoint(d, list.map((r) => own(d, r) ? r : "Root")), "Return to Joint");
 function ownItem(parts) {
 	const { store } = app, all = parts.every((r) => own(store.doc, r));
-	return all ? { key: "linkSame", label: "Same as Torso", run: () => store.apply((d) => remove(d, parts), "Same as Torso") } : { key: "linkOwn", label: "Own Switch", run: () => store.apply((d) => parts.reduce((n, r) => add(n, r), d), "Own Switch") };
+	return all ? { key: "linkSame", label: "Same as Torso", tip: "It follows the torso's link again", run: () => store.apply((d) => remove(d, parts), "Same as Torso") } : { key: "linkOwn", label: "Own Switch", tip: "Gives it a link of its own beside its name, so it can be linked and unlinked without the torso", run: () => store.apply((d) => parts.reduce((n, r) => add(n, r), d), "Own Switch") };
 }
 
 // --- beside a part's name -------------------------------------------------------------------------------------------------------------------------

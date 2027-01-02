@@ -15,8 +15,8 @@ module.exports = (h) => {
 	const again = async () => { const t = `t${Math.random()}`; await h.js(`window.__old=${J(t)}`); h.win.webContents.reload(); await h.nap(300); if (!await h.until(`window.__old===undefined&&window.__animator?.ready&&!!__animator.studio?.recovery`, 40000)) throw new Error("the page did not come back"); await h.until(`!!document.querySelector('[data-dialog="recovery"]')||__animator.studio.recovery.started()`, 8000); await h.nap(300); };
 	const left = () => h.js(`[...document.querySelectorAll('[data-dialog="recovery"] .left-row')].map(r=>({n:+r.dataset.left,name:r.querySelector("b").textContent,says:[...r.querySelectorAll(".hint")].map(x=>x.textContent)}))`);
 	const go = async () => { await h.press('[data-recovery="go"]'); await h.until(`!document.querySelector('[data-dialog="recovery"]')`, 4000); await h.nap(600); };
-	const later = async () => { await h.press('[data-recovery="later"]'); await h.nap(300); };
-	const pick = (name, what) => h.js(`[...document.querySelectorAll(".left-row")].find(r=>r.querySelector("b").textContent===${J(name)}).querySelectorAll("button")[${what === "Restore" ? 0 : 1}].click()`);
+	const later = async () => { await h.press(await h.js(`!!document.querySelector('[data-recovery="later"]')`) ? '[data-recovery="later"]' : '[data-recovery="go"]'); await h.nap(300); };
+	const pick = (name, what) => h.js(`[...[...document.querySelectorAll(".left-row")].find(r=>r.querySelector("b").textContent===${J(name)}).querySelectorAll("button")].find(b=>b.textContent===${J(what)}).click()`);
 	const label = () => h.js(`document.querySelector('[data-recovery="go"]')?.textContent??null`);
 	const docs = () => h.js(`JSON.parse(JSON.stringify(__animator.tabs.list().map(t=>{__animator.tabs.switchTo(t.id);return {id:t.id,path:t.path,dirty:t.dirty,doc:__animator.store.doc}})))`);
 	/** A copy written by hand into an old run's folder. */

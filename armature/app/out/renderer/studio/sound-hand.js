@@ -197,7 +197,7 @@ export function createHand(canvas, hub, S, see) {
 		S.guide = at.zone === "key" ? at.at : S.guides && p.y > FLOOR ? nearest(see.keys().stops, sOf(S.g, p.x), 3 / S.g.px) : null;
 		if (toolNow() === "razor" && at.clip) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt), y = rowTop(S.g, at.row); S.cut = m.shift ? { at: to } : { at: to, y: Math.max(FLOOR, y), h: at.row.height - Math.max(0, FLOOR - y) }; }
 		if (toolNow() === "draw" && !at.clip && (at.row || at.zone === "free") && p.y > FLOOR) { const b = see.brush(); if (b) { const to = placed(hub.doc(), sOf(S.g, p.x), see.points(), m.alt); S.ghosts = [ghost(at, to, b)]; } }
-		if (at.zone === "key") see.tip(`${words(at.at)}  ·  double click puts the chosen sound here`, p.x, p.y); else if (at.zone === "clip" && id !== null && at.box.right - at.box.x < 60) see.tip(see.nameOf(at.clip), p.x, p.y); else see.tip(null);
+		if (at.zone === "key") see.tip(`${words(at.at)}  ·  double click puts the chosen sound here`, p.x, p.y); else if (at.zone === "clip" && id !== null && at.box.right - at.box.x < 60) see.tip(see.nameOf(at.clip), p.x, p.y); else if (at.zone === "ruler" && p.y >= 10 && p.y < 24) see.tip((hub.doc().markers ?? []).filter((n) => n.name && Math.abs(xOf(S.g, n.t * RATE) - p.x) <= 5).map((n) => n.name).join("  ·  "), p.x, p.y); else see.tip(null);
 		const dot = at.zone === "point" ? { clip: id, point: at.point } : at.zone === "lane-point" ? { track: at.row.track.id, point: at.point } : null; if (S.hover !== id || JSON.stringify(S.dot) !== JSON.stringify(dot)) { S.hover = id; S.dot = dot; see.moved(); } see.over();
 	};
 	/** The shape of something that is about to come in, with its hit on `to`. */

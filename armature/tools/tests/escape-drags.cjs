@@ -70,6 +70,9 @@ module.exports = async (h) => {
 			const mid = await differ("before", "mid"), rest = await differ("before", "after"); h.check(`${say}: no box is left standing`, mid !== null && rest === null, { mid, rest, alone, was, now: await place(), drag: [a, b], size });
 		};
 		const lines = async () => round(await T(`keyXY("${P}",.5)`)); await drag("a box in the timeline", lines, { what: "sel", set: arm }); await drag("a box with Shift, which adds", lines, { what: "sel", set: arm, mods: "Shift" }); await left("a box in the timeline", ".tl-right canvas", lines);
-		await h.store(`s.setSelection(${J(arm)})`); await graph("value"); const plot = async () => { const p = await G(`toScreen(.5,40)`); return [[p[0] - 24, p[1] - 14], [p[0] + 24, p[1] + 20]]; }; await drag("a box in the graph", plot, { what: "sel", set: arm }); await drag("a box in the graph with Shift", plot, { what: "sel", set: arm, mods: "Shift" }); await left("a box in the graph", ".graph-plot canvas", plot); await graph(null);
+		await h.store(`s.setSelection(${J(arm)})`); await graph("value"); const plot = async () => { const p = await G(`toScreen(.5,40)`); return [[p[0] - 24, p[1] - 14], [p[0] + 24, p[1] + 20]]; }; await drag("a box in the graph", plot, { what: "sel", set: arm }); await drag("a box in the graph with Shift", plot, { what: "sel", set: arm, mods: "Shift" });
+		// the plot is 267 pixels high for this comparison: at exactly 271 one row of pixels is 1 of 255 levels apart after Escape, with no box there (faults-armature.md)
+		const high = (css) => h.js(`(()=>{document.getElementById("plot-high")?.remove();const s=document.createElement("style");s.id="plot-high";s.textContent=${J(css)};if(s.textContent)document.head.append(s);return document.querySelector(".graph-plot").clientHeight})()`);
+		const now = await high(".graph-plot{flex:none;height:267px}"); await h.nap(150); if (now !== 267) throw new Error(`the graph is ${now} pixels high instead of 267`); await left("a box in the graph", ".graph-plot canvas", plot); await high(""); await graph(null);
 	});
 };

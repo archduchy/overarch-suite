@@ -1,9 +1,10 @@
 /* The page "Synth" of the sound design panel (studio/sound-more/synth.js). Its colours are those of the sound panels. */
-.sy-rest{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;min-height:0;overflow:auto}
-.sy-rest>*{flex:none}
 .sy-page [hidden]{display:none}
 .sy-top .sp-select{flex:1 0 auto;max-width:100%}
-.sy-wave{display:block;flex:none;width:100%;height:76px;border-radius:7px;background:var(--sp-plot);cursor:pointer}
+@container (max-width:420px){:is(#bottom,.sp-root) .sy-top .sp-select{flex:1 1 auto;min-width:0;padding:0 17px 0 7px;background-position:right 3px center,0 0}} /* both lists in one row: each as wide as its longest name */
+/* in a low panel the curve gives up height, so that it is never cut to a sliver by the edge of what scrolls */
+.sy-rest{container-type:size}
+.sy-wave{display:block;flex:none;width:100%;height:clamp(40px,100cqh - 34px,76px);border-radius:7px;background:var(--sp-plot);cursor:pointer}
 .sy-play{min-width:52px}
 .sy-state{flex:1 1 70px}
 .sy-count{min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
@@ -23,6 +24,5 @@
 .sy-item .sp-fold{overflow:hidden;white-space:nowrap}
 .sy-item .sp-name{flex:1 1 90px}
 .sy-group{color:var(--ink2)}
-.sy-end{flex:none}
-.sy-end .sp-name{flex:1 1 110px}
-@container (min-width:620px){.sy-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 18px}.sy-wave{height:96px}}
+.sy-named .sp-name{flex:1 1 110px}
+@container (min-width:620px){.sy-lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 18px}.sy-wave{height:clamp(40px,100cqh - 34px,96px)}}

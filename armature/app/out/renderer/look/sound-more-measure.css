@@ -1,11 +1,14 @@
 /* The pages Loudness and Spectrum (studio/sound-more/loudness.js, spectrum.js). In a strip 260px wide one below the other, in a wide one side by side. */
 .ms-head{justify-content:space-between}
 .ms-head>select{flex:1 1 110px}
+@container (max-width:420px){.ms-head{flex-wrap:nowrap}.ms-head{gap:4px}.ms-head>select{flex:1 1 60px;min-width:0}.ms-head>.sp-acts{flex-wrap:nowrap;gap:4px}
+	:is(#bottom,.sp-root) .ms-head>select{padding:0 17px 0 7px;background-position:right 3px center,0 0}.sp-root .ms-head>.sp-acts>.btn.sp-small{padding:0 5px}} /* "Whole Mix" and the names of most tracks whole */
 .ms-body{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
 .ms-column{display:flex;flex-direction:column;gap:8px;min-width:0}
 @container (min-width:620px){.ms-body{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px 14px}}
 .ms-meters,.ms-minute,.ms-plot{display:block;width:100%;border-radius:7px;background:var(--sp-plot)}
-.ms-meters{height:66px}
+.sm-page[data-page=loudness]>.sp-rest{container-type:size}
+.ms-meters{height:clamp(44px,100cqh - 34px,66px)} /* whole in a low panel too: the numbers below it scroll */
 .ms-minute{height:56px}
 .ms-plot{height:170px;cursor:crosshair}
 @container (min-width:620px){.ms-plot{height:210px}}

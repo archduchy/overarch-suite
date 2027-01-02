@@ -6,6 +6,7 @@ import { timelineSweep, boxTip } from "../studio/sweep.js";
 import { keysPainter, keysMiddle, keysCanvas } from "../studio/key-shapes.js";
 import { sizesSettled } from "../studio/turns.js";
 import { toLinear as keysLinear, toAuto as keysAuto, flipHold as keysHold, ordinary as keysPlain, setKind as keysSetKind, clicked as keysClicked, keptBeside as keysKept } from "../../shared/auto-bezier.mjs";
+import { TREE as MENU_TREE, inMenu, kindOf, inKind, whyGrey } from "../../shared/menus.mjs";
 import { reach as sideReach, newly as easedNow, joinedDoc, straightReach, said as saidAcross } from "../../shared/one-side.mjs";
 // src/core/curves.ts
 var SAME_TIME = 1e-6;
@@ -215,7 +216,8 @@ function setHandleFromPoint(track, i, side, p, breakHandles) {
 	const dx = Math.max(side === "in" ? k.t - p[0] : p[0] - k.t, 0);
 	const influence = Math.min(100, Math.max(.1, dx / span * 100));
 	const dv = side === "in" ? k.v - p[1] : p[1] - k.v;
-	const speed = dx > MIN_DT ? dv / dx : side === "in" ? k.inEase.speed : k.outEase.speed;
+	// a handle can't be shorter than its least influence: its slope is measured there, so dragged straight up it stays under the pointer
+	const speed = dx > MIN_DT || dv !== 0 ? dv / Math.max(dx, span * .001) : side === "in" ? k.inEase.speed : k.outEase.speed;
 	return easedNow(track, mapKeys(track, [i], (key) => {
 		const next = {
 			...keysPlain(key),
@@ -42130,7 +42132,7 @@ function checkPresetName(name, taken) {
 function parsePresets(text) {
 	const bad = (why) => ({
 		presets: [],
-		error: `presets.json: ${why}`
+		error: why
 	});
 	let root;
 	try {
@@ -44780,6 +44782,12 @@ var TOOL_LABEL = {
 	trackXY: "Track XY",
 	trackZ: "Track Z"
 };
+var TOOL_TIP = {
+	unified: "All three in one: the left button turns the view, the middle one moves it, the right one goes nearer or away",
+	orbit: "Drag to turn the view around what it looks at",
+	trackXY: "Drag to move the view sideways, up and down",
+	trackZ: "Drag to go nearer or away"
+};
 var VIEW_LABEL = {
 	active: "Active Camera",
 	front: "Front",
@@ -44806,7 +44814,7 @@ function el$2(tag, cls, text) {
 function createCameraPanel(host, cam) {
 	const panel = el$2("section", "panel");
 	panel.dataset["panel"] = "camera";
-	const title = el$2("h2", void 0, "Camera");
+	const title = el$2("h2", void 0, "View");
 	panel.appendChild(title);
 	/** A scrub's undo group (one step per scrub on the camera layer); null between scrubs. */
 	let scrub = null;
@@ -44839,6 +44847,7 @@ function createCameraPanel(host, cam) {
 	for (const t of CAM_TOOLS) {
 		const b = el$2("button", void 0, TOOL_LABEL[t]);
 		b.dataset["tool"] = t;
+		b.title = TOOL_TIP[t];
 		b.addEventListener("click", () => cam.setTool(t));
 		toolButtons.set(t, b);
 		tools.appendChild(b);
@@ -44913,9 +44922,15 @@ function createCameraPanel(host, cam) {
 	}
 	panel.appendChild(saves);
 	const fields = [];
+	const numbers = el$2("div", "fold-rows");
+	numbers.dataset["fold"] = "camera.numbers";
+	numbers.dataset["foldName"] = "Numbers";
+	panel.appendChild(numbers);
 	const addVec = (label, key, step, suffix = "") => {
 		const row = el$2("div", "row");
-		row.appendChild(el$2("label", "lbl", label));
+		const lbl = el$2("label", "lbl", label);
+		if (key === "poi") lbl.title = "The spot the camera looks at. It turns by itself to keep it in the middle";
+		row.appendChild(lbl);
 		const group = el$2("div", "fields");
 		AXES$1.forEach((a, i) => {
 			const f = camField({
@@ -44945,7 +44960,7 @@ function createCameraPanel(host, cam) {
 			});
 		});
 		row.appendChild(group);
-		panel.appendChild(row);
+		numbers.appendChild(row);
 	};
 	addVec("Point of Interest", "poi", .05);
 	addVec("Position", "position", .05);
@@ -44971,7 +44986,7 @@ function createCameraPanel(host, cam) {
 	});
 	zoom.el.dataset["field"] = "zoom";
 	zrow.appendChild(zoom.el);
-	panel.appendChild(zrow);
+	numbers.appendChild(zrow);
 	fields.push({
 		id: "zoom",
 		field: zoom,
@@ -44980,7 +44995,7 @@ function createCameraPanel(host, cam) {
 	const refresh = () => {
 		const c = cam.values();
 		const layer = cam.source() === "layer";
-		title.textContent = layer ? cam.through() === "camera" ? "Camera (its own view)" : "Camera (camera layer)" : cam.through() === "camera" ? "View" : "Camera";
+		title.textContent = layer ? "View (through the camera)" : cam.through() !== null ? "View (your own look, not the camera)" : "View";
 		reset.disabled = layer;
 		reset.title = layer ? cam.through() === "camera" ? "This is the camera's own view: Reset is for the free views" : "Active Camera shows the camera layer: Reset is for the free views" : RESET_TITLE;
 		list();
@@ -45110,12 +45125,15 @@ var MCP_REFRESH_MS = 2e3;
 /**
 * Whether Claude can reach the app: On (green, with the port), or Off with the reason. A busy port is a warning, not a
 * footnote: while another program holds it, a Claude set up with the token could be talking to that program. Copy
-* setup command has main put `claude mcp add …` on the clipboard; the token never reaches the page.
+* Setup for Claude has main put `claude mcp add …` on the clipboard; the token never reaches the page.
 */
 function createMcpPanel(host, api = window.mcp) {
 	const panel = el$2("section", "panel");
 	panel.dataset["panel"] = "mcp";
-	panel.appendChild(el$2("h2", void 0, "Claude (MCP)"));
+	const head = el$2("div", "side-head shake-head");
+	const brief = el$2("span", "mcp-brief");
+	head.append(el$2("h2", void 0, "Claude"), brief);
+	panel.appendChild(head);
 	const row = el$2("div", "row");
 	const dot = el$2("span", "mcp-dot");
 	const state = el$2("span", "mcp-state");
@@ -45126,9 +45144,9 @@ function createMcpPanel(host, api = window.mcp) {
 	warning.dataset["mcp"] = "warning";
 	warning.hidden = true;
 	panel.appendChild(warning);
-	const copy = el$2("button", "btn", "Copy setup command");
+	const copy = el$2("button", "btn", "Copy Setup for Claude");
 	copy.dataset["mcp"] = "copy";
-	copy.title = "Copy the command that registers this app with Claude Code (it holds the app's secret token; it is not shown)";
+	copy.title = "Copies what connects Claude Code to this app, to be run once in a terminal. It holds the app's secret key, which is never shown";
 	const copyRow = el$2("div", "row");
 	copyRow.appendChild(copy);
 	panel.appendChild(copyRow);
@@ -45140,8 +45158,12 @@ function createMcpPanel(host, api = window.mcp) {
 		state.classList.toggle("on", s.on);
 		const says = s.on ? `On · port ${s.port}` : `Off · ${s.reason ?? "not running"}`;
 		if (state.textContent !== says) state.textContent = says;
+		const word = s.on ? "On" : "Off";
+		if (brief.textContent !== word) brief.textContent = word;
+		brief.classList.toggle("on", s.on);
 		warning.hidden = !s.busy;
-		warning.textContent = s.busy ? `Another program holds port ${s.port}: Claude can't connect until it's free.` : "";
+		const busy = s.busy ? `Another program holds port ${s.port}: Claude can't connect until it's free.` : "";
+		if (warning.textContent !== busy) warning.textContent = busy;
 		copy.disabled = !s.on;
 	};
 	let asked = 0;
@@ -45154,10 +45176,10 @@ function createMcpPanel(host, api = window.mcp) {
 	copy.addEventListener("click", () => {
 		copy.blur();
 		api.copySetup().then((done) => {
-			copied.textContent = done ? "Copied. Paste it in a terminal." : "MCP is off: nothing was copied.";
+			copied.textContent = done ? "Copied." : "Claude can't be connected right now: nothing was copied.";
 			refresh();
 		}, () => {
-			copied.textContent = "Could not copy the command.";
+			copied.textContent = "Could not copy it.";
 		});
 	});
 	panel.addEventListener("pointerenter", refresh);
@@ -45177,8 +45199,8 @@ function createMcpPanel(host, api = window.mcp) {
 	refresh();
 	host.appendChild(panel);
 }
-/** A message with buttons; resolves with the button's label, or null on Escape. */
-function showMessage(title, text, buttons = ["OK"], focus = 0) {
+/** A message with buttons; resolves with the button's label, or null on Escape. `tip`: the exact words of a fault, over its text. */
+function showMessage(title, text, buttons = ["Close"], focus = 0, tip = "") {
 	Look.shutMenus();
 	const had = document.activeElement?.closest?.(".modal") ? document.activeElement : null;
 	return new Promise((resolve) => {
@@ -45188,6 +45210,7 @@ function showMessage(title, text, buttons = ["OK"], focus = 0) {
 		box.appendChild(el$2("h2", void 0, title));
 		const p = el$2("div", "msg", text);
 		p.dataset["message"] = "text";
+		p.title = tip;
 		p.style.whiteSpace = "pre-wrap";
 		p.style.overflowWrap = "anywhere";
 		box.appendChild(p);
@@ -45209,6 +45232,12 @@ function showMessage(title, text, buttons = ["OK"], focus = 0) {
 		box.addEventListener("keydown", (e) => {
 			e.stopPropagation();
 			if (e.key === "Escape") done(null);
+			// only the text scrolls, and the keyboard is on a button
+			const by = { PageDown: p.clientHeight - 30, PageUp: 30 - p.clientHeight, ArrowDown: 40, ArrowUp: -40, End: p.scrollHeight, Home: -p.scrollHeight }[e.key];
+			if (by && p.scrollHeight > p.clientHeight) {
+				e.preventDefault();
+				p.scrollTop += by;
+			}
 		});
 		back.appendChild(box);
 		document.body.appendChild(back);
@@ -45298,7 +45327,7 @@ function openCompSettings(store) {
 		const nm = past.markers.length;
 		if (nk + nm > 0) {
 			asking = true;
-			const pick = await showMessage("Composition Settings", `${nk} ${nk === 1 ? "key" : "keys"} and ${nm} ${nm === 1 ? "marker" : "markers"} lie past the new end. Delete them?`, ["Delete", "Cancel"]);
+			const pick = await showMessage(`Delete ${nk} ${nk === 1 ? "key" : "keys"} and ${nm} ${nm === 1 ? "marker" : "markers"}?`, "They lie past the new end of the composition.", ["Delete", "Cancel"]);
 			asking = false;
 			if (pick !== "Delete" || store.doc !== now) {
 				length.focus();
@@ -46774,7 +46803,7 @@ var createGraph = graphEditor({
 	propName,
 	propLabel,
 	isAngle,
-	classicStart,
+	fieldLook,
 	splitRows: () => editPrefs().splitRows,
 	chosenRows,
 	rowOf,
@@ -47052,6 +47081,17 @@ var Store = class {
 	setSelection(sel) {
 		this.selection = sel;
 		this.emit("selection");
+	}
+	/** Choose what was chosen in an older copy of the doc, without the layers and keys that are gone. */
+	chooseAgain(sel) {
+		const { doc } = this;
+		const there = severalThere(doc, sel);
+		if (there.layer !== null && isScene(doc) && !doc.layers.some((l) => l.id === there.layer) && ownOf(doc, there.layer) === null) return;
+		const keys = there.keys.filter((k) => keyTimes(doc, k.id).some((t) => Math.abs(t - k.t) <= SAME_T$4));
+		this.setSelection(keys.length === there.keys.length ? there : {
+			...there,
+			keys
+		});
 	}
 	on(event, fn) {
 		this.listeners[event].add(fn);
@@ -47420,7 +47460,7 @@ function createScenePanel(host, store, deps) {
 		return b;
 	};
 	const newRow = el$2("div", "row");
-	const newNull = button("new-null", "New Null", "A null object on top, at the origin (Ctrl+Alt+Shift+Y)", () => newSceneLayer(store, "null", deps.notice));
+	const newNull = button("new-null", "New Null", "An empty helper that is never in the picture: make it the parent of other layers, and they move along with it (Ctrl+Alt+Shift+Y)", () => newSceneLayer(store, "null", deps.notice));
 	const newCamera = button("new-camera", "New Camera", "The scene's camera, on top (Ctrl+Alt+Shift+C; one per scene)", () => newSceneLayer(store, "camera", deps.notice));
 	newRow.append(newNull, newCamera);
 	panel.appendChild(newRow);
@@ -47433,7 +47473,7 @@ function createScenePanel(host, store, deps) {
 	]) objectRow.appendChild(button(`new-${shape}`, text, title, () => hooks.beside?.newObject(shape)));
 	panel.appendChild(objectRow);
 	let precompCommands = null;
-	const fromAnim = button("precomp-from-animation", "Precomp from Animation…", "Add an animation from the library as a precomp", () => precompCommands?.fromAnimation());
+	const fromAnim = button("precomp-from-animation", "Precomp from Animation…", "Puts an animation from the library into this scene as one layer, a precomp. The animation stays a file of its own", () => precompCommands?.fromAnimation());
 	const newAnim = button("new-animation-precomp", "New Animation as Precomp…", "Make a new animation and add it as a precomp", () => precompCommands?.newAnimation());
 	const importBtn = button("import-model", "Import 3D Model…", "Add your own model (.glb, .gltf, .obj, .fbx or .blend) to this scene, with its bones and its animation when it has them", () => hooks.beside?.importModel());
 	for (const b of [fromAnim, newAnim, importBtn]) panel.appendChild(el$2("div", "row")).appendChild(b);
@@ -47693,10 +47733,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	compBtn.type = "button";
 	compBtn.dataset["action"] = "comp-quick";
 	compBtn.addEventListener("click", () => void layoutComp("open", compBtn, store));
-	clock.append(timeEl, compBtn);
+	clock.append(timeEl, h("span", "tl-secs"), compBtn);
 	const shyBtn = h("button", "btn tl-hide-shy", "Hide Shy");
 	shyBtn.dataset["action"] = "hide-shy";
-	shyBtn.title = "Hide Shy: hide the layers marked shy (the master shy switch)";
+	shyBtn.title = "Takes the layers marked Shy out of this list. They stay in the picture";
 	shyBtn.setAttribute("aria-label", "Hide Shy");
 	const graphBtn = h("button", "btn", "Graph");
 	graphBtn.dataset["action"] = "graph-editor";
@@ -47713,11 +47753,14 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		noticeEl.title = fn ? tip : "";
 	};
 	noticeEl.addEventListener("click", () => noticeClick?.());
-	const notice = (text, keep, onClick, tip) => {
+	/** `label`: a word like "Undo" at its end, for what a click on it does. */
+	const notice = (text, keep, onClick, tip, label) => {
 		if (text === null && performance.now() < keepUntil) return;
 		window.clearTimeout(noticeTimer);
 		keepUntil = text !== null && keep ? performance.now() + keep : 0;
 		noticeEl.textContent = text ?? "";
+		if (text && label) noticeEl.dataset["does"] = label;
+		else delete noticeEl.dataset["does"];
 		setNoticeClick(text ? onClick ?? null : null, tip);
 		if (text) noticeTimer = window.setTimeout(() => {
 			noticeEl.textContent = "";
@@ -47740,7 +47783,13 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	zoomSlider.value = "0";
 	zoomSlider.dataset["zoom"] = "";
 	zoomSlider.title = "Zoom the timeline (= - \\)";
-	zoomBox.appendChild(zoomSlider);
+	const zoomGlass = h("button", "tl-glass");
+	zoomGlass.type = "button";
+	zoomGlass.tabIndex = -1; // the slider and the key do the same
+	zoomGlass.title = "Show the whole animation";
+	zoomGlass.setAttribute("aria-label", zoomGlass.title);
+	zoomGlass.append(window.Suite.icon("search"));
+	zoomBox.append(zoomGlass, zoomSlider);
 	right.append(canvas, zoomBox);
 	Look.range(zoomSlider);
 	root.append(left, right);
@@ -47837,16 +47886,19 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	};
 	const zoomCti = (z) => zoomTo(z, store.time, timeX(geo(), store.time));
 	zoomSlider.addEventListener("input", () => zoomCti(Math.pow(400, Number(zoomSlider.value))));
+	const zoomWhole = () => {
+		zoom = 1;
+		t0 = 0;
+		zoomSlider.value = "0";
+		Look.range(zoomSlider);
+		schedule();
+	};
+	zoomGlass.addEventListener("click", zoomWhole);
 	const zoomKind = (kind) => {
 		if (soundActive()) return besideSound("zoom", kind);
 		if (inGraph()) return graph.zoomTime(kind);
-		if (kind === "fit") {
-			zoom = 1;
-			t0 = 0;
-			zoomSlider.value = "0";
-			Look.range(zoomSlider);
-			schedule();
-		} else zoomCti(kind === "in" ? zoom * 1.5 : zoom / 1.5);
+		if (kind === "fit") zoomWhole();
+		else zoomCti(kind === "in" ? zoom * 1.5 : zoom / 1.5);
 	};
 	/** The layer list may stand in a panel of its own, lower than the bars: the last row can be reached in both. */
 	const rowsHigh = () => Math.min(height() || Infinity, outlineEl.clientHeight + 40 || Infinity);
@@ -48036,10 +48088,10 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 			} else if (r.kind === "layer") {
 				const solo = h("button", "tl-switch ico");
 				solo.dataset["solo"] = r.layer;
-				solo.title = "Solo";
+				solo.title = "Solo: shows only this one";
 				const shy = h("button", "tl-switch ico");
 				shy.dataset["shy"] = r.layer;
-				shy.title = "Shy";
+				shy.title = "Shy: marks it, so that Hide Shy can take it out of the list";
 				const twirl = h("span", "twirl ico");
 				twirl.dataset["twirl"] = r.layer;
 				const name = h("span", "name", r.label);
@@ -48131,7 +48183,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 	function refreshOutline() {
 		const { doc, time } = store;
 		if (!timeEl.firstElementChild) timeEl.textContent = formatTime(time, doc.comp.fps, timecode);
-		layoutComp("show", compBtn, doc);
+		layoutComp("show", compBtn, doc, time);
 		shyBtn.classList.toggle("on", outline.hideShy);
 		if (isScene(doc)) {
 			const warnings = sceneAt(doc, scene.anims, time, scene.holds).warnings;
@@ -48863,7 +48915,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		const end = y < 20 && layoutComp("near", x, timeX(geo(), store.doc.comp.length), timeX(geo(), store.time));
 		canvas.style.cursor = end ? "ew-resize" : cel ? cel.edge ? "ew-resize" : "grab" : "";
 		const empty = y >= 40 && !hit && !cel && !barAt(x, y) && Math.abs(x - timeX(geo(), store.time)) > 3;
-		canvas.title = end ? "Drag the end of the composition" : empty && Object.keys(store.doc.tracks).length ? boxTip.text() : "";
+		canvas.title = end ? "Drag the end of the composition" : y < 40 ? layoutComp("rulerTip", store.doc, snapFrame(xTime(geo(), x)), y >= 29 && store.doc.comp.workArea.some((t) => Math.abs(x - timeX(geo(), t)) <= 6)) : empty && Object.keys(store.doc.tracks).length ? boxTip.text() : "";
 	});
 	canvas.addEventListener("dblclick", (e) => {
 		const { x, y } = local(e);
@@ -49079,6 +49131,7 @@ function createTimeline(host, store, tab = () => store, scene = NO_SCENE) {
 		graphInside: () => graphOn,
 		lane,
 		timecode: () => timecode,
+		timeText: () => formatTime(store.time, store.doc.comp.fps, timecode),
 		flipTimecode,
 		zoom: zoomKind,
 		/** The bars' zoom and scroll, for opening where the owner left off: gives them, or puts them. */
@@ -49206,7 +49259,10 @@ var keymap_default = {
 	toolSelect: "V",
 	toolBrush: "B",
 	toolEraser: "E",
-	toolFill: "G",
+	toolFill: ["G", "F"],
+	toolPick: "I",
+	toolHand: "H",
+	stageFit: "0",
 	brushSmaller: "[",
 	brushLarger: "]",
 	newFrame: "F7",
@@ -49294,6 +49350,10 @@ var keymap_default = {
 	importRoblox: [],
 	// 1.6.0 camera
 	lookThroughCamera: "Num0",
+	importJson: [],
+	firstSteps: [],
+	mouseHelp: [],
+	whatsNew: [],
 };
 // src/core/clip.ts
 var HAND_ID = "Weapon.hand";
@@ -49700,6 +49760,9 @@ var COMMAND_IDS = [
 	"toolBrush",
 	"toolEraser",
 	"toolFill",
+	"toolPick",
+	"toolHand",
+	"stageFit",
 	"brushSmaller",
 	"brushLarger",
 	"newFrame",
@@ -49787,6 +49850,10 @@ var COMMAND_IDS = [
 	"importRoblox",
 	// 1.6.0 camera
 	"lookThroughCamera",
+	"importJson",
+	"firstSteps",
+	"mouseHelp",
+	"whatsNew",
 ];
 var RETIRED = /* @__PURE__ */ new Set(["selectTool", "rotateTool"]);
 /** The only commands that still run while a text field has focus. */
@@ -49925,10 +49992,12 @@ function layoutChord(c) {
 }
 var sameChord = (a, b) => a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
 var chordName = (c) => `${c.ctrl ? "Ctrl+" : ""}${c.shift ? "Shift+" : ""}${c.alt ? "Alt+" : ""}${c.key}${c.double ? ` ${c.key}` : ""}`;
-/** Commands that may have one key together, as each belongs to other documents: that key holds a drawing's frame in a 2D project, and puts an empty frame in or takes one out elsewhere. */
+/** Commands that may have one key together, as each belongs to other documents: what F5, Shift+F5, F and H do in a 2D project is the second of a pair, elsewhere the first. */
 var SHARED_KEYS = {
 	insertFrame: "holdLonger",
-	removeFrame: "holdShorter"
+	removeFrame: "holdShorter",
+	lookAtPart: "toolFill",
+	hidePart: "toolHand"
 };
 var sharesKey = (a, b) => SHARED_KEYS[a] === b || SHARED_KEYS[b] === a;
 /**
@@ -50844,6 +50913,9 @@ var COMMANDS = {
 	toolBrush: () => hooks.beside?.setTool("brush"),
 	toolEraser: () => hooks.beside?.setTool("eraser"),
 	toolFill: () => hooks.beside?.setTool("fill"),
+	toolPick: () => hooks.beside?.setTool("pick"),
+	toolHand: () => hooks.beside?.setTool("hand"),
+	stageFit: () => hooks.beside?.stageFit(),
 	brushSmaller: () => hooks.beside?.sizeBy(-1),
 	brushLarger: () => hooks.beside?.sizeBy(1),
 	newFrame: () => hooks.beside?.newFrame(false),
@@ -50931,6 +51003,11 @@ var COMMANDS = {
 	importRoblox: () => hooks.beside?.importRoblox(),
 	// 1.6.0 camera
 	lookThroughCamera: () => hooks.beside?.lookThroughCamera(),
+	// 1.9.0
+	importJson: () => runFile("importJson"),
+	firstSteps: () => hooks.beside?.help?.first(),
+	mouseHelp: () => hooks.beside?.help?.mouse(MOUSE_HELP),
+	whatsNew: () => hooks.beside?.help?.news(),
 };
 /** Presets have a switch of their own (hidden until asked for): the dock goes through it. */
 function layoutPresets(on) {
@@ -51075,6 +51152,9 @@ function commandEnabled(id, ctx) {
 		case "toolBrush":
 		case "toolEraser":
 		case "toolFill":
+		case "toolPick":
+		case "toolHand":
+		case "stageFit":
 		case "brushSmaller":
 		case "brushLarger":
 		case "stageSettings": return store.doc.stage !== void 0;
@@ -51256,6 +51336,7 @@ function installKeymap(ctx, map, target = window) {
 			key: "Delete",
 			code: "Delete"
 		}, keys) === "deleteKeys") id = "deleteKeys";
+		if (!id && e.key === "?" && !e.ctrlKey && !e.altKey && !isTextFocus(ev.target)) id = "keyboardShortcuts"; // in every app of the suite; a key of one's own goes first
 		if (!id) return;
 		if (ctx.store.doc.stage === void 0) for (const [own, flat] of Object.entries(SHARED_KEYS)) if (id === flat && matchEvent(ev, { [own]: keys[own] })) id = own;
 		if (Look.rests(e, TEXT_SAFE.has(id))) return;
@@ -51286,7 +51367,7 @@ var PV = Look.colours({}, {
 });
 var NEED_PAIRS = "Select two or more neighbouring keys on one part";
 var NEED_TWO = "Select two neighbouring keys on one part";
-var REFUSE = "presets.json could not be read; fix or delete it first";
+var REFUSE = "Your curve presets can't be read. Press Start Anew above them first.";
 /** Key times this close are the same key (as in doc.ts). */
 var SAME_T = 1e-6;
 /** The custom curve (140 x 100): room above and below for Back's overshoot; handles may go past the edge (y -1..2). */
@@ -51426,8 +51507,8 @@ function createPresetsPanel(host, store, api, notice) {
 	};
 	side.appendChild(values);
 	const applyBtn = button("Apply", "apply", "Ease the selected keys with this curve");
-	const saveBtn = button("Save as preset…", "save", "Keep this curve as one of your presets");
-	const readBtn = button("Copy curve from keys", "read", "Load the ease between two selected neighbouring keys");
+	const saveBtn = button("Save as Preset…", "save", "Keep this curve as one of your presets");
+	const readBtn = button("Copy Curve from Keys", "read", "Load the ease between two selected neighbouring keys");
 	customRow.append(wrap, side);
 	panel.appendChild(customRow);
 	const drawCustom = () => {
@@ -51527,7 +51608,7 @@ function createPresetsPanel(host, store, api, notice) {
 		} catch (e) {
 			return {
 				presets: [],
-				error: `presets.json: could not be read (${e.message})`
+				error: e.message
 			};
 		}
 		return text === null ? {
@@ -51539,7 +51620,14 @@ function createPresetsPanel(host, store, api, notice) {
 		own = r.presets;
 		fileError = r.error;
 		warning.hidden = fileError === null;
-		warning.textContent = fileError === null ? "" : `${fileError}\n${REFUSE}`;
+		if (fileError !== null) {
+			const anew = el$2("button", "btn", "Start Anew");
+			anew.dataset["presets"] = "anew";
+			anew.title = "Begins with no curve presets of your own. The damaged file stays beside the new one";
+			anew.addEventListener("click", () => void api.aside().then(reload, (e) => notice(`The damaged file could not be put aside: ${e.message}`)));
+			warning.replaceChildren("Your curve presets can't be read.", anew);
+			warning.title = fileError;
+		} else warning.replaceChildren();
 		drawTiles();
 	};
 	const reload = async () => {
@@ -51548,7 +51636,8 @@ function createPresetsPanel(host, store, api, notice) {
 		if (n !== generation) return;
 		const was = fileError;
 		setFile(r);
-		if (r.error !== null && r.error !== was) notice(r.error);
+		const at = warning.getBoundingClientRect(); // where the panel's own line is in sight, that is enough
+		if (r.error !== null && r.error !== was && !warning.contains(document.elementFromPoint(at.left + 8, at.top + at.height / 2))) notice("Your curve presets can't be read.");
 	};
 	/**
 	* Change the owner's list and write presets.json. The file is read again first, so a hand edit made since is kept
@@ -51571,7 +51660,7 @@ function createPresetsPanel(host, store, api, notice) {
 		try {
 			await api.write(serializePresets(next));
 		} catch (e) {
-			notice(`Could not save presets.json: ${e.message}`);
+			notice(`Could not save your curve presets: ${e.message}`);
 			return;
 		}
 		generation++;
@@ -51589,7 +51678,7 @@ function createPresetsPanel(host, store, api, notice) {
 	const saveAs = () => {
 		if (refused()) return;
 		const shape = curve;
-		openNameDialog("Save as preset", "", (name) => checkPresetName(name, taken(null)), (name) => {
+		openNameDialog("Save as Preset", "", (name) => checkPresetName(name, taken(null)), (name) => {
 			change((list) => {
 				return checkPresetName(name, [...BUILT_IN_PRESETS, ...list].map((p) => p.name)) ?? [...list, {
 					name,
@@ -51604,7 +51693,7 @@ function createPresetsPanel(host, store, api, notice) {
 		openNameDialog("Rename preset", p.name, (name) => checkPresetName(name, taken(p.name)), (name) => {
 			change((list) => {
 				const at = list.findIndex((q) => q.name === p.name);
-				if (at < 0) return `"${p.name}" is no longer in presets.json`;
+				if (at < 0) return `The preset "${p.name}" is no longer there`;
 				return checkPresetName(name, [...BUILT_IN_PRESETS, ...list].map((q) => q.name).filter((q) => q !== p.name)) ?? list.map((q, i) => i === at ? {
 					...q,
 					name
@@ -51614,11 +51703,13 @@ function createPresetsPanel(host, store, api, notice) {
 	};
 	const remove = async (p) => {
 		if (refused()) return;
-		if (await showMessage("Delete preset", `Delete the preset "${p.name}"?`, ["Delete", "Cancel"]) !== "Delete") return;
+		let at = -1;
 		await change((list) => {
-			const next = list.filter((q) => q.name !== p.name);
-			return next.length === list.length ? `"${p.name}" is no longer in presets.json` : next;
+			at = list.findIndex((q) => q.name === p.name);
+			return at < 0 ? `The preset "${p.name}" is no longer there` : list.filter((q) => q.name !== p.name);
 		});
+		if (at < 0 || own.some((q) => q.name === p.name)) return;
+		notice(`Deleted the preset "${p.name}".`, 15e3, () => void change((list) => checkPresetName(p.name, [...BUILT_IN_PRESETS, ...list].map((q) => q.name)) ?? list.toSpliced(at, 0, p)), "Click to take it back", "Undo");
 	};
 	const grid = el$2("div", "preset-grid");
 	panel.appendChild(grid);
@@ -51706,6 +51797,18 @@ var MENUS = [
 	"Window",
 	"Help"
 ];
+/** The icon before each name, from the kit: what it stands for elsewhere in the app is the same (the eye: what is seen), or it stands nowhere else. */
+var MENU_ICONS = {
+	File: "file",
+	Edit: "edit",
+	Composition: "video",
+	Layer: "list",
+	Effect: "options",
+	Animation: "clock",
+	View: "eye",
+	Window: "split",
+	Help: "help"
+};
 var file = (label) => ({
 	menu: "File",
 	label
@@ -51734,6 +51837,10 @@ var layoutMenu = (label) => ({
 	menu: "Window",
 	label
 });
+var helpMenu = (label) => ({
+	menu: "Help",
+	label
+});
 /** head: the heading above this entry in its menu. */
 var effectsMenu = (label, head) => ({
 	menu: "Effect",
@@ -51747,7 +51854,7 @@ var COMMAND_MENU = {
 	newDraw: file("New 2D Project…"),
 	open: file("Open…"),
 	openRecent: file("Open Recent"),
-	openSave: file("Open Save…"),
+	openSave: { ...file("Open Save…"), tip: "All saves and backups, newest first, to search and open" },
 	save: file("Save"),
 	saveAs: file("Save As…"),
 	saveNextTake: file("Save as Next Take"),
@@ -51775,15 +51882,18 @@ var COMMAND_MENU = {
 	toolBrush: edit("Brush Tool"),
 	toolEraser: edit("Eraser Tool"),
 	toolFill: edit("Fill Tool"),
+	toolPick: edit("Pick a Colour"),
+	toolHand: edit("Hand Tool"),
+	stageFit: edit("Show the Whole Stage"),
 	brushSmaller: edit("Smaller Brush"),
 	brushLarger: edit("Larger Brush"),
-	keyboardShortcuts: edit("Keyboard Shortcuts…"),
+	keyboardShortcuts: { ...edit("Keyboard Shortcuts…"), tip: "Shows every key and lets you change it. ? opens it too" },
 	compSettings: comp("Composition Settings…"),
 	stageSettings: comp("2D Stage Settings…"),
 	addMarker: comp("Add Marker"),
-	workAreaStartHere: comp("Work Area Start Here"),
-	workAreaEndHere: comp("Work Area End Here"),
-	newNull: layer("New Null"),
+	workAreaStartHere: { ...comp("Work Area Start Here"), tip: "The work area is the part of the time that plays and is exported. It begins at the playhead then" },
+	workAreaEndHere: { ...comp("Work Area End Here"), tip: "The work area is the part of the time that plays and is exported. It ends at the playhead then" },
+	newNull: { ...layer("New Null"), tip: "An empty helper that is never in the picture: make it the parent of other layers, and they move along with it" },
 	newCamera: layer("New Camera"),
 	newBox: layer("New Box"),
 	newBall: layer("New Ball"),
@@ -51806,12 +51916,12 @@ var COMMAND_MENU = {
 	deleteFrame: anim("Delete Frame"),
 	holdLonger: anim("Hold Frame Longer"),
 	holdShorter: anim("Hold Frame Shorter"),
-	easyEase: anim("Easy Ease"),
+	easyEase: { ...anim("Easy Ease"), tip: "Starts and stops softly" },
 	easyEaseIn: anim("Easy Ease In"),
 	easyEaseOut: anim("Easy Ease Out"),
-	linearKeys: anim("Linear"),
-	autoBezier: anim("Auto Bezier"),
-	toggleHold: anim("Toggle Hold Keyframe"),
+	linearKeys: { ...anim("Linear"), tip: "Even speed from key to key" },
+	autoBezier: { ...anim("Auto Bezier"), tip: "A smooth curve through the keys" },
+	toggleHold: { ...anim("Toggle Hold Keyframe"), tip: "Stays still until the next key, then jumps" },
 	keyVelocity: anim("Keyframe Velocity…"),
 	keyInterpolation: anim("Keyframe Interpolation…"),
 	toggleAutoKey: anim("Auto Key"),
@@ -51891,7 +52001,7 @@ var COMMAND_MENU = {
 	effectsBounce: effectsMenu("Bounce"),
 	effectsDelay: effectsMenu("Delay", "Time"),
 	effectsSteps: effectsMenu("Stepped Time"),
-	effectsSmooth: effectsMenu("Smooth"),
+	effectsSmooth: effectsMenu("Smooth Out"),
 	effectsLoop: effectsMenu("Loop"),
 	effectsBlur: effectsMenu("Blur", "Look"),
 	effectsGlow: effectsMenu("Glow"),
@@ -51900,7 +52010,7 @@ var COMMAND_MENU = {
 	effectsTint: effectsMenu("Tint"),
 	effectsBrightnessContrast: effectsMenu("Brightness & Contrast"),
 	effectsHueSaturation: effectsMenu("Hue & Saturation"),
-	effectsCopy: effectsMenu("Copy Effects", "Effects of the Selected Part"),
+	effectsCopy: effectsMenu("Copy Effects"),
 	effectsPaste: effectsMenu("Paste Effects"),
 	effectsPasteOriginal: effectsMenu("Paste Effects at Original Times"),
 	effectsPasteSame: effectsMenu("Paste with Same Movement"),
@@ -51920,6 +52030,11 @@ var COMMAND_MENU = {
 	selectAllLayers: edit("Select All Layers or Parts"),
 	// 1.6.0 camera
 	lookThroughCamera: view("Look Through Camera"),
+	// 1.9.0
+	importJson: file("Import .json…"),
+	firstSteps: helpMenu("First Steps…"),
+	mouseHelp: helpMenu("Mouse…"),
+	whatsNew: helpMenu("What's New…"),
 };
 /** The Help menu's mouse lines (and the README's mouse table), grouped by area. */
 var MOUSE_HELP = [
@@ -52049,13 +52164,18 @@ var MOUSE_HELP = [
 		does: "Colour the place inside the lines"
 	},
 	{
+		area: "2D stage",
+		input: "Click with Pick a Colour",
+		does: "Take the colour there; the brush or the fill is in hand again"
+	},
+	{
 		area: "Timeline",
 		input: "Drag a drawing's frame",
 		does: "Move it; its right edge holds it longer"
 	},
 	{
 		area: "2D stage",
-		input: "Wheel, middle- or right-drag",
+		input: "Wheel, middle- or right-drag, drag with the hand",
 		does: "Zoom about the pointer, move the stage"
 	},
 	{
@@ -52195,17 +52315,17 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Graph Editor",
-		input: "Drag a dot (Transition)",
+		input: "Drag a dot (Easing)",
 		does: "Shape the move between the two keyframes, every axis at once"
 	},
 	{
 		area: "Graph Editor",
-		input: "Click a line or a key (Transition)",
+		input: "Click a line or a key (Easing)",
 		does: "Shape that move; Shift or Ctrl: that one too"
 	},
 	{
 		area: "Graph Editor",
-		input: "= / - / \\, or the buttons at the bottom right",
+		input: "= / - / \\, or the slider at the bottom left",
 		does: "Zoom time about the playhead / show the whole animation"
 	},
 	{
@@ -52240,8 +52360,18 @@ var MOUSE_HELP = [
 	},
 	{
 		area: "Graph Editor",
-		input: "Drag a key, drag in empty space",
-		does: "Move the selected keys; box-select (Shift adds)"
+		input: "Drag a key",
+		does: "Sideways its frame; in Value up and down its value (Shift: only one of them)"
+	},
+	{
+		area: "Graph Editor",
+		input: "Click a key again",
+		does: "Take the next axis whose key lies on the same spot"
+	},
+	{
+		area: "Graph Editor",
+		input: "Drag in empty space",
+		does: "Box-select (Shift adds)"
 	},
 	{
 		area: "Graph Editor",
@@ -52314,52 +52444,75 @@ function createMenubar(host, ctx, keys) {
 		openRecent: () => hooks.beside?.recentRows(),
 		workspaces: () => layoutDock("workspaceRows")
 	};
+	/** Every entry with its command, the ones that stand in a second menu too. */
+	const entries = [];
+	/** The lists beside an entry that never change (shared/menus.mjs): key -> { it, list }. */
+	const boxes = /* @__PURE__ */ new Map();
+	const hasList = (it) => it !== null && (it.dataset["command"] in LISTS || it.dataset["opens"] !== void 0);
+	function makeItem(name, arrow) {
+		const it = el$1("div", "menu-item");
+		it.setAttribute("role", "menuitem");
+		it.append(el$1("span", "menu-check"), el$1("span", "menu-label", name), el$1("span", "menu-key"));
+		if (arrow) {
+			it.appendChild(el$1("span", "menu-more"));
+			it.setAttribute("aria-haspopup", "menu");
+			it.setAttribute("aria-expanded", "false");
+		}
+		return it;
+	}
+	function makeEntry(id, second) {
+		const it = makeItem(COMMAND_MENU[id].label, id in LISTS);
+		it.dataset[second ? "also" : "command"] = id;
+		entries.push([id, it]);
+		if (!second) items.set(id, it);
+		return it;
+	}
+	/** The groups of a menu or of a list beside one, with a thin line between two of them; a heading parts them as well. */
+	function fillList(list, groups, name, over, pick) {
+		for (const group of groups) {
+			const head = COMMAND_MENU[group[0]]?.head;
+			if (list.childElementCount && !head) {
+				const line = el$1("div", "menu-line");
+				line.setAttribute("role", "separator");
+				list.appendChild(line);
+			}
+			if (head) list.appendChild(el$1("div", "menu-head", head));
+			for (const one of group) {
+				let it;
+				if (one.groups) {
+					it = makeItem(one.name, true);
+					it.dataset["opens"] = one.key;
+					const box = makeBox(one.key, name);
+					fillList(box, one.groups, name, overSub, (x) => runItem(x.dataset["command"]));
+					boxes.set(one.key, { it, list: box });
+				} else it = makeEntry(one.also ?? one, one.also !== void 0);
+				it.addEventListener("pointermove", () => over(it));
+				it.addEventListener("click", () => {
+					if (enabled(it)) pick(it);
+				});
+				list.appendChild(it);
+			}
+		}
+	}
+	function makeBox(key, name) {
+		const box = el$1("div", "menu-list menu-sub-list");
+		box.dataset["sub"] = key;
+		box.dataset["menuList"] = name;
+		box.setAttribute("role", "menu");
+		box.hidden = true;
+		return box;
+	}
 	for (const name of MENUS) {
 		const menu = el$1("div", "menu-of");
 		const title = el$1("div", "menu-title", name);
+		title.prepend(window.Suite.icon(MENU_ICONS[name]));
 		title.dataset["menu"] = name;
 		title.setAttribute("role", "menuitem");
 		const list = el$1("div", "menu-list");
 		list.dataset["menuList"] = name;
 		list.setAttribute("role", "menu");
 		list.hidden = true;
-		if (name === "Help") {
-			list.classList.add("menu-help-list");
-			let area = "";
-			const areas = [...new Set(MOUSE_HELP.map((l) => l.area))];
-			for (const line of areas.flatMap((a) => MOUSE_HELP.filter((l) => l.area === a))) {
-				if (line.area !== area) {
-					area = line.area;
-					list.appendChild(el$1("div", "menu-head", `Mouse: ${area}`));
-				}
-				const row = el$1("div", "menu-help");
-				row.dataset["help"] = line.area;
-				row.append(el$1("span", "menu-help-input", line.input), el$1("span", "menu-help-does", line.does));
-				list.appendChild(row);
-			}
-		} else for (const [id, entry] of Object.entries(COMMAND_MENU).sort(([a], [b]) => (a === "keyboardShortcuts") - (b === "keyboardShortcuts"))) {
-			// Keyboard Shortcuts… stays the last line of Edit, whatever is added to the list
-			if (entry.menu !== name) continue;
-			if (entry.head) list.appendChild(el$1("div", "menu-head", entry.head));
-			const it = el$1("div", "menu-item");
-			it.dataset["command"] = id;
-			it.setAttribute("role", "menuitem");
-			if (entry.tip) it.title = entry.tip;
-			it.append(el$1("span", "menu-check"), el$1("span", "menu-label", entry.label), el$1("span", "menu-key"));
-			if (id in LISTS) {
-				it.appendChild(el$1("span", "menu-more"));
-				it.setAttribute("aria-haspopup", "menu");
-				it.setAttribute("aria-expanded", "false");
-			}
-			it.addEventListener("pointermove", () => overItem(it));
-			it.addEventListener("click", () => {
-				if (!enabled(it)) return;
-				if (id in LISTS) openSub(it);
-				else runItem(id);
-			});
-			items.set(id, it);
-			list.appendChild(it);
-		}
+		fillList(list, MENU_TREE[name], name, overItem, (it) => hasList(it) ? openSub(it) : runItem(it.dataset["command"] ?? it.dataset["also"]));
 		title.addEventListener("pointerdown", (e) => {
 			if (e.button !== 0) return;
 			const byHover = hoverOpened;
@@ -52378,9 +52531,17 @@ function createMenubar(host, ctx, keys) {
 		titles.set(name, title);
 		lists.set(name, list);
 	}
-	Look.menus.titles = new Map([...lists].map(([name, list]) => [list, titles.get(name)]));
+	// the sections of the right column: a list beside the panels of the Window menu (panelRows)
+	const sections = { it: makeItem("", true), list: makeBox("sections", "Window") };
+	sections.it.dataset["opens"] = "sections";
+	sections.it.addEventListener("pointermove", () => overItem(sections.it));
+	sections.it.addEventListener("click", () => openSub(sections.it));
+	boxes.set("sections", sections);
+	Look.menus.append(...[...boxes.values()].map((b) => b.list)); // behind the menus themselves, which are looked up by their name
+	Look.menus.titles = new Map([...[...lists].map(([name, list]) => [list, titles.get(name)]), ...[...boxes.values()].map(({ list }) => [list, titles.get(list.dataset["menuList"])])]);
 	const enabled = (it) => it.getAttribute("aria-disabled") !== "true";
-	// Open Recent: a list of its own beside its item. What is in it comes from beside the bundle (studio/saves.js). sub: { it, active, into }; into = the arrow keys go through it
+	const usable = (it) => enabled(it) && !it.hidden;
+	// Open Recent: a list of its own beside its item. What is in it comes from beside the bundle (studio/saves.js). sub: { it, list, active, into }; into = the arrow keys go through it
 	const subList = el$1("div", "menu-list menu-sub-list");
 	subList.dataset["sub"] = "recent";
 	subList.setAttribute("role", "menu");
@@ -52403,7 +52564,16 @@ function createMenubar(host, ctx, keys) {
 		}
 		if (sub) setSub(null);
 		if (to !== active) setActive(to);
-		if (to && to.dataset["command"] in LISTS && !sub) subWait = setTimeout(() => openSub(to), 120);
+		if (to && hasList(to) && !sub) subWait = setTimeout(() => openSub(to), 120);
+	}
+	/** The pointer is over an entry of the list beside. */
+	function overSub(it) {
+		clearTimeout(subWait);
+		if (!sub) return;
+		sub.into = true;
+		const to = enabled(it) ? it : null;
+		if (active !== sub.it) setActive(sub.it);
+		if (to !== sub.active) setSub(to);
 	}
 	function fillSub() {
 		const was = sub?.active?.dataset["recent"];
@@ -52423,14 +52593,7 @@ function createMenubar(host, ctx, keys) {
 			text.append(el$1("span", "menu-name", r.name));
 			if (r.says) text.append(el$1("span", "menu-says", r.says));
 			it.append(text);
-			it.addEventListener("pointermove", () => {
-				clearTimeout(subWait);
-				if (!sub) return;
-				sub.into = true;
-				const to = enabled(it) ? it : null;
-				if (active !== sub.it) setActive(sub.it);
-				if (to !== sub.active) setSub(to);
-			});
+			it.addEventListener("pointermove", () => overSub(it));
 			it.addEventListener("click", () => {
 				if (enabled(it)) runSub(it);
 			});
@@ -52439,25 +52602,28 @@ function createMenubar(host, ctx, keys) {
 		if (sub) sub.active = null;
 		return subRunnable().find((it) => it.dataset["recent"] === was) ?? null;
 	}
-	const subRunnable = () => [...subList.querySelectorAll("[data-recent]")].filter(enabled);
+	const subRunnable = () => [...sub.list.querySelectorAll("[data-recent],[data-command]")].filter(usable);
 	function setSub(it) {
 		if (!sub) return;
 		sub.active?.classList.remove("active");
 		sub.active = it;
 		it?.classList.add("active");
 		if (!it) sub.into = false;
-		Look.mark(subList, it);
+		Look.mark(sub.list, it);
 	}
 	function openSub(it, into = false) {
 		clearTimeout(subWait);
 		if (!sub) {
 			if (active !== it) setActive(it);
-			sub = { it, active: null, into: false };
+			const own = boxes.get(it.dataset["opens"])?.list;
+			sub = { it, list: own ?? subList, active: null, into: false };
 			it.setAttribute("aria-expanded", "true");
-			Look.menus.titles.set(subList, titles.get(openName));
-			fillSub();
-			subList.hidden = false;
-			Look.openBeside(subList, it);
+			if (!own) {
+				Look.menus.titles.set(subList, titles.get(openName));
+				fillSub();
+			}
+			sub.list.hidden = false;
+			Look.openBeside(sub.list, it);
 		}
 		if (into && !sub.active) {
 			sub.into = true;
@@ -52468,12 +52634,12 @@ function createMenubar(host, ctx, keys) {
 	function closeSub(now = false) {
 		clearTimeout(subWait);
 		if (!sub) return;
-		const { it } = sub;
+		const { it, list } = sub;
 		setSub(null);
 		sub = null;
 		it.setAttribute("aria-expanded", "false");
-		Look.shutBeside(subList, it, now);
-		subList.hidden = true;
+		Look.shutBeside(list, it, now);
+		list.hidden = true;
 	}
 	function runSub(it) {
 		const row = subRows.find((r) => r.key === it.dataset["recent"]);
@@ -52483,7 +52649,7 @@ function createMenubar(host, ctx, keys) {
 	}
 	/** The list was looked up anew while it is open. */
 	function freshSub() {
-		if (!sub) return;
+		if (!sub || sub.list !== subList) return;
 		const into = sub.into;
 		const it = fillSub();
 		Look.openBeside(subList, sub.it, true);
@@ -52492,24 +52658,55 @@ function createMenubar(host, ctx, keys) {
 	}
 	function refresh() {
 		const map = keys();
-		for (const [id, it] of items) {
-			it.querySelector(".menu-key").textContent = (map[id] ?? []).map(layoutChord).join(", ");
+		const { doc, selection } = ctx.store;
+		const kind = kindOf(doc);
+		for (const [id, it] of entries) {
+			it.hidden = !inKind(id, kind);
+			// two commands may share a key, each in its own kind of file: it stands at the one that it does here
+			const shared = kind === "flat" ? map[SHARED_KEYS[id]] ?? [] : [];
+			it.querySelector(".menu-key").textContent = (map[id] ?? []).filter((c) => !shared.some((s) => sameFull(s, c))).map(layoutChord).join(", ");
 			const words = hooks.beside?.commandName?.(id) ?? COMMAND_MENU[id].label;
 			if (it.querySelector(".menu-label").textContent !== words) it.querySelector(".menu-label").textContent = words;
-			const tip = hooks.beside?.commandTip?.(id);
-			if (tip !== void 0) it.title = tip;
-			if (commandEnabled(id, ctx)) it.removeAttribute("aria-disabled");
+			const on = commandEnabled(id, ctx);
+			const why = on ? void 0 : whyGrey(id, { kind, keys: selection.keys.length > 0, layer: selection.layer !== null, clip: clipboard !== null, unseen: keysUnseen(id, ctx) });
+			it.title = [hooks.beside?.commandTip?.(id) ?? COMMAND_MENU[id].tip, why].filter(Boolean).join("\n");
+			if (on) it.removeAttribute("aria-disabled");
 			else it.setAttribute("aria-disabled", "true");
 			const checked = commandChecked(id, ctx);
 			if (checked) it.setAttribute("aria-checked", "true");
 			else it.removeAttribute("aria-checked");
 			it.querySelector(".menu-check").classList.toggle("on", checked);
 		}
+		for (const { it, list } of boxes.values()) {
+			tidy(list);
+			it.hidden = it !== sections.it && ![...list.children].some((n) => n.matches(".menu-item") && !n.hidden);
+		}
+		for (const list of lists.values()) tidy(list);
+	}
+	/** A line or a heading shows only between entries that do. */
+	function tidy(list) {
+		let above = false;
+		let mark = null;
+		for (const n of list.children) if (n.matches(".menu-line,.menu-head")) {
+			n.hidden = true;
+			if (n.matches(".menu-head") || above) mark = n;
+		} else if (n.matches(".menu-item") && !n.hidden) {
+			if (mark) mark.hidden = false;
+			mark = null;
+			above = true;
+		}
 	}
 	/** Every panel of the window with its tick, made anew each time the menu opens, as panels can come and go. */
 	function panelRows(list) {
-		for (const old of list.querySelectorAll("[data-panel-row]")) old.remove();
+		for (const old of document.querySelectorAll("#menus [data-panel-row]")) old.remove();
+		let to = list;
 		for (const r of layoutDock("panelRows") ?? []) {
+			if (r.beside) {
+				sections.it.querySelector(".menu-label").textContent = r.beside;
+				list.append(sections.it);
+				to = sections.list;
+				continue;
+			}
 			const it = el$1("div", r.head ? "menu-head" : "menu-item", r.head);
 			it.dataset["panelRow"] = r.id ?? "";
 			if (!r.head) {
@@ -52517,20 +52714,18 @@ function createMenubar(host, ctx, keys) {
 				it.setAttribute("role", "menuitem");
 				it.setAttribute("aria-checked", String(r.on));
 				it.append(el$1("span", r.on ? "menu-check on" : "menu-check"), el$1("span", "menu-label", r.name));
-				it.addEventListener("pointermove", () => overItem(it));
+				it.addEventListener("pointermove", to === list ? () => overItem(it) : () => overSub(it));
 				it.addEventListener("click", () => runItem(it.dataset["command"]));
 			}
-			list.append(it);
+			to.append(it);
 		}
 	}
-	/** Licence is the first line of Help, where the mouse's lines can't push it out of sight, on a program that has one (studio/licence.js). */
+	/** Licence is the first line of Help, on a program that has one (studio/licence.js). */
 	function licenceRow(list) {
 		if (!hooks.beside?.licence.there() || list.querySelector("[data-command=\"licence\"]")) return;
-		const it = el$1("div", "menu-item");
+		const it = makeItem("Licence", false);
 		it.dataset["command"] = "licence";
-		it.setAttribute("role", "menuitem");
 		it.title = "How you may use Armature, and the notices for the parts made by others. Opens as text files";
-		it.append(el$1("span", "menu-label", "Licence")); // nothing in Help is switched on or off: no room for a tick, so it stands in line with the rest
 		it.addEventListener("pointermove", () => overItem(it));
 		it.addEventListener("click", () => runItem("licence"));
 		list.prepend(it);
@@ -52576,7 +52771,7 @@ function createMenubar(host, ctx, keys) {
 		else runCommand(id, ctx);
 	}
 	/** The open menu's items that can run now, in order. */
-	const runnable = () => openName === null ? [] : [...lists.get(openName).querySelectorAll("[data-command]")].filter(enabled);
+	const runnable = () => openName === null ? [] : [...lists.get(openName).querySelectorAll(".menu-item")].filter(usable);
 	function step(dir) {
 		const into = sub?.into;
 		if (sub && !into) closeSub();
@@ -52609,7 +52804,7 @@ function createMenubar(host, ctx, keys) {
 				else switchMenu(-1);
 				break;
 			case "ArrowRight":
-				if (!sub?.into && active?.dataset["command"] in LISTS) openSub(active, true);
+				if (!sub?.into && hasList(active)) openSub(active, true);
 				else switchMenu(1);
 				break;
 			case "ArrowDown":
@@ -52620,9 +52815,10 @@ function createMenubar(host, ctx, keys) {
 				break;
 			case "Enter":
 				if (sub?.into) {
-					if (sub.active) runSub(sub.active);
-				} else if (active?.dataset["command"] in LISTS) openSub(active, true);
-				else if (active) runItem(active.dataset["command"]);
+					if (sub.active && sub.list === subList) runSub(sub.active);
+					else if (sub.active) runItem(sub.active.dataset["command"]);
+				} else if (hasList(active)) openSub(active, true);
+				else if (active) runItem(active.dataset["command"] ?? active.dataset["also"]);
 				break;
 			case "Escape":
 				if (sub) closeSub();
@@ -52693,7 +52889,7 @@ function el(tag, cls, text) {
 	return e;
 }
 /** The commands in the order the dialog lists them: by menu, then the menu's own order. */
-var ORDER = MENUS.flatMap((m) => Object.keys(COMMAND_MENU).filter((id) => COMMAND_MENU[id].menu === m));
+var ORDER = MENUS.flatMap(inMenu);
 function openHotkeys(ctx) {
 	if (document.querySelector("[data-dialog=\"hotkeys\"]")) return;
 	const base = { ...currentKeymap().raw };
@@ -52740,6 +52936,8 @@ function openHotkeys(ctx) {
 		});
 		list.appendChild(row);
 	}
+	const soundKeys = hooks.beside?.help?.soundPart();
+	if (soundKeys) list.append(...soundKeys.nodes);
 	box.appendChild(list);
 	const error = el("div", "hk-error");
 	error.dataset["hotkeys"] = "error";
@@ -52776,6 +52974,7 @@ function openHotkeys(ctx) {
 			if (show) shownMenus.add(menu);
 		}
 		for (const [menu, head] of heads) head.hidden = !shownMenus.has(menu);
+		soundKeys?.filter(q);
 		if (pending) pending.hidden = pending.previousElementSibling?.hidden ?? false;
 	}
 	function edit(fn) {
@@ -53022,7 +53221,7 @@ function createViewportToolbar(host, keys, run = () => void 0, store) {
 		anchor.style.display = points ? "" : "none";
 		Look.choose(modes, handleMode() === "anchor" && points ? anchor : handleMode() === "scale" && sizes ? scale : handleMode() === "move" ? move : rotate);
 		space.textContent = SPACE_LABEL[handleSpace()];
-		pose.replaceChildren(diamond, label("Key Pose", "keyPose"));
+		pose.replaceChildren(diamond, label("Key Whole Pose", "keyPose"));
 		pose.style.display = store && isScene(store.doc) ? "none" : "";
 	}
 	onHandlesChange(refresh);
@@ -53116,6 +53315,9 @@ function openKeyMenu(x, y, items, ctx, key) {
 		k.className = "key";
 		k.textContent = it.id && !it.bare ? key(it.id) : "";
 		b.append(it.label ?? COMMAND_MENU[it.id]?.label ?? it.id, k);
+		const { store } = ctx;
+		const why = b.disabled && it.id !== void 0 ? whyGrey(it.id, { kind: kindOf(store.doc), keys: store.selection.keys.length > 0, layer: store.selection.layer !== null, clip: clipboard !== null, unseen: keysUnseen(it.id, ctx) }) : void 0;
+		b.title = [it.tip ?? COMMAND_MENU[it.id]?.tip, why].filter(Boolean).join("\n");
 		b.addEventListener("click", () => {
 			close();
 			if (it.run) return it.run();
@@ -53287,7 +53489,8 @@ function askName(root, title, initial = "", ext = EXT.animation, taken = () => f
 			const typed = field.value.trim() !== "";
 			field.classList.toggle("bad", typed && !r.ok);
 			error.textContent = typed && !r.ok ? r.error : "";
-			where.textContent = r.ok ? `${root}\\${r.name}\\${r.name}${ext}` : `in ${root}`;
+			where.textContent = `In ${baseName(root)}${r.ok ? `, as ${r.name}${ext}` : ""}`;
+			where.title = r.ok ? `${root}\\${r.name}\\${r.name}${ext}` : root;
 			ok.disabled = !r.ok;
 			return r.ok ? r.name : null;
 		};
@@ -53638,7 +53841,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		});
 		if (!r.ok) {
 			if (refuse) refuse(r.error);
-			else await showMessage(`Could not open ${baseName(p)}`, `${p}\n\n${r.error}`);
+			else await hooks.beside?.tellBad(`Could not open ${baseName(p)}`, [[baseName(p), r.error, true, p]]);
 			return false;
 		}
 		openTab(r.doc, p, r.trimmed ? { dirty: true } : {});
@@ -53648,7 +53851,7 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	};
 	/**
 	* Claude changed an open tab's file (main checked it had no unsaved changes): read it again from disk and load it
-	* into that tab with a fresh history, keeping its CTI (clamped to the new comp). Nothing happens when no tab has the
+	* into that tab with a fresh history, keeping its CTI (clamped to the new comp) and what is chosen (so the graph shows the change). Nothing happens when no tab has the
 	* file now, or when the tab has unsaved changes after all, typing included (the owner's edits stay; their next save
 	* wins), or when its doc changes while the file is read.
 	*/
@@ -53662,15 +53865,17 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		if (!still()) return;
 		const r = parseAny(got.text);
 		if (!r.ok) {
-			await showMessage(`Could not reload ${baseName(p)}`, `${p}\n\n${r.error}`);
+			await hooks.beside?.tellBad(`Could not reload ${baseName(p)}`, [[baseName(p), r.error, true, p]]);
 			return;
 		}
 		const shown = tabs.active() === tab;
 		if (shown) for (const fn of beforeReloads) fn();
 		if (!still()) return;
 		const t = store.time;
+		const chosen = store.selection;
 		store.load(r.doc);
 		store.setTime(t);
+		store.chooseAgain(chosen);
 		updateTitle();
 		changed();
 		if (shown) for (const fn of reloadListeners) fn(p);
@@ -53707,8 +53912,8 @@ function createFiles(tabs, active, weapons, api = window.files) {
 				if (r.ok) {
 					const tab = openTab(r.doc, null, { dirty: true });
 					opened?.(tab);
-				} else bad.push([name, r.error]);
-			} else if (await load(got.path, got.text, (why) => bad.push([name, why]))) opened?.(tabs.byPath(got.path));
+				} else bad.push([name, r.error, true]);
+			} else if (await load(got.path, got.text, (why) => bad.push([name, why, true, got.path]))) opened?.(tabs.byPath(got.path));
 		} catch (e) {
 			bad.push([name, message(e)]);
 		}
@@ -53745,13 +53950,13 @@ function createFiles(tabs, active, weapons, api = window.files) {
 		let json;
 		try {
 			json = JSON.parse(got.text);
-		} catch {
-			await showMessage("Import", `${got.path}\n\nThis file is not valid JSON.`);
+		} catch (e) {
+			await showMessage("Import", `${baseName(got.path)} is damaged and can't be read. Export it again from the program it came from.`, ["Close"], 0, `${got.path}: not valid JSON (${message(e)})`);
 			return;
 		}
 		const src = parseFrames(json);
 		if (!src.ok) {
-			await showMessage("Import", `${got.path}\n\nNot a frames file: ${src.error}`);
+			await showMessage("Import", `${baseName(got.path)} holds no animation that Armature can read. Point to this sentence to see why.`, ["Close"], 0, `${got.path}: ${src.error}`);
 			return;
 		}
 		let weapon = null;
@@ -53805,7 +54010,10 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	});
 	const newDrawCmd = () => guarded(void 0, async () => {
 		const got = await hooks.beside?.askProject(await api.root());
-		if (got) await make("draw", stamp(got.doc), got.name);
+		if (got) {
+			await make("draw", stamp(got.doc), got.name);
+			hooks.beside?.projectMade();
+		}
 	});
 	const canNewSceneFrom = () => {
 		const tab = tabs.active();
@@ -53994,6 +54202,16 @@ function createFiles(tabs, active, weapons, api = window.files) {
 	});
 	return {
 		save: () => guarded(false, () => save(tabs.active())),
+		/** The file of the tab in front, in its folder. */
+		showInFolder: () => guarded(void 0, () => api.show(tabs.active().path)),
+		/** Each asks for its unsaved work as Close does; Cancel keeps that one and the rest. */
+		closeOthers: async (id) => {
+			for (const t of tabs.list().filter((t) => t.id !== id)) {
+				await closeTab(t.id);
+				if (isOpen(t)) break;
+			}
+			if (tabs.list().some((t) => t.id === id)) tabs.switchTo(id);
+		},
 		saveAs: () => guarded(false, () => saveAs(tabs.active())),
 		saveNextTake: () => guarded(false, () => saveNextTake(tabs.active())),
 		open,
@@ -54043,7 +54261,32 @@ function createFilePanel(host, files, api = window.files) {
 	const panel = el$2("section", "panel");
 	panel.dataset["panel"] = "file";
 	panel.appendChild(el$2("h2", void 0, "File"));
-	const row = el$2("div", "row tools");
+	// in the order of use: begin, open and keep, what was open before, bring in, give out; each part has a thin line above it
+	const part = () => {
+		const box = el$2("div", "file-part");
+		panel.appendChild(box);
+		return box;
+	};
+	const starts = part();
+	const keeps = part();
+	const olds = part();
+	const comes = part();
+	const PLACE = {
+		new: starts,
+		newScene: starts,
+		newDraw: starts,
+		open: keeps,
+		save: keeps,
+		saveAs: keeps,
+		import: comes,
+		importRoblox: comes,
+		newSceneFrom: comes
+	};
+	const rows = new Map([starts, keeps, comes].map((box) => {
+		const row = el$2("div", "row tools");
+		box.appendChild(row);
+		return [box, row];
+	}));
 	const actions = [
 		[
 			"new",
@@ -54058,20 +54301,14 @@ function createFilePanel(host, files, api = window.files) {
 			files.newScene
 		],
 		[
-			"newSceneFrom",
-			"New Scene from This Animation",
-			"A new scene with this saved animation as its Player precomp and a camera",
-			files.newSceneFrom
-		],
-		[
 			"newDraw",
-			"New 2D",
+			"New 2D…",
 			"New 2D project: pictures that move, on a stage of its own",
 			files.newDraw
 		],
 		[
 			"open",
-			"Open",
+			"Open…",
 			"Open an animation, a scene or a 2D project (Ctrl+O)",
 			files.open
 		],
@@ -54083,13 +54320,13 @@ function createFilePanel(host, files, api = window.files) {
 		],
 		[
 			"saveAs",
-			"Save As",
+			"Save As…",
 			"Save as a new file (Ctrl+Shift+S)",
 			files.saveAs
 		],
 		[
 			"import",
-			"Import…",
+			"Import .json…",
 			"Import an Orinate take or a game export (.json) as a new animation",
 			files.importFile
 		],
@@ -54098,6 +54335,12 @@ function createFilePanel(host, files, api = window.files) {
 			"Import from Roblox…",
 			"Roblox animations as new ones: from a file (.rbxm, .rbxmx), from a place that is open in Roblox Studio, or by id",
 			() => hooks.beside?.importRoblox()
+		],
+		[
+			"newSceneFrom",
+			"New Scene from This Animation",
+			"A new scene with this saved animation in it and a camera",
+			files.newSceneFrom
 		]
 	];
 	const buttons = /* @__PURE__ */ new Map();
@@ -54109,10 +54352,9 @@ function createFilePanel(host, files, api = window.files) {
 			b.blur();
 			run();
 		});
-		row.appendChild(b);
+		rows.get(PLACE[id]).appendChild(b);
 		buttons.set(id, b);
 	}
-	panel.appendChild(row);
 	const fromAnim = buttons.get("newSceneFrom");
 	const enable = () => {
 		fromAnim.disabled = !files.canNewSceneFrom();
@@ -54124,7 +54366,7 @@ function createFilePanel(host, files, api = window.files) {
 	const pick = el$2("select", "view-select");
 	pick.dataset["file"] = "recent";
 	recentRow.appendChild(pick);
-	panel.appendChild(recentRow);
+	olds.appendChild(recentRow);
 	const out = el$2("button", "btn primary", "Export…");
 	out.dataset["file"] = "export";
 	out.title = "Video, GIF, pictures, or an animation for Roblox Studio (Ctrl+E)";
@@ -54132,7 +54374,7 @@ function createFilePanel(host, files, api = window.files) {
 		out.blur();
 		hooks.beside?.exportResult();
 	});
-	recentRow.appendChild(out); // beside the list where the window is wide, on a line of its own where it isn't (look/app.css)
+	rows.get(comes).appendChild(out); // ends the last line where the window is wide, has a line of its own where it isn't (look/app.css)
 	let shown = [];
 	const fill = (list) => {
 		shown = list;
@@ -54164,7 +54406,7 @@ function createFilePanel(host, files, api = window.files) {
 	files.onChange(refresh);
 	fill([]);
 	refresh();
-	createTakesList(panel, files, api);
+	createTakesList(panel, olds, files, api);
 	host.appendChild(panel);
 }
 var two = (n) => String(n).padStart(2, "0");
@@ -54179,13 +54421,13 @@ function shortDate(iso) {
 * open, save, reload and import, and when the pointer comes to the File panel or the window gets focus. A click opens
 * one through the normal open flow (the unsaved prompt first); the open one is marked and does nothing.
 */
-function createTakesList(panel, files, api) {
+function createTakesList(panel, host, files, api) {
 	const head = el$2("div", "row");
 	head.appendChild(el$2("label", "lbl", "Takes"));
-	panel.appendChild(head);
+	host.appendChild(head);
 	const list = el$2("div", "takes");
 	list.dataset["takes"] = "";
-	panel.appendChild(list);
+	host.appendChild(list);
 	const hint = (text) => {
 		list.replaceChildren(el$2("div", "takes-hint", text));
 	};
@@ -54429,23 +54671,36 @@ async function renderStrip(docText, animTexts, frames, view, size) {
 	return strip.toDataURL("image/png");
 }
 // src/renderer/tab-bar.ts
-function createTabBar(host, tabs, closeTab) {
+function createTabBar(host, tabs, closeTab, menu) {
 	const strip = document.createElement("div");
 	strip.className = "tab-strip";
 	host.appendChild(strip);
 	let shown = null;
+	/** A side where the strip goes on fades over this width (look/app.css). */
+	const FADE = 28;
+	const ends = () => {
+		strip.classList.toggle("more-left", strip.scrollLeft > 1);
+		strip.classList.toggle("more-right", strip.scrollLeft < strip.scrollWidth - strip.clientWidth - 1);
+	};
+	/** The least and the most the strip may be scrolled with the chosen tab whole and clear of the fades. */
+	const span = (on) => [Math.min(strip.scrollWidth - strip.clientWidth, Math.ceil(on.offsetLeft + on.offsetWidth + FADE - strip.clientWidth)), Math.max(0, on.offsetLeft - FADE)];
 	const seen = () => {
 		const on = strip.querySelector(".tab.on");
-		return !!on && on.offsetLeft >= strip.scrollLeft - 1 && on.offsetLeft + on.offsetWidth <= strip.scrollLeft + strip.clientWidth + 1;
+		if (!on) return false;
+		const [least, most] = span(on);
+		return strip.scrollLeft >= least - 1 && strip.scrollLeft <= most + 1;
 	};
 	const show = () => {
 		const on = strip.querySelector(".tab.on");
-		if (!on || !strip.clientWidth) return;
-		const end = on.offsetLeft + on.offsetWidth - strip.clientWidth;
-		if (strip.scrollLeft < end) strip.scrollLeft = Math.ceil(end);
-		if (strip.scrollLeft > on.offsetLeft) strip.scrollLeft = on.offsetLeft;
+		if (on && strip.clientWidth) {
+			const [least, most] = span(on);
+			if (strip.scrollLeft < least) strip.scrollLeft = least;
+			if (strip.scrollLeft > most) strip.scrollLeft = most;
+		}
+		ends();
 	};
 	new ResizeObserver(show).observe(strip);
+	strip.addEventListener("scroll", ends, { passive: true });
 	const render = () => {
 		const active = tabs.active();
 		const left = strip.scrollLeft;
@@ -54485,6 +54740,7 @@ function createTabBar(host, tabs, closeTab) {
 		strip.scrollLeft = left;
 		Look.tabs(strip);
 		if (keep) show();
+		else ends();
 		shown = active;
 	};
 	strip.addEventListener("wheel", (e) => {
@@ -54499,6 +54755,13 @@ function createTabBar(host, tabs, closeTab) {
 		}
 		const tab = t.closest("[data-tab]");
 		if (tab) tabs.switchTo(Number(tab.dataset["tab"]));
+	});
+	strip.addEventListener("contextmenu", (e) => {
+		e.preventDefault();
+		const id = Number(e.target.closest("[data-tab]")?.dataset["tab"]);
+		if (!id) return;
+		tabs.switchTo(id);
+		menu(e.clientX, e.clientY, id);
 	});
 	strip.addEventListener("mousedown", (e) => {
 		const focused = document.activeElement;
@@ -54689,7 +54952,14 @@ var camera = createCameraTool(host, viewport, window.localStorage, {
 	onSwitch: (fn) => tabs.on("switch", fn)
 }, store);
 var files = createFiles(tabs, store, weapons);
-createTabBar(document.getElementById("tabs"), tabs, (id) => void files.closeTab(id));
+createTabBar(document.getElementById("tabs"), tabs, (id) => void files.closeTab(id), (x, y, id) => timeline.onMenu(x, y, [
+	{ id: "save" },
+	{ id: "saveAs" },
+	{ key: "showInFolder", label: "Show in Folder", tip: tabs.active().path ?? "It is not saved yet", off: tabs.active().path === null, run: () => void files.showInFolder() },
+	"-",
+	{ id: "closeTab", label: "Close" },
+	{ key: "closeOthers", label: "Close Others", tip: "Closes every tab but this one. Unsaved work is asked for", off: tabs.list().length < 2, run: () => void files.closeOthers(id) }
+]));
 registerFileHooks({
 	save: () => void files.save(),
 	saveAs: () => void files.saveAs(),
@@ -54698,6 +54968,7 @@ registerFileHooks({
 	new: () => void files.newFile(),
 	newScene: () => void files.newScene(),
 	newDraw: () => void files.newDraw(),
+	importJson: () => void files.importFile(),
 	closeTab: () => void files.closeTab(tabs.active().id)
 });
 createFilePanel(document.getElementById("side"), files);
@@ -54720,7 +54991,7 @@ files.beforeReload(closeEditDialogs);
 files.beforeReload(cancelFocusedFields);
 tabs.on("switch", closeEditDialogs);
 var timeline = createTimeline(document.getElementById("bottom"), store, tabKey, sceneDeps);
-var presetsPanel = createPresetsPanel(document.getElementById("side"), store, window.presets, (t) => timeline.notice(t));
+var presetsPanel = createPresetsPanel(document.getElementById("side"), store, window.presets, (...a) => timeline.notice(...a));
 var keys = rendererKeymap();
 var commandCtx = {
 	store,
@@ -54870,4 +55141,4 @@ var severalParts = {
 };
 export { severalParts, recordedTakes, newDoc };
 /** For out/renderer/studio: the registry, the app's own store, tabs and helpers, and its three.js. */
-export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, layoutChord, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose, openKeyMenu, snapLength, pastEnd, dropPastEnd, layoutPresets, playTime, playSpeed, camScene, isAnimCam, camEdit, animCamAt, bodyIds, cameraState, setCameraState, addLayer, removeLayer, throughCamera };
+export { parse, serialize, isSceneText, keysEased, precompChanged, layerKinds, store, tabs, viewport, timeline, files, weapons, sceneDeps, registerCommandHooks, showMessage, newScene$1 as newScene, parseScene, serializeScene, isScene, layerDefs, valueAt, setValue, nullLocal, cfMul, cfInvAffine, cfMatrix, quatFromMatrix, nextNumber, Object3D, Mesh, SkinnedMesh, Skeleton, Bone, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, EdgesGeometry, LineSegments, LineBasicMaterial, BufferGeometry, BufferAttribute, Group, Matrix3, Matrix4, Vector2, Vector3, Quaternion, Box3, Texture, CanvasTexture, Light, Color, SphereGeometry, PlaneGeometry, WebGLRenderer, PerspectiveCamera, buildRigScene, createSceneView, cameraFor, sceneAt, poseAt, poseToWorld, anglesNear, setComp, isFlat, setParent, recorded, setSceneRotation, sceneAngles, setRotation, gizmoLocal, layerFrame, gizmoRotation, numberField, stop as stopPlaying, snapshotGesture, checkAnimName, runCommand, commandCtx, tabName, onionSettings$1 as onionSettings, onOnionChange, setOnionSettings, isPlaying, onPlayingChange, chosenRows, toggleRow, propLabel, isAngle, mirrorId, selectKeys, editPrefs, onEditPrefs, layerDefaults, partIds, propIds, keyGroups, keyTimes, pinStore, hasProp, effectsBoard, keyIds, toggleStopwatch, stopwatchOn, keptCurves, SWAP, camera, camAxes, currentKeymap, onKeymapChange, chordLabel, layoutChord, baseTorso, shownAt, setShown, keyIds as keyAll, poseFromWorld, restPose, openKeyMenu, snapLength, pastEnd, dropPastEnd, layoutPresets, playTime, playSpeed, camScene, isAnimCam, camEdit, animCamAt, bodyIds, cameraState, setCameraState, addLayer, removeLayer, throughCamera };

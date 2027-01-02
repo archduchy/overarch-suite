@@ -2,7 +2,7 @@
 // Nothing here changes the document before the sound is added, so the page has its own way back: every finished change is a try, and Back goes through them.
 import { app } from "../app.js";
 import { sizeOf, turnOf } from "../turns.js";
-import { el, button, iconButton, makeSwitch, press, showSwitch, choice, select, fill, nameField, toPos, fromPos, rounded } from "../sound-fx-panel.js";
+import { el, button, iconButton, makeSwitch, moreOn, press, showSwitch, choice, select, fill, nameField, withFoot, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE } from "../../../shared/sound.mjs";
 import { asleep, FX, GROUPS, LIMITS, MASTER, paramAt, paramsOf, readRecipe, ROLES, SOURCES, valueAt, VERSION, withSource, fxOf } from "../../../shared/sound-more/synth-list.mjs";
 import { isKnown, KINDS, startOf } from "../../../shared/sound-more/synth-kinds.mjs";
@@ -96,7 +96,7 @@ function create(host, hub) {
 	const much = app.numberField({ value: amount, step: 1, decimals: 0, suffix: " %", min: 1, max: 100, rest: () => 30, onScrubStart() {}, onScrubEnd() {}, onScrubCancel() {}, onChange: (v) => { amount = v; }, onEditStart: () => (v) => { amount = v; } }); much.el.title = "How far Mutate goes"; much.el.setAttribute("aria-label", "How far Mutate goes");
 	const back = iconButton("back", "Back to the try before", () => go(-1)), ahead = iconButton("next", "The try after this one", () => go(1)), count = el("span", "sp-label sy-count"); count.title = "Which try this is";
 	const sides = choice("Compare two sounds", [["a", "A", "The first of two sounds to compare"], ["b", "B", "The second of two sounds to compare. It starts as a copy of A"]], (s) => { if (s === side) return; const was = recipe; side = s; recipe = other; other = was; settle(); }); sides.set(side);
-	const acts = el("div", "sp-acts"), more = el("div", "sp-acts"); acts.append(playButton, auto, state); more.append(roll, mix, much.el, back, count, ahead, sides.el);
+	const acts = el("div", "sp-acts"), more = el("div", "sp-acts"); acts.append(auto, state); more.append(roll, mix, much.el, back, count, ahead, sides.el);
 
 	// --- the large sliders ---
 	const big = el("div", "sy-lines sy-big"); let bigs = new Map(), bigOf = "";
@@ -124,16 +124,16 @@ function create(host, hub) {
 			const name = nameField("Name of the layer", (v) => put(setLayer(recipe, l.id, (y) => ({ ...y, name: v.slice(0, LIMITS.name) })))), src = select("What it is made of", Object.entries(SOURCES).map(([k, s]) => [k, s.name]), (k) => put(setLayer(recipe, l.id, (y) => withSource(y, k)))), role = select("Its part: which large sliders move it", ROLES, (k) => put(setLayer(recipe, l.id, (y) => ({ ...y, role: k })))), what = el("div", "sp-acts"); name.set(l.name); src.value = l.src; role.value = l.role; what.append(name.el, src, role);
 			const own = el("div", "sy-lines"); own.append(...lines(l.id, awake(SOURCES[l.src].params))); return [what, own, ...GROUPS.flatMap(([title, list]) => { const g = el("div", "sy-lines"); g.append(...lines(l.id, awake(list.filter((p) => !params.has(p[0]))))); return [el("h3", "sy-group", title), g]; })];
 		};
-		const ear = iconButton("sound", "Hear only this layer", () => void build(true, l.id)), menu = iconButton("more", "More for this layer", () => void window.Suite.menu(menu, [{ text: "Duplicate", disabled: recipe.layers.length >= LIMITS.layers, run: () => { const r = copyLayer(recipe, l.id); open = r.layers.at(-1).id; put(r); } }, { text: "Delete", run: () => put(dropLayer(recipe, l.id)) }], { label: "Layer" })); return item(l, l.name || SOURCES[l.src].name, inside, [onOff(l, setLayer), ear, locking(l), menu]);
+		const ear = iconButton("sound", "Hear only this layer", () => void build(true, l.id)), more = (at) => void window.Suite.menu(at, [{ text: "Duplicate", disabled: recipe.layers.length >= LIMITS.layers, run: () => { const r = copyLayer(recipe, l.id); open = r.layers.at(-1).id; put(r); } }, { text: "Delete", danger: true, run: () => put(dropLayer(recipe, l.id)) }], { label: "Layer" }), menu = iconButton("more", "More for this layer", () => more(menu)), box = item(l, l.name || SOURCES[l.src].name, inside, [onOff(l, setLayer), ear, locking(l), menu]); moreOn(box.firstElementChild, more); return box;
 	}
 	const effect = (f) => item(f, FX[f.kind].name, () => { const g = el("div", "sy-lines"); g.append(...lines(f.id, FX[f.kind].params)); return [g]; }, [onOff(f, setFx), locking(f), iconButton("clear", "Remove this effect", () => put(setFx(recipe, f.id, () => null)))]);
 	/** Written anew only when something came, went or changed its kind; else only the values are set, so the field the keys are in stays. */
 	function showDeep() {
-		if (deep.hidden) return; const now = JSON.stringify([open, recipe.kind, recipe.style, recipe.locks, recipe.layers.map((l) => [l.id, l.src, l.on, l.name, l.role, l.id === open && paramsOf(l.src).filter((p) => asleep(l, p[0])).map((p) => p[0])]), recipe.fx.map((f) => [f.id, f.kind, f.on])]); if (now === shape) { for (const [k, l] of shown) l.set(valueAt(recipe, k)); return; } shape = now; shown = new Map(); const top = host.scrollTop; layers.replaceChildren(...recipe.layers.map(layer)); effects.replaceChildren(...recipe.fx.map(effect)); master.replaceChildren(...lines("master", MASTER)); addOne.disabled = recipe.layers.length >= LIMITS.layers; addEffect.disabled = recipe.fx.length >= LIMITS.fx; unlock.disabled = !recipe.locks.length; host.scrollTop = top;
+		if (deep.hidden) return; const now = JSON.stringify([open, recipe.kind, recipe.style, recipe.locks, recipe.layers.map((l) => [l.id, l.src, l.on, l.name, l.role, l.id === open && paramsOf(l.src).filter((p) => asleep(l, p[0])).map((p) => p[0])]), recipe.fx.map((f) => [f.id, f.kind, f.on])]); if (now === shape) { for (const [k, l] of shown) l.set(valueAt(recipe, k)); return; } shape = now; shown = new Map(); const top = rest.scrollTop; layers.replaceChildren(...recipe.layers.map(layer)); effects.replaceChildren(...recipe.fx.map(effect)); master.replaceChildren(...lines("master", MASTER)); addOne.disabled = recipe.layers.length >= LIMITS.layers; addEffect.disabled = recipe.fx.length >= LIMITS.fx; unlock.disabled = !recipe.locks.length; rest.scrollTop = top;
 	}
 
 	// --- where it goes ---
-	const name = nameField("Name of the new sound", (v) => { recipe = { ...recipe, name: v.slice(0, LIMITS.name) }; settle(); }), add = button("btn sp-small", "Add at Playhead", "Puts the sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), eight = button("btn sp-small", "Make 8 Variations", "Eight sounds of this kind, each a little different, for steps and hits that come often. They go into the document's sounds", () => use("eight")), end = el("div", "sp-acts sy-end"); end.append(name.el, add, swap, eight);
+	const name = nameField("Name of the new sound", (v) => { recipe = { ...recipe, name: v.slice(0, LIMITS.name) }; settle(); }), add = button("btn sp-small", "Add at Playhead", "Puts the sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), eight = button("btn sp-small", "Make 8 Variations", "Eight sounds of this kind, each a little different, for steps and hits that come often. They go into the document's sounds", () => use("eight")), named = el("div", "sp-acts sy-named"), end = el("div", "sp-acts sy-end"); named.append(name.el, eight); end.append(playButton, add, swap);
 	/** What "Replace" means now: the made sound that is open, wherever it is used, or the chosen clip. */
 	const target = () => { const f = editing && mine(editing); if (f) return { file: f }; const c = chosen(); return c ? { clip: c } : null; }, pack = (r, channels) => ({ name: r.name || KINDS[r.kind].name, channels, by: "synth", version: VERSION, data: r });
 	async function use(how) {
@@ -153,7 +153,7 @@ function create(host, hub) {
 	function openClip(c) { const f = mine(c.file); if (f) openFile(f); else { editing = null; buttons(); } }
 
 	function show() { kind.value = recipe.kind; kind.title = `Category: ${KINDS[recipe.kind].tip}`; const styles = Object.entries(KINDS[recipe.kind].styles).map(([k, s]) => [k, s.name]); fill(style, styles); style.value = recipe.style; style.hidden = styles.length < 2; name.set(recipe.name || KINDS[recipe.kind].name); back.disabled = spot === 0; ahead.disabled = spot === tries.length - 1; count.textContent = `${spot + 1}/${tries.length}`; showBig(); showDeep(); buttons(); }
-	const page = host; host.classList.add("sy-page"); const rest = el("div", "sy-rest"); rest.append(top, wave.el, acts, more, big, fold, deep); host.append(rest, end); /* what the sound is put in with stands below what scrolls, never over it */ show(); for (const e of ["selection", "doc"]) hub.on(e, () => { if (seen) buttons(); });
+	const page = host; host.classList.add("sy-page"); const [rest] = withFoot(host, [top, wave.el, acts, more, named, big, fold, deep], [end], "sy-rest"); show(); for (const e of ["selection", "doc"]) hub.on(e, () => { if (seen) buttons(); });
 	hub.on("tab", () => { editing = null; if (seen) buttons(); }); // what was open is a sound of the file before; the recipe stays, it belongs to no file
 	return {
 		show(yes) { const was = seen; seen = yes; if (yes) { buttons(); if (made?.recipe !== recipe) void build(false); } else if (was) { silence(); maker.rest(); } },
@@ -162,4 +162,4 @@ function create(host, hub) {
 }
 export const SYNTH = { id: "synth", text: "Synth", tip: "Makes a sound effect from nothing: hits, explosions, magic, wind, clicks and more", create };
 /** A line for the menu of a clip whose sound was made here. */
-export function clipLines(hub, ids) { const s = hub.sound(), c = ids.length === 1 ? s?.clips.find((x) => x.id === ids[0]) : null; return c && s.files.find((f) => f.id === c.file)?.made?.by === "synth" ? [{ text: "Open in Synth", run: () => hub.design("synth", { clip: c.id }) }] : []; }
+export function clipLines(hub, ids) { const s = hub.sound(), c = ids.length === 1 ? s?.clips.find((x) => x.id === ids[0]) : null; return c && s.files.find((f) => f.id === c.file)?.made?.by === "synth" ? [{ text: "Open in Synth", first: true, run: () => hub.design("synth", { clip: c.id }) }] : []; }

@@ -28,7 +28,9 @@ export async function manage(dock) {
 		const list = fields.map((f, i) => { if (gone.has(i)) { f.classList.remove("bad"); return null; } const r = L.readName(f.value), twice = r.name && seen.has(L.nameKey(r.name)); if (r.name) seen.add(L.nameKey(r.name)); f.classList.toggle("bad", !r.name || twice); why ||= r.why ?? (twice ? `"${r.name}" is there twice.` : ""); return r.name; });
 		says.textContent = why || (gone.size ? `${gone.size === 1 ? "One is" : `${gone.size} are`} deleted with OK.` : ""); return why ? null : list;
 	});
-	if (!next) return; if (dock.kept().own !== mine) { dock.notice("The workspaces were changed meanwhile, so nothing was renamed or deleted. Open the list again."); return; } rename(dock, next);
+	if (!next) return; if (dock.kept().own !== mine) { dock.notice("The workspaces were changed meanwhile, so nothing was renamed or deleted. Open the list again."); return; }
+	const kept = dock.kept(), was = structuredClone({ own: kept.own, screens: kept.screens }); rename(dock, next); const all = () => JSON.stringify([kept.own, kept.screens]), after = all(), names = mine.filter((o, i) => next[i] === null).map((o) => `"${o.name}"`); if (!names.length) return;
+	dock.notice(`Deleted ${names.length === 1 ? `the workspace ${names[0]}` : `${names.length} workspaces`}.`, () => { if (all() !== after) { dock.notice("The workspaces were changed meanwhile, so nothing was brought back."); return; } Object.assign(kept, was); dock.place(); void dock.keep(); }, "Click to take it back", "Undo");
 }
 /** `next`: a new name for each of the owner's workspaces, null: deleted. Whoever used a deleted one is back in Standard. */
 function rename(dock, next) {

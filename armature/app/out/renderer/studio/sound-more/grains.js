@@ -1,7 +1,7 @@
 // The page "Grains" (docs/180-grains.md): a sound of the document, its waveform with the path drawn on it, the sliders, and what becomes of it. The sounds are made in grains-worker.js, so the window is never held.
 import { app } from "../app.js";
 import { sizeOf, turnOf } from "../turns.js";
-import { el, button, makeSwitch, press, showSwitch, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
+import { el, button, makeSwitch, press, showSwitch, choice, select, fill, withFoot, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE, spanOf } from "../../../shared/sound.mjs";
 import { VERSION, MOST, PARAMS, SWITCHES, WINDOWS, SCALES, MIXES, PATHS, READY, SEEDS, newRecipe, newSource, checkRecipe } from "../../../shared/sound-more/grains-recipe.mjs";
 import { cutPart, nameFor } from "../../../shared/sound-more/grains.mjs";
@@ -86,9 +86,9 @@ function create(host, hub) {
 	main.append(field("Scale", "Pitches are brought to the notes of this scale, counted from the sound's own pitch", scale), field("Shape", "How each piece comes and goes", shape));
 	const folds = MORE.map(([text, tip, keys], i) => { const box = el("div", "gr-main"), b = button("sp-fold", text, tip, () => { const on = box.hidden; box.hidden = !on; b.setAttribute("aria-expanded", String(on)); }); b.prepend(window.Suite.icon("right")); b.setAttribute("aria-expanded", "false"); box.hidden = true; box.append(...keys.map((k) => sliders.get(k).el)); const all = el("div", "gr-more"); all.dataset.more = String(i); all.append(b, box); return all; });
 	const play = button("btn primary sp-small", "Play", "Plays the new sound; again stops it", () => { if (stopAt) return silence(); if (made) sound(); else { hear1 = true; wish(false); } }), auto = makeSwitch("Play at Once", "On: plays the new sound after every change", () => { hear = !hear; showSwitch(auto, hear); if (!hear) silence(); });
-	const add = button("btn sp-small", "Add at Playhead", "Puts the new sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), acts = el("div", "sp-acts gr-acts"), state = el("p", "sp-hint gr-state"); acts.append(play, auto, seed, add, swap); state.setAttribute("role", "status"); showSwitch(auto, hear);
+	const add = button("btn sp-small", "Add at Playhead", "Puts the new sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), acts = el("div", "sp-acts gr-acts"), state = el("p", "sp-hint gr-state"); acts.append(auto, seed); state.setAttribute("role", "status"); showSwitch(auto, hear);
 	let hear1 = false;
-	body.append(readies, picture.el, acts, state, paths, sources, main, ...folds); host.classList.add("gr-page"); host.append(head, hint, body);
+	body.append(readies, picture.el, acts, state, paths, sources, main, ...folds); host.classList.add("gr-page"); const end = el("div", "sp-acts"); end.append(play, add, swap); const [, low] = withFoot(host, [head, hint, body], [end]);
 
 	// --- what is made ---
 	const partsOf = (r) => r.sources.map((s) => { const f = fileOf(s.sha); if (!f) return { why: `${s.name} is not in this document any more.` }; const a = hub.audioFor(f); if (a.state !== "ready") return { why: a.state === "loading" ? null : a.why || `${s.name} can't be read.` }; return { ...cutPart(s, a), key: `${s.sha} ${s.from} ${s.to}` }; });
@@ -154,7 +154,7 @@ function create(host, hub) {
 	const put2 = (i, fields) => { recipe = { ...recipe, sources: recipe.sources.map((s, n) => n === i ? { ...s, ...fields } : s) }; listed = JSON.stringify([recipe.sources, recipe.mix, files().map((f) => [f.sha, f.name])]); wish(true); };
 	function show(key = null) {
 		const l = files(), f = recipe && (editing ? l.find((x) => x.id === editing) : fileOf(recipe.sources[0].sha)); fill(from, l.length ? [...(f ? [] : [["", "Choose a sound"]]), ...l.map((x) => [x.id, x.name])] : [["", "No sounds yet"]]); from.value = f?.id ?? ""; from.disabled = !l.length;
-		body.hidden = !recipe; hint.hidden = !!recipe; hint.textContent = l.length ? "Choose a sound. It is cut into tiny pieces, and many of them make a new one: a charge, a hum that loops, a shatter." : "This document has no sounds yet. Import one, or drop it on the tracks; then make a new one of its pieces here."; buttons(); others(); if (!recipe) return;
+		body.hidden = low.hidden = !recipe; hint.hidden = !!recipe; hint.textContent = l.length ? "Choose a sound. It is cut into tiny pieces, and many of them make a new one: a charge, a hum that loops, a shatter." : "This document has no sounds yet. Import one, or drop it on the tracks; then make a new one of its pieces here."; buttons(); others(); if (!recipe) return;
 		for (const [k, s] of sliders) if (k !== key) s.set(recipe[k]); for (const [k, b] of Object.entries(switches)) showSwitch(b, recipe[k]); for (const [id, b] of readyButtons) press(b, id === ready); shape.value = recipe.window; shape.title = WINDOWS[recipe.window][1]; scale.value = recipe.scale;
 		sliders.get("still").el.hidden = !recipe.freeze; sliders.get("speed").el.hidden = recipe.freeze; for (const k of ["fadeIn", "fadeOut"]) sliders.get(k).el.hidden = recipe.loop; picture.set({ path: recipe.path, still: recipe.freeze ? recipe.still / 100 : null });
 	}
@@ -170,4 +170,4 @@ function create(host, hub) {
 }
 export const page = { id: "grains", text: "Grains", tip: "Makes a new sound out of tiny pieces of one you have: charges, hums that loop, shatters, risers", create };
 /** For the menu of a clip. */
-export const clipLines = (hub, ids) => { const s = hub.sound(), c = ids.length === 1 && s?.clips.find((x) => x.id === ids[0]); if (!c || c.file === null) return []; const own = s.files.find((f) => f.id === c.file)?.made?.by === "grains"; return [{ text: own ? "Change Its Grains" : "Make Grains of It", run: () => hub.design("grains", { clip: c.id }) }]; };
+export const clipLines = (hub, ids) => { const s = hub.sound(), c = ids.length === 1 && s?.clips.find((x) => x.id === ids[0]); if (!c || c.file === null) return []; const own = s.files.find((f) => f.id === c.file)?.made?.by === "grains"; return [{ text: own ? "Change Its Grains" : "Make Grains of It", first: own, run: () => hub.design("grains", { clip: c.id }) }]; };

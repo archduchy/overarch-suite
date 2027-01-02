@@ -146,7 +146,7 @@ button(rows[2], "import-series", "Import Series…", "Numbered pictures (walk_01
 button(rows[0], "new-drawing", "New Drawing", "An empty drawing on top, to draw on frame by frame", newDrawing);
 const order = [["front", "To Front", "Bring the selected layer in front of all others (Ctrl+Shift+])"], ["forward", "Forward", "Bring the selected layer one step to the front (Ctrl+])"], ["backward", "Backward", "Send the selected layer one step to the back (Ctrl+[)"], ["back", "To Back", "Send the selected layer behind all others (Ctrl+Shift+[)"]].map(([how, text, title]) => [how, button(rows[1], `order-${how}`, text, title, () => arrange(how))]);
 button(rows[2], "stage-settings", "Stage Settings…", "The stage's style, size and background", () => void stageSettings());
-const ghosts = button(rows[2], "ghosts", "Ghosts", "Show the frames before (orange) and after (blue) through the one you draw on (how many: View > Onion Skin Settings…)", () => app.setOnionSettings({ on: !app.onionSettings().on }));
+const ghosts = button(rows[2], "ghosts", "Onion Skin", "Show the frames before (orange) and after (blue) through the one you draw on (how many: View > Onion Skin Settings…)", () => app.setOnionSettings({ on: !app.onionSettings().on }));
 const haunted = () => { const { on } = app.onionSettings(); ghosts.classList.toggle("on", on); ghosts.setAttribute("aria-pressed", String(on)); };
 app.onOnionChange(haunted); haunted();
 panel.querySelector("h2").after(head);

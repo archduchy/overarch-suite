@@ -2,7 +2,7 @@
 import { app } from "./app.js";
 import { addBytes } from "./sound-audio.js";
 import { RATE, soundOf } from "../../shared/sound.mjs";
-import { button, choice, el, iconButton, nameField, select, setIcon, sureToDelete } from "./sound-fx-panel.js";
+import { button, choice, el, iconButton, nameField, select, setIcon, tellDeleted } from "./sound-fx-panel.js";
 import { createFolders, importMenu, takeFromFolder } from "./sound-folders.js";
 export { importMenu, pickFolder, takeFolders } from "./sound-folders.js";
 
@@ -127,8 +127,8 @@ export function createLibrary(host, hub) {
 
 	/** A row dragged out. The timeline can't read the data before the drop, so it sees what is coming in `hub.dragging`. A row that scrolled away still gets its dragend. */
 	function dragOut(row, what) {
-		row.addEventListener("dragstart", (e) => { hub.dragging = what; if (what.from !== "file") void hear(what); e.dataTransfer.setData(DRAG, JSON.stringify({ from: what.from, id: what.id })); e.dataTransfer.effectAllowed = "copy"; });
-		row.addEventListener("dragend", () => { hub.dragging = null; });
+		row.addEventListener("dragstart", (e) => { hub.dragging = what; if (what.from !== "file") void hear(what); e.dataTransfer.setData(DRAG, JSON.stringify({ from: what.from, id: what.id })); e.dataTransfer.effectAllowed = "copy"; hub.held.take(e, what.name, lengthText(what.seconds)); });
+		row.addEventListener("dragend", () => { hub.dragging = null; hub.held.drop(); });
 	}
 
 	/** Its sound is fetched as the drag begins, so that the timeline can show its waveform and its hit; until then it shows its length. When that fails, the drop says why. */
@@ -143,8 +143,8 @@ export function createLibrary(host, hub) {
 
 	// ---- find
 	let query = { text: "", longest: 0, tags: [] }, total = 0, asked = 0, pages = new Map(), state = null, wait = 0;
-	const search = el("input", "txt sp-search"); search.type = "search"; search.placeholder = "Search your sounds"; search.spellcheck = false; search.maxLength = 200; search.setAttribute("aria-label", "Search your sounds");
-	const length = select("Length", LENGTHS, (v) => { query.longest = Number(v); start(); }), chips = el("div", "sp-chips"), says = el("p", "sp-hint"), more = el("div", "sp-detail");
+	const search = el("input", "txt sp-search"); search.type = "search"; search.placeholder = "Search sounds"; search.spellcheck = false; search.maxLength = 200; search.setAttribute("aria-label", "Search your sounds");
+	const length = select("Length", LENGTHS, (v) => { query.longest = Number(v); start(); }), chips = el("div", "sp-chips"), says = el("p", "sp-hint"), more = el("div", "sp-detail"), putFound = button("btn sp-small", "Put at Playhead", "Put it on a track with its hit on the playhead (Enter)", () => { const s = at(found.at); if (s) void put({ ...s, from: "foley" }); });
 	const at = (i) => pages.get(Math.floor(i / PAGE))?.[i % PAGE];
 	async function load(page) {
 		if (pages.has(page)) return; pages.set(page, []); const mine = asked;
@@ -153,7 +153,7 @@ export function createLibrary(host, hub) {
 			pages.set(page, got.sounds); total = got.total; says.textContent = total === 0 ? "Nothing found." : `${total.toLocaleString("en-US")} ${total === 1 ? "sound" : "sounds"}`; found.render(true); detail();
 		} catch (e) { if (mine !== asked) return; total = 0; says.textContent = e.message; found.render(true); }
 	}
-	function start() { asked++; pages = new Map(); found.el.scrollTop = 0; found.at = -1; if (state?.found) void load(0); }
+	function start() { asked++; pages = new Map(); found.el.scrollTop = 0; found.at = -1; detail(); if (state?.found) void load(0); }
 	const taken = new Map(), loud = [];
 	/** The file of a library sound, as the file picker gives it. */
 	const take = async (what) => { const got = await fetchFar(what); const f = got?.[0]; if (!f || f.refused) throw new Error(f?.refused ?? "it is not there any more"); return got; };
@@ -183,10 +183,10 @@ export function createLibrary(host, hub) {
 	});
 	/** Under the list: the chosen sound's tags (a click narrows the search) and where it is from. */
 	function detail() {
-		const s = found.at >= 0 ? at(found.at) : null; more.hidden = !s; if (!s) return;
+		const s = found.at >= 0 ? at(found.at) : null; more.hidden = putFound.disabled = !s; if (!s) return;
 		const tags = el("div", "sp-chips"); for (const t of (s.tags ?? []).slice(0, 12)) tags.append(button("sp-chip", t, `Show only sounds tagged ${t}`, () => { if (!query.tags.includes(t)) { query.tags = [...query.tags, t]; chipsNow(); start(); } }));
 		const from = el("p", "sp-source", [s.author, s.license, s.credit, s.url].filter(Boolean).join(" · ")); from.title = from.textContent;
-		more.replaceChildren(tags, from, button("btn sp-small", "Put at Playhead", "Put it on a track with its hit on the playhead (Enter)", () => put({ ...s, from: "foley" })));
+		more.replaceChildren(tags, from);
 	}
 	function chipsNow() {
 		chips.hidden = !query.tags.length;
@@ -197,13 +197,13 @@ export function createLibrary(host, hub) {
 		if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); found.el.focus(); found.go(Math.max(0, found.at)); const s = at(found.at); if (s) void listen({ ...s, from: "foley" }); detail(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); search.blur(); }
 	});
 	const choose = button("btn sp-small", "Find Foley's List…", "Show where the list of your sound library is", async () => { try { if (await foley().choose()) { state = null; void lookFor(); } } catch (e) { hub.notice(e.message); } });
-	const bar = el("div", "sp-head"); bar.append(length, fromFile(), choose); chips.hidden = more.hidden = choose.hidden = true;
-	panes.find.append(search, bar, chips, says, found.el, more);
+	const top = el("div", "sp-find"), ours = el("div", "sp-acts"), ground = el("div", "sp-foot"); top.append(search, length); ours.append(putFound, fromFile(), choose); ground.append(ours); chips.hidden = more.hidden = choose.hidden = putFound.disabled = true;
+	panes.find.append(top, chips, says, found.el, more, ground);
 	async function lookFor() {
 		try { state = await foley().state(); } catch (e) { state = { found: false, why: e.message }; }
 		search.disabled = length.disabled = !state.found; found.el.hidden = !state.found;
 		choose.hidden = state.found || !foley().choose;
-		if (!state.found) { total = 0; says.textContent = state.why || "Your sound library was not found."; more.hidden = true; } else start();
+		if (!state.found) { total = 0; says.textContent = state.why || "Your sound library was not found."; more.hidden = putFound.disabled = true; } else start();
 	}
 
 	// ---- the sounds of folders
@@ -212,7 +212,7 @@ export function createLibrary(host, hub) {
 
 	// ---- the sounds of this file
 	let files = [], uses = new Map(), chosen = null, shape = "";
-	const inSays = el("p", "sp-hint"), inMore = el("div", "sp-detail"), foot = el("div", "sp-head");
+	const inSays = el("p", "sp-hint"), inMore = el("div", "sp-detail"), foot = el("div", "sp-foot");
 	const chosenFile = () => hub.sound().files.find((f) => f.id === chosen) ?? null;
 	const listenFile = (f) => play(`file ${f.id}`, () => {
 		const a = hub.audioFor(f); if (a.state === "ready") return a; hub.notice(a.state === "loading" ? `${f.name} is still being read.` : `${f.name}: ${a.why ?? "the sound file is missing"}`); return null;
@@ -228,12 +228,14 @@ export function createLibrary(host, hub) {
 			const id = el("span", `sp-rbx ${f.roblox ? "has" : ""}`, f.roblox ? "Roblox id" : "no id"); id.title = f.roblox ? `On Roblox as ${f.roblox}` : "It has no Roblox id yet";
 			const n = uses.get(f.id) ?? 0, count = el("span", "sp-uses", `×${n}`); count.title = n === 1 ? "Used once" : `Used ${n} times`;
 			row.append(b, el("span", "sp-title", f.name), count, id, el("span", "sp-long", lengthText(f.frames / RATE)));
-			if (a.state === "missing" || a.state === "wrong") { row.classList.add("sp-gone"); row.title = a.why ?? "The sound file is missing"; } else row.title = f.name;
+			if (a.state === "missing" || a.state === "wrong") { row.classList.add("sp-gone"); row.title = a.why ?? "The sound file is missing"; } else row.title = `${f.name}\n${about(f)}`;
 			row.draggable = true;
 			row.addEventListener("click", (e) => { if (!e.target.closest("button")) void listenFile(f); });
 			dragOut(row, { from: "file", id: f.id, name: f.name, seconds: f.frames / RATE });
 		}
 	});
+	/** Where a sound lies, and whose it is. */
+	const about = (f) => { const a = hub.audioFor(f), s = f.source; return [a.state === "missing" || a.state === "wrong" ? a.why ?? "The sound file is missing." : "", f.path === null ? "A copy is kept beside your file." : `Linked: ${f.path}`, s ? [s.title, s.author, s.license, s.credit, s.url].filter(Boolean).join(" · ") : "No source or licence is known."].filter(Boolean).join("\n"); };
 	const inName = nameField("Name of the sound", (v) => hub.edit((d) => edits().setFile(d, chosen, { name: v }), "rename sound"));
 	const inRoblox = el("input", "txt sp-roblox"); inRoblox.type = "text"; inRoblox.inputMode = "numeric"; inRoblox.spellcheck = false; inRoblox.placeholder = "Roblox id"; inRoblox.title = "The sound's asset id on Roblox, once you have uploaded it"; inRoblox.setAttribute("aria-label", "Roblox id");
 	inRoblox.addEventListener("keydown", (e) => { if (e.key !== "Enter" && e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); if (e.key === "Escape") inRoblox.value = String(chosenFile()?.roblox ?? ""); inRoblox.blur(); });
@@ -253,38 +255,39 @@ export function createLibrary(host, hub) {
 		} catch (e) { hub.notice(e.message); }
 	});
 	const putIt = button("btn sp-small", "Put at Playhead", "Put it on a track with its hit on the playhead (Enter)", () => { const f = chosenFile(); if (f) putFile(f); });
-	const where = el("p", "sp-source"), acts = el("div", "sp-acts"); acts.append(putIt, find, keep, link); const fields = el("div", "sp-two"); fields.append(inName.el, inRoblox); inMore.append(fields, acts, where);
-	const unused = button("btn sp-small", "Remove Unused", "Take out the sounds that no clip or pattern uses (those baked for Roblox stay)", () => {
+	const where = el("p", "sp-source sp-one"), fields = el("div", "sp-own"); fields.append(inName.el, inRoblox, find, keep, link); inMore.append(fields, where);
+	const removeUnused = () => {
 		const r = hub.edit((d) => edits().removeUnusedFiles(d), "remove unused sounds"); const n = r.files?.length ?? 0; hub.notice(n ? `${n} unused ${n === 1 ? "sound" : "sounds"} removed.` : "Every sound is in use.");
-	});
-	const roblox = button("btn sp-small", "To Roblox Studio…", "Brings the sounds of this animation into Roblox Studio, as a file or straight into a place that is open there", () => hub.toRoblox());
-	foot.append(fromFile(), unused, roblox);
+	};
+	const counted = () => `${files.length} ${files.length === 1 ? "sound" : "sounds"}`, unused = iconButton("more", "More for the sounds of this file", () => window.Suite.menu(unused, [{ head: counted() }, { text: "Remove Unused", title: "Take out the sounds that no clip or pattern uses (those baked for Roblox stay)", disabled: !files.length, run: removeUnused }], { label: "Sounds in this project" })); unused.setAttribute("aria-haspopup", "menu");
+	const own = el("div", "sp-acts"); own.append(putIt, fromFile(), unused); foot.append(own);
 	panes.project.append(inSays, project.el, inMore, foot);
 	function inDetail() {
-		const f = chosenFile(); inMore.hidden = !f; if (!f) return;
-		const a = hub.audioFor(f), gone = a.state === "missing" || a.state === "wrong", s = f.source;
+		const f = chosenFile(); inMore.hidden = putIt.disabled = !f; if (!f) return;
+		const a = hub.audioFor(f), gone = a.state === "missing" || a.state === "wrong";
 		inName.set(f.name); if (document.activeElement !== inRoblox) inRoblox.value = String(f.roblox ?? "");
 		find.hidden = !gone; keep.hidden = f.path === null; link.hidden = f.path !== null;
-		where.textContent = [gone ? a.why ?? "The sound file is missing." : "", f.path === null ? "A copy is kept beside your file." : `Linked: ${f.path}`, s ? [s.title, s.author, s.license, s.credit, s.url].filter(Boolean).join(" · ") : "No source or licence is known."].filter(Boolean).join("\n"); where.title = where.textContent;
+		where.title = about(f); where.textContent = where.title.replaceAll("\n", " ");
 	}
 	function projectNow(force = false) {
 		const sound = hub.sound(); files = sound.files; uses = usesOf(sound);
 		const now = JSON.stringify(files.map((f) => [f.id, f.name, f.roblox, f.path, f.frames, uses.get(f.id)]));
 		if (!force && now === shape) return; shape = now;
 		if (chosen && !chosenFile()) chosen = null;
-		inSays.textContent = files.length ? `${files.length} ${files.length === 1 ? "sound" : "sounds"}` : "No sounds in this file yet.";
+		inSays.hidden = files.length > 0; inSays.textContent = "No sounds in this file yet.";
 		project.at = files.findIndex((f) => f.id === chosen); project.render(true); inDetail();
 	}
 
 	// ---- saved clips
 	let saves = [], pick = -1;
-	const preSays = el("p", "sp-hint"), preMore = el("div", "sp-detail");
+	const preSays = el("p", "sp-hint"), preMore = el("div", "sp-foot");
 	const placeSave = (p) => { if (!p.held) return applySave(p); hub.edit((d) => edits().paste(d, p.held, { at: hub.sample(), atHit: true }), "add preset"); };
 	const applySave = (p) => {
 		if (!hub.selection.size) return hub.notice("Choose a clip in the timeline first.");
 		const { held, ...preset } = p; hub.edit((d) => edits().fromPreset(d, [...hub.selection], preset, { still: true }), "apply preset");
 	};
-	const changeSaves = async (list) => { try { await keepPresets(list); } catch (e) { hub.notice(`The presets could not be saved: ${e.message}`); } };
+	/** Gives whether they were saved. */
+	const changeSaves = async (list) => { try { await keepPresets(list); return true; } catch (e) { hub.notice(`The presets could not be saved: ${e.message}`); return false; } };
 	const saveList = longList("Presets", {
 		count: () => saves.length,
 		choose: (i) => { pick = i; preDetail(); },
@@ -292,10 +295,10 @@ export function createLibrary(host, hub) {
 		keys: { F2: () => preMore.querySelector(".sp-name")?.focus() },
 		draw(row, i) { const p = saves[i]; row.append(el("span", "sp-title", String(p.name ?? "Preset"))); row.title = `${p.name ?? "Preset"}. Double-click: a new clip at the playhead`; }
 	});
-	/** `byKey`: from the keyboard, so Cancel goes back to the button; else to the list, as after deleting. */
-	const deleteSave = async (b, byKey) => {
-		const p = saves[pick]; if (!p) return; const sure = await sureToDelete(hub, String(p.name ?? "Preset"), "This preset can't be brought back. Clips made with it stay.");
-		if (sure) { pick = -1; await changeSaves(saves.filter((x) => x !== p)); } (byKey && !sure ? b : saveList.el).focus({ preventScroll: true });
+	/** Without a question: the message after it brings the preset back. */
+	const deleteSave = async () => {
+		const p = saves[pick]; if (!p) return; const at = pick; pick = -1;
+		if (await changeSaves(saves.filter((x) => x !== p))) tellDeleted(hub, `the preset "${p.name ?? "Preset"}"`, async () => changeSaves((await presets()).toSpliced(at, 0, p))); saveList.el.focus({ preventScroll: true });
 	};
 	const preName = nameField("Name of the preset", (v) => changeSaves(saves.map((p, i) => i === pick ? { ...p, name: v } : p)));
 	const applyB = button("btn sp-small", "Apply to Chosen", "", () => saves[pick] && applySave(saves[pick])), preActs = el("div", "sp-acts");
@@ -307,7 +310,7 @@ export function createLibrary(host, hub) {
 	preActs.append(
 		button("btn sp-small", "Put at Playhead", "A new clip as this one was saved, its hit on the playhead (Enter)", () => saves[pick] && placeSave(saves[pick])),
 		applyB,
-		button("btn sp-small", "Delete", "Delete this preset. Asks first", (e, b) => void deleteSave(b, e.detail === 0)));
+		button("btn sp-small", "Delete", "Delete this preset. Clips made with it stay. A click on the message after it brings it back", () => void deleteSave()));
 	preMore.append(preName.el, preActs); panes.presets.append(preSays, saveList.el, preMore);
 	function preDetail() { const p = saves[pick]; preMore.hidden = !p; if (p) { preName.set(String(p.name ?? "Preset")); applyB.title = applyTip(p); } }
 	async function presetsNow() {

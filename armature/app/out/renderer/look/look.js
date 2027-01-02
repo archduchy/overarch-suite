@@ -161,12 +161,14 @@
 		box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); if (title) box.setAttribute("aria-label", title.textContent);
 		const lone = all.length === 1 && all[0].textContent === "Close" ? all[0] : null;
 		// Cancel first and the blue one at the right; the order the keys go through them stays
-		if (!lone) { const n = all.length; if (!$(".hk-gap", rows ?? box)) all.forEach((b, i) => { b.style.order = String(n - i); b.classList.toggle(DANGER.test(b.textContent) ? "danger" : "primary", i === 0); }); else { const save = all.find((b) => b.textContent === "Save"); if (save) { save.style.order = "9"; save.classList.add("primary"); } } }
+		if (!lone) { const n = all.length, main = [...box.querySelectorAll(".btn.primary")].some((b) => !rows?.contains(b)); /* one blue button is enough */ if (!$(".hk-gap", rows ?? box)) all.forEach((b, i) => { b.style.order = String(n - i); b.classList.toggle(DANGER.test(b.textContent) ? "danger" : "primary", i === 0 && !main); }); else { const save = all.find((b) => b.textContent === "Save"); if (save) { save.style.order = "9"; save.classList.add("primary"); } } }
 		if (lone) { lone.classList.add("modal-close"); rows.classList.add("lone"); }
 		else {
 			const no = all.find((b) => b.textContent === "Cancel");
+			if (!all.some((b) => b.textContent === "Close" || "leave" in b.dataset)) { // one way out is enough
 			const x = S.btn("Close", "modal-close", () => leave(box, no)); box.append(x);
 			x.addEventListener("keydown", (e) => { if (e.key === "Enter") e.stopPropagation(); }); // Enter on it closes; the dialog itself would take it for OK
+			}
 		}
 		came.set(back, holds(box));
 		const p = last && performance.now() - last.at < 1500 ? last : null, title0 = p?.n.closest?.(".menu-list") ? holder.titles?.get(p.n.closest(".menu-list")) : null;
@@ -176,7 +178,7 @@
 		shade(back, 440, "normal");
 	}
 	/** Closes a dialog as its Cancel does, or Escape where it has none. */
-	function leave(box, no = [...box.querySelectorAll(".buttons button")].find((b) => /^(Cancel|Close)$/.test(b.textContent))) {
+	function leave(box, no = [...box.querySelectorAll(".buttons button")].find((b) => /^(Cancel|Close)$/.test(b.textContent) || "leave" in b.dataset)) {
 		if (no && no.isConnected) no.click(); else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 	}
 	let ask = null;
@@ -289,7 +291,7 @@
 	};
 	/** Settings' further cards: a file of ours adds a function that gives one. */
 	Look.cards = [];
-	S.init({ cards: Look.cards, onSettings: (on) => { body.classList.toggle("settings", on); place(); } });
+	S.init({ cards: Look.cards, settingsKey: true, onSettings: (on) => { body.classList.toggle("settings", on); place(); } });
 	$("#tabs").addEventListener("click", Look.leave, true);
 	const full = $("#wfull"), name = () => { if (Look.bound({ key: "F11", code: "F11", ctrl: false, shift: false, alt: false, target: null }) && full.title.includes(" (F11)")) for (const a of ["title", "aria-label"]) full.setAttribute(a, full.title.replace(" (F11)", "")); };
 	new MutationObserver(name).observe(full, { attributes: true, attributeFilter: ["title"] });

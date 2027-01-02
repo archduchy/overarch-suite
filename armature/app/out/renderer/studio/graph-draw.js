@@ -1,4 +1,4 @@
-// How the graphs look: the lanes of the Transition graph (one per part) and the curves of the Value and Speed graphs, every key of every chosen part.
+// How the graphs look: the lanes of the Easing graph ("transition" in the code; one per part) and the curves of the Value and Speed graphs, every key of every chosen part.
 // Nothing here is imported from the bundle, because the bundle imports graph.js, which imports this: what it needs of the app's own code comes in through `core`.
 const { Look } = window;
 
@@ -46,11 +46,11 @@ export function drawing(core) {
 		if (!pts.length) pts.push([k.t, 0]);
 		return pts;
 	}
-	/** The handles of key i. Speed graph: level, at the side's speed, as long as its influence; none on a side that is held. */
+	/** The handles of key i; none on a side that is held, where they would shape nothing. Speed graph: level, at the side's speed, as long as its influence. */
 	function handlesOf(track, i, mode) {
 		const k = track[i], out = {};
 		if (!k) return out;
-		if (mode === "value") { const h = handlePoints(track, i); if (h.inP) out.in = h.inP; if (h.outP) out.out = h.outP; return out; }
+		if (mode === "value") { const h = handlePoints(track, i); if (h.inP && track[i - 1]?.outInterp !== "hold") out.in = h.inP; if (h.outP) out.out = h.outP; return out; }
 		const prev = track[i - 1], next = track[i + 1], share = (e) => Math.min(100, Math.max(.1, e.influence)) / 100;
 		if (prev && k.inInterp === "bezier" && prev.outInterp !== "hold") { const e = sideEase(track, i, "in"); out.in = [k.t - share(e) * (k.t - prev.t), e.speed]; }
 		if (next && k.outInterp === "bezier") { const e = sideEase(track, i, "out"); out.out = [k.t + share(e) * (next.t - k.t), e.speed]; }
@@ -69,22 +69,46 @@ export function drawing(core) {
 		speeds.set(a, { b, pts });
 		return pts;
 	}
-	/** The lowest and highest place of a curve, its handles too, so the whole of it fits. */
-	function rangeOf(curves, mode) {
+	/** The lowest and highest value of one track's keys, and how far its curve swings out between them: [keys' lowest, highest, the curve's lowest, highest]. */
+	const reaches = new WeakMap();
+	function reachOf(track) {
+		const had = reaches.get(track); if (had) return had;
+		let a = Infinity, b = -Infinity, lo, hi; for (const k of track) { if (k.v < a) a = k.v; if (k.v > b) b = k.v; } lo = a; hi = b;
+		for (let i = 0; i + 1 < track.length; i++) {
+			const k = track[i], n = track[i + 1]; if (k.outInterp === "hold" || plain(k, n)) continue;
+			const z = segmentBezier(k, n), [p0, p1, p2, p3] = [k.v, z.p1[1], z.p2[1], n.v]; if (Math.min(p1, p2) >= lo && Math.max(p1, p2) <= hi) continue;
+			// where the curve turns round: its slope is 0 there
+			const A = p3 - 3 * p2 + 3 * p1 - p0, H = p2 - 2 * p1 + p0, C1 = p1 - p0, root = Math.sqrt(Math.max(0, H * H - A * C1)), at = Math.abs(A) < 1e-12 ? [-C1 / (2 * H)] : [(-H + root) / A, (-H - root) / A];
+			for (const u of at) if (u > 0 && u < 1) { const w = 1 - u, v = w * w * w * p0 + 3 * w * w * u * p1 + 3 * w * u * u * p2 + u * u * u * p3; if (v < lo) lo = v; if (v > hi) hi = v; }
+		}
+		const out = [a, b, lo, hi]; reaches.set(track, out); return out;
+	}
+	/** What has to stay in view when something is edited: every key, and its curve, but no more of a wild swing than the keys' own height again. null: nothing is shown. */
+	function spread(curves, mode) {
+		if (mode !== "value") { const r = rangeOf(curves, mode), m = (r.v1 - r.v0) * .08 / 1.16; return curves.length ? [r.v0 + m, r.v1 - m] : null; }
 		let lo = Infinity, hi = -Infinity;
+		for (const { track, still } of curves) {
+			if (!track) { lo = Math.min(lo, still); hi = Math.max(hi, still); continue; }
+			const [a, b, l, h] = reachOf(track), most = b - a > 1e-6 ? b - a : Infinity; lo = Math.min(lo, Math.max(l, a - most)); hi = Math.max(hi, Math.min(h, b + most));
+		}
+		return lo <= hi ? [lo, hi] : null;
+	}
+	/** The lowest and highest place of a curve, its handles too, so the whole of it fits. Where nothing changes there is room round the lines (`room`: what is much for such a number), so none lies on an edge. */
+	function rangeOf(curves, mode, room = () => 1) {
+		let lo = Infinity, hi = -Infinity, moves = false;
 		const add = (v) => { if (!Number.isFinite(v)) return; if (v < lo) lo = v; if (v > hi) hi = v; };
 		for (const { track, still } of curves) {
 			if (!track) { add(mode === "value" ? still : 0); continue; }
 			track.forEach((k, i) => {
-				if (mode === "value") add(k.v);
+				if (mode === "value") { add(k.v); moves ||= Math.abs(k.v - track[0].v) > 1e-6; }
 				const h = handlesOf(track, i, mode); if (h.in) add(h.in[1]); if (h.out) add(h.out[1]);
 				const n = track[i + 1]; if (mode !== "value" && n) for (const p of speedLine(k, n)) add(p[1]);
 			});
 			if (mode !== "value") add(0);
 		}
 		if (!(lo <= hi)) [lo, hi] = [-1, 1];
-		if (hi - lo < 1e-6) [lo, hi] = [lo - 1, hi + 1];
-		const m = (hi - lo) * .08;
+		if (hi - lo < 1e-6) { const r = Math.max(...curves.map((c) => room(c.id)), mode === "value" ? Math.abs(lo) / 2 : 0, 1); return { v0: lo - r, v1: hi + r }; }
+		const m = (hi - lo) * (mode === "value" && !moves ? .5 : .08);
 		return { v0: lo - m, v1: hi + m };
 	}
 	/** One curve's line through the part of time that is in view. */
@@ -210,12 +234,12 @@ export function drawing(core) {
 	/** Curves of several parts with less than this many pixels of height each lie over each other: then only the part taken hold of last, thicker and over the others' lines, keeps its dashes and hollow marks. */
 	const ROOM = 12;
 	/**
-	 * The Value or Speed graph. s: { doc, mode, curves: [{ id, track, still, colour, dash, shape, lead, several }], isOn(id, t), timecode }. Returns { curves: how many it drew, crowded }.
+	 * The Value or Speed graph. s: { doc, mode, curves: [{ id, track, still, colour, dash, shape, lead, several }], isOn(id, t), timecode, unit: what stands after the numbers }. Returns { curves: how many it drew, crowded }.
 	 * quick, while keys are dragged: { ctx: of the picture of what stays, moved: Set of the curves that don't, fresh: that picture must be made anew }.
 	 */
 	function drawCurves(ctx, g, s, quick = null) {
 		const { mode } = s, step = niceStep(g.pxPerUnit, 36), levels = []; let n = 0;
-		for (let v = Math.ceil(yValue(g, g.height) / step) * step, i = 0; v <= yValue(g, RULER) && i < 400; v += step, i++) levels.push([v, Math.round(valueY(g, v))]);
+		for (let v = Math.ceil(yValue(g, g.height) / step) * step, i = 0; s.curves.length && v <= yValue(g, RULER) && i < 400; v += step, i++) levels.push([v, Math.round(valueY(g, v))]);
 		s = { ...s, crowded: s.curves.some((c) => c.several) && (g.height - RULER) / s.curves.length < ROOM };
 		const plotOnly = (ctx) => { ctx.save(); ctx.beginPath(); ctx.rect(0, RULER, g.width, g.height - RULER); ctx.clip(); ctx.lineJoin = "round"; };
 		const under = (ctx, list) => { ground(ctx, g, s); plotOnly(ctx); for (const [v, y] of levels) { ctx.fillStyle = Math.abs(v) < step / 1e3 ? C.zero : C.grid; ctx.fillRect(0, y, g.width, 1); } someCurves(ctx, g, s, list); ctx.restore(); n += list.length; };
@@ -227,7 +251,7 @@ export function drawing(core) {
 		}
 		// the numbers last, each on a little ground of its own, so no curve crosses them out
 		plotOnly(ctx); ctx.font = `10px ${Look.font}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-		for (const [v, at] of levels) { const text = Number(v.toPrecision(6)).toString() + (mode === "speed" ? "/s" : ""), y = at - 6 < RULER + 7 ? at + 7 : at - 6, w = ctx.measureText(text).width; ctx.fillStyle = C.bg; ctx.fillRect(1, y - 6, w + 4, 12); ctx.fillStyle = C.label; ctx.fillText(text, 3, y + .5); }
+		for (const [v, at] of levels) { const text = Number(v.toPrecision(6)).toString() + (s.unit ?? "") + (mode === "speed" ? "/s" : ""), y = at - 6 < RULER + 7 ? at + 7 : at - 6, w = ctx.measureText(text).width; ctx.fillStyle = C.bg; ctx.fillRect(1, y - 6, w + 4, 12); ctx.fillStyle = C.label; ctx.fillText(text, 3, y + .5); }
 		ctx.restore();
 		ruler(ctx, g, s);
 		return { curves: n, crowded: s.crowded };
@@ -249,7 +273,7 @@ export function drawing(core) {
 		const at = (side) => { const p = moveHandle(m, side); return [timeX(g, p[0]), Math.min(g.height - 6, Math.max(RULER + 6, r.y(p[1])))]; };
 		return { out: at("out"), in: at("in") };
 	}
-	/** The Transition graph: a lane for each part. s: { doc, lanes: [{ part, moves, times, r: its place }], picks: Set of moves, main: Set of moves, onAt(lane, time): "yes" | "part" | "no", timecode } */
+	/** The Easing graph: a lane for each part. s: { doc, lanes: [{ part, moves, times, r: its place }], picks: Set of moves, main: Set of moves, onAt(lane, time): "yes" | "part" | "no", timecode } */
 	function drawLanes(ctx, g, s) {
 		ground(ctx, g, s);
 		ctx.save(); ctx.beginPath(); ctx.rect(0, RULER, g.width, g.height - RULER); ctx.clip();
@@ -321,5 +345,5 @@ export function drawing(core) {
 		const bx = Math.min(box.x0, box.x1), by = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
 		ctx.fillStyle = C.boxFill; ctx.strokeStyle = C.boxLine; ctx.lineWidth = 1; ctx.fillRect(bx, by, w, h); ctx.strokeRect(bx + .5, by + .5, w, h);
 	}
-	return { valueY, yValue, keyPoints, handlesOf, rangeOf, drawCurves, drawLanes, drawOver, moveHandle, dotsOf };
+	return { valueY, yValue, keyPoints, handlesOf, rangeOf, spread, drawCurves, drawLanes, drawOver, moveHandle, dotsOf };
 }

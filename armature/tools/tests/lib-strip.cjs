@@ -16,10 +16,10 @@ module.exports = async (h) => {
 	const part = async (i, which = "name") => { const b = await h.js(`${L}.box(${J((await clip(i)).id)})`), mid = (b.x + b.right) / 2, low = b.low - 5; return { name: [mid, b.top + 11.5], in: [b.x + 2, low], out: [b.right - 2, low], fadeIn: [b.x + 4, b.top + 4], fadeOut: [b.right - 4, b.top + 4] }[which]; };
 	const drag = async (a, [dx, dy = 0], o) => { await h.drag(a, [a[0] + dx, a[1] + dy], { steps: 6, ...o }); await wait(); }, seconds = async (s) => s * RATE * await px();
 	const front = async (tab) => { await h.press(`[data-tab="${tab}"]`); await wait(300); }, card = () => h.js(`(()=>{const e=document.querySelector(".sound-card");return !e||e.hidden?null:e.innerText})()`);
-	/** A menu by right click, as its rows; `pick` presses the row with that text. */
+	/** A menu by right click, as its rows; `pick` presses the row with that text, one after another where a row opens another list: "Pitch and Speed > Louder". */
 	const menu = async (p, pick) => {
 		await h.click(...p, { button: "right" }); await wait(250); const rows = await h.js(`[...document.querySelectorAll(".menu:not(.leaving) [role^=menuitem]")].map(e=>({text:e.textContent.trim(),off:e.disabled||e.getAttribute("aria-disabled")==="true"}))`); if (!pick) { await h.key("Escape"); await wait(200); return rows; }
-		const q = await h.js(`(()=>{const e=[...document.querySelectorAll(".menu:not(.leaving) [role^=menuitem]")].find(e=>e.textContent.trim().startsWith(${J(pick)}));if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`); if (!q) throw new Error(`not in the menu: ${pick} (${rows.map((r) => r.text).join(" | ")})`); await h.click(...q); await wait(300); return rows;
+		for (const word of pick.split(" > ")) { const q = await h.js(`(()=>{const e=[...document.querySelectorAll(".menu:not(.leaving) [role^=menuitem]")].find(e=>e.textContent.trim().startsWith(${J(word)}));if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`); if (!q) throw new Error(`not in the menu: ${word} of ${pick} (${rows.map((r) => r.text).join(" | ")})`); await h.click(...q); await wait(300); } return rows;
 	};
 	const keysOf = () => h.store("return JSON.stringify([s.doc.tracks,s.doc.statics,s.selection])");
 	return { X, S, L, RATE, sha, bytes, sound, wait, faults, run, fresh, clip, sel, at, px, part, drag, seconds, front, card, menu, keysOf, past: X.past, K };

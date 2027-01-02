@@ -1,5 +1,5 @@
 // The 2D stage in the window: it lies over the 3D view while a 2D project is shown. Click a picture to pick it, drag it, its corners, its sides or the knob above
-// it; Alt-drag, or a drag in the Anchor Point mode (Y), moves the point it turns about. The wheel zooms, the middle or right button pushes the stage around. All it draws goes through flat-paint.js.
+// it; Alt-drag, or a drag in the Anchor Point mode (Y), moves the point it turns about. The wheel zooms; the middle or right button, or the left one with the hand, pushes the stage around. All it draws goes through flat-paint.js.
 // With the brush, the eraser or the fill in hand the left button draws on the drawing that is picked (or the front one, or a new one).
 import { app } from "./app.js";
 import { back, isFlat, matrixOf, poseOf, put, times, withDrawing } from "../../shared/flat.mjs";
@@ -9,7 +9,7 @@ import { look, onPictures } from "./flat-pictures.js";
 import { paint, placesOf } from "./flat-paint.js";
 import { boxOfArt, touches } from "./flat-ink.js";
 import { filled, filledPixels } from "./flat-fill.js";
-import { onTool, tool } from "./flat-tools.js";
+import { onTool, picked, tool } from "./flat-tools.js";
 import { barRoom } from "./flat-colors.js";
 import { gridFor, touchesPixels } from "./flat-pixels.js";
 import { isPixel, PIXEL, snapper, tipAt } from "../../shared/pixel.mjs";
@@ -36,11 +36,19 @@ let W = 0, H = 0, K = 1, waiting = 0, pushed = null, places = new Map();
 let live = null, dragged = null, pushing = 0; // a stroke being drawn { id, items }; the layer being dragged; the view is on the move (a timer)
 const tab = () => app.tabs.active(), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+/** Where the whole stage begins: below the bar with the tools. That stands in one row where all of it fits, with the size and the colour that some tools have, and else in two (look/app.css). */
+let begin = { key: "", at: TOP };
+function topOf(doc) {
+	const key = `${W} ${K} ${isPixel(doc)}`, high = key !== begin.key && zoomed.offsetHeight; if (!high) return begin.at;
+	const wide = (sel) => parseFloat(getComputedStyle(bar.querySelector(`.flat-tools ${sel}`)).width), parts = [zoomed.offsetWidth, bar.querySelector(".flat-tools .seg").offsetWidth, wide(".txt"), ...isPixel(doc) ? [] : [wide(".colour")]];
+	const two = parts.reduce((a, b) => a + b + 4, -4) > host.clientWidth - 22; bar.classList.toggle("two", two); begin = { key, at: TOP + (two ? high + 4 : 0) }; return begin.at;
+}
+document.fonts.addEventListener("loadingdone", () => { begin.key = ""; draw(); });
 /** The stage's place on the canvas, in screen pixels: whole pixels at its corner, so that a picture at 100 % is as sharp as its file. */
 function baseOf() {
-	const { store } = tab(), { width, height } = store.doc.stage, v = views.get(store);
-	const room = [Math.max(16, W - 2 * MARGIN * K), Math.max(16, H - (TOP + MARGIN + barRoom()) * K)], fit = clamp(Math.min(room[0] / width, room[1] / height), LEAST, MOST), z = evenly(store.doc, v?.zoom ?? (isPixel(store.doc) && fit > 1 ? Math.floor(fit) : fit));
-	const at = v ? [W / 2 - v.x * z, H / 2 - v.y * z] : [(W - width * z) / 2, TOP * K + (room[1] - height * z) / 2];
+	const { store } = tab(), { width, height } = store.doc.stage, v = views.get(store), above = topOf(store.doc), high = H / K - above - barRoom(), below = clamp(high / 6, 8, MARGIN); // in a low view the edge below gives way before the page does
+	const room = [Math.max(16, W - 2 * MARGIN * K), Math.max(16, (high - below) * K)], fit = clamp(Math.min(room[0] / width, room[1] / height), LEAST, MOST), z = evenly(store.doc, v?.zoom ?? (isPixel(store.doc) && fit > 1 ? Math.floor(fit) : fit));
+	const at = v ? [W / 2 - v.x * z, H / 2 - v.y * z] : [(W - width * z) / 2, above * K + (room[1] - height * z) / 2];
 	return [z, 0, 0, z, Math.round(at[0]), Math.round(at[1])];
 }
 /** The view is moving: until it rests, drawings are shown from one kept picture instead of being drawn anew for every step. */
@@ -56,7 +64,9 @@ function listZoom() {
 	if (zoomed.options.length !== list.length || list.some(([x], i) => zoomed.options[i].value !== x)) zoomed.replaceChildren(...list.map(([x, text]) => { const o = document.createElement("option"); o.value = x; o.textContent = text; return o; }));
 	zoomed.value = now === null ? "fit" : String(now);
 }
-zoomed.addEventListener("change", () => { if (zoomed.value === "fit") { views.delete(tab().store); listZoom(); draw(); } else setZoom(Number(zoomed.value) / 100); zoomed.blur(); });
+/** The whole stage in the window. */
+export function stageFit() { if (!isFlat(tab().store.doc)) return; views.delete(tab().store); listZoom(); draw(); }
+zoomed.addEventListener("change", () => { if (zoomed.value === "fit") stageFit(); else setZoom(Number(zoomed.value) / 100); zoomed.blur(); });
 
 // --- drawing ---
 let checks = null;
@@ -136,7 +146,7 @@ const measure = () => {
 	W = canvas.width = w; H = canvas.height = h; K = k; checks = null; canvas.style.width = `${w / k}px`; canvas.style.height = `${h / k}px`; listZoom();
 	if (isFlat(tab().store.doc)) { cancelAnimationFrame(waiting); drawNow(); } // at once: a canvas with a new size is empty
 };
-new ResizeObserver(measure).observe(host); measure();
+new ResizeObserver(measure).observe(host); measure(); new ResizeObserver(draw).observe(bar);
 window.Look.onTheme(() => { checks = null; draw(); }, false); // its colours are filled in just before
 onPictures(draw); onTool(() => { ring.hidden = true; canvas.style.cursor = ""; draw(); }); onTurnRound(draw); app.severalParts.onHandlesChange(() => { canvas.style.cursor = ""; draw(); }); app.onOnionChange(draw); app.onPlayingChange(draw);
 for (const e of ["doc", "time", "selection"]) app.store.on(e, draw);
@@ -225,7 +235,7 @@ const LABEL = { move: "move", turn: "rotate", size: "scale", anchor: "move the a
 const pick = (id) => { const s = tab().store; if (s.selection.layer !== id || s.selection.props.length || s.selection.keys.length) s.setSelection({ keys: [], layer: id, props: [] }); };
 const CURSOR = { turn: "grab", move: "move", anchor: "crosshair" };
 function cursor(e) {
-	if (tool().name !== "select") { canvas.style.cursor = "crosshair"; ringAt(e); return; }
+	const { name } = tool(); if (name !== "select") { canvas.style.cursor = name === "hand" ? "grab" : "crosshair"; ringAt(e); return; }
 	const p = at(e), hold = holdAt(p, e.altKey || anchorMode()); let c = hold ? CURSOR[hold.kind] : topAt(p) ? "pointer" : "";
 	if (hold?.all) { if (hold.kind === "size") c = hold.corner % 2 ? "nesw-resize" : "nwse-resize"; canvas.style.cursor = c; return; }
 	if (hold?.kind === "size") { const mid = hold.b.on(0, 0), a = (Math.atan2(hold.s.at[1] - mid[1], hold.s.at[0] - mid[0]) * 180 / Math.PI + 180 + 22.5) % 180; c = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"][Math.floor(a / 45)]; }
@@ -233,7 +243,7 @@ function cursor(e) {
 }
 /** The size of the brush round the pointer. */
 function ringAt(e) {
-	const t = tool(), { doc } = tab().store; if (t.name === "fill" || !isFlat(doc)) { ring.hidden = true; return; }
+	const t = tool(), { doc } = tab().store; if (t.name !== "brush" && t.name !== "eraser" || !isFlat(doc)) { ring.hidden = true; return; }
 	const l = inkLayer(doc), m = l && places.get(l.id), r = canvas.getBoundingClientRect(); ring.classList.toggle("square", isPixel(doc));
 	if (isPixel(doc)) {
 		// round the pixels that it would draw
@@ -248,6 +258,12 @@ div.addEventListener("pointerleave", () => { ring.hidden = true; });
 
 // --- drawing with a tool ---
 const say = (text) => { app.timeline.notice(text, 5000); return null; };
+/** The colour of the picture at p, without the handles, the frames before and after, and what is seen through it; null where nothing is drawn. */
+function colourAt(p) {
+	const { doc, time } = tab().store, one = document.createElement("canvas"), on = (one.width = W, one.height = H, one.getContext("2d"));
+	paint(on, doc, time, baseOf(), { places, background: doc.stage.background });
+	const [r, g, bl, seen] = on.getImageData(Math.floor(p[0]), Math.floor(p[1]), 1, 1).data; return seen ? `#${[r, g, bl].map((v) => v.toString(16).padStart(2, "0")).join("")}` : null;
+}
 /** A stroke or a fill begins at p0: { move, end } or null. A stroke is one step to undo, and so is the drawing made for it when there was none. */
 function startInk(e, p0) {
 	const { store } = tab(), t = tool(), group = {}, rubs = e.button === 5 || t.name === "eraser", label = t.name === "fill" ? "fill" : rubs ? "erase" : "draw"; let { doc } = store, l = inkLayer(doc);
@@ -334,11 +350,13 @@ div.addEventListener("pointerdown", (e) => {
 	const p0 = at(e), { store } = tab();
 	if (waiting) { cancelAnimationFrame(waiting); drawNow(); } // where things are now
 	let move, end = () => { }, finish = () => { }; // finish: also when the pointer is taken away
-	if (e.button === 1 || e.button === 2) {
+	if (e.button === 1 || e.button === 2 || e.button === 0 && tool().name === "hand") {
 		const b = baseOf(), z = b[0]; e.preventDefault();
 		move = (m) => { const p = at(m), mid = put(back(b), [W / 2 - p[0] + p0[0], H / 2 - p[1] + p0[1]]); if (!views.has(store) && near(p, p0, 3 * K)) return; views.set(store, { zoom: z, x: mid[0], y: mid[1] }); onTheMove(); listZoom(); draw(); };
 		canvas.style.cursor = "grabbing";
-	} else if (tool().name !== "select" && (e.button === 0 || e.button === 5)) {
+	} else if (e.button === 0 && tool().name === "pick") {
+		const c = colourAt(p0); if (c) picked(c); else say("There is no colour here"); return;
+	} else if (!["select", "pick", "hand"].includes(tool().name) && (e.button === 0 || e.button === 5)) {
 		const s = startInk(e, p0); if (!s) return;
 		move = s.move; end = finish = s.end;
 	} else if (e.button === 0) {

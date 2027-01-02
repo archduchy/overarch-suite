@@ -60,14 +60,15 @@ const named = (name) => mine ? mine.named(name) : P.BUILT.find((b) => P.sameName
 
 /** showOpen(opts), showSave(opts): the dialogs. reveal(path): shows it in its folder. */
 function registerPresets({ handle, folder, write, showOpen, showSave, reveal }) {
-	const p = mine = openPresets({ folder, write });
+	const p = mine = openPresets({ folder, write }); let exported = null;
 	const filters = [{ name: "Armature Effect Preset", extensions: ["r6fx"] }], short = (f) => path.basename(f).slice(0, 80);
 	const bring = async (file, stat) => { const s = stat ? { stat } : await lookAt(file); if (s.why) return { why: s.why.replace(/ Drop .*$/, "") }; if (s.stat.size > BigInt(P.LIMITS.bytes)) return { why: "It is larger than 1 MB." }; try { return await p.take(words(await readSlow(file, s.stat, P.LIMITS.bytes, 20000))); } catch (e) { return { why: e.message }; } };
 	handle("fx:list", () => p.list());
 	handle("fx:save", (preset, replace) => { if (typeof preset !== "string" || preset.length > P.LIMITS.bytes) throw new Error("That is no preset."); return p.save(preset, replace === true); });
 	handle("fx:rename", (file, name) => p.rename(file, name)); handle("fx:remove", (file) => p.remove(file)); handle("fx:back", (undo) => p.back(undo));
 	handle("fx:import", async () => { const files = await showOpen({ title: "Import Preset", properties: ["openFile", "multiSelections"], filters }); if (!files) return null; const out = []; for (const f of files.slice(0, 200)) out.push({ from: short(f), ...await bring(f) }); return out; });
-	handle("fx:export", async (file) => { const { name, text } = await p.text(file); const to = await showSave({ title: "Export Preset", defaultPath: P.fileName(name), filters }); if (!to) return null; const at = path.extname(to).toLowerCase() === P.EXT ? to : to + P.EXT; if (path.dirname(path.resolve(at)).toLowerCase() === path.resolve(p.folder()).toLowerCase()) throw new Error("That is the folder the presets are in already. Pick another one."); await write(at, text); return short(at); });
+	handle("fx:export", async (file) => { const { name, text } = await p.text(file); const to = await showSave({ title: "Export Preset", defaultPath: P.fileName(name), filters }); if (!to) return null; const at = path.extname(to).toLowerCase() === P.EXT ? to : to + P.EXT; if (path.dirname(path.resolve(at)).toLowerCase() === path.resolve(p.folder()).toLowerCase()) throw new Error("That is the folder the presets are in already. Pick another one."); await write(at, text); exported = at; return short(at); });
+	handle("fx:showExported", () => { if (exported) reveal(exported, true); });
 	handle("fx:show", async (file) => { await fs.promises.mkdir(p.folder(), { recursive: true }); reveal(file == null ? p.folder() : path.join(p.folder(), await p.present(file)), file != null); });
 	return { bring };
 }

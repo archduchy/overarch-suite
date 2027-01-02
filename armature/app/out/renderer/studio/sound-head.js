@@ -48,13 +48,13 @@ export function bring(edits, doc, track, key, n, v, { exact = false, by = PARTS[
 export function filledOf(key, n) {
 	const p = PARTS[key], at = (v) => within(p.share(v), 0, 1), to = at(n.mid); if (n.differ) return [at(n.lo), at(n.hi)]; if (key === "volume") return [-1, to]; const from = at(p.rest); return [Math.min(from, to), Math.max(from, to)];
 }
-/** The words for one of them: what the number says in a wide and in a narrow head, and the tips: of the slider, and of the mark that is there while a line or a modulator moves it. */
-export function wordsFor(key, n) {
+/** The words for one of them: what the number says in a wide and in a narrow head, whose it is (`on`: the name of the track), and the tips: of the slider, and of the mark that is there while a line or a modulator moves it. */
+export function wordsFor(key, n, on) {
 	const p = PARTS[key], slim = n.differ ? "mixed" : key !== "volume" && Math.abs(n.mid) >= 10 ? short(n.mid, 1) : p.text(n.mid), all = n.differ ? "mixed" : p.text(n.mid), count = n.ids?.length ?? 0, said = n.differ ? `mixed, from ${p.text(n.lo)} to ${p.text(n.hi)}${p.unit}` : `${all}${p.unit}`;
 	const moves = n.moved ? `A line or modulator moves the ${key}, from ${p.text(n.moved[0])} to ${p.text(n.moved[1])}${p.unit}` : "";
-	if (n.why) return { all, slim, said, moves, tip: { none: `${p.name}: this track has no clips yet`, pattern: "Speed: a pattern has a tempo of its own, in the Pattern panel", locked: `${p.name}: the track is locked, so its clips can't be changed` }[n.why] };
-	const of = key === "volume" ? "this track" : n.chosen ? count > 1 ? `the ${count} chosen clips` : "the chosen clip" : count > 1 ? "all clips on this track" : "the clip on this track";
-	return { all, slim, said, moves, tip: `${p.name} of ${of}${!n.differ && slim !== all ? ` (${all}${p.unit})` : ""}${n.differ ? `. They differ, from ${p.text(n.lo)} to ${p.text(n.hi)}${p.unit}: a drag moves each by the same amount, a typed number goes to all` : ""}. Double click for ${p.back}, hold Shift for fine steps, click the number to type${moves && `. ${moves}`}` }; // also here: in a narrow head the mark is only a dot
+	if (n.why) return { all, slim, said, moves, whose: p.name, tip: { none: `${p.name}: this track has no clips yet`, pattern: "Speed: a pattern has a tempo of its own, in the Pattern panel", locked: `${p.name}: the track is locked, so its clips can't be changed` }[n.why] };
+	const of = key === "volume" ? on : n.chosen ? count > 1 ? `the ${count} chosen clips` : "the chosen clip" : `${count > 1 ? "all clips" : "the clip"} on ${on}`, whose = `${p.name} of ${of}`;
+	return { all, slim, said, moves, whose, tip: `${whose}${!n.differ && slim !== all ? ` (${all}${p.unit})` : ""}${n.differ ? `. They differ, from ${p.text(n.lo)} to ${p.text(n.hi)}${p.unit}: a drag moves each by the same amount, a typed number goes to all` : ""}. Double click for ${p.back}, hold Shift for fine steps, click the number to type${moves && `. ${moves}`}` }; // also here: in a narrow head the mark is only a dot
 }
 
 // --- the sliders ----------------------------------------------------------------------------------------------------------------------------------
@@ -64,14 +64,16 @@ const KEYS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 
 
 function part(hub, track, key) {
 	const p = PARTS[key], box = el("div", "sv-part"), top = el("div", "sv-part-top"), name = el("span", "sv-part-name"), rail = el("span", "sv-rail"), slide = el("input"), mark = el("span", "sv-moves"), face = el("span", "sv-face"), wide = el("span", "sv-wide-only"), slim = el("span", "sv-slim-only");
-	box.dataset.part = key; name.append(el("span", "sv-wide-only", p.name), el("span", "sv-slim-only", p.slim)); face.append(wide, slim); slide.type = "range"; slide.min = "0"; slide.max = "1000"; slide.step = "1"; mark.append(window.Suite.icon("trend")); let n = null, words = null;
+	box.dataset.part = key; name.append(el("span", "sv-wide-only", p.name), el("span", "sv-slim-only", p.slim)); face.append(wide, slim); slide.type = "range"; slide.min = "0"; slide.max = "1000"; slide.step = "1"; mark.append(window.Suite.icon("trend")); let n = null, words = null, named = null;
+	/** While it is dragged a label under it says whose it is: it can be that of many clips. */
+	const label = el("div", "sv-whose"); label.setAttribute("aria-hidden", "true"); const tell = () => { label.textContent = `${words.whose}: ${words.said}`; }, whose = (on) => { if (!on) { label.remove(); return; } tell(); document.body.append(label); const r = box.getBoundingClientRect(); label.style.left = `${Math.max(4, Math.min(r.left, innerWidth - label.offsetWidth - 4))}px`; label.style.top = `${r.bottom + 6 + label.offsetHeight > innerHeight ? r.top - label.offsetHeight - 4 : r.bottom + 4}px`; };
 	/** One movement: one step to undo, counted from what was there when it began. */
 	const begin = () => { const g = gesture(hub, key === "volume" ? "track volume" : key), was = n; return { was, v: was.mid, alive: g.alive, back: g.cancel, to(v, o) { this.v = v; g.apply((d) => bring(hub.edits, d, track, key, was, v, o)); } }; };
 	const rest = (m = begin()) => m.to(p.rest, { exact: true });
 	// the number: dragged like the slider, typed for the whole range
 	let held = null; const field = app.numberField({
 		value: p.rest, step: p.drag, decimals: p.decimals, suffix: p.unit, min: p.least, max: p.most, rest: () => p.rest,
-		onScrubStart: () => { held = begin(); }, onScrubEnd: () => { held = null; }, onScrubCancel: () => held?.back(), onChange: (v) => (held ?? begin()).to(v, { by: 10 ** -p.decimals }), onEditStart: () => { const m = begin(); return (v) => m.to(v, { exact: true }); }
+		onScrubStart: () => { held = begin(); whose(true); }, onScrubEnd: () => { held = null; whose(false); }, onScrubCancel: () => { held?.back(); whose(false); }, onChange: (v) => (held ?? begin()).to(v, { by: 10 ** -p.decimals }), onEditStart: () => { const m = begin(); return (v) => m.to(v, { exact: true }); }
 	}), number = field.el;
 	quickRest(number, () => rest());
 	/** What it says, in our own short words; the field writes its own again after each use. While several differ the box to type in starts empty but for that word, in a narrow head with the name before it, as the box takes the name's place there; any number typed goes to all. */
@@ -84,8 +86,8 @@ function part(hub, track, key) {
 		const go = (fine) => { const u = within(pos, 0, 1); m.to(!fine && Math.abs(u - p.share(p.rest)) * way < p.near ? p.rest : p.value(u), { by: p.fine[fine ? 1 : 0] }); };
 		const move = (o) => { const by = o.clientX - x; if (o.pointerId !== e.pointerId || by === 0) return; x = o.clientX; pos += by / way * (o.shiftKey ? .1 : 1); go(o.shiftKey); };
 		const esc = (k) => { if (k.key !== "Escape") return; k.preventDefault(); k.stopImmediatePropagation(); m.back(); end(); };
-		const end = () => { for (const [t, fn] of on) window.removeEventListener(t, fn, true); if (slide.hasPointerCapture(e.pointerId)) slide.releasePointerCapture(e.pointerId); slide.blur(); }, up = (o) => { if (o.pointerId === e.pointerId) end(); }, on = [["pointermove", move], ["pointerup", up], ["pointercancel", up], ["blur", (o) => { if (o.target === window) end(); }], ["keydown", esc]];
-		for (const [t, fn] of on) window.addEventListener(t, fn, true); last = last && e.timeStamp - last.time < 600 && last.m.alive() ? { m: last.m, time: e.timeStamp } : { m, time: e.timeStamp };
+		const end = () => { for (const [t, fn] of on) window.removeEventListener(t, fn, true); if (slide.hasPointerCapture(e.pointerId)) slide.releasePointerCapture(e.pointerId); slide.blur(); whose(false); }, up = (o) => { if (o.pointerId === e.pointerId) end(); }, on = [["pointermove", move], ["pointerup", up], ["pointercancel", up], ["blur", (o) => { if (o.target === window) end(); }], ["keydown", esc]];
+		whose(true); for (const [t, fn] of on) window.addEventListener(t, fn, true); last = last && e.timeStamp - last.time < 600 && last.m.alive() ? { m: last.m, time: e.timeStamp } : { m, time: e.timeStamp };
 		if (Math.abs(here - pos) * way > thumb / 2 + 1) { pos = here; go(e.shiftKey); }
 	});
 	slide.addEventListener("dblclick", () => { if (!slide.disabled) rest(last?.m.alive() ? last.m : undefined); last = null; }); // with what its first press did it is one step to undo
@@ -105,8 +107,8 @@ function part(hub, track, key) {
 	return {
 		el: box,
 		set(next, of) {
-			if (next !== n) {
-				n = next; words = wordsFor(key, n); field.set(n.differ ? n.mid + 1e-9 : n.mid); // a hair beside the middle: the same number typed counts as another one, so it goes to all of them
+			if (next !== n || of !== named) {
+				n = next; named = of; words = wordsFor(key, n, of); if (label.isConnected) tell(); field.set(n.differ ? n.mid + 1e-9 : n.mid); // a hair beside the middle: the same number typed counts as another one, so it goes to all of them
 				wide.replaceChildren(words.all, el("span", "sv-unit", n.differ ? "" : p.unit)); slim.textContent = words.slim; say(); box.title = words.tip; slide.value = String(Math.round(at() * 1000)); filledOf(key, n).forEach((v, i) => slide.style.setProperty(i ? "--to" : "--from", v.toFixed(4))); slide.setAttribute("aria-valuetext", words.said);
 				const off = n.why !== null; box.classList.toggle("off", off); slide.disabled = number.inert = off; box.classList.toggle("moved", n.moved !== null); mark.title = words.moves && `${words.moves}. Right click for what moves it`; box.classList.toggle("mixed", n.differ);
 			}

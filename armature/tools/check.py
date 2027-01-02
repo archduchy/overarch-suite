@@ -50,4 +50,9 @@ dark, light = (set(re.findall("(" + ours + r")\s*:", css[css.index(a):css.index(
 if dark != light: bad = 1; print("NOT IN BOTH THEMES", sorted(dark ^ light))
 used = set(re.findall('"(' + ours + ')"', "".join(open(os.path.join(root, "app", f), encoding="utf8").read() for f in ("out/renderer/assets/index-BarETlm1.js", "out/renderer/look/look.js")))) | set(re.findall(r"var\((" + ours + r")\)", css))
 if used - dark: bad = 1; print("NO SUCH COLOUR", sorted(used - dark))
+# no test may be heard on this PC: the test host mutes itself, and every start of the finished program in tools/ carries the switch
+if 'appendSwitch("mute-audio")' not in open(os.path.join(root, "tools/harness/main.cjs"), encoding="utf8").read(): bad = 1; print("A TEST COULD BE HEARD", "tools/harness/main.cjs")
+for f in ["tools/try-build.ps1"] + ["tools/look/" + f for f in sorted(os.listdir(os.path.join(root, "tools/look")))]:
+	for n, l in enumerate(open(os.path.join(root, f), encoding="utf8"), 1):
+		if re.search(r"(?<!--mute-audio )--user-data-dir=", l): bad = 1; print("A TEST COULD BE HEARD", f, n)
 print("check failed" if bad else "check ok"); sys.exit(bad)

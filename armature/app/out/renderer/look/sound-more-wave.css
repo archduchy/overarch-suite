@@ -1,8 +1,15 @@
 /* The wave editor's page (studio/sound-more/wave.js). Colours of the canvas are the Sound view's (sound.css). */
 .sw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;flex:none}
 .sw-bar .sw-gap{flex:1;min-width:0}
+.sw-keep{display:inline-flex;gap:6px}
+/* the lists of the bar are one before the bar takes a second row; the numbers of the selection and what Apply does stay in sight while the page scrolls in a low window */
+.sw-one{display:none}
+@container (max-width:1330px){.sw-each{display:none}.sw-one{display:inline-flex}}
+.sm-editor:has(>.sm-body>[data-page=wave]:not([hidden])){overflow:hidden}
+.sm-page[data-page=wave]{gap:6px;overflow:auto}
+.sm-page[data-page=wave]>:not(.sw-main){flex:none}
 .sw-more::after{content:"";width:5px;height:5px;margin-left:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);opacity:.7}
-.sw-main{display:flex;gap:8px;flex:1 1 180px;min-height:150px;min-width:0}
+.sw-main{display:flex;gap:8px;flex:1 1 180px;min-height:96px;min-width:0}
 .sw-stage{position:relative;flex:1;min-width:0;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--sv-bg)}
 .sw-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .sw-stage canvas+canvas{pointer-events:none}
@@ -17,9 +24,14 @@
 .sw-tray b{font-weight:600}
 .sw-field{display:inline-flex;align-items:center;gap:5px;color:var(--ink2);min-width:0}
 .sw-acts{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
-.sw-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:none;color:var(--ink2)}
+.sw-low{display:flex;flex-direction:column;gap:4px;position:sticky;bottom:0;z-index:1;padding-top:6px;background:var(--card);box-shadow:inset 0 1px 0 var(--line)}
+.sw-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--ink2)}
 .sw-info .txt{width:82px;text-align:right}
 .sw-info .sw-level{color:var(--mute);font-variant-numeric:tabular-nums}
 .sw-said:empty{display:none}
 .sw-said.bad{color:var(--sv-bad)}
+/* beside the pages' names there is room for what Apply does and what went wrong, right above Apply: the wave gets the height of that line */
+@container (min-width:700px){.sw-low{position:static}.sw-said{position:absolute;z-index:1;top:18px;right:74px;max-width:calc(100% - 330px);transform:translateY(-50%);line-height:14px;max-height:28px;overflow:hidden;text-align:right}}
+/* the bar in one row in the smallest window too */
+@container (min-width:700px) and (max-width:890px){.sw-bar,.sw-keep{gap:4px}.sw-bar .sw-gap{margin:0 -2px}.sp-root .sw-bar .btn.sp-small{padding:0 5px}:is(#bottom,.sp-root) .sw-bar .seg button{padding:0 5px}.sp-root .sw-bar .btn.flip.flip{padding:0 4px}}
 @container (max-width:560px){.sw-main{flex-direction:column;flex:none}.sw-stage{flex:none;height:170px}.sw-steps{width:auto;max-height:120px}.sw-bar .sw-gap{display:none}.sw-acts{margin-left:0}}

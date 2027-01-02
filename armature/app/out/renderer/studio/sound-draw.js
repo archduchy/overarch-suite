@@ -264,6 +264,15 @@ function paintClip(ctx, v, row, c, b) {
 	const o = chosen ? 1 : .5; ctx.beginPath(); if (w >= 10) ctx.roundRect(x + o, b.y + o, w - 2 * o, b.h - 2 * o, 3); else ctx.rect(x + o, b.y + o, Math.max(.5, w - 2 * o), b.h - 2 * o); ctx.stroke();
 }
 
+/** As much of a text as fits into `room`, with "…" where it was cut; "" when not even two letters would be left. */
+export function shortTo(ctx, text, room) { if (ctx.measureText(text).width <= room) return text; const letters = [...text]; for (let n = letters.length - 1; n > 1; n--) { const s = `${letters.slice(0, n).join("").trimEnd()}…`; if (ctx.measureText(s).width <= room) return s; } return ""; }
+/**
+ * What the ruler writes beside the markers: [{ x, text }], in order. A name ends before the next marker; where there is no room, or another marker stands at the same place, only the mark is left and its tip has the name.
+ */
+export function namesOf(ctx, g, markers) {
+	const list = [...markers].sort((a, b) => a.at - b.at), out = []; let last = -1;
+	for (const [i, m] of list.entries()) { if (!m.name || m.at === last) continue; last = m.at; const x = xOf(g, m.at) + 6; if (x > g.w) break; const next = list.slice(i + 1).find((o) => o.at > m.at), text = next ? shortTo(ctx, m.name, xOf(g, next.at) - 8 - x) : m.name; if (text) out.push({ x, text }); } return out;
+}
 /**
  * All that changes only with the document, the zoom or the scrolling. `v`: { lay, g, fps, dpr, col, font, timecode, length (samples of the animation), workArea [a, b], markers [{ at, name, length }], keys { all, chosen, marks: the markers } (samples, in order), guides: whether they run down through the tracks,
  * waves: false hides the waveforms, selection, silent: Set of tracks that aren't heard, focus: a track's id, lanes: Map(track -> key), line, hover, dot, audioFor(file) }.
@@ -278,6 +287,7 @@ export function paint(ctx, v, bands = null) {
 	for (const t of marks) { ctx.fillStyle = col.tick; ctx.globalAlpha = t.inside ? .6 : 1; const x = crisp(t.x, dpr), h = t.big ? 7 : 4; ctx.fillRect(x, 19 - h, 1, h); if (t.text !== null) { ctx.fillStyle = col.label; ctx.fillText(t.text, x, 6.5); } } ctx.globalAlpha = 1;
 	const a = sOf(g, 0), wa = xOf(g, v.workArea[0]), wz = xOf(g, v.workArea[1]); ctx.fillStyle = col.wa; ctx.fillRect(wa, 24, Math.max(1, wz - wa), 7); ctx.fillStyle = col.waEnd; ctx.fillRect(wa, 24, 3, 7); ctx.fillRect(wz - 3, 24, 3, 7);
 	ctx.textAlign = "left"; for (const m of v.markers) { const x = xOf(g, m.at); if (x > g.w + 8 || xOf(g, m.at + m.length) < -200) continue; ctx.fillStyle = col.marker; if (m.length > 0) { ctx.globalAlpha = .4; ctx.fillRect(x, 20, m.length * g.px, 2); ctx.globalAlpha = 1; } ctx.beginPath(); ctx.moveTo(x - 4, 12); ctx.lineTo(x + 4, 12); ctx.lineTo(x + 4, 17); ctx.lineTo(x, 22); ctx.lineTo(x - 4, 17); ctx.fill(); }
+	for (const n of namesOf(ctx, g, v.markers)) { ctx.fillStyle = col.ruler; ctx.fillRect(n.x - 1, 12, ctx.measureText(n.text).width + 3, 8); ctx.fillStyle = col.label; ctx.fillText(n.text, n.x, 17); } // the ticks would run through the letters
 	// the picture's keyframes, those of the chosen rows on top of the others
 	ctx.fillStyle = col.line; ctx.fillRect(0, RULER - 1, g.w, 1); ctx.fillRect(0, FLOOR - 1, g.w, 1);
 	for (const [list, colour, r] of FLOOR > RULER ? [[v.keys.all, col.key, 2.5], [v.keys.chosen, col.keyOn, 3.5]] : []) { ctx.fillStyle = colour; let last = -9; ctx.beginPath(); for (let i = firstFrom(list, a - 10 / g.px); i < list.length; i++) { const x = xOf(g, list[i]), y = RULER + (KEYS - 1) / 2; if (x > g.w + 5) break; if (x - last < 1) continue; last = x; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); } ctx.fill(); }

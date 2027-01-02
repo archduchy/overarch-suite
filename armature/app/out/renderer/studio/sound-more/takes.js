@@ -42,7 +42,7 @@ function begin(tab, about) {
 		},
 		/** It is over: these are its takes, [{ at, from, length, channels }]; none: nothing of it is kept. Comes back when they are on the disk, or can't be; the page shows them then. */
 		async end(takes, { delay, measured }) {
-			if (!takes.length || !tabOf(r.tab)) { throwAway(r); return; } const named = takes.map((t) => ({ ...t, name: `Take ${++count}` })); list.push(...named.map((t, k) => ({ tab: r.tab, sha: null, saved: false, name: t.name, channels: t.channels, at: t.at, delay, measured, part: null, rec: r, k }))); app.recordedTakes.changed();
+			if (!takes.length || !tabOf(r.tab)) { throwAway(r); return; } const named = takes.map((t) => ({ ...t, name: t.name ?? `Take ${++count}` })); list.push(...named.map((t, k) => ({ tab: r.tab, sha: null, saved: false, name: t.name, channels: t.channels, at: t.at, delay, measured, part: null, rec: r, k }))); app.recordedTakes.changed();
 			await later(r, () => disk.takesEnd(r.id, named.map(({ name, at, from, length }) => ({ name, at, from, length }))));
 		}
 	};
@@ -54,7 +54,14 @@ function changed() {
 	for (const t of list) { if (t.sha === null) continue; const tab = tabOf(t.tab), is = isIn(t, tab), saved = tab.store.dirty ? t.saved && is : is; if (saved !== t.saved || t.sha !== t.told) { t.saved = saved; t.told = t.sha; const now = { sha: t.sha, saved }; void later(t.rec, () => disk.takesState(t.rec.id, t.k, now)); } }
 	app.recordedTakes.changed(); for (const fn of watching) fn();
 }
-function remove(t) { list = list.filter((x) => x !== t); if (list.some((x) => x.rec === t.rec)) void later(t.rec, () => disk.takesState(t.rec.id, t.k, { gone: true })); else throwAway(t.rec); changed(); }
+/** Gives what brings it back: on the disk as a recording of its own, as the one it was part of may be thrown away, and in the list where it was. That gives false when its file was closed meanwhile. */
+function remove(t) {
+	const at = list.indexOf(t); list = list.filter((x) => x !== t); if (list.some((x) => x.rec === t.rec)) void later(t.rec, () => disk.takesState(t.rec.id, t.k, { gone: true })); else throwAway(t.rec); changed();
+	return async () => {
+		const tab = tabOf(t.tab), n = t.channels[0].length; if (!tab) return false; const r = begin(tab, { delay: t.delay, samples: 0, measured: t.measured, loop: null, keep: null, start: 0, round: true, trim: trimmed() }); r.sound([{ frame: 0, n, channels: t.channels }], []);
+		const kept = r.end([{ name: t.name, at: t.at, from: 0, length: n, channels: t.channels }], t), own = list.pop(); own.sha = t.sha; list.splice(at, 0, own); changed(); await kept; return true;
+	};
+}
 
 /** `closing`: the last moment before the file closes: on a track of its own, muted when it lies over another take; all of them are one step. */
 async function use(t, closing = null) {

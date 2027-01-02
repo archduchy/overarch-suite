@@ -25,12 +25,12 @@ export function createCard(hub, act) {
 	const locked = el("p", "sp-hint", "Its track is locked. Unlock it in the Sound tab to change this sound."); body.prepend(locked);
 	fields.pitch(step("minus", "A half tone lower", -1), step("plus", "A half tone higher", 1)); const speed = fields.speed(keep); fields.volume(fields.mute()); fields.pan(); fields.fade("fadeIn"); fields.fade("fadeOut"); fields.start(); fields.length();
 	const reverse = fields.reverse(), roblox = el("p", "sp-hint sound-card-roblox"), acts = el("div", "sp-acts"), small = (text, tip, run) => button("btn sp-small", text, tip, run);
-	const split = small("Split at Playhead", "", () => act.cut()), reset = small("Reset", "Pitch, speed, volume, pan, fades and direction as they were when it came in. Place and effects stay", () => hub.edit((d) => {
+	const split = small("Cut at Playhead", "", () => act.cut()), reset = small("Reset", "Pitch, speed, volume, pan, fades and direction as they were when it came in. Place and effects stay", () => hub.edit((d) => {
 		const idsOf = (list) => list.map((c) => c.id), ids = idsOf(clips), sounds = idsOf(clips.filter((c) => c.file !== null)), patterns = idsOf(clips.filter((c) => c.file === null)); let note; const go = (r) => { d = r.doc; note ??= r.note; };
 		go(edits.setClip(d, ids, PLAIN, lone)); go(edits.vary(d, ids, null, lone)); if (patterns.length) go(edits.setSpeed(d, patterns, { pitch: 0 }, lone)); if (sounds.length) { go(edits.reverse(d, sounds, { on: false, ...lone })); go(edits.setSpeed(d, sounds, AS_RECORDED, lone)); } // in this order: speed keeps the hit at its time, so it has to be where it was
 		go(edits.setFades(d, ids, { fadeIn: 0, fadeOut: 0, fadeInCurve: "power", fadeOutCurve: "power" }, lone)); return { doc: d, note };
 	}, "reset sound"));
-	const more = small("Open Sound", "The Sound tab, with effects and everything else", () => { const pattern = clips.some((c) => c.pattern !== null); close(); dock.show("sound"); hub.panel(pattern ? "pattern" : "clip"); });
+	const more = small("Open Sound Tab", "There it has effects and everything else", () => { const pattern = clips.some((c) => c.pattern !== null); close(); dock.show("sound"); hub.panel(pattern ? "pattern" : "clip"); });
 	acts.append(reverse, split, small("Duplicate", "Once more, right behind it", () => act.duplicate()), small("Delete", "Takes it out of the timeline. The sound file stays", () => act.remove()), reset, more); body.append(acts, roblox);
 
 	const splitNow = () => { const at = hub.sample(), can = clips.some((c) => c.at < at && endOf(c) > at); split.disabled = !can; split.title = can ? "Two sounds out of one, where the playhead is" : "Put the playhead inside the sound first"; };

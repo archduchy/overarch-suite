@@ -45,6 +45,8 @@ const DO = {
 	full: () => win.setFullScreen(!win.isFullScreen()),
 	close: () => win.close() // asks about unsaved work, as Windows' own X did
 };
+/** The menu of a right click in a text box. */
+const EDIT = { cut: (c) => c.cut(), copy: (c) => c.copy(), paste: (c) => c.paste(), selectAll: (c) => c.selectAll() };
 /** After createWindow made its window. */
 /** hidden: it has no window that shows (background.cjs), so it is never made large and its place is not kept. crash: what asks when the page stops or hangs (crash-save.cjs); there is no title bar of Windows' to say so or to close it with. */
 function attach(w, crash, hidden = false) {
@@ -88,6 +90,7 @@ function register(handle, ours) {
 	ipcMain.on("look:answer", (e, r) => { const a = ours(e) ? asks.get(r?.id) : null; if (a) a.done(Number.isInteger(r.at) && r.at >= 0 && r.at < a.count ? r.at : a.cancel); });
 	handle("look:state", async () => state());
 	handle("look:window", async (what) => { if (win && !win.isDestroyed() && Object.hasOwn(DO, what)) DO[what](); return true; });
+	handle("look:edit", async (what) => { if (win && !win.isDestroyed() && Object.hasOwn(EDIT, what)) EDIT[what](win.webContents); return true; });
 	handle("look:keep", async (o) => {
 		read();
 		if (o?.theme === "light" || o?.theme === "dark") { kept.theme = o.theme; dress(o.theme); }

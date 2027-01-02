@@ -1,0 +1,16 @@
+// Pictures of the Graph tab as it opens since 1.9.0: Value, Easing and Speed, one part and several, a drag running, nothing chosen, still curves, wide and narrow. R6T_THEME=light or dark. Not a test.
+module.exports = async (h) => {
+	const { K, B, fresh, attempt, select, P, Y, R } = require("../tests/lib.cjs")(h), { fs, path } = h, J = JSON.stringify, theme = process.env.R6T_THEME ?? "dark", frames = () => h.js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1)))))"), G = (x) => h.js(`__animator.graph.${x}`);
+	await h.js(`Look.theme(${J(theme)})`); const size = (w, ht) => h.send("Emulation.setDeviceMetricsOverride", { width: w, height: ht, deviceScaleFactor: 1, mobile: false }); let n = 0;
+	const shot = async (name) => { await h.nap(350); fs.writeFileSync(path.join(process.env.R6T_OUT, `${theme}-${name}.png`), Buffer.from((await h.send("Page.captureScreenshot", { format: "png" })).data, "base64")); n++; }, mode = async (m) => { await h.press(`[data-graph=${m}]`); await frames(); }, name = async (l, mods = "") => { await h.click(...await h.at(`[data-name="${l}"]`), { mods }); await h.nap(60); };
+	const T = {}; for (const [i, l] of ["RightHip", "LeftHip", "RightShoulder", "LeftShoulder"].entries()) for (const [j, p] of ["pitch", "yaw", "roll"].entries()) T[`${l}.rotation.${p}`] = [0, 22, 35, 60].map((f, k) => K(f / 60, Math.round(Math.sin(k * 1.7 + i + j * 2) * (j ? 12 : 40)), B));
+	for (const [w, ht] of [[1280, 760], [800, 600]]) await attempt(`${w}`, async () => {
+		await size(w, ht); await fresh(T); await name("RightHip"); if (!await h.js(`getComputedStyle(document.querySelector(".graph")).display!=="none"`)) await h.key("Shift+F3"); await h.nap(200); const id = "RightHip.rotation.pitch", t = 22 / 60;
+		for (const [m, say] of [["value", "value"], ["transition", "easing"], ["speed", "speed"]]) { await mode(m); await shot(`${w}-one-${say}`); }
+		await mode("value"); let p = await G(`keyXY(${J(id)},${t})`); await h.mouse("mouseMoved", ...p); await frames(); await shot(`${w}-one-value-pointer-on-a-point`); await h.mouse("mousePressed", ...p); for (let i = 1; i <= 5; i++) await h.mouse("mouseMoved", p[0] + 6 * i, p[1] - 4 * i, { down: true }); await frames(); await shot(`${w}-one-value-dragging`); await h.key("Escape"); await h.mouse("mouseReleased", p[0] + 30, p[1] - 20); await frames();
+		await mode("transition"); await select("RightHip", ["pitch", "yaw", "roll"].flatMap((c) => [0, t].map((x) => ({ id: `RightHip.rotation.${c}`, t: x })))); await frames(); p = await G(`toScreen(${t},100)`); await h.mouse("mouseMoved", ...p); await h.mouse("mousePressed", ...p); for (let i = 1; i <= 5; i++) await h.mouse("mouseMoved", p[0], p[1] + 6 * i, { down: true }); await frames(); await shot(`${w}-one-easing-pulled-down`); await h.mouse("mouseReleased", p[0], p[1] + 30); await frames();
+		await name("LeftShoulder", "Shift"); for (const [m, say] of [["value", "value"], ["transition", "easing"], ["speed", "speed"]]) { await mode(m); await shot(`${w}-several-${say}`); }
+		await mode("value"); await select(null); await shot(`${w}-nothing-chosen`); await fresh({ [P]: [K(0, 30, B), K(1, 30, B)], [Y]: [K(0, 0, B), K(1, 0, B)], [R]: [K(0, 0, B), K(1, 0, B)] }); await name("RightShoulder"); await shot(`${w}-still`);
+	});
+	h.check("pictures made", n === 22, n);
+};

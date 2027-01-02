@@ -25,7 +25,7 @@ BASICS
 - Unsaved work is copied to a safe place every few seconds (new in 0.7.0). If the app or the PC stops, the next start offers it back. Ctrl+S is still what saves your file.
 - One row per body part. The small arrow opens Rotation and Position.
 - Click a heading in the right column to fold that section, Alt+click for all of them (new in 1.1.0).
-- Graph (the button beside it) opens the Graph Editor: drag the two yellow dots to shape the move between two keyframes.
+- Graph (the button beside it) opens the Graph Editor. Value: drag a point up or down to change its value, sideways to change its frame. Easing: drag the two yellow dots to shape the move between two keyframes.
 
 NEW IN 1.2.0
 - The small link beside Torso takes the body off, so the torso moves alone. Click it again to join them.
@@ -34,6 +34,14 @@ NEW IN 1.2.0
 - Shift and a drag in the 3D view draws a box; everything it touches is moved, turned and sized together.
 - Ctrl+Alt+K: how a keyframe goes in and out. Ctrl+click on a keyframe switches it.
 - A file in which you use one of these can't be opened by 1.1.0. All others can.
+
+NEW IN 1.9.0
+- The Help menu has First Steps, Mouse... (what every click and drag does), Keyboard Shortcuts... (or press ?) and What's New.
+- Right-click a file's tab to save it, show it in its folder or close the others. Right-click in a text box for Cut, Copy, Paste and Select All.
+- An empty file says what to do first. Grey lines in the menus say why they can't be used.
+- A damaged file says so in plain words, and Show Backups opens the list of its copies.
+- Deleted curve presets and workspaces come back with Undo. A deleted sound preset or recorded take comes back with a click on the message, for 15 seconds.
+- Sound: the frame is shown as in the Timeline, the main buttons stay in sight, FX in a track's head opens its effects, Master is always at the right of the Mixer, and Export... is in the tab's bar.
 
 IF ARMATURE CRASHES (the question is new in 1.6.0)
 - When the window stops working, or Armature runs into a fault, it asks: Save changes to "your file" before closing? Save, Don't Save, and after a stopped window also Open It Again.
@@ -67,6 +75,7 @@ ANIMATIONS FROM ROBLOX (new in 1.6.0)
   From a File: a model file (.rbxm or .rbxmx). In Roblox Studio, right-click the animation and choose Save to File... You can also drop the file on the window.
   From Open Studio: pick an open place, then its animations. Nothing in the place changes.
   By ID or Link: your open, signed-in Studio loads it. Your own, your groups', public ones and Roblox's own work; other people's private ones don't.
+- Import only animations you made or have permission to use.
 - Tick what you want (up to 20) and click Import. Each one opens in a new tab, not saved yet.
 - Only R6 characters, and at most 60 seconds.
 
@@ -90,7 +99,7 @@ THE CAMERA (in scenes; in animations new in 1.6.0)
 - Drag a picture to move it, its corners and sides to change its size, the round knob to turn it. Alt + drag moves the point it turns around. The mouse wheel zooms.
 - Position, Scale, Rotation and Opacity get keyframes as everywhere else. The eye hides a layer, the lock protects it.
 - To Front, Forward, Backward and To Back change the order; so does dragging a layer's name in the timeline.
-- Drawing (since 0.6.1): B brush, E eraser, G fill, V back to selecting, [ and ] for the size. F7 makes the next frame, F6 a copy of this one, F5 holds a frame longer, J and K go from frame to frame.
+- Drawing (since 0.6.1): B brush, E eraser, G (or F) fill, I picks a colour from the stage, H moves the view, 0 shows the whole stage, V back to selecting, [ and ] for the size. F7 makes the next frame, F6 a copy of this one, F5 holds a frame longer, J and K go from frame to frame.
 
 PIXEL ART (new in 0.6.2)
 - File > New 2D Project..., Style: Pixel Art. The stage is at most 1024 x 1024 and has up to 255 colours of its own, in the bar at the bottom of the stage.
@@ -112,22 +121,24 @@ SOUND: THE BASICS (new in 1.6.0 unless said otherwise)
 - Put a sound in: drag it from the library or from a Windows folder onto a track or onto the keyframes, or use Import.... Sounds from Foley work too.
 - When a file has sounds, a strip under the keyframes shows them (View > Sounds on Timeline). You can work on them right there.
 - Move: drag the clip. Shorten or lengthen: drag its left or right end. Fade: drag the top corner at either end. Volume: click the clip, then drag the line across it up or down. The mouse pointer and a line of help say what a drag will do.
-- Click a sound on the strip, or right-click any sound > Edit Sound..., for the card with everything: Pitch, Speed, Keep Pitch, Reverse, Volume, Pan, fades, Split at Playhead and Reset.
-- Right-click a sound for Cut Here, Cut at Playhead (Ctrl+K), Shorten Start to Playhead, Pitch Up a Half Tone, Speed, Fades, Reverse, Reverse, Hit Stays in Time, Mute, Duplicate to the Right and Put the Hit (on the playhead, or on the nearest keyframe or marker).
+- Click a sound on the strip, or right-click any sound > Edit Sound..., for the card with everything: Pitch, Speed, Keep Pitch, Reverse, Volume, Pan, fades, Cut at Playhead and Reset.
+- Right-click a sound for Edit Sound..., Edit Waveform..., Cut at Playhead (Ctrl+K), Fades, Duplicate to the Right and Mute. Lines with "..." open a list: More Cuts, Pitch and Speed, Direction and Sides (Reverse; Reverse, Hit Stays in Time), Put the Hit (on the playhead, or on the nearest keyframe or marker), Effects and Tools.
 - Pitch and Speed change how long the sound is, as on a tape. Keep Pitch changes the length alone; Roblox can't do that by itself.
 - In the Sound tab: Select (V), Razor (C) to cut, Slip (Y) to move the sound inside its clip, Snap (S). Hold Alt while dragging to drag once without snapping.
+- Export... in the Sound tab's bar saves the sound as one WAV, or as one for each track or clip (new in 1.9.0). It is the window of File > Export..., which keeps its own last format. When the bar is narrow it is in the list behind the three dots.
+- The keys of the Sound tab: at the end of Edit > Keyboard Shortcuts... and in Help > Mouse....
 - The sound file itself is never changed. Ctrl+Z takes a step back.
 
 FOLDERS, AND WHAT YOU SEE
 - Drop a folder on the Sound tab or the timeline, or use Add Folder... (library) or Import... > Folder of Sounds.... They are in the library under Folders, at once, and the next start shows them right away. The files stay where they are. Refresh (the "..." button beside the search) looks again. Remove from Library, in the same menu, deletes nothing on your disk.
 - Click a folder to go in; the line above the list, or Backspace, goes back. Each sound has its waveform. Point at a sound for its whole name, its place and its length. Search looks in all folders and says where each sound lies.
 - "copy" means the same sound is there twice; point at it to see where. "online" means the file is only in OneDrive: it is downloaded when you play or use it, never before.
-- Snap, Scrub Sound, Guide Lines, Waveforms, Keyframes and Sound Keys in the Sound tab's bar are switches: knob right and blue = on. Click the name or the switch. In a narrow window some of them are in the list behind the button with three dots.
+- Snap, Scrub Sound, Guide Lines, Waveforms, Keyframes and Sound Keys in the Sound tab's bar are buttons with a switch in them: knob right and blue = on. Click anywhere on one. In a narrow window some of them are in the list behind the button with three dots.
 - On means you see it: Waveforms = the drawings of the sounds, Keyframes = the row of the animation's keyframes there, Sound Keys = the volume and pan lines. Off only hides them: you still hear what the lines do, nothing is deleted, and keys and menus leave what is hidden as it is.
 
 MAKING A SOUND (Make, in the Sound tab's bar)
 - Synth: pick a kind (Punch / Body Hit, Footstep, Explosion, Magic and more) and a style. Move Size, Weight, Hardness, Brightness, Length, Grit, Air and Randomness. Dice gives another one, Mutate changes the one you have a little. Nothing is in your file until you press Add at Playhead, Replace or Make 8 Variations. A sound put in is named after what it is, such as Footstep or Impact, and goes on a track for that kind.
-- Whoosh and Steps: sounds from your own animation. Choose what moves (a hand, a foot, a weapon tip...). Its swings are listed. Pick a kind, set the sliders, press Add This or Add All. After you change the animation, Make Again renders them anew and Move to Swings puts them in place.
+- Whoosh and Steps: sounds from your own animation. Choose what moves (a hand, a foot, a weapon tip...). The fastest is first. Its swings are listed. Pick a kind, set the sliders, press Add This or Add All. After you change the animation, Make Again renders them anew and Move to Swings puts them in place.
   Line from Motion (same page) lets volume, pan, pitch or a filter follow the movement. Footsteps, folded away at the bottom of this page, puts a sound of yours on every step and landing. A foot has to leave the ground for it to count, and only the first 3 minutes are looked at.
 - Grains: a new sound out of small pieces of a sound you have. Pick a ready-made setting, or draw the way over the picture.
 - Record: a microphone while the animation plays. Do Delay Test once for each microphone, so takes land where you made them. Then Record, and Put in. Record says Get ready… until the sound output runs; if none starts, it says so after five seconds. When you close a file or Armature with takes you haven't put in, it asks: Put Them In and Save, Save Without Them, Don't Save or Cancel (with nothing else unsaved: Put Them In and Save, Close Without Them or Cancel).
@@ -135,10 +146,10 @@ MAKING A SOUND (Make, in the Sound tab's bar)
 
 CHANGING A SOUND ITSELF
 - Right-click a clip > Edit Waveform.... Select a part with the mouse, then use Edit, Level, Time, Repair or Loop and Slice: cut, fade, Normalise (make its loudest point a set level), Stretch and Pitch, Trim Silence, Remove Clicks, Find a Loop, Slice. Space plays. Apply changes all clips of that sound, Make New keeps the old one. Each step can be taken back later.
-- Right-click a clip > Repair in the Spectrogram.... The picture shows time across and pitch upwards. Mark an unwanted spot with Box, Outline, Brush or Harmonics and press Delete, or use Heal. For steady noise, mark a place where only the noise is heard and press Noise: it is learnt there and taken from the whole sound. Hum, Clicks, Clipping and Reverb are there too. Press Apply.
+- Right-click a clip > Effects and Tools... > Repair in the Spectrogram.... The picture shows time across and pitch upwards. Mark an unwanted spot with Box, Outline, Brush or Harmonics and press Delete, or use Heal. For steady noise, mark a place where only the noise is heard and press Noise: it is learnt there and taken from the whole sound. Hum, Clicks, Clipping and Reverb are there too. Press Apply.
 
 EFFECTS: PICK BY WHAT YOU WANT
-Choose a clip and open Clip, or press FX on a track in Mixer. Then Add Effect. In Mixer the effects open beside the strips; in a small window they take their place, and the arrow at their top goes back.
+Choose a clip and open Clip, or press FX in the head of a track or in Mixer. Then Add Effect. In Mixer the effects open beside the strips; in a small window they take their place, and the arrow at their top goes back.
 - Clearer or less muddy: EQ, Low Cut. Muffled, as behind a wall: High Cut or Filter.
 - Even loudness: Compressor. Quiet between hits: Gate / Expander.
 - A harder or longer start or tail of a hit: Transient Shaper.
@@ -151,7 +162,7 @@ Choose a clip and open Clip, or press FX on a track in Mixer. Then Add Effect. I
 
 MAKING A VALUE MOVE
 - Right-click a setting of an effect (or its small button) > Automate draws a line for it over time. Or add an LFO (swings up and down), Envelope (rises and falls once), Follow Loudness, Random or Knob, and set how far it moves the setting.
-- Right-click a clip > Lines... shows the lines large. Click to add a point, drag it, double-click it for another shape, Delete removes it.
+- Right-click a point of a line, right on the clip or the track, for its shape, Value... (type it) or Delete Point. Right-click a clip > Effects and Tools... > Lines... shows the lines large. Click to add a point, drag it, double-click it for another shape, Delete removes it.
 - Keep settings for later: Save as Preset, in Clip. To use them: Library > Presets, click a preset, click clips in the timeline, Apply to Chosen. It gives volume, pan, fades, variation, lines and effects. Place, length, trim, speed and Reverse stay, unless the preset was saved with another speed, pitch or Reverse; the button's hint says which. Double-click on a preset puts a new clip at the playhead.
 
 SEVERAL TRACKS TOGETHER
@@ -159,7 +170,7 @@ SEVERAL TRACKS TOGETHER
 - A bus is a strip that several tracks go through: Add Bus in the Mixer, or a track's menu > Goes To > New Bus....
 - Sends put part of a track into another strip, such as one reverb for many: Add Send, or Add Return for a bus with an effect.
 - Duck... makes one track quieter while another one sounds. Effects that can listen have Listen to, such as the Ducker or the Gate.
-- Right-click a clip or a track to Bounce it (one new sound with its effects in it). Undo the Bounce, in the new sound's menu, brings back what it was made from, as long as those tracks and sounds are still there. It is not offered after Bounce in Place, which stays for good, or when very many clips went. Freeze a track to save work for the PC; Unfreeze brings it back.
+- Right-click a clip > Effects and Tools..., or right-click a track, to Bounce it (one new sound with its effects in it). Undo the Bounce, in the new sound's menu, brings back what it was made from, as long as those tracks and sounds are still there. It is not offered after Bounce in Place, which stays for good, or when very many clips went. Freeze a track to save work for the PC; Unfreeze brings it back.
 
 LOUDNESS (Measure > Loudness)
 - Play and read, or press Measure for the whole animation. Aim at Phone (-16), Handheld (-18), TV and Console (-24) or your own number, then Set Master. When the mix goes too high, the warning says what helps, such as the ceiling to set on the limiter. Match Loudness evens out chosen clips.
@@ -194,7 +205,7 @@ A swing that sounds like its swing
 
 A voice or noise cleaned up
 1. Make > Record (or import it).
-2. Right-click the clip > Repair in the Spectrogram..., mark a place with only noise, press Noise.
+2. Right-click the clip > Effects and Tools... > Repair in the Spectrogram..., mark a place with only noise, press Noise.
 3. Edit Waveform... > Time > Trim Silence.
 
 Far away, or inside a helmet
@@ -213,10 +224,12 @@ Shift+F4         Sound tab
 Ctrl+Z           Undo
 Ctrl+Shift+Z     Redo
 Ctrl+N / O / S   New / open / save
-All of them: Edit > Keyboard Shortcuts
+Ctrl+E           Export
+Ctrl+,           Settings
+?                All of them (Edit > Keyboard Shortcuts), the Sound tab's at the end
 
 USE IT WITH CLAUDE CODE (optional)
-1. Open the app. In the "Claude (MCP)" panel on the right, click "Copy setup command".
+1. Open the app. In the "Claude (MCP)" panel on the right, click "Copy Setup for Claude".
 2. Paste it into a terminal once, then restart Claude Code.
 3. Keep the app open while Claude uses it.
 What Claude can do with sound (new in 1.6.0): make one (Synth, Grains, whooshes, footsteps), change or repair one, put it on a moment or a frame, even out loudness, measure, add effects, lines and sends.

@@ -218,6 +218,9 @@ page toolSelect: () => hooks.beside?.setTool("select"),
 page toolBrush: () => hooks.beside?.setTool("brush"),
 page toolEraser: () => hooks.beside?.setTool("eraser"),
 page toolFill: () => hooks.beside?.setTool("fill"),
+page toolPick: () => hooks.beside?.setTool("pick"),
+page toolHand: () => hooks.beside?.setTool("hand"),
+page stageFit: () => hooks.beside?.stageFit(),
 page brushSmaller: () => hooks.beside?.sizeBy(-1),
 page brushLarger: () => hooks.beside?.sizeBy(1),
 page newFrame: () => hooks.beside?.newFrame(false),
@@ -282,6 +285,9 @@ page keyInterpolation: () => hooks.beside?.keyInterpolation(),
 page selectAllLayers: () => hooks.beside?.selectAllLayers(),
 page importRoblox: () => hooks.beside?.importRoblox(),
 page lookThroughCamera: () => hooks.beside?.lookThroughCamera(),
+page firstSteps: () => hooks.beside?.help?.first(),
+page mouseHelp: () => hooks.beside?.help?.mouse(MOUSE_HELP),
+page whatsNew: () => hooks.beside?.help?.news(),
 page return hooks.beside?.dock?.[what]?.(...a);
 page return hooks.beside?.comp?.[what]?.(...a);
 page var typeTimeIn = (el, store, redraw) => hooks.beside?.typeTime?.(el, store, redraw);
@@ -298,26 +304,36 @@ page case "selectOtherSide": return hooks.beside?.hasOtherSide() ?? false;
 page if (id === "showPath") return hooks.beside?.pathOn() ?? false;
 page if (id === "hidePart") return hooks.beside?.partHidden() ?? false;
 page if (/^tool[A-Z]/.test(id)) return store.doc.stage !== void 0 && hooks.beside?.toolNow?.() === id.slice(4).toLowerCase();
+page anew.title = "Begins with no curve presets of your own. The damaged file stays beside the new one";
 page hooks.beside?.unfold?.("presets");
 page does: "The whole limb follows; the diamond beside a model's limb swings its bend round"
 page input: "Click the link beside the torso's name",
 page input: "Click the crossed eye beside a name",
 page openRecent: () => hooks.beside?.recentRows(),
 page const words = hooks.beside?.commandName?.(id) ?? COMMAND_MENU[id].label;
-page const tip = hooks.beside?.commandTip?.(id);
+page it.title = [hooks.beside?.commandTip?.(id) ?? COMMAND_MENU[id].tip, why].filter(Boolean).join("\n");
+page if (r.beside) {
+page sections.it.querySelector(".menu-label").textContent = r.beside;
+page if (!hooks.beside?.licence.there() || list.querySelector("[data-command=\"licence\"]")) return;
 page if (name === "File") hooks.beside?.recentFresh(freshSub);
+page } else if (id === "licence") void hooks.beside?.licence.open();
 page const space = button("space", "Handles along the part's own axes (Local; for moving, the axes of what it hangs from) or the world's (World)", () => setHandleSpace(handleSpace() === "local" ? "world" :
 page const sizes = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => ownKind(l)?.can(l, l.id, "scale"));
 page const points = store !== void 0 && isScene(store.doc) && store.doc.layers.some((l) => l.kind === "null" || ownKind(l)?.can(l, l.id, "scale"));
 page var baseName = (p) => (p.split(/[\\/]/).pop() ?? p).replace(/\.(r6anim|r6scene|r6draw)$/i, "");
+page where.textContent = `In ${baseName(root)}${r.ok ? `, as ${r.name}${ext}` : ""}`;
 page const why = (isScene(out) && out.layers.some(ownKind) ? await (out.stage ? hooks.beside?.savedFlat(out, saved) : hooks.beside?.saved(out, saved)) : null) ?? (out.sound ? await besideSound("saved", out
 page return writeWith(tab, (body) => api.saveAs(baseName(current), body, current));
-page else await showMessage(`Could not open ${baseName(p)}`, `${p}\n\n${r.error}`);
-page await showMessage(`Could not reload ${baseName(p)}`, `${p}\n\n${r.error}`);
+page else await hooks.beside?.tellBad(`Could not open ${baseName(p)}`, [[baseName(p), r.error, true, p]]);
+page await hooks.beside?.tellBad(`Could not reload ${baseName(p)}`, [[baseName(p), r.error, true, p]]);
+page await showMessage("Import", `${baseName(got.path)} is damaged and can't be read. Export it again from the program it came from.`, ["Close"], 0, `${got.path}: not valid JSON (${message(e)})`);
+page await showMessage("Import", `${baseName(got.path)} holds no animation that Armature can read. Point to this sentence to see why.`, ["Close"], 0, `${got.path}: ${src.error}`);
 page const got = await hooks.beside?.askProject(await api.root());
+page hooks.beside?.projectMade();
 page for (const l of gone) if (l.kind === "precomp") notice(`the file ${baseName(l.src)} stays in the library`, KEEP_NOTE_MS);
 page if (await showMessage(title, "The scene must be saved first: its new animation is written beside it in the library. Save the scene now?", ["Save", "Cancel"]) !== "Save" || !await firstSave(tab) || tab
 page () => hooks.beside?.importRoblox()
+page hooks.beside?.exportResult();
 page const o = el$2("option", void 0, baseName(p));
 page if (view && typeof view === "object") return hooks.beside.viewStrip(subject, frames, view, size);
 page if (doc.stage) return hooks.beside.flatStrip(doc, frames, size);

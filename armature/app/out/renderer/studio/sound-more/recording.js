@@ -1,7 +1,7 @@
 // The page "Record" (docs/180-files.md): the microphone while the animation plays. Takes are cut from what came by the clock of the output, evened out by the delay, and are kept by takes.js until they are put in or thrown away.
 // The microphone is asked for only after Record is pressed here, and closed again when the recording ends.
 import { app } from "../app.js";
-import { el, button, choice, fill, makeSwitch, press, select, showSwitch, sureToDelete } from "../sound-fx-panel.js";
+import { el, button, choice, fill, makeSwitch, press, select, showSwitch, sureToDelete, tellDeleted, WAY_BACK, withFoot } from "../sound-fx-panel.js";
 import { RATE, frameSample } from "../../../shared/sound.mjs";
 import { LATEST, PROBES, EVERY, delayIn, pieceOf, probes, takesOf, waitFor, wholeOf } from "../../../shared/sound-more/recording.mjs";
 import { takes } from "./takes.js";
@@ -54,7 +54,7 @@ export const PAGE = {
 		const inAt = num("In, in seconds", "Where the part that is kept begins", { suffix: " s", decimals: 2, step: .02, max: 86400 }, (v) => { punch = [Math.round(v * RATE), Math.max(punch[1], Math.round(v * RATE) + 4800)]; draw(); }), outAt = num("Out, in seconds", "Where it ends", { suffix: " s", decimals: 2, step: .02, max: 86400 }, (v) => { punch = [Math.min(punch[0], Math.max(0, Math.round(v * RATE) - 4800)), Math.max(4800, Math.round(v * RATE))]; draw(); });
 		const again = makeSwitch("Loop", "On: it goes round and round, one take for each time, until you stop. Off: it stops at the end of the work area", () => keep({ again: !now.again })), trim = makeSwitch("Trim Silence", "On: the silence before and after a take is left out when it is put in", () => keep({ trim: !now.trim })), go = button("btn", "Record", "Record: asks for the microphone, counts in, then plays from the playhead. Stop with this button or Space", () => { if (run) run.stop(); else void record(); });
 		const level = el("div", "smr-level"), bar = el("i"), figure = el("div", "smr-count"), says = el("p", "smr-says"), rows = el("ul", "smr-takes"), none = el("p", "sp-hint", "No takes yet. They stay with this file until you put them in or delete them. Closing it asks about those that are not in it."); level.append(bar); level.setAttribute("role", "meter"); level.setAttribute("aria-label", "Level"); level.title = "How loud the microphone is"; says.setAttribute("role", "status"); figure.setAttribute("aria-hidden", "true"); figure.hidden = true; rows.setAttribute("aria-label", "Takes");
-		const acts = el("div", "smr-go"), punchRow = field("Keep only", cut, inAt.el, outAt.el), countRow = field("Count-in", counts), trimRow = field("Takes", again, trim), test = el("p", "sp-hint", "Turn the loudspeaker on, hold the microphone to it, and press Record. Five short sounds are played."); acts.append(go, level); root.append(modes.el, field("Microphone", list), field("Channels", width.el), countRow, punchRow, field("Delay", late.el, lateHint), trimRow, test, acts, figure, says, rows, none); host.append(root);
+		const acts = el("div", "smr-go"), punchRow = field("Keep only", cut, inAt.el, outAt.el), countRow = field("Count-in", counts), trimRow = field("Takes", again, trim), test = el("p", "sp-hint", "Turn the loudspeaker on, hold the microphone to it, and press Record. Five short sounds are played."); acts.append(go, level); root.append(modes.el, field("Microphone", list), field("Channels", width.el), countRow, punchRow, field("Delay", late.el, lateHint), trimRow, test, rows, none); withFoot(host, [root], [figure, says, acts]);
 
 		const tell = (text) => { says.textContent = text; }, shownLevel = (top) => { const db = 20 * Math.log10(Math.max(top, 1e-6)), x = Math.max(0, Math.min(1, 1 + db / 60)); bar.style.transform = `scaleX(${x.toFixed(3)})`; level.classList.toggle("high", db > -9 && db <= -1); level.classList.toggle("over", db > -1); level.setAttribute("aria-valuenow", db.toFixed(0)); level.setAttribute("aria-valuemin", "-60"); level.setAttribute("aria-valuemax", "0"); };
 		function draw() {
@@ -64,8 +64,8 @@ export const PAGE = {
 		}
 		/** `byKey`: from the keyboard, so the focus goes back to the same button, or that of the take that is in its place now. */
 		async function drop(t, byKey) {
-			const tab = app.tabs.active(), i = takes.of(tab).indexOf(t), sure = await sureToDelete(hub, t.name, takes.isIn(t, tab) ? "This take can't be brought back. What you put in stays." : "This take can't be brought back.");
-			if (sure && takes.of(tab).includes(t)) { hub.endPreview(); takes.remove(t); } if (byKey) (rows.children[Math.min(i, rows.children.length - 1)]?.lastElementChild ?? go).focus();
+			const tab = app.tabs.active(), i = takes.of(tab).indexOf(t), sure = await sureToDelete(hub, t.name, takes.isIn(t, tab) ? `${WAY_BACK} What you put in stays.` : WAY_BACK);
+			if (sure && takes.of(tab).includes(t)) { hub.endPreview(); const back = takes.remove(t); tellDeleted(hub, t.name, async () => { const there = await back(); if (!there) hub.notice(`${t.name} can't be brought back, because its file was closed.`); return there; }); } if (byKey) (rows.children[Math.min(i, rows.children.length - 1)]?.lastElementChild ?? go).focus();
 		}
 		/** The list of microphones has names only once one was allowed. */
 		async function names() { const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId && !["default", "communications"].includes(d.deviceId)); fill(list, [["", "Windows' choice"], ...all.map((d, i) => [d.deviceId, d.label || `Microphone ${i + 1}`])]); list.value = now.input; draw(); }

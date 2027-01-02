@@ -6,7 +6,7 @@ module.exports = async (h) => {
 
 	await attempt("brush", async () => {
 		await D.project("Ink", 200, 100, { background: "#ffffff" }); await D.zoom(200);
-		check("the tools stand over the stage, Select in hand", await h.js(`[...document.querySelectorAll(".flat-tools [data-tool]")].map(b=>[b.dataset.tool,b.classList.contains("on"),!!b.offsetParent,!!(b.title||b.getAttribute("aria-label"))]).join()`) === "select,true,true,true,brush,false,true,true,eraser,false,true,true,fill,false,true,true");
+		check("the tools stand over the stage, and a new 2D project has the brush in hand", await h.js(`[...document.querySelectorAll(".flat-tools [data-tool]")].map(b=>[b.dataset.tool,b.classList.contains("on"),!!b.offsetParent,!!(b.title||b.getAttribute("aria-label"))]).join()`) === "select,false,true,true,brush,true,true,true,eraser,false,true,true,fill,false,true,true,pick,false,true,true,hand,false,true,true");
 		await h.key("b"); check("B takes the brush", await h.js("__animator.studio.flat.tool().name") === "brush"); await set("size", 10); await set("ink", "#ff0000");
 		await line([20, 50], [120, 50]);
 		let c = await seen([15, 50], [20, 50], [70, 46], [70, 54], [70, 44], [70, 56], [124, 50], [127, 50]);

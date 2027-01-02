@@ -26,7 +26,7 @@ export function timelineSweep(core) {
 	function tell(store, before, what, rows) {
 		const after = store.doc, { channels, keys } = lostKeys(before, after, times, idsOf(before)); if (!channels || what === "stopwatch" && keys < 2) return;
 		const where = rows > 1 ? ` in ${rowsWord(rows)}` : "", back = `${undoKey()} brings ${keys === 1 ? "it" : "them"} back`;
-		notice(what === "stopwatch" ? `Stopwatch off${where}, ${keys} keys removed. ${back}` : `Last key removed${where}, so the stopwatch is off. ${back}`, void 0, () => { if (store.doc === after) store.undo(); }, "Click to take it back");
+		notice(what === "stopwatch" ? `Stopwatch off${where}, ${keys} keys removed. ${back}` : `Last key removed${where}, so the stopwatch is off. ${back}`, void 0, () => { if (store.doc === after) store.undo(); }, "Click to take it back", "Undo");
 	}
 	const own = [
 		{ name: "solo", selector: "[data-solo]", id: (b) => b.dataset.solo, on: (doc, id) => core.outline().solo.has(id), view: (ids, on) => core.switchRows("solo", ids, on) },

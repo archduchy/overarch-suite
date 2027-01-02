@@ -91,20 +91,22 @@ const STORES = { space: inSpace, flat: inFlat, pixels: inPixels }, whole = () =>
 /** Up to 1.7.0 there was one format for all kinds of file: then that one counts for each. */
 const putWhole = (o) => { putOurs(o?.all); for (const n of SORTS) { const k = o?.kinds ? o.kinds[n] : o?.all?.kind; if (typeof k === "string" && OURS.kind(k)) kinds[n] = k; } for (const [n, s] of Object.entries(STORES)) for (const k of Object.keys(KINDS)) putKind(s[k], o?.[n]?.[k]); if (inSpace[all.kind].size === null) inSpace[all.kind].size = first(all.kind).size; };
 let loaded = null; const load = () => loaded ??= window.results.settings().then(putWhole, (e) => console.warn("export settings:", e.message));
-const keep = () => window.results.keep(whole()).catch((e) => console.warn("export settings:", e.message));
+/** `kind`: the format to keep as the last one, when the window was opened with another from outside. */
+const keep = (kind = all.kind) => window.results.keep({ ...whole(), all: { ...all, kind } }).catch((e) => console.warn("export settings:", e.message));
 /** One export's settings, for the next time. */
 const picked = (doc) => structuredClone({ ...all, view: eyeOf(doc), mine: settings(doc)[all.kind] });
 const sourceOf = (tab) => ({ path: tab.path, tab: tab.id });
 
-/** Asks what to make. Gives the plan, or null. */
-function choose(store, lost) {
+/** Asks what to make. Gives the plan, or null. `given`: the format to begin with; what is picked then is not remembered, so that the next export from the menu begins where the last one from there left off. */
+function choose(store, lost, given) {
 	const doc = store.doc, scene = app.isScene(doc), flat = app.isFlat(doc), mine = settings(doc), eyes = eyesOf(doc);
 	const back = make("div", "modal"), box = make("div", "dialog"); box.dataset["dialog"] = "export"; box.append(make("h2", "", TITLE));
 	const pic = make("canvas", "export-pic"); pic.setAttribute("role", "img"); pic.setAttribute("aria-label", "How it will look"); box.append(pic);
 	const row = (label, ...inside) => { const r = make("div", "row"), l = make("label", "lbl", label); r.append(l, ...inside); box.append(r); if (inside[0].matches("input,select")) { inside[0].id = `export-${inside[0].dataset["export"]}`; l.htmlFor = inside[0].id; } return r; };
 	const pick = (key) => { const s = make("select", "view-select"); s.dataset["export"] = key; return s; }, field = (key, name) => { const i = make("input", "txt"); i.type = "text"; i.dataset["export"] = key; if (name) i.setAttribute("aria-label", name); return i; };
 	const tick = (key, text) => { const l = make("label", "export-tick"), i = make("input"); i.type = "checkbox"; i.dataset["export"] = key; i.checked = all[key]; l.append(i, text); i.addEventListener("change", () => { all[key] = i.checked; read(); }); return l; };
-	all.kind = formatOf(doc); const kind = pick("kind"), size = pick("size"), w = field("w", "Width"), h = field("h", "Height"), rate = pick("rate"), view = pick("view"), part = pick("part"), columns = field("columns"), ground = pick("back"), colour = make("input", "colour");
+	const use = (k) => { all.kind = k; if (!given) kinds[sortOf(doc)] = k; };
+	all.kind = given ?? formatOf(doc); const kind = pick("kind"), size = pick("size"), w = field("w", "Width"), h = field("h", "Height"), rate = pick("rate"), view = pick("view"), part = pick("part"), columns = field("columns"), ground = pick("back"), colour = make("input", "colour");
 	colour.type = "color"; colour.dataset["export"] = "colour"; colour.title = "Colour"; colour.value = all.colour; columns.placeholder = "Automatic"; columns.value = all.columns;
 	const priority = pick("priority"), limbs = pick("parts"); row("Format", kind); const orders = row("Priority", priority), limb = row("Body Parts", limbs), views = row("View", view); const sizes = row("Size", size), own = row("Width, Height", w, make("span", "", "×"), h); const rates = row("Frame Rate", rate), parts = row("Frames", part), cols = row("Columns", columns), loop = make("input"); loop.type = "checkbox"; loop.dataset["export"] = "loop"; loop.checked = doc.comp.loop; loop.title = "The same as Loop in the Composition Settings, which changes with it when you export"; const loops = row("Loop", loop);
 	const backs = row("Background", ground, colour), shows = row("Show", tick("shadow", "Shadow"), tick("grid", "Grid"));
@@ -160,7 +162,7 @@ function choose(store, lost) {
 	};
 	const buttons = make("div", "row buttons"), go = make("button", "btn", "Export…"), no = make("button", "btn", "Cancel"); go.dataset["export"] = "go"; no.dataset["export"] = "cancel"; buttons.append(go, no); box.append(buttons);
 	const on = (n, what, put) => n.addEventListener(what, () => { put(); read(); });
-	on(kind, "change", () => { kinds[sortOf(doc)] = all.kind = kind.value; fill(); }); on(view, "change", () => { all.view = eye.value = view.value; }); on(part, "change", () => { all.part = part.value; });
+	on(kind, "change", () => { use(kind.value); fill(); }); on(view, "change", () => { all.view = eye.value = view.value; }); on(part, "change", () => { all.part = part.value; });
 	on(bits, "change", () => { all.bits = bits.value; });
 	on(priority, "change", () => { all.priority = priority.value; }); on(limbs, "change", () => { all.parts = limbs.value; });
 	on(size, "change", () => { const me = mine[all.kind]; if (size.value === "own" && me.size !== "own") [w.value, h.value] = [me.w, me.h] = sizeOf(doc) === "stage" ? stageSize(doc).map(String) : sizeOf(doc)[0] === "x" ? timesSize(doc, Number(sizeOf(doc).slice(1))).map(String) : sizeOf(doc).split("x"); me.size = size.value; });
@@ -168,7 +170,7 @@ function choose(store, lost) {
 	on(w, "input", () => { mine[all.kind].w = w.value; }); on(h, "input", () => { mine[all.kind].h = h.value; }); on(columns, "input", () => { all.columns = columns.value; });
 	fill();
 	return new Promise((resolve) => {
-		const done = (v) => { wish++; back.remove(); resolve(v); }, start = () => { if (go.disabled) return; kinds[sortOf(doc)] = all.kind; done({ ...now, loop: loop.checked }); };
+		const done = (v) => { wish++; back.remove(); resolve(v); }, start = () => { if (go.disabled) return; use(all.kind); done({ ...now, loop: loop.checked }); };
 		go.addEventListener("click", start); no.addEventListener("click", () => done(null));
 		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target !== no && !e.target.matches("select")) { e.preventDefault(); start(); } else if (e.key === "Escape") done(null); });
 		back.append(box); read(); document.body.append(back); kind.focus();
@@ -216,9 +218,9 @@ async function run(doc, p, tab, again = null, lost = []) {
 	if (wrong) { if (wrong.message !== "This export was stopped.") await app.showMessage("The export did not work", wrong.message); return; }
 	if (!end) { app.timeline.notice("The export was stopped"); return; }
 	const cut = wasCut();
-	if (again && !cut && !edge && !lost.length && !missing.length) { app.timeline.notice(`Exported ${end.name} again${roblox ? "" : `: ${p.says}`}, in ${end.folder}`, 8000, () => void window.results.show(), "Show in Folder"); return; }
+	if (again && !cut && !edge && !lost.length && !missing.length) { app.timeline.notice(`Exported ${end.name} again${roblox ? "" : `: ${p.says}`}, in ${end.folder}`, 8000, () => void window.results.show(), "Show in Folder", "Show in Folder"); return; }
 	const text = [cut ? "A frame of this project holds more than Armature can draw, so a part of it is left out." : "", edge ? `In ${say(edge, "picture")} something touches the edge of the stage. Easel's own check wants the edge free.` : "", roblox ? "" : `${p.says}${p.kind === "sheet" || sounds ? "" : `, ${p.w} × ${p.h}`}`, ...missing, `In ${end.folder}`, end.other ? `The name you picked was taken or in use, so it is called ${end.name}.` : "", ...again && !sounds ? lost : [], roblox ? `\n${STEPS}` : ""].filter(Boolean).join("\n");
-	if (await app.showMessage(`Exported ${end.name}`, text, ["OK", "Show in Folder"]) === "Show in Folder") await window.results.show();
+	if (await app.showMessage(`Exported ${end.name}`, text, ["Show in Folder", "Close"], 1) === "Show in Folder") await window.results.show();
 }
 
 let busy = false;
@@ -238,13 +240,18 @@ async function alone(work) {
 		letGo = holdPictures(doc); await load(); await work(tab, doc, await shots.ready(doc));
 	} catch (e) { await app.showMessage(TITLE, e.message); } finally { busy = false; letGo?.(); }
 }
-async function ask(tab, _, lost) {
-	const doc = tab.store.doc, p = await choose(tab.store, lost); void keep(); if (!p) { shots.tidy(); return; }
+async function ask(tab, _, lost, given) {
+	const before = all.kind; try { await asked(tab, lost, given, before); } finally { if (given) all.kind = before; }
+}
+async function asked(tab, lost, given, before) {
+	const doc = tab.store.doc, p = await choose(tab.store, lost, given); void keep(given ? before : undefined); if (!p) { shots.tidy(); return; }
 	if (p.kind !== "roblox" || p.loop === doc.comp.loop) return run(doc, p, tab);
 	// the switch is the animation's own Loop: one step to undo, and the file is written with it
 	const looped = (d) => ({ ...d, comp: { ...d.comp, loop: p.loop } }); tab.store.apply(looped, p.loop ? "turn loop on" : "turn loop off"); await run(looped(doc), p, tab);
 }
-export const exportResult = () => alone(ask);
+export const exportResult = () => alone((tab, doc, lost) => ask(tab, doc, lost));
+/** Export… in the Sound view: the same window, at WAV. */
+export const exportSound = () => alone((tab, doc, lost) => ask(tab, doc, lost, "wav"));
 /** From the Sound view: one track, or some clips, as WAV without the window, with the quality picked there last. Export Again goes on repeating what the window made. */
 const apart = (kind, part, mine) => alone(async (tab, doc) => {
 	const p = planSound(doc, { kind, part, bits: Number(all.bits), tail: all.tail }), wavs = (p.wavs ?? []).filter(mine); if (p.why || !wavs.length) { await app.showMessage(TITLE, kind === "tracks" ? "Nothing is heard on this track in the work area." : "These clips are not heard, so there is nothing to export."); return; }
@@ -265,7 +272,7 @@ export const exportAgain = () => alone(async (tab, doc, lost) => {
 		if (!sizeFits(doc)) { me.size = app.isFlat(doc) ? null : first(all.kind).size; why = "The size of the last time doesn't fit this file any more."; } else { p = plan(doc, eyeOf(doc)); why = p.why ?? null; }
 	}
 	const theirs = swap(was); // the window keeps its own settings, unless it opens because of this export
-	const instead = async (reason) => { await app.showMessage("Export Again", `${reason}\nThe export window opens now, with the settings of the last time.`); swap(theirs); return ask(tab, doc, lost); };
+	const instead = async (reason) => { await app.showMessage("Export Again", `${reason}\nThe export window opens now, with the settings of the last time.`); const given = isSound(last.kind) && fits(doc, last.kind) ? last.kind : undefined; swap(given ? { ...theirs, kinds: was.kinds, all: { ...theirs.all, kind: was.all.kind } } : theirs); return ask(tab, doc, lost, given); }; // a sound may come from the Sound view, which leaves the remembered format alone
 	if (why) return instead(why);
 	if (p.kind === "roblox") {
 		const { part, parts, priority, events } = theirs.all; app.timeline.notice("Working out the keys…");

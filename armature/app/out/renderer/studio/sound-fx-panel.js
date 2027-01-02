@@ -94,8 +94,14 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 export function button(cls, text, tip, run) {
 	const b = el("button", cls, text); b.type = "button"; b.title = tip; b.addEventListener("click", (e) => { if (e.detail) b.blur(); run(e, b); }); return b;
 }
-/** The question before something goes that Ctrl+Z can't bring back. Cancel has the focus, so an Enter held down deletes nothing. */
+/** A page whose main buttons are always in sight: `rest` scrolls, the rows of `foot` stand below it. Gives both. */
+export function withFoot(host, rest, foot, cls = "") { const box = el("div", `sp-rest ${cls}`), low = el("div", "sp-foot"); box.append(...rest); low.append(...foot); host.append(box, low); return [box, low]; }
+/** The question before something goes that Ctrl+Z can't bring back. Cancel has the focus, so an Enter held down deletes nothing. `tellDeleted` comes after it. */
 export const sureToDelete = async (hub, name, says) => await hub.message(`Delete "${name}"?`, says, ["Delete", "Cancel"], 1) === "Delete";
+/** What that question says of the way back. */
+export const WAY_BACK = "Ctrl+Z doesn't bring it back, but for 15 seconds the message that follows does.";
+/** Says that it is gone. A click on the message brings it back, once: `back` does that, and gives false when it could not and said why. */
+export function tellDeleted(hub, what, back) { let used = false; hub.notice(`Deleted ${what}.`, 15000, async () => { if (used) return; used = true; if (await back()) hub.notice(`Brought back ${what}.`); }, "Click to take it back", "Undo"); }
 export const iconButton = (icon, tip, run, cls = "") => { const b = button(`btn sp-icon ${cls}`, undefined, tip, run); b.append(window.Suite.icon(icon)); b.setAttribute("aria-label", tip); return b; };
 export function setIcon(b, icon, tip) { if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.replaceChildren(window.Suite.icon(icon)); } b.title = tip; b.setAttribute("aria-label", tip); }
 export const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
@@ -264,6 +270,9 @@ export const stillMenu = (name, why, at, number) => window.Suite.menu(at, [{ hea
 const through = new WeakSet(), TELLS = { lfo: "Moves it round and round: wobble, tremolo, siren", env: "Moves it once from the start of each clip", follow: "Moves it as loud as a sound is", random: "Moves it by chance, the same each time you play", knob: "One knob that moves several settings together" };
 /** The right click anywhere on `row` opens that menu, also on its number. */
 export const menuOn = (row, open) => row.addEventListener("contextmenu", (e) => { if (through.has(e) || e.target.closest("input[type=text]")) return; e.preventDefault(); e.stopPropagation(); open({ x: e.clientX, y: e.clientY }); }, true);
+
+/** The right click on a row opens what its "…" opens. Numbers, fields and what has a menu of its own (`menuOn`) keep theirs. */
+export const moreOn = (row, open) => row.addEventListener("contextmenu", (e) => { if (e.defaultPrevented || e.target.closest("input,textarea,.num")) return; e.preventDefault(); e.stopPropagation(); open({ x: e.clientX, y: e.clientY }, e); });
 
 // --- the list of effects ---------------------------------------------------------------------------------------------------------------------------
 const DRAG = "application/x-armature-fx";

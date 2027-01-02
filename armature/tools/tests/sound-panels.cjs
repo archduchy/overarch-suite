@@ -53,6 +53,8 @@ module.exports = async (h) => {
 
 	await attempt("library", async () => {
 		await open("library"); await h.nap(800); h.check("library: the search says what it found, or why not", await h.js(`[...document.querySelectorAll('[data-pane="find"] .sp-hint')].some(e=>e.textContent.trim())||document.querySelectorAll('[data-pane="find"] .sp-row').length>0`));
+		// the words in the empty search box: with the same words typed in, the box has nothing to scroll sideways
+		const was = h.win.getContentSize(); for (const [w, hh] of [[800, 500], [1000, 720], [1280, 720]]) { h.win.setContentSize(w, hh); await h.nap(300); const f = await h.js(`(()=>{const i=document.querySelector('[data-pane="find"] .sp-search');i.value=i.placeholder;const got={words:i.placeholder,need:i.scrollWidth,room:i.clientWidth};i.value="";return got})()`); h.check(`library: ${w}x${hh}: the search box's words fit whole`, f.room > 0 && f.need <= f.room, f); h.note(`search box at ${w}x${hh}: needs ${f.need}, has ${f.room}`); } h.win.setContentSize(...was); await h.nap(300);
 		h.check("library: only what is seen is drawn", await h.js(`document.querySelectorAll('[data-pane="find"] .sp-row').length`) < 80);
 		await button("library", "In Project"); h.check("library: the sound of this file, with its uses and no Roblox id", await h.js(`(()=>{const r=document.querySelector('[data-pane="project"] .sp-row');return !!r&&/Tone/.test(r.textContent)&&/no id/.test(r.textContent)})()`));
 		await click('[data-pane="project"] .sp-row'); await typeIn('[data-pane="project"] .sp-roblox', "rbxassetid://123456"); h.check("library: a Roblox id typed", (await sound()).files[0].roblox === 123456, (await sound()).files[0].roblox);

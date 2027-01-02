@@ -2,7 +2,7 @@
 import { app } from "../app.js";
 import { TARGETS, CEILING, gainTo } from "../../../shared/sound-more/loudness.mjs";
 import { sayChange, sayLevel, warningsOf } from "../../../shared/sound-more/loudness-words.mjs";
-import { button, choice, el, iconButton, press, select } from "../sound-fx-panel.js";
+import { button, choice, el, iconButton, press, select, withFoot } from "../sound-fx-panel.js";
 import { INK, colour, createHead, createPlot, deskOf, measureButton, perFile } from "./loudness-desk.js";
 
 const LOW = -60, TOP = 3, LINES = [-50, -40, -30, -24, -18, -12, -6, 0], MINUTE = 600, clampTo = (v) => Math.max(LOW, Math.min(TOP, v ?? LOW));
@@ -54,7 +54,7 @@ function createPage(host, hub) {
 	const list = el("table", "ms-table ms-each"), look = measureButton(hub, desk, "Look at Each", "Measures each chosen clip by itself and lists them, loudest first", async (progress, tab) => { const chosen = ids(), doc = hub.doc(), { levels, lost } = await desk.clips(doc, chosen, progress, tab); file(tab).each = { doc, levels }; if (lost.length) says(lost[0], tab); show(); }, says);
 	const row = (...l) => { const r = el("div", "sp-acts"); r.append(...l); return r; }; box.append(name, row(way.el), row(el("span", "sp-label", "To"), to, toNumber.el), row(guard, top.el), row(doMatch, doPeak, look), list);
 
-	const body = el("div", "ms-body"), one = el("div", "ms-column"), two = el("div", "ms-column"); one.append(meters.el, minute.el, table); two.append(measureRow, hint, words, aimRow, box); body.append(one, two); host.append(head.el, body);
+	const body = el("div", "ms-body"), one = el("div", "ms-column"), two = el("div", "ms-column"); one.append(meters.el, minute.el, table); two.append(words, aimRow, box); body.append(one, two); withFoot(host, [head.el, body], [hint, measureRow]);
 	const write = (cell, v) => { const t = sayLevel(v); if (cell.textContent !== t) cell.textContent = t; };
 	const numbers = () => { for (const [id] of ROWS) write(cells[id][0], live?.loud?.[id]); };
 	function show() {

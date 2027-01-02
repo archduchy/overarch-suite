@@ -7,6 +7,7 @@
 	const api = {
 		win_state: () => L.state(), win_min: () => L.window("min"), win_zoom: () => L.window("zoom"), win_close: () => L.window("close"),
 		win_fullscreen: () => L.window("full"), win_theme: (t) => L.keep({ theme: t }), win_motion: (r) => L.keep({ reduced: !!r }),
+		win_edit: (what) => L.edit(what),
 		win_drag: () => null, win_frame: () => null // Windows itself moves and sizes the window (look/app.css: app-region)
 	};
 	if (L) window.pywebview = { api };
@@ -14,6 +15,8 @@
 	let held = false;
 	for (const t of ["pointerdown", "pointerup", "pointercancel", "blur"]) window.addEventListener(t, (e) => { held = t === "pointerdown" && e.isTrusted; }, true);
 	window.Look = {
+		/** Whether this PC never had the app open before: nothing was kept yet. */
+		firstStart: localStorage.length === 0,
 		/** Whether a key runs one of the app's own commands (commands.ts fills this in). */
 		bound: () => false,
 		plain: (e) => ({ key: e.key, code: e.code, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, target: e.target instanceof Element ? e.target : null }),

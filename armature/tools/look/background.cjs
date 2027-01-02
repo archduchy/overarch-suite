@@ -1,5 +1,6 @@
 // node tools/look/background.cjs [exe] : the finished program without a window (main/background.cjs), on the unseen desktop of desk.ps1, with a settings folder and a server key of its own.
 // No window, Claude is answered, a second start of the same kind changes nothing, and the owner's start puts an ordinary window in its place. Run it through locked.sh.
+if (process.env.ARMATURE_SILENT !== "1") { console.log("Not started, it could be heard: bash tools/look/finished.sh background"); process.exit(2); }
 const { spawn, spawnSync } = require("child_process"), fs = require("fs"), path = require("path"), root = path.resolve(__dirname, "../.."), exe = path.resolve(process.argv[2] ?? path.join(root, "Armature/Armature.exe")), run = path.join(root, "test-runs/background"), profile = path.join(run, "profile"), port = 9363, J = JSON.stringify;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms)), res = [], check = (n, ok, got) => { res.push(!!ok); console.log(ok ? "ok  " : "FAIL", n, got === undefined ? "" : "-> " + J(got).slice(0, 400)); };
 const until = async (fn, s = 40) => { for (let i = 0; i < s * 4; i++) { if (await fn()) return true; await nap(250); } return false; };
@@ -7,7 +8,7 @@ fs.rmSync(run, { recursive: true, force: true }); fs.mkdirSync(path.join(run, "a
 const env = { ...process.env, R6ANIM_DIR: path.join(run, "animations"), R6ANIM_MCP_PORT: String(port) }; for (const k of Object.keys(env)) if (k.startsWith("ELECTRON")) delete env[k];
 const ps = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "desk.ps1")], { env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] }), waits = []; let rest = "";
 ps.stdout.on("data", (d) => { rest += d; let i; while ((i = rest.indexOf("\n")) >= 0) { const l = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (l) waits.shift()?.(JSON.parse(l)); } });
-const next = () => new Promise((r) => waits.push(r)), ask = (l) => { const p = next(); ps.stdin.write(l + "\n"); return p; }, cmd = `"${exe}" --user-data-dir="${profile}"`;
+const next = () => new Promise((r) => waits.push(r)), ask = (l) => { const p = next(); ps.stdin.write(l + "\n"); return p; }, cmd = `"${exe}" --mute-audio --user-data-dir="${profile}"`;
 /** The main processes that run with this test's settings folder. */
 const mains = () => { const o = spawnSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name='Armature.exe'" | Where-Object { $_.CommandLine -like '*test-runs\\background\\profile*' -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { $_.ProcessId }`], { encoding: "utf8", windowsHide: true }).stdout; return o.split(/\s+/).filter(Boolean).map(Number); };
 const runs = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { if (e.code === "ESRCH") return false; throw e; } };

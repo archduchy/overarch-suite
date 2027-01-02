@@ -1,13 +1,15 @@
 /* The page "Whoosh" of the sound design panel (studio/sound-more/whoosh.js). */
 :root{--wh-swing:rgba(106,141,255,.24)}
 :root.light{--wh-swing:rgba(47,91,255,.16)}
-/* One scroll, that of the panel: it is often low. */
-.wh-page,.wh-page>*,.wh-body>*{flex:none}
+.wh-body>*{flex:none}
 .wh-body,.wh-main,.wh-more{display:flex;flex-direction:column;gap:6px;min-width:0}
 .wh-body{gap:8px}
 .wh-head{display:flex;flex-wrap:wrap;gap:6px}
-.wh-head .sp-select{flex:1 1 110px;min-width:0}
-.wh-graph{display:block;width:100%;height:84px;border-radius:7px;background:var(--sp-plot);cursor:pointer}
+.wh-head .sp-select{flex:1 1 110px;min-width:0}.wh-head .sp-select:first-child{flex-basis:200px}
+/* in one row the kind takes what its word needs, and what moves ("Right hand, fastest") has the rest */
+@container (max-width:420px){.wh-head{flex-wrap:nowrap;gap:4px}:is(#bottom,.sp-root) .wh-head .sp-select{flex:1 1 0;padding:0 16px 0 6px;background-position:right 2px center,0 0}:is(#bottom,.sp-root) .wh-head .sp-select:last-child{flex:0 0 auto;field-sizing:content}}
+.wh-page>.sp-rest{container-type:size}
+.wh-graph{display:block;width:100%;height:clamp(40px,100cqh - 34px,84px);border-radius:7px;background:var(--sp-plot);cursor:pointer}
 .wh-list{display:flex;flex-direction:column;gap:1px;max-height:150px;overflow:auto}
 .wh-row{display:flex;align-items:center;gap:8px;width:100%;min-height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;text-align:left;font-variant-numeric:tabular-nums;cursor:pointer}
 .wh-row:hover{background:var(--fill)}

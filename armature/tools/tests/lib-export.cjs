@@ -13,7 +13,7 @@ module.exports = (h) => {
 	const end = async (ms = 60000) => {
 		// between the windows there are moments with none: the end is a message, or nothing at all for a second
 		for (let t = Date.now(), quiet = 0; Date.now() - t < ms && quiet < 10; await h.nap(100)) { const d = await h.js(`document.querySelector('[data-dialog="message"]')?"message":document.querySelector(".modal")?"busy":""`); if (d === "message") break; quiet = d ? 0 : quiet + 1; }
-		const m = (await h.modal()).join("\n"); if (m && !/\nOK\n/.test(m)) throw new Error("not a message: " + m); if (m) await h.press(".modal .buttons button", "OK"); await h.nap(150); return m;
+		const m = (await h.modal()).join("\n"); const has = await h.js(`[...document.querySelectorAll(".modal .buttons button")].map(b=>b.textContent)`), end = has.includes("Close") ? "Close" : null; if (m && !end) throw new Error("not a message: " + m); if (m) await h.press(".modal .buttons button", end); await h.nap(150); return m;
 	};
 	/** Exports what is open. `to`: the file (for a series the folder it goes in). */
 	const make = async (o, to) => { await open(); await set(o); h.queue[o.kind === "series" ? "open" : "save"].push(to); await go(); return end(); };

@@ -25,11 +25,27 @@ export async function recentFresh(changed) {
 async function clear() { await app.files.clearRecent(); await recentFresh(); }
 app.files.onChange(() => void recentFresh()); void recentFresh();
 
+// ---- files that can't be read
+const MODEL = /^This model file is damaged(?:: (.*))?\.$/, NUMBER = /unsupported schema (\d+) \(this app reads .*?schemas 1 to (\d+)\)/, AGAIN = "Export it again from the program it came from.";
+/** Whether a fault says that a newer Armature made the file: in words (a 2D project), or by a whole number above the last one that is read. Any other number is damage. */
+export const fromNewer = (why) => { const n = NUMBER.exec(why); return n ? +n[1] > +n[2] : /made by a newer Armature/.test(why); };
+/** What the owner reads about a model that can't come in, and the exact fault for its tooltip. */
+export const modelFault = (why) => { const m = MODEL.exec(why); return m ? { says: `This model file is damaged. ${AGAIN}`, tip: m[1] ?? "" } : { says: why, tip: "" }; };
+/** Files of Armature that can't be opened: [name, why, true when the text in it is at fault, its path]. The exact fault stands in the tooltip, and a button looks for a backup. */
+export async function tellBad(title, bad, most = 8) {
+	const at = bad.filter((x) => x[2]), lost = at.filter(([, why]) => !fromNewer(why)), one = bad.length === 1;
+	const line = ([name, why, fault]) => !fault ? `${name}\n${modelFault(why).says}` : fromNewer(why) ? `${name} was made with a newer Armature. Update Armature to open it.` : `${name} is damaged and can't be read.${one ? " There may be a backup of it." : ""}`;
+	const text = bad.slice(0, most).map(line), more = bad.length > most ? [`and ${bad.length - most} more`] : [], tail = lost.length && !one ? ["There may be backups of the damaged files."] : [];
+	const tip = bad.slice(0, most).map(([name, why, fault, p]) => fault ? `${p ?? name}: ${why}` : modelFault(why).tip).filter(Boolean).join("\n");
+	const answer = await app.showMessage(title, [...text, ...more, ...tail].join("\n\n"), lost.length ? ["Show Backups", "Close"] : ["Close"], 0, tip);
+	if (answer === "Show Backups") openSaves(lost.length === 1 ? lost[0][0].replace(/\.r6(anim|scene|draw)$/i, "") : "backup");
+}
+
 // ---- Open Save…
 const PAGE = 400; // rows drawn at a time; typing reaches the others
-/** The dialog. */
-export function openSaves() {
-	if (document.querySelector('[data-dialog="saves"]')) return;
+/** The dialog. `search`: what it looks for at first. */
+export function openSaves(search = "") {
+	const shown = document.querySelector('[data-dialog="saves"] [data-saves=search]'); if (shown) { if (search) { shown.value = search; shown.dispatchEvent(new Event("input")); shown.focus(); } return; }
 	const back = el("div", "modal"), box = el("div", "dialog hk-dialog open-saves"), find = el("input", "txt hk-search"), list = el("div", "hk-list"), hint = el("div", "hint"), buttons = el("div", "row buttons"), shut = el("button", "btn", "Close");
 	box.dataset.dialog = "saves"; box.tabIndex = -1; box.append(el("h2", "", "Open Save")); find.type = "text"; find.spellcheck = false; find.placeholder = "Search names, folders, take, scene, 2D or backup"; find.dataset.saves = "search";
 	find.setAttribute("role", "combobox"); find.setAttribute("aria-label", "Search the saves"); find.setAttribute("aria-expanded", "true"); find.setAttribute("aria-controls", "saves-list"); find.setAttribute("aria-autocomplete", "list");
@@ -40,7 +56,7 @@ export function openSaves() {
 	async function open(x) {
 		if (busy) return; busy = true; let bad; try { bad = await app.files.openGot([{ name: x.name, read: x.read, opened: x.opened }]); } finally { busy = false; }
 		if (bad === null) return; // another file is just being opened or saved
-		if (bad.length) { await app.showMessage(`Could not open ${x.name}`, bad[0][1]); if (back.isConnected) { find.focus(); void look(); } return; }
+		if (bad.length) { if (x.kind === "backup" && bad[0][2]) await app.showMessage(`Could not open ${x.name}`, "This backup is damaged and can't be read.", ["Close"], 0, bad[0][1]); else await tellBad(`Could not open ${x.name}`, bad); if (back.isConnected) { find.focus(); void look(); } return; }
 		close();
 	}
 	function draw() {
@@ -76,5 +92,5 @@ export function openSaves() {
 		else if (step) { e.preventDefault(); if (rows.length) mark(Math.min(rows.length - 1, Math.max(0, at + step))); if (at === 0) list.scrollTop = 0; }
 		else if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); if (rows[at]) void open(rows[at].x); }
 	});
-	document.body.append(back); draw(); find.focus(); void look();
+	document.body.append(back); find.value = search; draw(); find.focus(); find.select(); void look();
 }

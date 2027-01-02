@@ -66,9 +66,14 @@ box.addEventListener("keydown", (e) => {
 const run = async (p) => { try { return await p; } catch (e) { await app.showMessage("Presets", plain(e)); void read(); return null; } };
 function menu(x, px, py) {
 	const own = x.file !== undefined, built = x.group === BUILT, items = [{ key: "fxApply", label: "Apply", run: () => use(x), off: whyNone(x.what, rowsNow()) !== null }];
-	if (own || built) items.push("-", ...own ? [{ key: "fxRename", label: "Rename…", run: () => void rename(x) }] : [], { key: "fxTwin", label: "Duplicate", run: () => void twin(x) }, ...own ? [{ key: "fxErase", label: "Delete", run: () => void erase(x) }, "-", { key: "fxExport", label: "Export…", run: () => void out(x) }, { key: "fxShow", label: "Show in Folder", run: () => void run(api.show(x.file)) }] : []); app.timeline.onMenu(px, py, items.map((i) => i === "-" ? i : { ...i, run: () => { stay(); i.run(); } }));
+	if (own || built) items.push("-", ...own ? [{ key: "fxRename", label: "Rename…", run: () => void rename(x) }] : [], { key: "fxTwin", label: "Duplicate", run: () => void twin(x) }, ...own ? [{ key: "fxExport", label: "Export…", run: () => void out(x) }, { key: "fxShow", label: "Show in Folder", run: () => void run(api.show(x.file)) }, "-", { key: "fxErase", label: "Delete", run: () => void erase(x) }] : []); app.timeline.onMenu(px, py, items.map((i) => i === "-" ? i : { ...i, run: () => { stay(); i.run(); } }));
 }
-async function out(x) { const name = await run(api.export(x.file)); if (name) say(`Exported ${name}`); }
+async function out(x) { const name = await run(api.export(x.file)); if (name) saying(`Exported ${name}`, "Show in Folder", "show-exported", () => void run(api.showExported())); }
+/** A line with a button; both go after a while. */
+function saying(text, label, key, does) {
+	const b = el("button", "btn", label), line = [el("span", undefined, text), b]; b.type = "button"; b.dataset.fx = key; said.replaceChildren(...line); const gone = setTimeout(() => { if (b.isConnected) said.replaceChildren(); }, 15000);
+	b.addEventListener("click", () => { clearTimeout(gone); said.replaceChildren(); does(); });
+}
 async function twin(x) { const name = presets.freeName(x.name, (n) => taken(n)), r = await run(api.save(presets.write({ ...x.what.preset, name }), false)); if (r?.file) { find.value = ""; shut.delete(MINE); await read(); draw(`own:${r.file}`); } }
 async function rename(x) {
 	if (document.querySelector("[data-dialog=preset-name]")) return; let first = x.name;
@@ -80,8 +85,8 @@ async function rename(x) {
 }
 /** Asks nothing: it can be taken back as long as the line stands there, and the file stays in old\. */
 async function erase(x) {
-	const r = await run(api.remove(x.file)); if (!r) return; await read(); const back = el("button", "btn", "Undo"); back.type = "button"; back.dataset.fx = "undo-delete"; said.replaceChildren(el("span", undefined, `Deleted “${x.name}”.`), back); let gone = setTimeout(() => said.replaceChildren(), 15000);
-	back.addEventListener("click", async () => { clearTimeout(gone); said.replaceChildren(); const b = await run(api.back(r.undo)); if (b) { await read(); draw(`own:${b.file}`); } find.focus(); });
+	const r = await run(api.remove(x.file)); if (!r) return; await read(); 
+	saying(`Deleted “${x.name}”.`, "Undo", "undo-delete", async () => { const b = await run(api.back(r.undo)); if (b) { await read(); draw(`own:${b.file}`); } find.focus(); });
 }
 /** Presets that came in: how many, and what couldn't. got: [{ name, file } | { from, why }]. */
 export async function came(got) {

@@ -1,6 +1,7 @@
 // 1.2.0 in the window: the rows of a feature (stand-ins from lib-dummies.cjs, on both sides of the program) are drawn, keyed, undone, saved, read by Claude and kept in a safety copy; taken out
 // again, their file is refused. The sums themselves: base-parts.cjs and base-same.cjs, without a window.
 const J = JSON.stringify, dummies = require("./lib-dummies.cjs"), { pathToFileURL } = require("node:url");
+const { messageOf, DAMAGED, NEWER } = require("./lib-message.cjs");
 module.exports = async (h) => {
 	const R = require("./lib-recovery.cjs")(h), { attempt, fresh, K, P, select } = require("./lib.cjs")(h), { fs, path } = h, LINK = "RightHip.linked", AMOUNT = "RightShoulder.fx1Amount", hold = { inInterp: "hold", outInterp: "hold" };
 	const main = dummies(await import(pathToFileURL(path.join(process.env.R6T_APP, "out/shared/base.mjs")).href)), T = (c) => h.js(`__animator.timeline.${c}`), frames = () => h.js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))"), read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
@@ -30,6 +31,6 @@ module.exports = async (h) => {
 		const pose = async (t) => JSON.parse((await h.mcp("sample_pose", { path: g, frames: [t], world: true })).text).frames[0], a = J(await pose(61)), b = J(await pose(80)), leg = (s) => /"Right Leg":(\{.*?\}|\[.*?\])/.exec(s)?.[1]; h.check("a sampled pose has the leg where it was left", leg(a) !== undefined && leg(a) === leg(b) && a !== b, [leg(a), leg(b)]);
 	});
 	await attempt("without the features", async () => {
-		await R.clean(); await stop(); const g = path.join(process.env.R6ANIM_DIR, "After", "After.r6anim"); fs.mkdirSync(path.dirname(g), { recursive: true }); fs.copyFileSync(f, g); h.queue.open.push(g); await h.key("Ctrl+o"); await h.nap(900); const m = J(await h.modal()); h.check("the window refuses the file, as 1.1.0 does", /unknown field|unsupported schema/.test(m), m); const r = await h.mcp("read_animation", { path: g }); h.check("Claude's side too", r.isError && /unknown field|unsupported schema/.test(r.text), r.text.slice(0, 200)); main.back(); await h.js("window.__stand.back()");
+		await R.clean(); await stop(); const g = path.join(process.env.R6ANIM_DIR, "After", "After.r6anim"); fs.mkdirSync(path.dirname(g), { recursive: true }); fs.copyFileSync(f, g); h.queue.open.push(g); await h.key("Ctrl+o"); await h.nap(900); const M1 = messageOf(h), m = await M1.look(); h.check("the window refuses the file, as 1.1.0 does", m && (DAMAGED.test(m.text) && /unknown field/.test(m.fault) || NEWER.test(m.text) && /unsupported schema/.test(m.fault)), m); const r = await h.mcp("read_animation", { path: g }); h.check("Claude's side too", r.isError && /unknown field|unsupported schema/.test(r.text), r.text.slice(0, 200)); main.back(); await h.js("window.__stand.back()");
 	});
 };

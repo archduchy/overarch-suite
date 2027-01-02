@@ -34,7 +34,7 @@ module.exports = async (h) => {
 	});
 	await attempt("ruler and marker", async () => {
 		await pose({ markers: [{ t: .5, name: "hit", note: "", length: 0 }] }); const c = await canvas(); let m = await right(await place(50, c + 9)); h.check("the ruler's menu", J(ids(m)) === J(["addMarker", "workAreaStartHere", "workAreaEndHere"]), ids(m)); await h.key("Escape");
-		m = await right(await h.js("__animator.timeline.markerXY(0)")); h.check("a marker's menu", J(ids(m)) === J(["editMarker", "deleteMarker", "workAreaStartHere", "workAreaEndHere"]), ids(m)); await choose("editMarker"); h.check("Edit Marker opens its window", await h.js(`!!document.querySelector('[data-dialog="marker"]')`)); await h.key("Escape"); await h.nap(300);
+		m = await right(await h.js("__animator.timeline.markerXY(0)")); h.check("a marker's menu", J(ids(m)) === J(["editMarker", "workAreaStartHere", "workAreaEndHere", "deleteMarker"]), ids(m)); await choose("editMarker"); h.check("Edit Marker opens its window", await h.js(`!!document.querySelector('[data-dialog="marker"]')`)); await h.key("Escape"); await h.nap(300);
 		const u = await steps(); await right(await h.js("__animator.timeline.markerXY(0)")); await choose("deleteMarker"); h.check("Delete Marker, one step", !(await h.doc()).markers.length && await steps() === u + 1);
 	});
 	await attempt("a name", async () => {

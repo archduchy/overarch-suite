@@ -3,7 +3,7 @@ import { app } from "./app.js";
 import { SILENT, dbOf } from "../../shared/sound.mjs";
 import { dbShare, shareDb } from "./sound-draw.js";
 import { FX } from "../../shared/sound-fx.mjs";
-import { button, choice, createFxList, el, fill, iconButton, menuOn, moveMenu, nameField, numberBox, openLines, placeBand, press, rangeOf, reachOf, select, gesture, rounded } from "./sound-fx-panel.js";
+import { button, choice, createFxList, el, fill, iconButton, menuOn, moreOn, moveMenu, nameField, numberBox, openLines, placeBand, press, rangeOf, reachOf, select, gesture, rounded } from "./sound-fx-panel.js";
 
 // --- sums -----------------------------------------------------------------------------------------------------------------------------------------
 /** The fader runs over its slider as loudness does over a clip's line: most room around 0 dB. */
@@ -37,7 +37,7 @@ const still = () => ({ level: 0, hold: 0, since: 0, clip: false });
 export function createMixer(host, hub) {
 	const root = el("div", "sp-root sp-mixer"); root.dataset.panel = "mixer"; root.hidden = true; host.append(root);
 	if (!coloured) { coloured = true; window.Look.colours(INK, { low: "--sp-meter", high: "--sp-meter-high", hold: "--sp-meter-hold", reduce: "--sp-reduce", bg: "--sp-plot" }); }
-	const edits = () => hub.edits, strips = el("div", "sp-strips"), effects = el("div", "sp-mixfx"), bar = el("div", "sp-head"), says = el("p", "sp-hint", "No tracks yet. Drag a sound onto the timeline to make one.");
+	const edits = () => hub.edits, strips = el("div", "sp-strips"), rack = el("div", "sp-rack"), effects = el("div", "sp-mixfx"), bar = el("div", "sp-head"), says = el("p", "sp-hint", "No tracks yet. Drag a sound onto the timeline to make one.");
 	const addBus = button("btn sp-small", "Add Bus", "A strip that several tracks can go through together", () => hub.edit((d) => edits().addTrack(d, { kind: "bus" }), "add bus"));
 	const addTrack = button("btn sp-small", "Add Track", "A new track for sounds", () => hub.edit((d) => edits().addTrack(d, {}), "add track"));
 	/** What Bluetooth headphones hold back: the picture waits as long. Kept with the view, not in the animation, and not in an export. */
@@ -45,12 +45,14 @@ export function createMixer(host, hub) {
 	late.el.setAttribute("aria-label", "The sound is late by"); lateBox.title = "Bluetooth headphones often sound 100 to 300 ms late. Set how late, and the picture waits, so both meet. It changes nothing in an export"; lateBox.append(late.el);
 	const lateNow = () => late.set(hub.prefs.delay === 0 ? 0 : -hub.prefs.delay); hub.on("view", lateNow); lateNow();
 	const addReturn = button("btn sp-small", "Add Return", "A bus with an effect that several tracks share: each sends as much to it as it needs", () => {
-		const kinds = RETURNS.filter((k) => FX[k]); window.Suite.menu(addReturn, [{ head: "Return with" }, ...kinds.map((k) => ({ text: FX[k].name, value: k }))], { label: "Add a return" }).then((kind) => {
+		const kinds = RETURNS.filter((k) => FX[k]); window.Suite.menu(addReturn.getClientRects().length ? addReturn : add, [{ head: "Return with" }, ...kinds.map((k) => ({ text: FX[k].name, value: k }))], { label: "Add a return" }).then((kind) => {
 			if (!kind) return; const from = open !== null && open !== "master" && part === "sends" ? [open] : [], r = hub.edit((d) => edits().addReturn(d, { kind, tracks: from }), "add return"); if (r.track) { strips.querySelector(`[data-strip="${r.track}"]`)?.scrollIntoView({ inline: "nearest", block: "nearest" }); if (!from.length) hub.notice("Now give tracks a send to it, with Sends."); }
 		});
 	});
 	const duckButton = button("btn sp-small", "Duck…", "Make one track quieter while another sounds. The quick way: it sets up a compressor for you. For more control over how it goes down and comes back, add the effect Ducker", () => ducking(duckBox.hidden));
-	bar.append(addTrack, addBus, addReturn, duckButton, lateBox);
+	/** The four in one, where the panel is low and narrow: a second row of buttons would take the room of the faders. */
+	const add = button("btn sp-small", "Add", "A track, a bus or a return, and making one track quieter under another", () => window.Suite.menu(add, [{ text: "Track", run: () => addTrack.click() }, { text: "Bus", run: () => addBus.click() }, { text: "Return…", run: () => setTimeout(() => addReturn.click()) }, "-", { text: "Duck…", run: () => duckButton.click() }], { label: "Add" }));
+	add.classList.add("sp-all"); add.append(window.Suite.arrow()); add.setAttribute("aria-haspopup", "menu"); bar.append(add, addTrack, addBus, addReturn, duckButton, lateBox);
 
 	// ---- one track under another
 	const duckBox = el("div", "sp-duck"), quiet = select("The track that gets quieter", [], () => duckRefresh()), loud = select("The track it makes room for", [], () => {}), deep = { db: 6 };
@@ -66,7 +68,7 @@ export function createMixer(host, hub) {
 	}
 	function ducking(on, first) { if (on && hub.sound().tracks.length < 2) { hub.notice("There have to be two tracks for that."); return; } duckBox.hidden = !on; press(duckButton, on); if (on) duckRefresh(first); }
 
-	const desk = el("div", "sp-desk"); desk.append(strips, effects); root.append(bar, duckBox, says, desk);
+	const desk = el("div", "sp-desk"); rack.append(strips); desk.append(rack, effects); root.append(bar, duckBox, says, desk); // the strip of the whole stands beside the ones that scroll, always in sight (refresh)
 	let shown = false, parts = new Map(), shape = "", placed = "", room = 0, open = null, part = "fx"; // open: whose details are shown: a track's id, "master", or null; part: its effects ("fx") or its "sends"
 
 	const target = () => open === null ? null : open === "master" ? { master: true } : hub.sound().tracks.some((t) => t.id === open) ? { track: open } : null;
@@ -76,7 +78,7 @@ export function createMixer(host, hub) {
 	for (const head of [fx.el.firstElementChild, sendHead]) head.prepend(iconButton("back", "Back to the mixer (Escape)", () => show(open, part), "sp-back")); effects.append(fx.el, sendBox); let sendShape = "", sendSets = [];
 	const show = (id, what) => { if (open === id && part === what) open = null; else { open = id; part = what; } if (open !== null) { const name = hub.sound().tracks.find((t) => t.id === id)?.name ?? "this track"; fx.el.querySelector("h3").textContent = id === "master" ? "Effects of the whole" : `Effects of ${name}`; sendTitle.textContent = `Sends of ${name}`; } refresh(); if (open !== null) parts.get(open)?.box.scrollIntoView({ inline: "nearest", block: "nearest" }); };
 	/** In a small panel the effects stand in place of the strips, until they are closed again; else beside or under them. */
-	const fitted = () => root.classList.toggle("sp-low", open !== null && root.clientHeight < 440 && getComputedStyle(desk).flexDirection === "column");
+	const fitted = () => { root.classList.toggle("sp-low", open !== null && root.clientHeight < 440 && getComputedStyle(desk).flexDirection === "column"); root.classList.toggle("sp-tight", root.clientHeight < 330); root.classList.toggle("sp-flat", root.clientHeight < 245); }; // tight: no words that the fields say themselves, so the faders stay; flat: fader at the left, the rest beside it
 	/** Each strip is shown whole or not at all: their box ends with the last whole one, and what is left goes to the effects beside it. */
 	function whole() {
 		const all = [...strips.children], from = strips.scrollLeft; if (!room || !all.length) return;
@@ -119,7 +121,7 @@ export function createMixer(host, hub) {
 		const change = (values, label) => hub.edit((d) => set(d, values), label);
 		const name = master ? el("div", "sp-master-name", "Master") : null, field = master ? null : nameField("Name of the track", (v) => change({ name: v }, "rename track"));
 		const count = el("span"), fxButton = button("btn sp-small sp-fxb", "FX ", "Show its effects", () => show(id, "fx")); fxButton.append(count);
-		const what = el("div", "sp-what", "Track"), sent = el("span"), sends = master ? null : button("btn sp-small sp-sendb", "Sends ", "Copies of this sound for buses: how much, before or after the fader", () => show(id, "sends")); sends?.append(sent);
+		const what = el("div", "sp-what", "Track"), sent = el("span"), both = el("div", "sp-both"), sends = master ? null : button("btn sp-small sp-sendb", "Sends ", "Copies of this sound for buses: how much, before or after the fader", () => show(id, "sends")); sends?.append(sent);
 		const more = iconButton("more", "More: lines, what moves it, ducking, groups", () => stripMenu(id, more), "sp-ms"), self = master ? { master: true } : { track: id };
 		const clip = button("sp-clip", undefined, "Lights up when it was too loud. Click to put it out", () => { meterOf(id).clip = false; paint(id); }); clip.setAttribute("aria-label", "Too loud");
 		const meter = el("canvas", "sp-meter"), fader = el("input", "sp-fader"); fader.type = "range"; fader.min = "0"; fader.max = "1000"; fader.step = "1"; fader.title = "Loudness. Double-click for 0 dB"; fader.setAttribute("aria-label", `Loudness of ${master ? "the whole" : "this track"}`);
@@ -128,9 +130,10 @@ export function createMixer(host, hub) {
 		fader.addEventListener("change", () => { held = null; });
 		fader.addEventListener("dblclick", () => change({ volume: 0 }, "loudness"));
 		fader.addEventListener("pointerup", () => fader.blur());
-		const db = numberBox(hub, { label: "Loudness", tip: "Loudness in dB", edit: (d, v) => set(d, { volume: v }), step: .2, decimals: 1, min: SILENT, max: 24, rest: 0 });
-		const level = el("div", "sp-level"), rail = el("span", "sp-vrail"), band = el("i", "sp-band"); band.hidden = true; rail.append(fader, band); level.append(meter, rail); if (!master) box.append(what); box.append(name ?? field.el, fxButton); if (sends) box.append(sends); box.append(clip, level, db.el);
-		for (const spot of [level, db.el]) menuOn(spot, (at) => moveMenu(hub, self, "volume", at, { number: db.el }));
+		const db = numberBox(hub, { label: "Loudness", tip: "Loudness. Double-click for 0 dB", edit: (d, v) => set(d, { volume: v }), step: .2, decimals: 1, suffix: " dB", min: SILENT, max: 24, rest: 0 });
+		db.el.addEventListener("dblclick", () => { db.el.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })); change({ volume: 0 }, "loudness"); }); // its first click opened the field to type in
+		const level = el("div", "sp-level"), rail = el("span", "sp-vrail"), band = el("i", "sp-band"); band.hidden = true; rail.append(fader, band); level.append(meter, rail); if (!master) box.append(what); both.append(fxButton); if (sends) both.append(sends); box.append(name ?? field.el, both, clip, level, db.el);
+		moreOn(box, (at) => stripMenu(id, at)); for (const spot of [level, db.el]) menuOn(spot, (at) => moveMenu(hub, self, "volume", at, { number: db.el }));
 		let pan, mute, solo, out, limiter, ceiling;
 		if (master) {
 			limiter = button("btn sp-small", "Limiter", "Holds the loudest peaks under the ceiling", () => change({ limiter: !now().limiter }, "limiter"));
@@ -139,7 +142,7 @@ export function createMixer(host, hub) {
 		} else {
 			pan = numberBox(hub, { label: "Pan", tip: "Left (-100) to right (100)", edit: (d, v) => set(d, { pan: v }), step: .5, decimals: 0, min: -100, max: 100, rest: 0 });
 			mute = button("btn sp-small sp-ms", "M", "Mute", () => change({ mute: !now().mute }, "mute track"));
-			solo = button("btn sp-small sp-ms", "S", "Solo: hear only this one. Alt+click: switch the others off", (e) => { const t = now(); hub.edit((d) => edits().setTrack(d, id, { solo: !t.solo }, { only: e.altKey }), "solo track"); });
+			solo = button("btn sp-small sp-ms", "S", "Hear only this track. Ctrl+click: this one and no other", (e) => { const t = now(); hub.edit((d) => edits().setTrack(d, id, { solo: !t.solo }, { only: e.ctrlKey || e.altKey }), "solo track"); });
 			const row = el("div", "sp-msrow"); row.append(mute, solo, more);
 			out = select("Goes to", [], (v) => { if (v === NEW) hub.edit((d) => edits().groupTracks(d, [id]), "group tracks"); else change({ out: v || null }, "where the track goes"); refresh(); }); out.classList.add("sp-out"); out.title = "Where its sound goes: the whole, or a bus";
 			menuOn(pan.el, (at) => moveMenu(hub, self, "pan", at, { number: pan.el })); box.append(pan.el, row, el("span", "sp-to", "Goes To"), out);
@@ -196,7 +199,7 @@ export function createMixer(host, hub) {
 		const sound = hub.sound(), ids = stripOrder(sound), now = ids.join();
 		if (now !== shape) {
 			shape = now; const next = new Map(ids.map((id) => [id, parts.get(id) ?? strip(id)])); for (const [id] of meters) if (!next.has(id)) meters.delete(id);
-			parts = next; strips.replaceChildren(...ids.map((id) => parts.get(id).box));
+			parts = next; const boxes = ids.map((id) => parts.get(id).box), last = boxes.pop(); strips.replaceChildren(...boxes); rack.replaceChildren(strips, last); strips.hidden = !boxes.length;
 		}
 		if (open !== null && open !== "master" && !ids.includes(open)) open = null;
 		says.hidden = sound.tracks.length > 0;
@@ -213,5 +216,8 @@ export function createMixer(host, hub) {
 		if (e.key === "Escape" && !duckBox.hidden) { ducking(false); return true; } if (e.key === "Escape" && open !== null) { show(open, part); return true; }
 		return false;
 	}
-	return { show(on) { if (on === shown) return; shown = on; root.hidden = !on; if (on) refresh(); else { cancelAnimationFrame(frame); frame = 0; meters.clear(); heard.clear(); } }, refresh, key };
+	return { show(on) { if (on === shown) return; shown = on; root.hidden = !on; if (on) refresh(); else { cancelAnimationFrame(frame); frame = 0; meters.clear(); heard.clear(); } }, refresh, key,
+		/** The effects of one track, or those of the whole ("master"), whatever was open before. */
+		effects(id) { if (open !== id || part !== "fx") show(id, "fx"); else parts.get(id)?.box.scrollIntoView({ inline: "nearest", block: "nearest" }); }
+	};
 }

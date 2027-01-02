@@ -26,6 +26,7 @@ electron.contextBridge.exposeInMainWorld("look", {
 	start: electron.ipcRenderer.sendSync("look:get"),
 	state: () => call("look:state"),
 	window: (what) => call("look:window", what),
+	edit: (what) => call("look:edit", what),
 	keep: (o) => call("look:keep", o),
 	onWindow: (fn) => {
 		lookWindow = fn;
@@ -55,6 +56,7 @@ electron.ipcRenderer.on("files:open-request", (_e, r) => {
 electron.contextBridge.exposeInMainWorld("files", {
 	open: () => call("files:open"),
 	openPath: (p) => call("files:openPath", p),
+	show: (p) => call("files:show", p),
 	save: (p, text) => call("files:save", p, text),
 	saveAs: (name, text, from = null) => call("files:saveAs", name, text, from),
 	nextTake: (from, text) => call("files:nextTake", from, text),
@@ -210,6 +212,7 @@ electron.contextBridge.exposeInMainWorld("effectPresets", {
 	back: (undo) => call("fx:back", undo),
 	import: () => call("fx:import"),
 	export: (file) => call("fx:export", file),
+	showExported: () => call("fx:showExported"),
 	show: (file = null) => call("fx:show", file)
 });
 /** Open where the owner left off, and files the app is started with (main/session.cjs): by number, never by a path the page names. */
@@ -275,7 +278,8 @@ electron.contextBridge.exposeInMainWorld("mcp", {
 });
 electron.contextBridge.exposeInMainWorld("presets", {
 	read: () => call("presets:read"),
-	write: (text) => call("presets:write", text)
+	write: (text) => call("presets:write", text),
+	aside: () => call("presets:aside")
 });
 var renderHandler = null;
 var rectHandler = null;

@@ -1,4 +1,5 @@
 // node tools/look/drag-window.cjs [exe] : sounds dragged into the finished program, from its own library with the mouse and as files from outside, over the Sound tab and over the keyframes, on a desktop nobody sees (desk.ps1). Pictures in test-runs/drag-window. Run it through locked.sh.
+if (process.env.ARMATURE_SILENT !== "1") { console.log("Not started, it could be heard: bash tools/look/finished.sh drag-window"); process.exit(2); }
 const { spawn } = require("child_process"), fs = require("fs"), path = require("path"), root = path.resolve(__dirname, "../.."), exe = path.resolve(process.argv[2] ?? path.join(root, "Armature/Armature.exe")), run = path.join(root, "test-runs/drag-window"), D = require("../tests/lib-drag.cjs");
 const nap = (ms) => new Promise((r) => setTimeout(r, ms)), res = [], check = (n, ok, got) => { res.push(!!ok); console.log(ok ? "ok  " : "FAIL", n, got === undefined ? "" : "-> " + JSON.stringify(got).slice(0, 300)); }, RATE = 48000, port = 9391;
 fs.rmSync(run, { recursive: true, force: true }); for (const d of ["animations", "profile", "sounds"]) fs.mkdirSync(path.join(run, d), { recursive: true });
@@ -25,7 +26,7 @@ const take = async (name) => {
 const pictures = async (name) => { for (const t of ["dark", "light"]) { await js(`Look.theme("${t}")`); await nap(400); fs.writeFileSync(path.join(run, `${name}-${t}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); } await js('Look.theme("dark")'); await nap(250); };
 const clips = () => js(`${S}.sound().clips.map(c=>({id:c.id,at:c.at,track:c.track,length:c.length}))`), ghosts = () => js(`(${V}.state.ghosts??[]).length`);
 (async () => {
-	await next(); await ask(`start "${exe}" --user-data-dir="${path.join(run, "profile")}" --remote-debugging-port=${port}`); let t = null; for (let i = 0; i < 120 && !t; i++) { try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page"); } catch { } if (!t) await nap(300); }
+	await next(); await ask(`start "${exe}" --mute-audio --user-data-dir="${path.join(run, "profile")}" --remote-debugging-port=${port}`); let t = null; for (let i = 0; i < 120 && !t; i++) { try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page"); } catch { } if (!t) await nap(300); }
 	if (!t) throw new Error("the start gave no window");
 	ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; }); ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.method === "Input.dragIntercepted") caught = d.params.data; wait.get(d.id)?.(d); }; await send("Runtime.enable"); await send("Page.enable"); await send("Input.setInterceptDrags", { enabled: true });
 	await until("!!document.querySelector('.tab')&&!!window.Suite&&!!window.__animator?.studio?.sound", "the page"); await ask("place 60 60 1500 950"); await nap(900);

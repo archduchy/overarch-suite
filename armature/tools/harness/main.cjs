@@ -8,6 +8,8 @@ const electron = require("electron");
 const { app } = electron;
 // A page that is not on screen gets full priority, so that it loads and draws.
 for (const s of ["disable-renderer-backgrounding", "disable-backgrounding-occluded-windows", "disable-background-timer-throttling"]) app.commandLine.appendSwitch(s);
+// Nothing a test plays may be heard on this PC; levels, waveforms and recordings are worked out in the page and stay as they are
+app.commandLine.appendSwitch("mute-audio");
 const OUT = process.env.R6T_OUT;
 const results = { script: path.basename(process.env.R6T_SCRIPT || ""), app: process.env.R6T_APP, checks: [], notes: [], console: [], error: null };
 // The first end counts: after a time limit the window is closed, and what the test then says about it ("Object has been destroyed") is no fault of the program
@@ -127,7 +129,11 @@ function helper() {
 		at: async (sel, text = null, i = 0) => (await h.settled(), h.js(`(()=>{const l=[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e=>${text === null ? "true" : `e.textContent.trim()===${JSON.stringify(text)}`});const e=l[${i}];if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`)),
 		// menus, dialogs and notices have finished opening
 		settled: () => h.until(`!document.getAnimations().some((a)=>a.playState==="running"&&a.effect?.target?.closest?.(".modal,.veil,.menu-list,.key-menu,.menu,.toast,.rim"))`, 1500),
-		async press(sel, text = null, i = 0, o = {}) { const p = await h.at(sel, text, i); if (!p) throw new Error(`not on the page: ${sel} ${text ?? ""}`); await h.click(p[0], p[1], o); return p; },
+		// an entry of a closed list beside the open menu: its list is opened first, as a hand has to
+		async beside(sel) { const key = await h.js(`(()=>{const l=document.querySelector(${JSON.stringify(sel)})?.closest(".menu-sub-list[hidden]"),b=l&&document.querySelector('[data-opens="'+l.dataset.sub+'"]');return b?.offsetParent?l.dataset.sub:null})()`); if (key) { await h.press(`[data-opens="${key}"]`); await h.nap(120); } },
+		async press(sel, text = null, i = 0, o = {}) { if (/data-command/.test(sel)) await h.beside(sel); const p = await h.at(sel, text, i); if (!p) throw new Error(`not on the page: ${sel} ${text ?? ""}`); await h.click(p[0], p[1], o); return p; },
+		// opens rows that are folded at first ([data-fold], studio/fold.js)
+		async unfold(key) { const b = `[data-fold-rows="${key}"]`; if (await h.js(`document.querySelector(${JSON.stringify(b)})?.getAttribute("aria-expanded")==="false"`)) await h.press(b); },
 		doc: () => h.js("JSON.parse(JSON.stringify(__animator.store.doc))"),
 		st: () => h.js("(()=>{const s=__animator.store;return {time:s.time,dirty:s.dirty,sel:JSON.parse(JSON.stringify(s.selection)),undo:s.canUndo(),redo:s.redoSteps().length,tabs:__animator.tabs.list(),path:__animator.file.path(),title:document.title}})()"),
 		// run code that gets the page's store: h.store("s.setTime(0.5)")

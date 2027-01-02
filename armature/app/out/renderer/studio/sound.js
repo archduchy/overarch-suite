@@ -16,7 +16,8 @@ import { createMore } from "./sound-more.js";
 import { createMade } from "./sound-more/made.js";
 import { startTakes } from "./sound-more/takes.js";
 import { createComing, placeAll } from "./sound-coming.js";
-import { exportTrack, exportClips } from "./export.js";
+import { exportTrack, exportClips, exportSound } from "./export.js";
+import { createHeld } from "./sound-held.js";
 import { openToRoblox } from "./sound-to-roblox.js";
 import { mayBeLate, lateText } from "../../shared/sound-late.mjs";
 import { hearing, onlySound, passOf, timeOf } from "./sound-clock.js";
@@ -24,7 +25,8 @@ const edits = { ...basic, ...routing };
 
 const { store, tabs } = app, own = () => window.sounds;
 const PREFS = { snap: true, scrub: true, overlap: "layer", keep: true, panel: "library", strip: 260, delay: 0, guides: true, heads: 380, waves: true, lane: true, keyRow: true, soundKeys: true, recording: {} };
-const says = (text, ms) => app.timeline.notice(text, ms);
+/** `onClick`, `tip`, `word`: what a click on the line does, and the word that says so. */
+const says = (text, ms, onClick, tip, word) => app.timeline.notice(text, ms, onClick, tip, word);
 const told = new Set();
 /** A fault that would come again and again is said once for each file or cause. */
 const sayOnce = (key, text) => { if (told.has(key)) return; told.add(key); says(text, 9000); };
@@ -168,7 +170,9 @@ export function createSound(host) {
 		setTool(t) { if (t !== tool) { tool = t; emit("tool"); } },
 		/** The sounds of this animation into Roblox Studio: the file, what still has no id there, what Roblox can't copy. */
 		toRoblox: () => openToRoblox(hub),
-		exportTrack, exportClips,
+		exportTrack, exportClips, exportSound,
+		/** The Mixer at the effects of a track, whatever was open beside the tracks. */
+		trackEffects(id) { setPref("panel", "mixer"); panels?.mixer.effects(id); },
 		/** Whether the timeline shows its times as timecode; the Sound view does the same. */
 		timecode: () => app.commandCtx.timeline.timecode(),
 		endPreview: () => player?.endPreview(), playing: () => app.isPlaying(), toggle: () => app.runCommand("play", app.commandCtx),
@@ -196,7 +200,7 @@ export function createSound(host) {
 		chosen.set(tabs.list().find((t) => t.id === tabNow) ?? {}, selection); tabNow = tabs.active().id; filesNow = null; keepNote(); last = { doc: store.doc, time: store.time };
 		player?.endPreview(); selection = new Set(); select([...chosen.get(tabs.active()) ?? []]); if (shown) loadAll(); sounding = !!store.doc.sound; prepare(); emit("tab"); emit("selection");
 	};
-	hub.coming = createComing(hub); hub.letGo = letGo;
+	hub.coming = createComing(hub); hub.held = createHeld(); hub.letGo = letGo;
 	/** Every maker of sounds ends here: made({ name, channels, by, version, data }, { at } | { replace } | { place: false }) (sound-more/made.js). */
 	hub.made = createMade(hub, { own, tab: () => tabs.active(), addBytes: sounds.addBytes }); startTakes(hub);
 	keepNote(); tabs.on("list", closed); store.on("doc", () => { turned(); keepNote(); select([...selection]); soundCame(); emit("doc"); }); store.on("time", () => { turned(); moved(); }); tabs.on("switch", turned);

@@ -16,8 +16,7 @@
 .sound-view{position:absolute;inset:0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;font-size:12px;color:var(--ink);user-select:none}
 .sound-view [hidden]{display:none!important}
 .sv-top{flex:none;height:40px;display:flex;min-width:0}
-.sv-corner{flex:none;box-sizing:border-box;min-width:124px;display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
-.sv-time{cursor:pointer;font:300 17px/1 var(--disp);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sv-corner{flex:none;box-sizing:border-box;display:flex;align-items:center;gap:3px;padding:0 8px 0 7px;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
 .sv-bar{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden;background:var(--sv-ruler);border-bottom:1px solid var(--line)}
 .sound-view .btn{min-height:var(--dense);padding:0 9px;font-size:12px}
 .sv-bar>*,.sv-sub>*{flex:none}
@@ -28,21 +27,36 @@
 :is(.sound-view,.sp-root) .btn.flip.flip{gap:5px;min-height:var(--dense);padding:0 6px;background-color:transparent;background-image:none;box-shadow:none;color:var(--ink2);font-size:12px}
 :is(.sound-view,.sp-root) .btn.flip.flip:hover{background-color:var(--ctlh);color:var(--ink)}
 .btn.flip[aria-checked=true].flip.flip{color:var(--ink)}
-.sv-bar>.flip+.flip{margin-left:3px}
+/* in the bar each is a button with a body, lit when on, and the whole of it turns the switch */
+.sound-view .sv-bar>.btn.flip.flip{padding:0 8px;background-color:var(--ctl);background-image:var(--lgsheen);box-shadow:var(--ctlsh)}
+.sound-view .sv-bar>.btn.flip.flip:hover{background-color:var(--ctlh)}
+.sound-view .sv-bar>.btn.flip.flip[aria-checked=true]{background-color:var(--on);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
+.sound-view .sv-bar>.btn.flip.flip[aria-checked=true]:hover{background-color:color-mix(in srgb,var(--blue) 12%,var(--on))}
+.sv-tools button{display:inline-flex;align-items:center;gap:5px}
+.sv-tools [data-tool=select]{--i:var(--i-pick)}
+.sv-tools [data-tool=razor]{--i:var(--i-razor)}
+.sv-tools [data-tool=slip]{--i:var(--i-slip)}
+.sv-tools [data-tool=draw]{--i:var(--i-edit)}
+/* the chosen tool: the grey pill of one of several, here with 3 to 1 against the joined bar's ground in both themes (the kit's pill was hardly seen on the dark bar) */
+.sound-view .sv-tools button.on{background:color-mix(in srgb,var(--ink) 62%,var(--card));color:var(--card)}
+/* Play beside the clock is filled, as in the Timeline */
+.sound-view .sv-play .ic{fill:currentColor}
 .flip>.switch{width:22px;height:13px;background:color-mix(in srgb,var(--ink) 26%,transparent);pointer-events:none}
 .flip>.switch::after{width:9px;height:9px}
 .flip[aria-checked=true]>.switch{background:var(--blue)}
 .flip[aria-checked=true]>.switch::after{transform:translateX(9px)}
 /* what has no room is in the list behind the last button, step by step (ROOMS in studio/sound-view.js); data-without names what gave way */
-.sv-bar[data-without~=guides] .sv-guides,.sv-bar[data-without~=waves] .sv-waves,.sv-bar[data-without~=scrub] .sv-scrub,.sv-bar[data-without~=snap] .sv-snap,.sv-bar[data-without~=soundkeys] .sv-soundkeys,.sv-bar[data-without~=keyrow] .sv-keyrow,.sv-bar[data-without~=roblox] .sv-roblox,.sv-bar[data-without~=tools] .sv-tools,.sv-bar[data-without~=panels] .sv-panels>button:not([data-panel-button=library]),.sv-bar:is(:not([data-without~=tools]),[data-without~=tool]) .sv-tool-now,.sv-bar:not([data-without~=guides]) .sv-more{display:none}
+.sv-bar[data-without~=guides] .sv-guides,.sv-bar[data-without~=waves] .sv-waves,.sv-bar[data-without~=scrub] .sv-scrub,.sv-bar[data-without~=snap] .sv-snap,.sv-bar[data-without~=soundkeys] .sv-soundkeys,.sv-bar[data-without~=keyrow] .sv-keyrow,.sv-bar[data-without~=export] .sv-export,.sv-bar[data-without~=roblox] .sv-roblox,.sv-bar[data-without~=tools] .sv-tools,.sv-bar[data-without~=panels] .sv-panels>button:not([data-panel-button=library]),.sv-bar:is(:not([data-without~=tools]),[data-without~=tool]) .sv-tool-now,.sv-bar:not([data-without~=export]) .sv-more{display:none}
 /* first the space gives way, in two steps, and the word Studio */
-.sv-bar[data-without~=air]>.flip+.flip{margin-left:0}
+.sound-view .sv-bar[data-without~=air]>.btn.flip.flip{padding:0 6px}
+.sv-bar[data-without~=toolnames] .sv-tool-name{display:none}
 .sv-bar[data-without~=studio] .sv-studio{display:none}
 :is(#bottom,.bottom-host,.sound-view) .sv-bar[data-without~=air] .seg button{padding:0 6px}
 .sv-bar[data-without~=space]{gap:4px}
 :is(#bottom,.bottom-host,.sound-view) .sv-bar[data-without~=space] .seg button{padding:0 4.5px}
-.sound-view .sv-bar[data-without~=space] .btn.flip.flip{gap:4px;padding:0 5px}
-.sound-view .sv-bar[data-without~=space] :is(.sv-roblox,.sv-tool-now){padding:0 7px}
+.sound-view .sv-bar[data-without~=space]>.btn.flip.flip{gap:4px;padding:0 5px}
+.sv-bar[data-without~=space] .sv-tools button{gap:4px}
+.sound-view .sv-bar[data-without~=space] :is(.sv-roblox,.sv-export,.sv-tool-now){padding:0 7px}
 /* something in the list that the bar alone would hide (fitBar) */
 .sv-more.sv-lit{position:relative}
 .sv-more.sv-lit::after{content:"";position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--blue)}
@@ -56,9 +70,6 @@
 .sv-canvas{touch-action:none}
 .sv-over{pointer-events:none}
 .sv-strip{flex:none;min-width:0;overflow:hidden;background:var(--card)}
-/* its place follows the strip, for nothing says where it is: only how far it reaches up (sound-view.js) */
-/* under an editor it stays down: that lies over the whole view, with its Close at the right */
-.sound-view:not(:has(>.sv-body>.sm-editor:not([hidden]))) .sv-risen>.sm-make{position:fixed;z-index:20;width:inherit;height:var(--tall);margin-top:calc(-1*var(--up));background:var(--card);border-radius:var(--r) var(--r) 0 0;box-shadow:var(--shadow)}
 .sv-grip{position:relative;flex:none;width:1px;background:var(--line);z-index:3}
 .sv-grip::after{content:"";position:absolute;inset:0 -3px;cursor:col-resize}
 .sv-grip:hover{background:var(--blue)}
@@ -81,6 +92,7 @@
 .sv-m.on{background:var(--red);color:#fff}
 .sv-solo.on{background:var(--sv-wave-4);color:var(--sv-fill-4)}
 .sv-lock.on{background:var(--on);color:var(--ink)}
+.sv-fx{width:24px;font-size:10px}.sv-fx.on{background:var(--on);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
 /* the sliders of a head (studio/sound-head.js): three columns, the name with its number beside it over a thin slider. --thumb is read by the script; --from and --to are the filled stretch */
 .sv-left{container:heads/inline-size}
 .sv-pan{flex:none;display:flex;align-items:center;gap:4px}
@@ -104,7 +116,7 @@
 .sv-part.mixed .sv-rail input[type=range]::-webkit-slider-thumb{background:none;box-shadow:inset 0 0 0 2px var(--ink2),0 0 0 var(--halo,0px) color-mix(in srgb,var(--blue) 38%,transparent)}
 .sv-moves{position:absolute;right:0;top:1px;display:none;width:11px;height:11px;color:var(--sp-moves)}.sv-moves svg{display:block;width:11px;height:11px;stroke-width:2.5}
 .sv-part.moved .sv-moves{display:block}
-.sv-part.off :is(.sv-part-name,.num,.sv-unit){color:var(--mute)}.sv-part.off input{--lit:var(--mute);opacity:.7;pointer-events:none}.sv-part.off .sv-rail input[type=range]::-webkit-slider-thumb{background:var(--mute);box-shadow:none}
+.sv-part.off :is(.sv-part-name,.num,.sv-unit){color:var(--mute)}.sv-part.off input{--lit:var(--mute);opacity:.7;pointer-events:none}.sv-part.off .sv-rail input[type=range]::-webkit-slider-thumb{background:color-mix(in srgb,var(--mute) 90%,var(--card));box-shadow:none}
 .sv-head.tall{gap:7px}.sv-head.tall .sv-parts{--thumb:14px}.sv-head.tall .sv-part{gap:3px}.sv-head.tall :is(.sv-part-name,.sv-part .num){font-size:11.5px}.sv-head.tall .sv-rail{height:16px}.sv-head.tall .sv-rail input[type=range]{height:4px;padding:6px 0}
 .sv-head.low .sv-rail,.sv-head.flat .sv-parts{display:none}.sv-head.low{gap:0}
 .sv-head.flat{justify-content:center;padding-top:0}
@@ -114,7 +126,8 @@
 @container heads (max-width:300px){.sv-pan{display:none}.sv-head.panning .sv-pan{display:flex;margin-right:auto}.sv-head.panning .sv-name{display:none}}
 @container heads (max-width:260px){.sv-head{padding-left:10px;padding-right:9px}.sv-parts{grid-template-columns:44fr 61fr 68fr;column-gap:4px}.sv-part+.sv-part{padding-left:4px;border-left:1px solid var(--line)}.sv-wide-only{display:none}.sv-slim-only{display:inline}:is(.sv-head,.sv-head.tall) :is(.sv-part-name,.sv-part .num){font-size:10px}.sv-part .num{padding:0 1px}.sv-part .num:has(.num-edit){width:100%;padding:0 3px}.sv-part .num:has(.num-edit:placeholder-shown){padding:0 1px}.sv-part .num-edit::placeholder{letter-spacing:-.25px}.sv-part-top:has(.num-edit)>.sv-part-name{display:none}}
 @container heads (max-width:199px){:is(.sv-head,.sv-head.tall) :is(.sv-part-name,.sv-part .num){font-size:9.5px}}
-@container heads (max-width:188px){.sv-part-name{display:none}.sv-part .num{margin-left:-1px}}
+@container heads (max-width:230px){.sv-overlap-is{display:none}}
+@container heads (max-width:188px){.sv-fx{display:none}.sv-part-name{display:none}.sv-part .num{margin-left:-1px}}
 .sv-meter{position:absolute;right:4px;top:5px;bottom:6px;display:flex;gap:1px;pointer-events:none}
 .sv-meter i{width:2px;border-radius:1px;background:var(--sv-wave-3);transform:scaleY(0);transform-origin:bottom}
 .sv-meter i.hot{background:var(--sv-bad)}
@@ -123,10 +136,13 @@
 .sound-view.sv-nokeys .sv-sub{height:32px}.sound-view.sv-nokeys .sv-empty{inset:32px 0 0}
 .sv-empty{position:absolute;inset:44px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;text-align:center;color:var(--ink2);pointer-events:none}
 .sv-empty p{margin:0}
-.sv-empty-row{display:flex;gap:8px}
+.sv-empty-row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .sv-empty .btn{pointer-events:auto}
 :is(.sv-tip,.tl-lane-tip){position:absolute;left:0;top:0;z-index:4;max-width:min(320px,90%);box-sizing:border-box;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;pointer-events:none}
 
+/* whose value a slider of a head changes, while it is dragged (sound-head.js); and the field that Value… of a point opens (sound-keys.js) */
+.sv-whose{position:fixed;z-index:60;padding:5px 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.sv-type{position:fixed;z-index:60;width:76px;height:26px;min-height:0;box-sizing:border-box;padding:0 8px;font-size:12px;text-align:right}
 /* the sounds under the keyframes (studio/sound-lane.js): a strip at the lower end of the timeline, its names beside it, and the line of what is dragged over it */
 .tl-lane,.tl-lane-names{box-sizing:border-box;overflow:hidden;box-shadow:0 -1px 0 var(--line)}
 .tl-lane{position:absolute;left:0;right:0;bottom:0;z-index:3;background:var(--sv-bg)}

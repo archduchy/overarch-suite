@@ -14,7 +14,7 @@ const root = document.getElementById("app"), el = (tag, cls, text) => { const n 
 const panels = new Map(), told = new Map(), said = (x) => typeof x === "function" ? x() : x;
 let kept = { v: 1, own: [], screens: {}, last: null }, key = "", active = "view", maxed = null, live = null, started = false, solved = { groups: [], lines: [] }, sight = new Map(), pointer = null, laid = false, spot = "";
 
-const notice = (text) => app.timeline.notice(text, 7000);
+const notice = (text, ...more) => app.timeline.notice(text, 7000, ...more);
 /** The panels as shared/layout.mjs wants them. */
 const known = () => new Map([...panels].map(([id, p]) => [id, { name: said(p.name), inside: p.inside, min: said(p.min), home: p.home, open: p.open }]));
 const boxNow = () => ({ x: 6, y: 4, w: Math.max(0, root.clientWidth - 12), h: Math.max(0, root.clientHeight - 10) });
@@ -227,7 +227,7 @@ document.addEventListener("pointermove", (e) => { if (!root.contains(e.target)) 
 /** The rows of the Window menu. */
 function panelRows() {
 	const l = current(), row = (id) => ({ id, name: said(panels.get(id).name), on: id === "graph" && !L.isApart(l, id) ? !Object.hasOwn(l.closed, id) && shows(id) : isOpen(id) }), ids = [...panels.keys()], secs = sections();
-	return [{ head: "Panels" }, ...ids.filter((id) => !secs.includes(id)).map(row), { head: `In ${said(panels.get("side").name)}` }, ...secs.map(row)];
+	return [{ head: "Panels" }, ...ids.filter((id) => !secs.includes(id)).map(row), { beside: `Sections in ${said(panels.get("side").name)}` }, ...secs.map(row)];
 }
 /** What a module or the bundle asks. dock.add: docs/130-layout-contract.md. */
 export const dock = {
@@ -251,7 +251,7 @@ export function createDock() {
 	const more = [...panels]; panels.clear();
 	big("view", "View", document.getElementById("stage"), [240, 160]); big("timeline", "Timeline", document.getElementById("bottom"), () => started && (L.isApart(current0(), "layers") || Object.hasOwn(current0().closed, "layers")) ? [260, 140] : [520, 140]);
 	part("graph", "Graph", document.querySelector("#bottom [data-graph-editor]"), "timeline", [320, 160]); part("layers", "Layers", document.querySelector("#bottom .tl-left"), "timeline", [340, 120]); big("side", "Properties", side, [220, 120]);
-	for (const n of side.querySelectorAll(":scope>.panel[data-panel]")) if (!panels.has(n.dataset.panel)) part(n.dataset.panel, () => headOf(n)?.textContent.trim().slice(0, 40) || n.dataset.panel, n, "side", [220, 80]);
+	for (const n of side.querySelectorAll(":scope>.panel[data-panel]")) if (!panels.has(n.dataset.panel)) part(n.dataset.panel, () => headOf(n)?.textContent.trim().replace(/ \(.*$/, "").slice(0, 40) || n.dataset.panel, n, "side", [220, 80]);
 	for (const [id, p] of more) panels.set(id, p);
 	const first = window.layouts.start; if (first) kept = structuredClone(first.kept); useScreen(); started = true; setDock({ inPlace: (id) => { const l = current(); return !panels.has(id) || (!L.isApart(l, id) && !Object.hasOwn(l.closed, id) && sight.has("side")); }, show }); place();
 	if (first?.lost.length) notice(`The saved layout could not be read whole (${first.lost[0]}). What was right in it is used${first.aside ? "; the file was kept as layout.unread.json" : ""}.`);

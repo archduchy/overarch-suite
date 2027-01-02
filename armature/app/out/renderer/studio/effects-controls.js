@@ -188,7 +188,7 @@ export function createEffects(host) {
 		// while the time runs the parts stay the same, and only what has keyframes changes
 		const { doc, time, selection } = store, still = doc === seen[0] && selection === seen[1]; if (still && time === seen[2]) return; seen = [doc, selection, time];
 		if (!still) {
-			const old = groups; rows = rowsNow(); groups = groupsOf(doc, rows); const says = !rows.length ? "No part chosen" : rows.length > 1 ? `${rows.length} parts` : fx.rowName(doc, rows[0]); if (part.textContent !== says) part.textContent = says;
+			const old = groups; rows = rowsNow(); groups = groupsOf(doc, rows); const says = !rows.length ? app.isFlat(doc) ? "No picture chosen" : "No part chosen" : rows.length > 1 ? `${rows.length} parts` : fx.rowName(doc, rows[0]); if (part.textContent !== says) part.textContent = says;
 			const able = shake.shakable(doc, rows); adding.hidden = able.length > 0 && able.every((r) => fx.stackOf(doc, r).length > 0); const every = groups.every((g) => g.list.every((e) => e.on)); whole.hidden = !groups.length; checked(whole, every); whole.title = every ? "Switch all effects here off" : "Switch all effects here on"; adding.disabled = !able.length; adding.title = rows.length && !able.length ? "Nothing of this part can shake" : "Random movement on top of the keyframes of the chosen part. The keyframes stay as they are";
 			const now = JSON.stringify([groups.map((g) => [g.key, g.k !== null, g.list.map((e) => `${e.row}#${e.id}`)]), app.isFlat(doc), app.isScene(doc), app.tabs.active().id]);
 			if (now === built) groups = groups.map((g, i) => Object.assign(old[i], g)); // a card keeps its group: what it holds is of now

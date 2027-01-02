@@ -124,21 +124,28 @@ function choose(all, went) {
 	if (good.length) box.append(make("div", "msg", `Armature closed before ${good.length === 1 ? "this was" : "these were"} saved. It kept ${good.length === 1 ? "a copy" : "copies"}.`));
 	const rows = make("div", "left-list"), want = new Map(good.map((l) => [l.n, true])); box.append(rows);
 	const gone = make("div", "hint"), go = make("button", "btn", ""), later = make("button", "btn", "Later"); go.dataset["recovery"] = "go"; later.dataset["recovery"] = "later"; gone.dataset["recovery"] = "gone"; gone.setAttribute("role", "status");
-	const read = () => { const yes = [...want.values()].filter(Boolean).length, no = want.size - yes, names = good.filter((l) => !want.get(l.n)).map((l) => l.name); gone.textContent = no ? `Deleted for good: ${names.slice(0, 5).join(", ")}${no > 5 ? ` and ${no - 5} more` : ""}.` : ""; go.textContent = !want.size ? "OK" : !no ? yes === 1 ? "Restore" : `Restore ${yes}` : !yes ? no === 1 ? "Delete" : `Delete ${no}` : `Restore ${yes}, Delete ${no}`; go.classList.toggle("danger", want.size > 0 && !yes); go.classList.toggle("primary", !want.size || yes > 0); };
+	const single = good.length === 1, files = (n) => `${n} ${n === 1 ? "File" : "Files"}`;
+	const read = () => { const yes = [...want.values()].filter(Boolean).length, no = want.size - yes, names = good.filter((l) => !want.get(l.n)).map((l) => l.name); gone.textContent = no ? `Deleted for good: ${names.slice(0, 5).join(", ")}${no > 5 ? ` and ${no - 5} more` : ""}.` : ""; go.textContent = !want.size ? "Close" : single ? "Restore" : [yes && `Restore ${files(yes)}`, no && `Delete ${files(no)}`].filter(Boolean).join(", "); go.classList.toggle("danger", want.size > 0 && !yes); go.classList.toggle("primary", !want.size || yes > 0); };
 	for (const l of good) {
 		const row = make("div", "left-row"), says = make("div", "left-says"), seg = make("div", "seg"); row.dataset["left"] = String(l.n); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", l.name);
-		const where = make("div", "hint", WHERE[l.state](l)); says.append(make("b", "", l.name), make("div", "hint", `${WORD[l.kind]}, ${day(l.time)}`), where); if (l.path) where.title = l.path; if (l.older) says.append(make("div", "hint", OLDER[l.older])); if (l.lacks) says.append(make("div", "hint", "It was saved, but not all of its sounds, models and pictures got beside it. Restore it and save it once more.")); if (l.takes) says.append(make("div", "hint", `With ${l.takes === 1 ? "a recorded take" : `${l.takes} recorded takes`}${l.alone && l.lacks ? "" : ` that ${l.takes === 1 ? "is" : "are"} not in it yet`} (${room(l.size)}).`));
+		const where = make("div", "hint"); where.append(...WHERE[l.state](l).split(/(?<=[\\/])/).flatMap((x, i) => i ? [document.createElement("wbr"), x] : x)); // a long path breaks after a folder
+		says.append(make("b", "", l.name), make("div", "hint", `${WORD[l.kind]}, ${day(l.time)}`), where); if (l.path) where.title = l.path; if (l.older) says.append(make("div", "hint", OLDER[l.older])); if (l.lacks) says.append(make("div", "hint", "It was saved, but not all of its sounds, models and pictures got beside it. Restore it and save it once more.")); if (l.takes) says.append(make("div", "hint", `With ${l.takes === 1 ? "a recorded take" : `${l.takes} recorded takes`}${l.alone && l.lacks ? "" : ` that ${l.takes === 1 ? "is" : "are"} not in it yet`} (${room(l.size)}).`));
+		if (single) { // one file: its own two buttons do it, and the window has no third
+			const away = make("button", "btn danger", "Delete"), two = make("div", "left-do"); away.dataset["recovery"] = "delete"; two.append(away, go); row.append(says, two); rows.append(row);
+			away.addEventListener("click", async () => { if (await app.showMessage(`Delete the copy of ${l.name}?`, "It can't be brought back.", ["Delete", "Cancel"], 1) !== "Delete") return; want.set(l.n, false); go.click(); }); break;
+		}
 		const both = [["Restore", true], ["Delete", false]].map(([name, v]) => { const b = make("button", v ? "on" : "", name); b.type = "button"; b.setAttribute("aria-pressed", String(v)); b.addEventListener("click", () => { want.set(l.n, v); window.Look.choose(seg, b); both.forEach((x) => x.setAttribute("aria-pressed", String(x === b))); read(); }); return b; });
 		seg.append(...both); row.append(says, seg); rows.append(row);
 	}
 	const more = good.length ? " more" : ""; for (const [why, say] of Object.entries(NONE)) { const n = all.filter((l) => l.why === why).length; if (n) box.append(make("div", box.childElementCount > 2 || good.length ? "hint" : "msg", say(n === 1, n === 1 ? `One${more} copy` : `${n}${more} copies`))); }
 	if (went.length) box.append(make("div", "hint", `Together the copies took more than 1 GB, so the oldest you had left for later went: ${went.slice(0, 5).join(", ")}${went.length > 5 ? ` and ${went.length - 5} more` : ""}.`));
-	box.append(make("div", "hint", `Copies you leave for later are kept for at least 30 days.${good.some((l) => l.takes) ? " Recorded takes stay until you restore or delete them." : ""}`));
-	const buttons = make("div", "row buttons"); buttons.append(go, later); if (good.length) box.append(gone); box.append(buttons); back.append(box);
+	if (!good.length && bad.length) box.append(make("div", "hint", bad.length === 1 ? "The damaged copy is deleted when you close this." : "The damaged copies are deleted when you close this."));
+	if (good.length || bad.length < all.length) box.append(make("div", "hint", `Copies you leave for later are kept for at least 30 days.${good.some((l) => l.takes) ? " Recorded takes stay until you restore or delete them." : ""}`));
+	const buttons = make("div", "row buttons"); if (single) buttons.append(later); else if (good.length) buttons.append(go, later); else buttons.append(go); later.dataset["leave"] = ""; if (good.length > 1) box.append(gone); box.append(buttons); back.append(box);
 	return new Promise((resolve) => {
 		const done = (v) => { back.remove(); resolve(v); };
 		go.addEventListener("click", () => done([...want, ...bad.map((l) => [l.n, false])])); later.addEventListener("click", () => done(null));
-		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") done(null); });
+		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") good.length ? done(null) : go.click(); });
 		document.body.append(back); read(); go.focus(); void kept.shown().catch((x) => console.warn("recovery:", x.message));
 	});
 }

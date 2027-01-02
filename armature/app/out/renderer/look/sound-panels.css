@@ -19,6 +19,10 @@
 .sp-hint{margin:0;color:var(--mute);line-height:1.4}
 .sp-label{color:var(--ink2);white-space:nowrap}
 .sp-body{display:flex;flex-direction:column;gap:6px;min-width:0}
+/* what scrolls, and below it the main buttons, always in sight */
+.sp-rest{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;min-height:0;overflow:auto;padding:1px}
+.sp-rest>*{flex:none}
+.sp-foot{display:flex;flex-direction:column;gap:5px;flex:none;min-width:0;padding-top:6px;box-shadow:inset 0 1px 0 var(--line)}
 .sp-off{opacity:.5}
 .sp-mixed{color:var(--mute)}
 
@@ -26,7 +30,7 @@
 .sp-library{overflow:hidden}
 .sp-pane{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0}
 .sp-search{width:100%;flex:none}
-.sp-list{position:relative;flex:1;min-height:60px;overflow:auto;overscroll-behavior:contain;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.sp-list{position:relative;flex:1;min-height:30px;overflow:auto;overscroll-behavior:contain;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
 .sp-list:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .sp-space{position:relative;width:100%}
 .sp-row{position:absolute;left:0;right:0;height:30px;display:flex;align-items:center;gap:6px;padding:0 6px;box-sizing:border-box;cursor:default;user-select:none}
@@ -45,14 +49,23 @@
 .sp-names>.sp-title{flex:none}
 .sp-under{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:11px;line-height:12px;direction:rtl;text-align:left} /* cut at its start: the folder the sound lies in is at the end */
 .sp-progress .sp-hint{flex:1;min-width:0}
-.sp-detail{display:flex;flex-direction:column;gap:4px;max-height:45%;overflow:auto;flex:none}
+.sp-detail{display:flex;flex-direction:column;gap:4px;max-height:45%;overflow:auto;flex:0 1 auto;min-height:0}
 .sp-source{margin:0;color:var(--mute);font-size:11px;white-space:pre-line;overflow-wrap:anywhere}
-.sp-two{display:flex;flex-wrap:wrap;gap:4px}
-.sp-two>*{flex:1 1 100px}
+.sp-source.sp-one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the chosen sound of this file: what can be done with it, in one line */
+[data-pane=project]{container-type:size}
+@container (max-height:170px){[data-pane=project] .sp-one{display:none}} /* a low panel keeps the room for the sounds: the tip of each row says it too */
+.sp-own{display:flex;gap:4px;min-width:0}
+.sp-own>.txt{flex:1 1 90px;width:0}
+.sp-own>.btn{flex:none}
 .sp-chips{display:flex;flex-wrap:wrap;gap:4px}
 .sp-chip{display:inline-flex;align-items:center;gap:3px;border:0;border-radius:99px;padding:1px 8px;font:inherit;font-size:11px;color:var(--ink2);background:var(--fill);cursor:pointer}
 .sp-chip.on{color:var(--ink);background:var(--on)}
 .sp-chip svg{width:10px;height:10px}
+
+/* what is held while it is dragged, beside the mouse (studio/sound-held.js) */
+.sp-held{position:fixed;left:0;top:0;z-index:60;display:flex;align-items:center;gap:10px;max-width:260px;height:24px;box-sizing:border-box;padding:0 9px;border-radius:9px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 6px 18px rgba(0,0,0,.28);font-size:12px;pointer-events:none;will-change:transform}
+.sp-held[hidden]{display:none}
 
 /* the folders: a low panel keeps the list's height, and what has no room is reached by scrolling */
 [data-pane=folders]{gap:2px;overflow:hidden auto}
@@ -64,7 +77,8 @@
 [data-pane=folders] .sp-row .btn.sp-play{width:20px;min-width:20px;height:19px;min-height:19px}
 [data-pane=folders].sp-nolength .sp-long{display:none}
 .sp-find{display:flex;align-items:center;gap:4px}
-.sp-find>.sp-search{flex:1;width:auto}
+.sp-find>.sp-search{flex:1;width:auto;padding-inline:9px}
+[data-pane=folders]>.sp-acts{position:sticky;bottom:0;background:var(--card)}
 [data-pane=folders]>.sp-source{max-height:46px;overflow:hidden auto}
 .sp-where{display:flex;align-items:center;gap:8px;min-width:0;min-height:18px;padding-right:8px}
 .sp-path{flex:1;display:flex;align-items:center;gap:2px;min-width:0;color:var(--mute)}
@@ -116,7 +130,8 @@
 .sp-mover .num{min-width:52px}
 .sp-link{flex:1;min-width:0;border:0;padding:2px 0;background:none;color:var(--ink2);font:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .sp-link:hover{color:var(--ink);text-decoration:underline}
-.sp-link:focus-visible{outline:2px solid var(--blue);border-radius:4px}
+.sp-whole{align-self:flex-start;border:0;padding:0;background:none;color:var(--ink2);font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}.sp-whole:hover{color:var(--ink)}
+:is(.sp-link,.sp-whole):focus-visible{outline:2px solid var(--blue);border-radius:4px}
 .sp-mods:empty{display:none}
 .sp-says{font-weight:400;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .sp-slider .num{min-width:62px}
@@ -127,15 +142,19 @@
 .sp-mixer{overflow:hidden}
 .sp-desk{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;min-width:0}
 .sp-strips{display:flex;gap:4px;flex:1;min-height:0;overflow:auto;align-items:stretch;scroll-snap-type:x mandatory}
-.sp-desk:has(>.sp-mixfx:not([hidden]))>.sp-strips{min-height:150px}
+/* the strips scroll, the one of the whole stands at the right edge */
+.sp-rack{display:flex;gap:10px;flex:1;min-width:0;min-height:0}
+.sp-rack>.sp-strips{min-width:0}
+.sp-rack>.master{margin-left:auto;overflow:auto}
+.sp-desk:has(>.sp-mixfx:not([hidden]))>.sp-rack{min-height:150px}
 .sp-root .btn.sp-back{display:none}
-.sp-low>.sp-head,.sp-low .sp-strips{display:none}
+.sp-low>.sp-head,.sp-low .sp-rack{display:none}
 .sp-low .sp-mixfx{flex:1;max-height:none}
 .sp-low .btn.sp-back{display:inline-flex}
 .sp-strip{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:96px;flex:none;padding:4px;border-radius:9px;background:var(--fill);min-height:0;scroll-snap-align:start}
 .sp-strip.bus{box-shadow:inset 0 3px 0 var(--sp-bus)}
 .sp-strip.return{box-shadow:inset 0 3px 0 var(--sp-return)}
-.sp-strip:not(.bus)+.sp-strip.bus,.sp-strip:not(.return)+.sp-strip.return,.sp-strip+.sp-strip.master{margin-left:10px}
+.sp-strip:not(.bus)+.sp-strip.bus,.sp-strip:not(.return)+.sp-strip.return{margin-left:10px}
 .sp-what,.sp-to{text-align:center;font-size:11px;line-height:1.2;color:var(--mute)}
 .sp-what{padding-top:2px}
 .sp-strip.bus .sp-what{color:var(--sp-bus)}
@@ -150,6 +169,41 @@
 .sp-strip.master{box-shadow:inset 0 0 0 1px var(--rim)}
 .sp-master-name{text-align:center;font-weight:600;line-height:var(--dense)}
 .sp-root .sp-strip .sp-name{width:100%;padding-inline:4px;text-align:center;text-overflow:ellipsis}
+.sp-both{display:flex;gap:3px}
+.sp-root .sp-both>.btn{flex:1 1 auto;min-width:0;padding:0 4px}
+.sp-tight :is(.sp-what,.sp-to){display:none}
+.sp-strip>:not(.sp-level){flex-shrink:0}
+/* low: pan stands beside the loudness */
+.sp-tight .sp-strip{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:auto auto auto minmax(44px,1fr);align-content:start}
+.sp-tight .sp-strip>*{grid-column:1/-1}
+.sp-tight .sp-strip:not(.master)>.sp-level+.num{grid-column:1}
+.sp-tight .sp-strip:not(.master)>.sp-level+.num+.num{grid-column:2}
+.sp-tight .sp-strip .num{padding:0 3px}
+/* lower still: loudness with its fader at the left, the rest beside it, nothing to scroll */
+/* every pixel of height counts here: with more around them the strips would need a scroll bar at the side too, and that takes the width of a track */
+.sp-root.sp-flat{padding-block:4px;gap:4px}
+.sp-flat>.sp-head{row-gap:2px}
+.sp-mixer>.sp-head>.sp-all{display:none}
+@container (max-width:420px){.sp-flat>.sp-head>.btn{display:none}.sp-flat>.sp-head>.sp-all{display:inline-flex}}
+.sp-flat .sp-strips::-webkit-scrollbar{height:6px}
+.sp-flat .sp-rack{gap:6px}
+.sp-flat .sp-strip{width:134px;gap:2px 3px;padding:2px 3px;grid-template-columns:48px minmax(0,1fr) 36px;grid-template-rows:24px minmax(24px,1fr) minmax(24px,1fr) 24px;align-content:stretch;align-items:center}
+.sp-flat .sp-strip:not(.master)>.sp-name{grid-area:1/1/2/3}
+.sp-flat .sp-strip>.sp-both{grid-area:2/2/3/-1}
+.sp-flat .sp-strip>.sp-msrow{grid-area:3/2/4/-1}
+.sp-flat .sp-strip>.sp-out,.sp-flat .sp-strip.master>.num:last-child{grid-area:4/2/5/-1}
+.sp-flat .sp-strip>.sp-clip{grid-area:2/1/3/2;align-self:start}
+.sp-flat .sp-strip>.sp-level{grid-area:2/1/4/2;align-self:stretch;min-height:0;margin-top:8px}
+.sp-flat .sp-strip>.sp-level+.num,.sp-flat .sp-strip:not(.master)>.sp-level+.num{grid-area:4/1/5/2}
+.sp-flat .sp-strip:not(.master)>.sp-level+.num+.num{grid-area:1/3/2/4}
+.sp-flat .sp-strip .num{padding:0 1px}
+.sp-root.sp-flat .sp-both>.btn{padding:0 2px;font-size:11px}
+/* the whole is narrower, so that a track fits beside it in the smallest window: its "more" stands beside the name */
+.sp-flat .sp-strip.master{width:110px;grid-template-columns:50px minmax(0,1fr) 24px}
+.sp-flat .sp-strip>.sp-master-name{grid-area:1/1/2/3}
+.sp-flat .sp-strip.master>.sp-msrow{display:contents}
+.sp-flat .sp-strip.master>.sp-msrow>*{grid-area:3/2/4/-1}
+.sp-flat .sp-strip.master>.sp-msrow>:last-child{grid-area:1/3/2/4}
 .sp-strip .num{min-width:0;width:100%;text-align:center}
 .sp-strip .sp-msrow{justify-content:center;flex-wrap:nowrap}
 .sp-strip .sp-msrow{gap:2px}
@@ -158,6 +212,7 @@
 .sp-vrail{position:relative;display:flex;height:100%}
 .sp-vrail .sp-band{left:auto;right:0;width:3px;height:max(3px,calc((100% - 18px)*(var(--hi) - var(--lo))));bottom:calc(9px + (100% - 18px)*var(--lo))}
 .sp-out{width:100%}
+:is(#bottom,.sp-root) .sp-strip .sp-out{padding:0 17px 0 6px;background-position:right 3px center,0 0} /* "Master" whole */
 .sp-level{display:flex;justify-content:center;gap:8px;flex:1;min-height:44px}
 .sp-meter{width:16px;height:100%;border-radius:3px;background:var(--sp-plot)}
 /* stands upright: the kit's and the app's own rules for a lying slider would win over one class */
@@ -168,8 +223,10 @@
 
 /* the pattern: names stay, steps scroll under them */
 .sp-pattern .sp-body{flex:1;min-height:0}
+.sp-pattern .sp-rest{gap:6px}
 .sp-word{display:flex;align-items:center;gap:4px}
-.sp-grid{flex:1;min-height:70px;overflow:auto;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.sp-pattern .sp-rest>.sp-grid{flex:1 0 70px}
+.sp-grid{overflow:auto;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
 .sp-line{display:flex;width:max-content;min-width:100%;align-items:center}
 .sp-line.on>.sp-rowhead{background:var(--on)}
 .sp-rowhead{position:sticky;left:0;z-index:1;display:flex;align-items:center;gap:3px;width:190px;flex:none;padding:2px 4px;box-sizing:border-box;background:var(--card);align-self:stretch}
@@ -209,7 +266,7 @@
 /* room beside the mixer's strips for effects */
 @container (min-width:400px){
 	.sp-desk{flex-direction:row}
-	.sp-desk:has(>.sp-mixfx:not([hidden]))>.sp-strips{flex:2 1 0;min-width:100px;min-height:0}
+	.sp-desk:has(>.sp-mixfx:not([hidden]))>.sp-rack{flex:2 1 0;min-width:206px;min-height:0}
 	.sp-desk>.sp-mixfx{flex:3 1 0;min-width:236px;max-height:none}
 }
 @container (min-width:700px){

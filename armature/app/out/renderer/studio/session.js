@@ -3,10 +3,11 @@
 import { app } from "./app.js";
 import { recovery } from "./recovery.js";
 import { putView, viewOf } from "./flat-stage.js";
+import { tellBad } from "./saves.js";
 
 /** ms: how long after a change main hears of it, how long a file may take before the others go first, and how long everything must have been open before the start counts as good. */
 const WHEN = { quiet: 700, slow: 800, safe: 10000 };
-const kept = window.sessions, nap = (ms) => new Promise((r) => setTimeout(r, ms)), names = (l) => l.map(([name, why]) => `${name}\n${why}`).join("\n\n");
+const kept = window.sessions, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 let started = false, on = true, timer = 0, sent = "", asking = false, safe = 0;
 
 // ---- what is open
@@ -36,7 +37,7 @@ const idle = async () => { while (document.querySelector(".modal, .veil") || doc
 const good = () => { clearTimeout(safe); safe = setTimeout(() => void kept.opened().catch((x) => { console.warn("session:", x.message); app.timeline.notice("Armature could not note that this start went well. Your files may stay closed at the next one.", 15000); }), WHEN.safe); };
 async function askedFor() {
 	if (asking || !started) return; asking = true;
-	try { for (let l; (l = await kept.asked()).length;) { const bad = await openAll(l.map((f) => ({ name: f.name, read: () => kept.read(f.i) }))); good(); if (bad.length) await app.showMessage("Open", names(bad)); } } finally { asking = false; }
+	try { for (let l; (l = await kept.asked()).length;) { const bad = await openAll(l.map((f) => ({ name: f.name, read: () => kept.read(f.i) }))); good(); if (bad.length) await tellBad("Open", bad, 40); } } finally { asking = false; }
 }
 async function reopen(got) {
 	const before = app.tabs.active(), fresh = before.path === null && !before.store.dirty, reads = got.files.map((f) => { const p = kept.read(f.i); p.catch(() => { }); return p; }), tabs = [];
@@ -65,7 +66,7 @@ async function reopen(got) {
 		return more;
 	} };
 }
-const missing = (bad) => { if (bad.length) app.timeline.notice(bad.length === 1 ? `${bad[0][0]} was open last time and can't be opened now` : `${bad.length} files that were open last time can't be opened now`, 12000, () => void app.showMessage("Open Where You Left Off", names(bad)), "Click to see why"); };
+const missing = (bad) => { if (bad.length) app.timeline.notice(bad.length === 1 ? `${bad[0][0]} was open last time and can't be opened now` : `${bad.length} files that were open last time can't be opened now`, 12000, () => void tellBad("Open Where You Left Off", bad, 40), "Click to see why"); };
 const begun = (async () => {
 	await recovery.begun; let got; try { got = await kept.start(recovery.restored); } catch (e) { console.warn("session:", e.message); started = true; return; }
 	let late = null; const bad = [];

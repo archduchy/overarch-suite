@@ -1,7 +1,7 @@
 // The owner's folders of sounds in the library of the Sound view (docs/150-sounds-dragged.md): gone through as in Explorer, each sound with its small waveform. What is in them comes from main/sound-folders.cjs, names first; what is found out
 // later comes after it, while the list is used.
 import { RATE } from "../../shared/sound.mjs";
-import { button, el, iconButton } from "./sound-fx-panel.js";
+import { button, el, iconButton, moreOn } from "./sound-fx-panel.js";
 
 const COLUMNS = 96, KEPT = 3000, AT_ONCE = 2, LOW = 4 * 1048576, ROW = 21, HIT = 26, WIDE = 304; // columns of a waveform (main/sound-folder-waves.cjs); waveforms kept in the page; asked for side by side; a file above this is read at a lower rate for its picture; how high a row is, and one found by searching, which has its folder under its name; from this width of the pane on (a panel of 320) the length of a sound and a wider waveform have room
 const soundsOf = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "sound" : "sounds"}`, quoted = (names) => `${names.slice(0, 3).map((n) => `"${n}"`).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
@@ -127,12 +127,13 @@ export function createFolders(pane, hub, tools) {
 	progress.append(progressSays, button("btn sp-small", "Cancel", "Stop looking through the folders", () => window.sounds.folders.cancel()));
 	const pick = () => void adding(hub, () => window.sounds.folders.pick()), addTip = "the sounds of a folder, subfolders too. The files stay where they are", addFirst = button("btn sp-small", "Add Folder…", `Add ${addTip}`, pick), addFolder = iconButton("plus", `Add Folder…: ${addTip}`, pick);
 	const rescan = async () => { const got = await lookThrough(hub, () => window.sounds.folders.list(true)); if (got?.cancelled) hub.notice("Stopped. The list still shows what was found before.", 9000); else if (got) { waves.again(true); now(true); } };
-	const remove = async () => {
-		const id = chosenFolder()?.folder; if (!id) return; try { const got = await window.sounds.folders.remove(id); folders.about = null; tools.stop(); shows(hub, got); void follow(hub); } catch (e) { hub.notice(e.message); }
+	const remove = async (id) => {
+		try { const got = await window.sounds.folders.remove(id); folders.about = null; tools.stop(); shows(hub, got); void follow(hub); } catch (e) { hub.notice(e.message); }
 	};
-	const others = iconButton("more", "More: Refresh, Remove from Library", () => {
-		const f = chosenFolder(); window.Suite.menu(others, [{ text: "Refresh", title: "Look through the folders again", disabled: Boolean(folders.busy), run: rescan }, { text: "Remove from Library", title: f ? `Take "${f.name}" out of the library. Its files stay where they are` : "Open the folder you added first", disabled: !f, run: remove }], { label: "More" });
-	});
+	/** `f`: the added folder it is about; null for none. */
+	const openMenu = (at, f) => {
+		window.Suite.menu(at, [{ text: "Refresh", title: "Look through the folders again", disabled: Boolean(folders.busy), run: rescan }, { text: "Remove from Library", title: f ? `Take "${f.name}" out of the library. Its files stay where they are` : "Only a folder that you added yourself can be taken out", disabled: !f, run: () => remove(f.folder) }], { label: "More" });
+	}, others = iconButton("more", "More: Refresh, Remove from Library", () => openMenu(others, chosenFolder()));
 	/** The added folder that is open, or chosen in the list of all. */
 	const chosenFolder = () => { const d = here ? tree.at.get(here) : rows.find((r) => nameOf(r) === mine)?.dir ?? (tree.top.length === 1 ? tree.top[0] : null); return d && !d.sub ? d : null; };
 
@@ -198,6 +199,8 @@ export function createFolders(pane, hub, tools) {
 	search.addEventListener("keydown", (e) => {
 		if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!rows.length) return; list.el.focus(); list.go(Math.max(0, list.at)); const r = rows[list.at]; mine = nameOf(r); if (r.sound && !r.sound.online) void tools.listen(r.sound); detail(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (searching()) { search.value = ""; now(); } else search.blur(); }
 	});
+	for (const row of [head, where]) moreOn(row, (at) => { if (!others.hidden) openMenu(at, chosenFolder()); });
+	moreOn(list.el, (at, e) => { const row = e.target.closest(".sp-dir"), dir = row && rows[Number(row.dataset.i)]?.dir; if (dir) openMenu(at, dir.sub ? null : dir); });
 	head.append(search, addFirst, addFolder, others); where.append(path, says); progress.hidden = more.hidden = leftOut.hidden = others.hidden = addFolder.hidden = path.hidden = search.hidden = list.el.hidden = true; pane.append(progress, head, where, leftOut, list.el, more);
 	folderWatch.add(() => { if (folders.wanted) tools.refresh(); else if (tools.shown()) now(); });
 	window.addEventListener("focus", () => { if (tools.shown()) void checkFolders(hub); }); // back from Explorer

@@ -7,10 +7,17 @@ import { soundOf, tooEarly } from "../../shared/sound.mjs";
 const RATES = [12, 24, 25, 30, 60], LONGEST = 3600, FASTEST = 1000, el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const short = (n) => String(Number(n.toFixed(2))), exact = (n) => String(Number(n.toFixed(6))), lastOf = (length, fps) => Math.round(app.snapLength(length, fps) * fps);
 
-/** What the bar says under the time. */
-export function show(button, doc) {
-	const { length, fps } = doc.comp, says = `${short(length)} s · ${short(fps)} fps`; if (button.textContent === says) return;
+/** What the bar says under the time: the length and the rate. And beside the frames the seconds at the playhead, unless the time is shown as timecode, which has them, or the file is so long that both don't fit. */
+export function show(button, doc, time) {
+	const { length, fps } = doc.comp, says = `${short(length)} s · ${short(fps)} fps`, secs = button.previousElementSibling, fits = lastOf(length, fps) < 1e5 && length < 1000 && !secs.previousElementSibling.textContent.includes(":"), now = fits ? `${time.toFixed(2)} s` : "";
+	if (secs.textContent !== now) secs.textContent = now; if (button.textContent === says) return;
 	button.textContent = says; button.title = `Length ${exact(length)} s (frames 0 to ${lastOf(length, fps)}), ${exact(fps)} frames a second. Click to change them.`;
+}
+
+/** What the ruler says under the pointer: the frame and the seconds, and by an end of the work area what that is. */
+export function rulerTip(doc, time, end) {
+	const { length, fps } = doc.comp, t = Math.min(length, Math.max(0, time));
+	return `Frame ${Math.round(t * fps)}, ${short(t)} s${end ? "\nAn end of the work area, the part that plays and is exported. Drag it to change it" : ""}`;
 }
 
 /**
@@ -49,7 +56,7 @@ const asked = () => document.querySelector("[data-dialog=comp-quick],[data-dialo
 async function put(store, kept, c, label) {
 	const now = store.doc, end = app.snapLength(c.length, c.fps), past = app.pastEnd(kept, end), many = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 	if (past.keys.length + past.markers.length) {
-		const pick = await app.showMessage("Shorter Composition", `${many(past.keys.length, "key")} and ${many(past.markers.length, "marker")} lie past the new end. Delete them?`, ["Delete", "Cancel"]); if (pick !== "Delete" || store.doc !== now) return false;
+		const pick = await app.showMessage(`Delete ${many(past.keys.length, "key")} and ${many(past.markers.length, "marker")}?`, "They lie past the new end of the composition.", ["Delete", "Cancel"]); if (pick !== "Delete" || store.doc !== now) return false;
 	}
 	const time = c.fps === now.comp.fps || kept === now ? store.time : store.time * now.comp.fps / c.fps; store.apply(() => app.setComp(app.dropPastEnd(kept, end), { name: now.meta.name, loop: now.comp.loop, length: end, fps: c.fps }), label); store.setTime(time); return true;
 }

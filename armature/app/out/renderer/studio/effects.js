@@ -91,7 +91,7 @@ export function turn(rows = rowsNow(), upTo = null) {
 function clear() { const rows = having(store.doc, rowsNow()); if (!rows.length) return say(rowsNow().length ? "There is no effect here" : NONE); store.apply((d) => fx.clear(d, rows), "Remove All Effects"); hold([]); }
 
 /** Another preset has this name: whether it is to be replaced. */
-export const askReplace = async (name) => await app.showMessage("Save as Preset", `There is already a preset called “${name}”. The old one is kept in the folder “old” beside it.`, ["Replace", "Cancel"]) === "Replace";
+export const askReplace = async (name) => await app.showMessage("Save as Preset", `There is already a preset called “${name}”. The old one is kept.`, ["Replace", "Cancel"]) === "Replace";
 export const BUILT_IN = "That is the name of a preset that comes with Armature. Choose another one.";
 /** Asks for a name and writes these effects of one part to the owner's presets. */
 export async function savePreset() {
@@ -135,7 +135,7 @@ export function effectsCan(id) {
 	}
 }
 const TIPS = {
-	effectsControls: "The effects of the chosen part, at the right", effectsList: "Every effect and preset, to search, apply and drag", effectsPaste: "Onto every chosen part, after its own effects. Keyframes begin at the playhead", effectsPasteOriginal: "Keyframes stay at the times they were copied from",
+	effectsControls: "The effects of the chosen part, on the right", effectsList: "Every effect and preset, to search, apply and drag", effectsPaste: "Onto every chosen part, after its own effects. Keyframes begin at the playhead", effectsPasteOriginal: "Keyframes stay at the times they were copied from",
 	effectsPasteSame: "A pasted shake moves exactly as the one it was copied from", effectsSave: "Keeps these effects under a name, for every project", effectsImport: "Takes in presets from files, .r6fx", effectsKeys: "The same movement as ordinary keyframes, without the effects", effectsClear: "The keyframes stay"
 };
 const HELD = { copy: "Copy Effect", cut: "Cut Effect", duplicate: "Duplicate Effect" };

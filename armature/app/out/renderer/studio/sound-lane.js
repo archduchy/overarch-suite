@@ -3,6 +3,7 @@
 // The clips on it are moved, shortened and faded with the hand of the Sound view (sound-hand.js), and have its menus (sound-keys.js) and the card Edit Sound (sound-card.js). The keyboard stays with the keyframes, but for Delete.
 import { app } from "./app.js";
 import { dock } from "./dock.js";
+import { isSeen } from "./sound-held.js";
 import { COLOURS, FLOOR, boxOf, clamp, hitFrom, layoutOf, paintStrip, paintStripOver, rowAt, sOf, whenText, wordsOf, xOf } from "./sound-draw.js";
 import { el } from "./sound-fx-panel.js";
 import { onEffects } from "./effects.js";
@@ -71,6 +72,7 @@ export function createLane(hub, timeline) {
 		const x = xOf(scale(), to.at); line.hidden = false; says.textContent = to.bad ?? `${whenText(to.at, hub.doc().comp.fps, hub.timecode())}${t?.open && !to.inside ? `  ·  ${t.text}` : ""}`; line.classList.toggle("left", x + says.offsetWidth + 12 > right.clientWidth); line.style.transform = `translateX(${Math.round(x)}px)`;
 	}
 	const clear = () => { clearTimeout(wait); if (!held) return; held = null; line.hidden = true; fit(); };
+	hub.held.previews.push(() => high > 0 && isSeen(held?.show));
 	const mine = (e) => { const w = hub.coming.look(e.dataTransfer); return w && (w.from !== "files" || w.sounds > 0) ? w : null; };
 	/** A folder can't be told from other files before it is let go, and it lands on no track: only words beside the mouse. */
 	let hinted = null;
@@ -103,7 +105,7 @@ export function createLane(hub, timeline) {
 		e.preventDefault(); e.stopPropagation(); timeline.lane.canvas.dispatchEvent(new WheelEvent("wheel", e));
 	}, { passive: false });
 	const toSound = () => dock.show("sound"), menu = (e, list) => { e.preventDefault(); window.Suite.menu({ x: e.clientX, y: e.clientY }, list, { label: "Sounds" }); };
-	const choices = () => [{ text: "Open Sound", run: toSound }, { text: "Waveforms", on: hub.prefs.waves, run: () => hub.setPref("waves", !hub.prefs.waves) }, { text: "Sound Keys", title: "Keys for volume and pan on the clips, here and in the Sound view. Under the keyframes only volume is drawn", on: hub.prefs.soundKeys, run: () => hub.setPref("soundKeys", !hub.prefs.soundKeys) }, { text: "Sounds on Timeline", on: hub.prefs.lane, run: () => hub.setPref("lane", !hub.prefs.lane) }];
+	const choices = () => [{ text: "Open Sound Tab", run: toSound }, { text: "Waveforms", on: hub.prefs.waves, run: () => hub.setPref("waves", !hub.prefs.waves) }, { text: "Sound Keys", title: "Keys for volume and pan on the clips, here and in the Sound view. Under the keyframes only volume is drawn", on: hub.prefs.soundKeys, run: () => hub.setPref("soundKeys", !hub.prefs.soundKeys) }, { text: "Sounds on Timeline", on: hub.prefs.lane, run: () => hub.setPref("lane", !hub.prefs.lane) }];
 	/** To the side by the timeline's own wheel, so that the keyframes go along and its ends hold. */
 	const scroll = (dx, dy) => { const was = [y, view().t0]; y = clamp(y + dy, 0, most()); if (dx) timeline.lane.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: dx, shiftKey: true, cancelable: true })); const went = y !== was[0] || view().t0 !== was[1]; if (went) queue(); return went; };
 	const tip = (text, x = 0) => { tipEl.hidden = !text; if (!text) return; tipEl.textContent = text; tipEl.style.transform = `translateX(${Math.round(clamp(x + 14, 4, Math.max(4, right.clientWidth - tipEl.offsetWidth - 4)))}px)`; };

@@ -81,7 +81,7 @@ export function frameRows(body, layer) {
 	const button = (row, action, text, title, run) => { const b = make("button", "btn", text); b.dataset["action"] = action; b.title = title; b.addEventListener("click", () => { b.blur(); run(); }); row.append(b); return b; };
 	const says = make("div", "row"), what = make("span", "flat-size"); what.dataset["flat"] = "frame"; says.append(make("label", "lbl", "Frame"), what);
 	const one = make("div", "row flat-frames"), two = make("div", "row flat-frames");
-	button(one, "frame-new", "New", "An empty frame at the playhead; the one before it is held until then (F7)", () => newFrame(false));
+	button(one, "frame-new", "New Frame", "An empty frame at the playhead; the one before it is held until then (F7)", () => newFrame(false));
 	button(one, "frame-copy", "Duplicate", "A frame at the playhead with the same drawing (F6)", () => newFrame(true));
 	const gone = button(one, "frame-delete", "Delete", "Delete the frame at the playhead (Shift+F7)", deleteFrame);
 	const more = button(two, "frame-longer", "Hold Longer", "Show this frame one picture longer; the later ones move along (F5)", () => holdFrame(1)), less = button(two, "frame-shorter", "Hold Shorter", "Show this frame one picture less (Shift+F5)", () => holdFrame(-1));

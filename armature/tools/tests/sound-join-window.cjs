@@ -16,6 +16,8 @@ module.exports = async (h) => {
 			for (const name of ["make", "measure"]) { await h.js(`${S}.panel(${J(name)})`); await wait(250); const p = await row(`.sm-${name} .sm-pages`); h.check(`${w} x ${hh}: every page of ${name} has its whole button`, p.cut.length === 0 && p.gone.length === 0 && p.all >= 3, p); } await h.js(`${S}.panel("")`);
 		}
 		h.win.setContentSize(1400, 900); await h.nap(350);
+		// pulled as narrow as it gets
+		await h.js(`${S}.setPref("strip",200)`); for (const name of ["make", "measure"]) { await h.js(`${S}.panel(${J(name)})`); await wait(250); const p = await row(`.sm-${name} .sm-pages`), wide = await h.js(`document.querySelector(".sm-${name}").getBoundingClientRect().width`); h.check(`a panel 200 wide: every page of ${name} has its whole button`, wide <= 200 && p.cut.length === 0 && p.gone.length === 0, [wide, p]); } await h.js(`${S}.panel("");${S}.setPref("strip",260)`);
 	});
 
 	let clip;
@@ -29,8 +31,8 @@ module.exports = async (h) => {
 	});
 
 	await attempt("bounce and freeze in the menus", async () => {
-		const c = (await sound()).clips[0], at = async (sample, track) => { const p = await X.at(sample, track); return [p.x, p.y]; }, asks = async (x, y) => { await h.click(x, y, { button: "right" }); await wait(200); const l = await menu(); await h.key("Escape"); await wait(200); return l; };
-		const ofClip = await asks(...await at(c.at + c.length / 2, c.track)); h.check("a clip: Bounce, and Bounce, Keep Muted", ["Bounce", "Bounce, Keep Muted"].every((t) => ofClip.includes(t)), ofClip);
+		const c = (await sound()).clips[0], at = async (sample, track) => { const p = await X.at(sample, track); return [p.x, p.y]; }, asks = async (x, y, list) => { await h.click(x, y, { button: "right" }); await wait(200); if (list) { await mark(".menu:not(.leaving) .item", list); await wait(300); } const l = await menu(); await h.key("Escape"); await wait(200); return l; };
+		const ofClip = await asks(...await at(c.at + c.length / 2, c.track), "Effects and Tools"); h.check("a clip: Bounce, and Bounce, Keep Muted", ["Bounce", "Bounce, Keep Muted"].every((t) => ofClip.includes(t)), ofClip);
 		const free = await asks(...await at(c.at + c.length + 4800, c.track)); h.check("an empty place: the work area", ["Bounce the Work Area", "Bounce the Work Area, Keep Muted"].every((t) => free.includes(t)) && !free.includes("Bounce"), free);
 		const r = await h.js(`(()=>{const r=document.querySelector('.sv-head').getBoundingClientRect();return[r.left+30,r.top+10]})()`), ofTrack = await asks(...r); h.check("a track: Freeze and Bounce in Place", ["Freeze", "Bounce in Place"].every((t) => ofTrack.includes(t)) && /^Delete Track/.test(ofTrack.at(-1)), ofTrack);
 	});

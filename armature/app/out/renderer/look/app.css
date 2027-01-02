@@ -53,6 +53,10 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 :root.light .filetabs{--lgdrop:0 2px 8px rgba(0,0,0,.1)}
 .tab-strip{position:relative;display:flex;height:100%;min-width:0;overflow-x:auto;overflow-y:hidden;border-radius:99px}
 .tab-strip::-webkit-scrollbar{width:0;height:0}
+/* more files than fit: the side where it goes on fades, as at the panel tabs (look/dock.css). The chosen one stands clear of it */
+.tab-strip.more-left{-webkit-mask:linear-gradient(90deg,transparent,#000 28px);mask:linear-gradient(90deg,transparent,#000 28px)}
+.tab-strip.more-right{-webkit-mask:linear-gradient(270deg,transparent,#000 28px);mask:linear-gradient(270deg,transparent,#000 28px)}
+.tab-strip.more-left.more-right{-webkit-mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
 .tab{position:relative;z-index:1;display:flex;align-items:center;gap:6px;flex:none;max-width:220px;padding:0 5px 0 12px;border-radius:99px;color:var(--ink2);font-size:12.5px;font-weight:500;transition:background-color .2s var(--ease)}
 .tab:hover{background:rgba(255,255,255,.06)}
 :root.light .tab:hover{background:rgba(0,0,0,.04)}
@@ -71,9 +75,12 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .top{height:34px;padding:0 14px 4px}
 .menus{gap:0;padding:3px;height:30px}
 .menus:active{transform:none}
-.menu-title{padding:3px 12px;border-radius:99px;font-weight:500;color:var(--ink2);transition:background-color .2s var(--ease)}
+.menu-title{display:flex;align-items:center;gap:6px;padding:3px 12px;border-radius:99px;font-weight:500;color:var(--ink2);transition:background-color .2s var(--ease)}
 .menu-title:hover{background:var(--menuh);color:var(--ink)}
 .menu-title.open{background:var(--ctlh);color:var(--ink)}
+.menu-title .ic{width:14px;height:14px}
+/* The nine icons take 180. In a narrower window they go, so that the free strip beside the menus, by which the window is dragged, is never smaller than it is at 800, the narrowest. */
+@media (max-width:979px){.menu-title .ic{display:none}}
 .menu-list,.key-menu{position:fixed;z-index:310;min-width:260px;padding:5px;border-radius:13px;overflow-y:auto;overflow-x:hidden;font:13px/1.35 var(--sans);background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
 .menu-list.tall,.key-menu.tall{scroll-padding-block:24px;scrollbar-width:none}
 .menu-list .more,.key-menu .more{position:sticky;z-index:3;display:block;height:0;pointer-events:none}
@@ -106,11 +113,22 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .menu-clear{margin-top:9px}
 .menu-clear::before{content:"";position:absolute;left:8px;right:8px;top:-5px;height:1px;background:var(--tl-line)}
 .menu-key{margin-left:28px;font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
-.menu-help-list{width:min(780px,calc(100vw - 16px))}
+.menu-item[hidden],.menu-line[hidden],.menu-head[hidden]{display:none}
+.menu-line{height:1px;margin:4px 8px;background:var(--tl-line)}
 .menu-head{padding:8px 10px 3px 8px;font-size:11.5px;color:var(--mute)}
-.menu-help{display:flex;gap:12px;padding:3px 10px 3px 8px;white-space:normal}
-.menu-help-input{width:270px;flex:none}
-.menu-help-does{color:var(--mute)}
+/* the windows of the Help menu */
+.help-row{display:flex;gap:12px;padding:4px 14px;font-size:13px;line-height:1.35}
+.help-row[hidden],.hk-none[hidden]{display:none}
+.help-row:hover{background:var(--soft)}
+.help-input{width:42%;flex:none;overflow-wrap:anywhere}
+.help-does{flex:1;min-width:0;color:var(--mute)}
+.hk-none{padding:14px;color:var(--mute);font-size:13px}
+.help-steps,.help-news{margin:0 0 14px;padding-left:22px;font-size:14.5px;line-height:1.55}
+.help-body{margin-right:-10px;padding-right:10px}
+.help-steps li,.help-news li{padding:2px 0 2px 4px}
+.help-steps li::marker,.help-news li::marker{color:var(--mute)}
+.new-mark{border:0;font:500 12px/1.3 var(--sans);cursor:pointer;align-self:center;margin-right:6px}
+.new-mark:hover{filter:brightness(1.08)}
 .key-menu{min-width:190px;max-height:calc(100vh - 8px)}
 .key-menu button{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:16px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:left}
 .key-menu button:hover:not(:disabled){background:var(--menuh)}
@@ -154,15 +172,26 @@ body.settings .scroller{overflow:hidden auto;scrollbar-gutter:stable}
 .flat-stage{position:absolute;inset:0;touch-action:none}
 body:not(.flat) :is(.flat-stage,.flat-head,.flat-zoom,.flat-tools,.flat-colors){display:none}
 body.flat :is(.vp-toolbar>.seg,.vp-toolbar [data-handles=space],[data-panel=camera],[data-panel=layer]>.row){display:none}
-.vp-toolbar .flat-zoom{height:var(--dense);min-height:0;font-size:12px;background-color:color-mix(in srgb,var(--card) 84%,transparent);box-shadow:var(--ctlsh),0 1px 4px rgba(0,0,0,.18)}
+.vp-toolbar .flat-zoom{flex:none;height:var(--dense);min-height:0;font-size:12px;background-color:color-mix(in srgb,var(--card) 84%,transparent);box-shadow:var(--ctlsh),0 1px 4px rgba(0,0,0,.18)}
 :is(#side,.side-host) .flat-head [data-action^=order-]{flex:1 1 0;padding:0 2px}
-.flat-tools{display:flex;gap:4px}
+/* its parts stand in the bar one by one, so that they go to the next line where the view is narrow */
+.flat-tools{display:contents}
+/* two rows (studio/flat-stage.js): zoom, size and colour above, the tools below. So the bar is as high with every tool, and the page below it stays where it is */
+body.flat .vp-toolbar.two::after{content:"";order:1;flex:0 0 100%;height:0;margin-top:-4px}
+body.flat .vp-toolbar.two .flat-tools .seg{order:2}
 .vp-toolbar .flat-tools .seg button{padding:0 9px}
+/* a view narrower than the seven tools: their gaps give way first, then the ends of their names; the icon of each stays in reach */
+.vp-toolbar .flat-tools .seg{max-width:100%}
+.vp-toolbar .flat-tools .seg button{flex:0 1 auto;min-width:26px;overflow:hidden}
+.flat-tools [data-flat=anchor]::before,.flat-tools [data-tool]::before{flex:none}
+@media (max-width:640px){#viewport .flat-tools .seg button{padding:0 4px;gap:3px;font-size:11px}} /* by #viewport: stronger than the rule for every .seg in a dense panel */
 .flat-tools [data-tool]{display:inline-flex;align-items:center;gap:5px}
 .flat-tools [data-tool=select]{--i:var(--i-pick)}
 .flat-tools [data-tool=brush]{--i:var(--i-brush)}
 .flat-tools [data-tool=eraser]{--i:var(--i-eraser)}
 .flat-tools [data-tool=fill]{--i:var(--i-fill)}
+.flat-tools [data-tool=pick]{--i:var(--i-pipette)}
+.flat-tools [data-tool=hand]{--i:var(--i-hand)}
 .vp-toolbar .flat-tools input{height:var(--dense);min-height:0;background-color:color-mix(in srgb,var(--card) 84%,transparent);box-shadow:var(--ctlsh),0 1px 4px rgba(0,0,0,.18)}
 .vp-toolbar .flat-tools .txt{width:58px;padding:0 8px;font-size:12px;text-align:center}
 .vp-toolbar .flat-tools .colour{width:44px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 32%,transparent),0 1px 4px rgba(0,0,0,.18)}
@@ -188,6 +217,10 @@ body.flat :is(.vp-toolbar>.seg,.vp-toolbar [data-handles=space],[data-panel=came
 .flat-drop[hidden]{display:none}
 body.flat .tl-row.layer .name{cursor:grab}
 body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
+
+/* white on the dark theme's blue is 3.9 to 1: every blue button is a little darker there, and darker again under the pointer, as in the light theme */
+:root:not(.light) .btn.primary{background:color-mix(in srgb,var(--blue) 91%,#000)}
+:root:not(.light) .btn.primary:hover:not(:disabled,[aria-disabled=true]){background:color-mix(in srgb,var(--blue) 80%,#000)}
 
 /* ---- the panels at the right: small controls, 24 high in rows 2 apart */
 :root{--on:color-mix(in srgb,var(--blue) 34%,var(--card));--dense:24px}
@@ -221,19 +254,20 @@ body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 .saves .lbl{width:34px}
 :is(#side,.side-host) .saves .btn{flex:1 1 0;padding:0 4px}
 .tools{gap:4px;flex-wrap:wrap}
-.tools:has([data-file]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-:is(#side,.side-host) .tools [data-file=newSceneFrom]{order:1;grid-column:1/3;padding:0 2px;letter-spacing:-.03em}
-:is(#side,.side-host) .tools [data-file=newDraw]{order:1}
-:is(#side,.side-host) .tools [data-file=importRoblox]{grid-column:1/-1}
+.file-part+.file-part{margin-top:5px;padding-top:5px;border-top:1px solid var(--tl-line)}
+:is(#side,.side-host) .tools [data-file]{flex:1 1 0;padding:0 4px}
+:is(#side,.side-host) .tools :is([data-file=import],[data-file=importRoblox]){flex:1 1 auto}
+:is(#side,.side-host) .tools [data-file=newSceneFrom]{flex:1 0 100%;padding:0 2px}
 /* the way out of the app, and the one blue button of the section */
-.row:has(>[data-file=export]){flex-wrap:wrap;row-gap:4px}
-:is(#side,.side-host) .row>[data-file=export]{flex:1 0 100%}
-/* in a wide window three rows are enough, so nothing under them is pushed out: four short ones, three short ones, the two long ones; where a column is too narrow for that they wrap, each of them whole */
-@media (min-width:1400px){.tools:has([data-file]){display:flex}
-:is(#side,.side-host) .tools [data-file]{flex:1 1 calc(25% - 4px);order:0;padding:0 4px}
-:is(#side,.side-host) .tools :is([data-file=newSceneFrom],[data-file=importRoblox]){flex:1 1 auto;order:1}
-/* and here it costs no line: it ends the one of Recent */
-:is(#side,.side-host) .row>[data-file=export]{flex:none;padding:0 16px}}
+:is(#side,.side-host) .tools [data-file=export]{flex:1 0 100%}
+/* in a wide window it costs no line: it ends the last one */
+@media (min-width:1400px){:is(#side,.side-host) .tools [data-file=newSceneFrom]{flex:1 1 auto}
+:is(#side,.side-host) .tools [data-file=export]{flex:none;padding:0 16px}}
+/* rows that fold under a small heading of their own (studio/fold.js) */
+.fold-rows:not(.open)>:not(.shake-fold){display:none!important}
+.mcp-brief{color:var(--mute)}
+.mcp-brief.on{color:var(--okfg)}
+.panel:not(.folded) .mcp-brief{display:none}
 /* one of several: the suite's segmented control, small */
 :is(#side,.side-host,#bottom,.bottom-host,.vp-toolbar) .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
 .seg.wide{display:flex;flex:1;min-width:0}
@@ -271,6 +305,9 @@ input[type=range]{width:120px}
 .shake-head h2{margin:0}
 .shake-name{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #app [data-panel=effects] .shake-head .btn{flex:none}
+/* nothing chosen (Add Shake is off) in a narrow column: the words that say so go below, in full */
+[data-panel=effects]{container-type:inline-size}
+@container (max-width:290px){.shake-head:has(>[data-shake=add]:disabled:not([hidden])){flex-wrap:wrap;row-gap:0}.shake-head:has(>[data-shake=add]:disabled:not([hidden]))>[data-shake=add]{margin-left:auto}.shake-head:has(>[data-shake=add]:disabled:not([hidden]))>.shake-name{order:1;flex:1 0 100%}}
 [data-panel=effects] .fields{align-items:center}
 #app [data-panel=effects] [data-shake=random]{flex:none}
 [data-panel=effects] .fields .stopwatch{margin:0 1px 0 2px}
@@ -286,7 +323,7 @@ input[type=range]{width:120px}
 .mcp-state{color:var(--mute);min-width:0;overflow-wrap:anywhere}
 .mcp-state.on{color:var(--okfg)}
 .mcp-warning,.presets-warning{margin:6px 0;padding:8px 11px;border-radius:10px;background:var(--warnbg);color:var(--warnfg);overflow-wrap:anywhere}
-.presets-warning{white-space:pre-wrap}
+.presets-warning .btn{display:block;margin-top:8px}
 .layer-name{margin:2px 0 4px;font-weight:600}
 .preset-custom{display:grid;grid-template-columns:140px minmax(0,1fr);gap:5px 10px;align-content:start;margin:20px 0 8px}
 .preset-curve{position:relative;grid-row:1/5;margin-bottom:18px;width:140px;height:100px}
@@ -312,11 +349,11 @@ input[type=range]{width:120px}
 /* ---- the timeline: flat; rows are 22 high, as the canvas beside them draws them */
 .tl{display:flex;height:100%}
 .tl-left{width:380px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
-.tl-head{height:40px;flex:none;display:flex;align-items:center;gap:4px;padding:0 5px 0 9px;background:var(--tl-ruler);border-bottom:1px solid var(--line)}
+.tl-head{height:40px;flex:none;display:flex;align-items:center;gap:3px;padding:0 4px 0 7px;background:var(--tl-ruler);border-bottom:1px solid var(--line)}
 .tl-time{flex:none;min-width:80px;font:300 17px/1 var(--disp);letter-spacing:-.02em;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
 .tl-head .btn{flex:none}
-:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 5px}
-.tl-play{flex:none;display:flex;align-items:center;gap:4px}
+:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 4px}
+.tl-play{flex:none;display:flex;align-items:center;gap:3px}
 :is(#bottom,.bottom-host) .tl-play-btn{--i:var(--i-play);width:var(--dense);padding:0}
 .tl-play-btn[data-playing=true]{--i:var(--i-stop)}
 :is(#bottom,.bottom-host) .tl-speed{width:46px;padding:0 16px 0 7px;background-position:right 3px center}
@@ -355,6 +392,9 @@ input[type=range]{width:120px}
 .twirl{--i:var(--i-closed);flex:none;width:14px;height:18px;color:var(--mute);cursor:pointer}
 .twirl.open{--i:var(--i-open)}
 .twirl.none::before{display:none}
+/* the picture stays as small as it is; what can be clicked is as high as the row */
+.tl-row>:is(.tl-switch,.stopwatch,.navb,.twirl),.tl-row .navb{align-self:stretch;height:auto}
+.tl-row>.nav{flex:none;align-self:stretch;display:flex}
 /* the rows are drawn again whenever the time changes: their icons are pictures in the kit's colours, a mask each would cost more than everything else in the timeline */
 @media (forced-colors:none){
 .tl-row .ico::before{-webkit-mask:none;mask:none;background:var(--p) center/contain no-repeat}
@@ -389,10 +429,16 @@ input[type=range]{width:120px}
 .tl-row .tl-rename{position:static;flex:1;width:auto;min-width:0}
 .tl-right{flex:1;position:relative;min-width:0;overflow:hidden}
 .tl-right canvas{position:absolute;left:0;top:0;display:block}
-.tl-zoom{position:absolute;right:12px;bottom:calc(10px + var(--tl-lane,0px));z-index:2;display:flex}
-.tl-zoom input{margin:0;background:linear-gradient(90deg,var(--blue) var(--p,0%),var(--tl-label) var(--p,0%))}
+/* The zoom stands at the left end of its strip, with a magnifying glass. --zoom-left: from the edge of the names to the glass; --zoom-wide: the slider; --zoom-glass: the glass; --zoom-gap: between the two.
+   It has the strip's own ground, as the playhead's line at 0 runs through here: in the strip the zoom lies over the line, above it the line is free. */
+:root{--zoom-left:12px;--zoom-wide:clamp(90px,16vw,190px);--zoom-glass:14px;--zoom-gap:6px}
+.tl-zoom{position:absolute;left:calc(var(--zoom-left) - 4px);bottom:var(--tl-lane,0px);z-index:2;box-sizing:border-box;display:flex;align-items:center;gap:var(--zoom-gap);height:calc(var(--zoom-strip,24px) - 1px);max-width:calc(100% - 2*var(--zoom-left) + 8px);padding:0 8px 0 4px;background:var(--tl-bg)}
+.tl-glass{flex:none;display:grid;place-items:center;width:var(--zoom-glass);height:100%;padding:0;border:0;background:none;color:var(--tl-label);cursor:pointer}
+.tl-glass:hover{color:var(--ink)}
+.tl-glass .ic{width:var(--zoom-glass);height:var(--zoom-glass)}
+.tl-zoom input{flex:0 1 var(--zoom-wide);width:var(--zoom-wide);min-width:0;margin:0;background:linear-gradient(90deg,var(--blue) var(--p,0%),var(--tl-label) var(--p,0%))}
 /* a low window has no free row at the end for it: smaller there, its line below the last row's keys */
-@media (max-height:600px){.tl-zoom{right:8px;bottom:calc(5px + var(--tl-lane,0px))}.tl-zoom input{width:72px}.tl-zoom input::-webkit-slider-thumb{width:10px;height:10px}}
+@media (max-height:600px){:root{--zoom-wide:72px;--zoom-glass:11px}.tl-zoom input::-webkit-slider-thumb{width:10px;height:10px}}
 .graph{position:absolute;inset:0 0 var(--tl-lane,0px);display:flex;flex-direction:column}
 .graph-plot{flex:1;position:relative;min-height:0;overflow:hidden}
 .graph-plot canvas{position:absolute;left:0;top:0;display:block}
@@ -408,7 +454,14 @@ input[type=range]{width:120px}
 .graph-dot.s3{clip-path:polygon(50% 0,100% 100%,0 100%)}
 .graph-line{flex:none;width:16px;height:2px;border-radius:1px;background:var(--part)}
 .graph-line.still{opacity:.45}
+.graph-line.dashed{width:24px;background:repeating-linear-gradient(90deg,var(--part) 0 var(--on),transparent var(--on) var(--off))}
 .graph-dash{flex:none;width:34px;height:8px;stroke:var(--ink2);stroke-width:1.5}
+.graph-head .chip[data-of]{border-radius:4px}
+.graph-head .chip.on{color:var(--ink);background:var(--fill);box-shadow:0 0 0 3px var(--fill)}
+.graph-head .graph-what{margin-left:auto;color:var(--mute)}
+/* in the Easing graph, when a key is pulled up or down: there are no values there, but one click away there are */
+.graph-offer{position:absolute;z-index:2;top:28px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 16px);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;padding:6px 8px 6px 12px;border-radius:10px;font-size:12.5px;color:var(--ink);background:var(--pop);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3)}
+.graph-offer[hidden]{display:none}
 .graph-hint{position:absolute;z-index:1;inset:20px 0 0;display:grid;place-content:center;padding:0 16px;text-align:center;overflow-wrap:anywhere;font-size:12.5px;color:var(--mute);pointer-events:none}
 .graph-hint[hidden]{display:none}
 :is(.graph-bar-x,.graph-bar-y){position:absolute;z-index:1;border-radius:4px;background:var(--tl-tick);opacity:.55}
@@ -422,14 +475,20 @@ input[type=range]{width:120px}
 :is(#bottom,.bottom-host) :is(.graph-bar,.graph-zoom) :is(.btn,.seg){flex:none}
 /* always in sight, whatever the row beside it has scrolled away */
 .graph-zoom{flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-left:1px solid var(--line);font-size:12px;color:var(--mute)}
-.graph-zoom input{width:84px;margin:0 2px}
-.graph-zoom .btn+span{margin-left:6px}
-@container (max-width:900px){.graph-zoom input{display:none}}
+/* the zoom of the time, where the timeline has its own: the same place, sizes and magnifying glass (.tl-zoom) */
+.graph-time{gap:0;padding:0 8px 0 var(--zoom-left,12px);border-left:0;border-right:1px solid var(--line)}
+.graph-glass{flex:none;display:grid;place-items:center;width:var(--zoom-glass,14px);height:22px;margin-right:var(--zoom-gap,6px);padding:0;border:0;background:none;color:var(--tl-label);cursor:pointer}
+.graph-glass:hover{color:var(--ink)}
+.graph-glass .ic{width:var(--zoom-glass,14px);height:var(--zoom-glass,14px)}
+.graph-time input{flex:none;width:var(--zoom-wide,clamp(90px,16vw,190px));margin:0 8px 0 0}
+/* narrow: the word gives way, then the buttons of the graph go to a second line (.two); the slider keeps the timeline's width until there is no room at all */
+@container (max-width:900px){.graph-zoom span:not([class]){display:none}}
+@container (max-width:520px){.graph-time input{width:72px}}
 /* narrow: the buttons go on in a second line, with the zoom at its end; none is ever out of sight */
-.graph-foot.two{height:auto;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 8px}.graph-foot.two .graph-bar{display:contents}.graph-foot.two .sep{display:none}.graph-foot.two .graph-zoom{order:2;border-left:0;padding:0;margin-left:auto;gap:3px}:is(#bottom,.bottom-host) .graph-foot.two .btn{padding:0 5px}
+.graph-foot.two{height:auto;flex-wrap:wrap;align-items:center;gap:3px;padding:3px 8px}.graph-foot.two .graph-bar{display:contents}.graph-foot.two .sep{display:none}.graph-foot.two .graph-zoom{order:2;border-left:0;padding:0;margin-left:auto;gap:3px}.graph-foot.two .graph-time{order:0;gap:0;border-right:0;margin:0 6px 0 0;padding-left:calc(var(--zoom-left,12px) - 8px)}:is(#bottom,.bottom-host) .graph-foot.two .btn{padding:0 5px}
 .graph-bar .sep{width:10px;flex:none}
 :is(#marker-tip,#graph-tip){position:fixed;z-index:9;max-width:280px;pointer-events:none;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);white-space:pre-wrap;overflow-wrap:anywhere}
-#graph-tip{z-index:20;font-variant-numeric:tabular-nums}
+#graph-tip{z-index:20;width:max-content;font-variant-numeric:tabular-nums}
 #graph-tip[hidden]{display:none}
 .note-box{position:fixed;z-index:20;padding:7px 11px;border-radius:10px;font-size:12.5px;background:var(--pop);color:var(--ink);box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3)}
 
@@ -437,7 +496,7 @@ input[type=range]{width:120px}
 .num.refused,.tl-row .num.refused{box-shadow:inset 0 0 0 2px var(--red);animation:refused .32s ease-in-out}
 .tl-time.refused{color:var(--badfg);animation:refused .32s ease-in-out}
 @keyframes refused{0%,100%{transform:none}20%,60%{transform:translateX(-3px)}40%,80%{transform:translateX(3px)}}
-:is(.tl-time,.sv-time) .time-edit{display:block;box-sizing:border-box;width:100%;height:22px;min-height:0;margin:0;padding:0 4px;border:0;border-radius:6px;outline:0;background:var(--ctl);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) 80%,transparent);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
+.tl-time .time-edit{display:block;box-sizing:border-box;width:100%;height:22px;min-height:0;margin:0;padding:0 4px;border:0;border-radius:6px;outline:0;background:var(--ctl);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) 80%,transparent);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}
 /* it lies over the foot of the right column, not over the 3D view or the timeline: the pose, the time and the playhead are what one looks at meanwhile */
 .between{position:absolute;grid-area:1/2/2/3;left:8px;right:8px;bottom:8px;z-index:20;box-sizing:border-box;padding:9px 12px 10px;border-radius:13px;font-size:12.5px;background:var(--menu);color:var(--menuink);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush)}
 .between-head{display:flex;justify-content:space-between;gap:10px}
@@ -451,6 +510,7 @@ input[type=range]{width:120px}
 .toasts{right:16px}
 .toast[data-notice]{max-width:min(420px,var(--room,420px));pointer-events:none}
 .toast[data-notice]:empty{display:none}
+.toast[data-does]:not(:empty)::after{content:attr(data-does);margin-left:10px;color:var(--blue);font-weight:600}
 .toast[data-notice].clickable{pointer-events:auto;cursor:pointer}
 .toast[data-notice].clickable:hover{background:var(--card)}
 body.snap .toasts{visibility:hidden}
@@ -475,6 +535,19 @@ body.snap .toasts{visibility:hidden}
 .dialog .err{color:var(--badfg);font-size:12.5px}
 .dialog .buttons{justify-content:flex-end;gap:8px;margin:18px 0 0}
 .dialog .buttons.lone{margin:0}
+/* however low the window is, a dialog's buttons stay in sight and what stands above them scrolls */
+:is(.modal,.modal-ghost)>.dialog{scroll-padding-bottom:70px}
+.dialog>.buttons:where(:not(.lone)):where(:last-child,:has(+.modal-close:last-child)){position:sticky;bottom:-22px;z-index:1;margin:10px -24px -22px;padding:8px 24px 22px;background:var(--card)}
+.dialog>.buttons:where(:not(.lone))::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:10px;background:linear-gradient(transparent,var(--card));pointer-events:none}
+.dialog:has(>.buttons.lone)>p,.help-body{max-height:calc(82vh - 110px);overflow-y:auto}
+/* a message: its title and its buttons stay, the text between them scrolls */
+:is(.modal,.modal-ghost)>.dialog[data-dialog=message]{display:flex;flex-direction:column}
+.dialog[data-dialog=message]>*{flex:none}
+.dialog[data-dialog=message]>.msg{flex:0 1 auto;min-height:48px;margin-bottom:-18px;overflow-y:auto}
+/* more below: the last line that is in sight fades; at the end there is nothing under the fade */
+:is(.hk-list,.help-body,.dialog[data-dialog=message]>.msg)::after{content:"";position:sticky;z-index:1;bottom:0;display:block;height:18px;background:linear-gradient(var(--soft),var(--soft)),var(--card);-webkit-mask:linear-gradient(transparent,#000);mask:linear-gradient(transparent,#000);pointer-events:none}
+:is(.help-body,.dialog[data-dialog=message]>.msg)::after{background:var(--card)}
+:is(.hk-list,.help-body){scroll-padding-bottom:18px}
 .dialog .buttons .btn{flex:none}
 .modal-close{position:absolute;right:20px;top:19px}
 .hk-dialog{width:min(620px,100%)!important}
@@ -487,6 +560,9 @@ body.snap .toasts{visibility:hidden}
 .hk-row.capturing{background:var(--on)}
 .hk-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hk-keys{width:170px;flex:none;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hk-fixed .hk-keys{width:210px}
+.hk-note{padding:0 14px 6px;color:var(--mute);font-size:12.5px;line-height:1.35}
+.hk-note[hidden],.hk-fixed[hidden]{display:none}
 .hk-dialog .hk-list .btn{flex:none;min-height:24px;padding:0 10px;font-size:12px}
 .hk-conflict{display:flex;align-items:center;gap:8px;padding:6px 14px;background:var(--warnbg);color:var(--warnfg);font-size:12.5px}
 .hk-conflict-text{flex:1}
@@ -494,7 +570,7 @@ body.snap .toasts{visibility:hidden}
 .hk-gap{flex:1}
 
 /* ---- a small window */
-@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=effects] .lbl{width:60px}[data-panel=effects] .fields .num{padding:0 3px}:is(#side,.side-host) [data-panel=effects] .row>.btn{padding:0 7px}}
+@media (max-width:640px){.fields .num{padding:0 4px}.panel{padding:6px 10px 7px}.lbl{width:76px;white-space:normal}.takes:has(>.takes-hint){margin-left:82px}#app{grid-template-columns:minmax(0,1fr) 232px}.tl-left{width:340px}.tl-auto{gap:3px;font-size:11px}.tl-head{gap:3px;padding:0 3px 0 6px}.sv-corner{padding-left:6px}.tl-time{min-width:64px;font-size:14px}.tl-play{gap:2px}:is(#bottom,.bottom-host) .tl-head>.btn{padding:0 3px}.menu-title{padding:3px 8px}.top{gap:8px;padding:0 10px 4px}.preset-custom{display:flex;flex-direction:column}.preset-custom-side{display:flex;flex-direction:column;gap:5px}[data-panel=effects] .lbl{width:60px}[data-panel=effects] .fields .num{padding:0 3px}:is(#side,.side-host) [data-panel=effects] .row>.btn{padding:0 7px}}
 @media (max-height:700px){#app{grid-template-rows:minmax(0,335fr) minmax(0,240fr)}}
 @media (max-height:520px){#app{grid-template-rows:minmax(0,57fr) minmax(0,43fr)}}
 @media (prefers-reduced-transparency:reduce){:is(.menu-list,.key-menu,.between),:is(.modal,.modal-ghost)::before{backdrop-filter:none!important}:is(.menu-list,.key-menu,.between){background:var(--card)!important}}
@@ -531,8 +607,12 @@ body.snap .toasts{visibility:hidden}
 .left-says{flex:1;min-width:0;font-size:13px}
 .left-says .hint{white-space:pre-line;overflow-wrap:anywhere;margin-top:2px}
 .left-row .seg{flex:none}
+.left-do{display:flex;flex:none;gap:8px}
 .modal>[data-dialog=recovery]{width:min(620px,100%);display:flex;flex-direction:column}
 [data-dialog=recovery]>*{flex:none}
 /* what will be deleted: its line is always there, so nothing moves when it is filled */
 [data-recovery=gone]{min-height:1lh;overflow-wrap:anywhere}
 [data-dialog=recovery]>.left-list{flex:0 1 auto;min-height:64px}
+/* an empty file says what to do first (studio/empty.js): on the third row of the bars */
+.tl-empty{position:absolute;z-index:1;left:0;right:0;top:84px;padding:0 24px;font-size:12.5px;line-height:22px;text-align:center;color:var(--mute);pointer-events:none}
+.tl-right>canvas[style*="display: none"]+.tl-empty{display:none}

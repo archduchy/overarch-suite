@@ -1,6 +1,6 @@
 // Patterns, as in a step sequencer: one row for each sound, its steps switched by clicks and drags, and a graph of volume, pan, pitch or shift for the chosen row.
 import { RATE, SILENT, longOf, stepOf } from "../../shared/sound.mjs";
-import { button, choice, el, gesture, iconButton, nameField, numberBox, press, select, fill, rounded } from "./sound-fx-panel.js";
+import { button, choice, el, gesture, iconButton, moreOn, nameField, numberBox, press, select, fill, rounded, withFoot } from "./sound-fx-panel.js";
 import { DRAG } from "./sound-library.js";
 
 const CELL = 22, HIGH = 64, PAD = 4;
@@ -44,14 +44,14 @@ export function createPattern(host, hub) {
 	const empty = el("div", "sp-empty"); empty.append(el("p", "sp-hint", "No patterns yet. A pattern is a loop of steps, as on a drum machine."), button("btn sp-small", "New Pattern", "Make an empty pattern", newPattern));
 	const body = el("div", "sp-body");
 	const which = select("Pattern", [], show), name = nameField("Name of the pattern", (v) => setPattern({ name: v }, "rename pattern"));
-	const patternMenu = iconButton("more", "More for patterns", (e, b) => {
+	const openPatternMenu = (at) => {
 		const sel = [...hub.selection].filter((id) => hub.sound().clips.some((c) => c.id === id && c.file !== null));
-		window.Suite.menu(b, [{ text: "New From Chosen Clips", value: "from", disabled: !sel.length }, { text: "Delete This Pattern and Its Clips", value: "remove", danger: true }]).then((v) => {
+		window.Suite.menu(at, [{ text: "New From Chosen Clips", value: "from", disabled: !sel.length }, { text: "Delete This Pattern and Its Clips", value: "remove", danger: true }]).then((v) => {
 			if (v === "from") { const r = hub.edit((d) => edits().patternFromClips(d, sel, {}), "pattern from clips"); if (r.pattern) show(r.pattern.id ?? r.pattern); }
 			else if (v === "remove") hub.edit((d) => edits().removePattern(d, pid), "delete pattern");
 		});
-	});
-	const top = el("div", "sp-head"); top.append(which, name.el, iconButton("plus", "New pattern", newPattern), patternMenu);
+	}, patternMenu = iconButton("more", "More for patterns", (e, b) => openPatternMenu(b));
+	const top = el("div", "sp-head"); top.append(which, name.el, iconButton("plus", "New pattern", newPattern), patternMenu); moreOn(top, openPatternMenu);
 	const steps = numberBox(hub, { label: "Steps", tip: "How many steps the pattern has", edit: (d, v) => edits().setPattern(d, pid, { steps: Math.round(v) }), step: .1, decimals: 0, min: 1, max: 512, rest: 16 });
 	const unit = choice("Step length in", [["frames", "Frames", "A step is so many frames of the animation"], ["bpm", "BPM", "Four steps a beat"]], (v) => setPattern({ unit: v, every: v === "bpm" ? 120 : 3 }, "step length"));
 	const every = numberBox(hub, { label: "Every", tip: "Frames for one step, or beats a minute", edit: (d, v) => edits().setPattern(d, pid, { every: v }), step: .05, decimals: 2, min: .25, max: 999 });
@@ -84,7 +84,7 @@ export function createPattern(host, hub) {
 	});
 	const addRowOf = (file) => { const r = hub.edit((d) => edits().addRow(d, pid, { file }), "add row"); if (r.row) { rowId = r.row.id ?? r.row; refresh(); } };
 	const rowBar = el("div", "sp-rowbar");
-	body.append(top, timing, acts, grid, rowBar, addSound); root.append(empty, body);
+	withFoot(body, [top, timing, grid, rowBar, addSound], [acts]); root.append(empty, body);
 
 	/** Volume, pan, pitch and "cut itself" of a row, and its menu: beside the row when there is room, under the grid when not. */
 	function numbers(id) {
@@ -99,7 +99,7 @@ export function createPattern(host, hub) {
 		box.append(cut, more);
 		return { el: box, set(r) { volume.set(r.volume); pan.set(r.pan); pitch.set(r.pitch); press(cut, r.choke); } };
 	}
-	const bar = numbers(() => rowId); rowBar.append(bar.el);
+	const bar = numbers(() => rowId); rowBar.append(bar.el); moreOn(rowBar, (at) => { if (rowId) rowMenu(at, rowId); });
 
 	function rowMenu(at, id) {
 		const p = pattern(), i = p.rows.findIndex((r) => r.id === id), seed = () => Math.floor(Math.random() * 999999);
@@ -129,9 +129,9 @@ export function createPattern(host, hub) {
 		});
 		const title = nameField("Name of the row", (v) => setRow(r.id, { name: v }, "rename row"));
 		const mute = button("btn sp-small sp-ms", "M", "Mute this row", () => setRow(r.id, { mute: !rowOf(r.id).mute }, "mute row"));
-		const solo = button("btn sp-small sp-ms", "S", "Solo: hear only this row. Alt+click: switch the others off", (e) => setRow(r.id, { solo: !rowOf(r.id).solo }, "solo row", { only: e.altKey }));
+		const solo = button("btn sp-small sp-ms", "S", "Hear only this row. Ctrl+click: this one and no other", (e) => setRow(r.id, { solo: !rowOf(r.id).solo }, "solo row", { only: e.ctrlKey || e.altKey }));
 		const own = numbers(id);
-		head.append(play, title.el, mute, solo, own.el);
+		head.append(play, title.el, mute, solo, own.el); moreOn(head, (at) => { chooseRow(r.id); rowMenu(at, r.id); });
 		const count = pattern().steps, list = [];
 		for (let i = 0; i < count; i++) {
 			const c = el("button", `sp-step ${Math.floor(i / 4) % 2 ? "alt" : ""}`); c.type = "button"; c.tabIndex = n === 0 && i === 0 ? 0 : -1; c.dataset.i = i; c.setAttribute("aria-label", `${fileName(r.file)}, step ${i + 1}`); list.push(c); cells.append(c);

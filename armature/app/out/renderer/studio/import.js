@@ -5,6 +5,7 @@ import { Refused, leftOut, splitGlb } from "../../shared/glb.mjs";
 import { boneRow, fitScale, withModelLayer } from "../../shared/kinds.mjs";
 import { keysOf, readMoves, usable } from "../../shared/moves.mjs";
 import { takeIn } from "./models.js";
+import { modelFault } from "./saves.js";
 
 const TITLE = "Import 3D Model", FOLD_OVER = 24, NONE = "none";
 const say = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, seconds = (s) => `${Number(s.toFixed(s < 10 ? 2 : 1))} s`;
@@ -46,7 +47,8 @@ export async function addModel(got, tab = app.tabs.active()) {
 	let e;
 	try { if (got.refused) throw new Refused(got.refused); e = await takeIn(got.id, got.bytes); } catch (x) {
 		if (got.id) await window.assets.drop(got.id);
-		await app.showMessage(TITLE, `${got.name}\n\n${x instanceof Refused ? x.message : "This model file is damaged and can't be read."}`);
+		const fault = modelFault(x instanceof Refused ? x.message : `This model file is damaged: ${x.message}.`);
+		await app.showMessage(TITLE, `${got.name}\n\n${fault.says}`, ["Close"], 0, fault.tip);
 		return null;
 	}
 	const { model } = e, notes = [...got.notes ?? [], ...leftOut(splitGlb(got.bytes).json)]; let file = null, chosen = null;
