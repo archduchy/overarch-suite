@@ -52,13 +52,16 @@ jobs:
         run: |
           $ProgressPreference = 'SilentlyContinue'; New-Item -ItemType Directory C:\py | Out-Null; Set-Location C:\py
           Invoke-WebRequest https://github.com/actions/python-versions/releases/download/3.10.6-11156080153/python-3.10.6-win32-x64.zip -OutFile py.zip
-          "SHA-256 of the Python file: $((Get-FileHash py.zip).Hash)"
+          if ((Get-FileHash py.zip).Hash -ne '4727A1B6E5AB139399A9F3C48F8B3DF2EACE0DD61DF26087A2A8454BBB904BF8') { throw 'this is another Python file' }
           Expand-Archive py.zip -DestinationPath .; ./setup.ps1
       - name: Its packages, Node 24
         run: |
           tools=$(cygpath "$RUNNER_TOOL_CACHE"); py=$(ls -d "$tools"/Python/3.10.*/x64 | sort -V | tail -1); node=$(ls -d "$tools"/node/24.*/x64 | sort -V | tail -1)
           printf '%s\n' "$(cygpath -w "$node")" "$(cygpath -w "$py")" >> "$GITHUB_PATH"
-          "$py/python" -m pip install -q --only-binary :all: --disable-pip-version-check -r /c/t/overarch/requirements.txt
+          "$py/python" -m pip install -q --only-binary :all: --disable-pip-version-check -r /c/t/overarch/requirements.txt cryptography==50.0.2
           echo "TEMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -w -l "$TEMP")" >> "$GITHUB_ENV"
       - name: Tests
-        run: cd /c/t && python -V && node -v && python -B groups.py ${{ matrix.part }} 6
+        run: |
+          cd /c/t && python -V && node -v
+          sed 's/{SUITE}/C:\\\\suite/g' overarch/apps.example.json > overarch/apps.json && python -c "import json; json.load(open('overarch/apps.json', encoding='utf-8'))"  # as its README says
+          python -B groups.py ${{ matrix.part }} 6

@@ -7,7 +7,8 @@ TESTS = Path(__file__).resolve().parent / 'overarch' / 'tests'
 OUT = {   # start of a group's name: what this computer lacks
     'test_real': 'the installed apps', 'test_update.py': 'the earlier versions kept as backups', 'test_app_commons': 'the app Commons',
     'test_app_keystone': 'the app Keystone', 'test_app_relay': 'the app Relay', 'test_app_easel': 'the app Easel',
-    'test_easel_draw': 'the app Easel', 'test_emboss': 'the app Emboss', 'test_restart': 'the window program and Claude Code'}
+    'test_easel_draw': 'the app Easel', 'test_emboss': 'the app Emboss', 'test_restart': 'the window program and Claude Code',
+    'test_app_marquee_copies': 'the program lune', 'test_app_marquee_views': 'the program lune', 'test_state_after': 'the program lune', 'test_app_airtime': 'the program ffmpeg', 'test_pics_tools': 'the program ffmpeg'}
 text = (TESTS / 'all.sh').read_text(encoding='utf-8')
 groups = re.findall(r'"(test_[^"]+)"', re.search(r'^groups=\((.*?)\)$', text, re.S | re.M)[1])
 fit = [g for g in groups if not any(g.startswith(k) for k in OUT)]
@@ -31,6 +32,6 @@ with cf.ThreadPoolExecutor(2) as pool:
     for group, code, ran, skipped, took, said in pool.map(one, fit[part - 1::parts]):
         ok = code == 0 and ran > 0; bad += not ok; tests += ran; skips += skipped
         print(f"{'ok ' if ok else 'BAD'} {took:6.1f} s  {group}: {ran} tests, {skipped} skipped", flush=True)
-        if not ok: print('\n'.join('      ' + x[:260] for x in said.splitlines()[-60:]), flush=True)
+        if not ok: print('\n'.join('      ' + x[:1800] for x in said.splitlines()[-60:]), flush=True)
 print(f'{tests} tests in {len(fit[part - 1::parts])} groups, {bad} groups red, {skips} tests skipped')
 sys.exit(bool(bad or not tests))
