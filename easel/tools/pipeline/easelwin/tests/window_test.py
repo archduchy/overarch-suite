@@ -132,7 +132,7 @@ def main():
     (data / "window.json").write_text(json.dumps({"x": 120, "y": 90, "width": 1100, "height": 700, "maximized": False}))
     (data / "settings.json").write_text(json.dumps({"theme": "light"}))
     own = HERE.parent
-    kit = next((p / n for p in HERE.parents for n in ("kit", "claude app/kit") if (p / n / "shell/suiteparts.py").is_file()), None)
+    kit = Path(os.environ["OVERARCH_KIT"]) if os.environ.get("OVERARCH_KIT") else next((p / n for p in HERE.parents for n in ("kit",) if (p / n / "shell/suiteparts.py").is_file()), None)
     if kit:
         apart = [n for n in ("shell/suitewin.py", "shell/shellwin.py", "shell/suiteparts.py", "winmotion.py") if (kit / n).read_bytes() != (own / Path(n).name).read_bytes()]
         check("the shared files are the kit's", not apart, apart)

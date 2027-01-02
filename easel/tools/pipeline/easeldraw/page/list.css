@@ -1,0 +1,39 @@
+/* The tab "Draw". Loaded after panels.css, whose buttons and fields it uses. Only Easel's own variables for colours. */
+.dr-home{max-width:1560px;margin:0 auto;font:14px/1.45 var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
+.dr-home,.dr-home *{box-sizing:border-box}.dr-home [hidden]{display:none!important}
+.dr-home :is(h1,h2,h3,p,ul){margin:0;padding:0}
+.dr-home :is(button,input):not(#_):focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 80%,var(--ink));outline-offset:2px}
+.dr-home .dr-btn{min-height:32px;gap:6px;padding:5px 15px;font-size:13px}
+
+.dr-top{display:flex;align-items:center;gap:10px;margin:6px 0 18px;flex-wrap:wrap}
+.dr-top h1{margin:0 8px 0 0;font:700 34px/1.1 var(--disp);letter-spacing:-.022em}
+
+.dr-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}
+.dr-card{display:flex;flex-direction:column;min-width:0;padding:14px 14px 15px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow)}
+.dr-shot{display:block;width:100%;height:172px;padding:12px;border:0;border-radius:12px;background:var(--soft);cursor:pointer;transition:background-color .2s var(--ease)}
+.dr-shot:hover{background:color-mix(in srgb,var(--ink) 6%,var(--soft))}
+.dr-fit{display:flex;align-items:center;justify-content:center;width:100%;height:100%;overflow:hidden}
+.dr-fit img{display:block;height:auto;image-rendering:pixelated}
+.dr-under{display:flex;align-items:center;gap:6px;height:30px;margin-top:10px}
+.dr-called{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600;letter-spacing:-.01em}
+.dr-naming{flex:1;height:28px;margin-left:-8px;font-weight:600}
+.dr-facts{color:var(--mute);font-size:12.5px}
+.dr-fault{margin:4px 0;color:var(--badfg);font-size:12.5px;overflow-wrap:anywhere}
+.dr-late{align-self:flex-start;margin-top:3px;padding:2px 9px;border-radius:99px;background:var(--warnbg);color:var(--warnfg);font-size:12px;font-weight:500}
+.dr-broken .dr-shot{cursor:default}.dr-broken .dr-facts{overflow-wrap:anywhere}
+
+.dr-slow{color:var(--mute)}
+.dr-nothing{margin-bottom:18px;padding:22px 24px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow)}
+.dr-nothing h2{margin-bottom:4px;font:600 17px/1.3 var(--disp)}.dr-nothing p{color:var(--ink2)}
+.dr-trouble{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}.dr-trouble p{flex:1 1 260px;color:var(--ink)}
+
+.dr-bin{margin-top:30px}
+.dr-binhead{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px 0 8px;border:0;border-radius:99px;background:none;color:var(--ink2);font:inherit;font-weight:500;cursor:pointer}
+.dr-binhead:hover{background:var(--ctlh);color:var(--ink)}.dr-binhead .dr-ic{transform:rotate(-90deg);transition:transform .35s var(--spring)}.dr-binhead[aria-expanded=true] .dr-ic{transform:none}
+.dr-stays{margin:4px 0 0 8px!important}
+.dr-binrows{margin-top:8px!important;padding:6px 18px!important;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);list-style:none}
+.dr-binrows li{display:flex;align-items:center;gap:14px;min-height:48px}.dr-binrows li+li{border-top:1px solid var(--line)}
+.dr-thrown{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.dr-binrows .dr-facts{white-space:nowrap}
+
+@media (prefers-reduced-motion:reduce){.dr-home *{transition:none!important}}
+.oa-reduced .dr-home *{transition:none!important}

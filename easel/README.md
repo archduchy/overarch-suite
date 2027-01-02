@@ -1,6 +1,6 @@
 # Easel
 
-Look through, review and version pixel art and animations.
+Draw pixel art and animations, look through them, and review them.
 
 The version number is in `version.json`.
 
@@ -17,7 +17,20 @@ python -m pip install pillow numpy
 pythonw PixelArtHub.pyw
 ```
 
-No drawings are in here. Put a finished animation (GIF or WebP) into a folder of its own inside `output/`, for example `output/walk/walk.gif`, and it shows up by itself. Drawings go into `source/`.
+No drawings are in here.
+
+- **Draw (Alt+6)** makes new drawings and opens PNG, GIF, WebP and sprite sheets. They are kept as `.easel` files in `drawings/`.
+- **A finished animation** (GIF or WebP) goes into a folder of its own inside `output/`, for example `output/walk/walk.gif`, and shows up by itself. Pictures for it go into `source/`.
+
+## Drawing
+
+New in 1.6.0:
+
+- Layers, frames with their own times, tags, onion skin, and a palette. Drawings up to 1024 x 1024, 240 frames and 32 layers; opening pictures, sprite sheets and sending to Review go up to 60 million pixels in all.
+- Pencil, eraser, fill, line, rectangle, ellipse, colour picker, two ways to select, move and shade. Also a mirror, a grid, and every pixel you draw has hard edges.
+- Unsaved work is kept while you draw, and earlier versions of a drawing can be brought back.
+- Export as PNG, separate frames, a sprite sheet with its JSON, GIF or WebP, or send the drawing to Review.
+- "Edit a copy" in Review opens an animation as a new drawing, when it has a sprite sheet or a GIF in its real size (`..._1x.gif`). The animation itself stays as it is.
 
 ## Good to know
 

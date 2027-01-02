@@ -43,7 +43,10 @@ from pathlib import Path
 
 VDIR = (".pixelhub", "versions")
 DEFAULT = ("tools/pipeline/pixelhub.py", "tools/pipeline/pixelver.py",
-           "tools/pipeline/pixelmore.py", "tools/pipeline/pixelreview.py", "tools/pipeline/pixelextra.py",
+           "tools/pipeline/pixelmore.py", "tools/pipeline/pixelreview.py", "tools/pipeline/pixelextra.py", "tools/pipeline/pixeldraw.py",
+           *(f"tools/pipeline/easeldraw/{n}" for n in ("__init__.py", "doc.py", "store.py", "exports.py", "routes.py", 
+               "page/model.js", "page/strokes.js", "page/select.js", "page/render.js", "page/input.js", "page/panels.js", "page/frames.js", "page/keep.js", "page/main.js", "page/list.js", 
+               "page/draw.css", "page/panels.css", "page/list.css")),
            *(f"tools/pipeline/easelwin/{n}.py" for n in ("__init__", "window", "kept", "oldchoices", "suitewin", "suiteparts", "shellwin", "winmotion", "morphtest")))
 KEEP = 30                                            # the newest this many versions stay
 WINDOW = "tools/pipeline/easelwin/shellwin.py"       # the window's file; a version without it can't open

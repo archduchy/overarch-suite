@@ -15,3 +15,11 @@ __pycache__/
 *.key
 .env*
 
+# Your own work and settings
+/.pixelhub/
+/drawings/
+/exports/
+/output/
+/source/
+/prompts/
+/beta/

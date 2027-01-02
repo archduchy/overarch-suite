@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -30,6 +31,9 @@ _u = ctypes.WinDLL("user32", use_last_error=True)
 _k = ctypes.WinDLL("kernel32", use_last_error=True)
 _k.CreateMutexW.argtypes, _k.CreateMutexW.restype = [ctypes.c_void_p, W.BOOL, W.LPCWSTR], W.HANDLE
 _k.CloseHandle.argtypes = [W.HANDLE]
+_k.OpenMutexW.argtypes, _k.OpenMutexW.restype = [W.DWORD, W.BOOL, W.LPCWSTR], W.HANDLE
+PICK = {"easel": "Drawing", "png": "PNG picture", "gif": "GIF", "webp": "WebP"}  # what the page may ask a place for
+PLAIN = re.compile(r'[^<>:"/\\|?*\x00-\x1f]{1,200}')
 
 HEAD_JS = """(()=>{const p=window.pywebview,v=/*__KEPT__*/null;if(!p||!v)return;
 const want=new Map(),nap=ms=>new Promise(r=>setTimeout(r,ms));let run=null,left=false;
@@ -86,6 +90,8 @@ class App(suitewin.Window):
         self.links: list[str] = []
         self.blocked: list[str] = []
         self.ready = threading.Event()  # the page has been shown
+        self.draw = None  # pixeldraw.Waiting: the drawings with unsaved changes
+        self.asking = threading.Lock()  # one question about them at a time
 
     # ---- small files
     def log(self, text: str) -> None:
@@ -153,6 +159,8 @@ class App(suitewin.Window):
             return len(args) == 1 and self.page.fits(args[0])
         if name == "page_pass":
             return not args
+        if name == "page_pick":
+            return len(args) == 2 and type(args[0]) is str and args[0] in PICK and type(args[1]) is str and PLAIN.fullmatch(args[1]) is not None
         return self.win_allowed(name, args) is True
 
     def in_order(self, name, args) -> bool:
@@ -191,8 +199,60 @@ class App(suitewin.Window):
             threading.Thread(target=self._redraw, name="redraw", daemon=True).start()
 
     def _redraw(self) -> None:
-        time.sleep(1)
-        self.shell.post("load", url=self.url)
+        """The page crashed. Unsaved drawings are asked about before it loads again."""
+        self.ready.clear()
+        if not self.drawings_left(lambda: self.shell.post("load", url=self.url)):
+            time.sleep(1)
+            self.shell.post("load", url=self.url)
+
+    # ---- drawings
+    def question(self, options: dict) -> int:
+        """The number of the button. A window that is gone answers like Escape."""
+        try:
+            return self.shell.do("ask", 86400, options={**options, "title": self.title, "noLink": True})
+        except ShellError as e:
+            self.log(f"a question was not answered: {e}")
+            return options["cancelId"]
+
+    def drawings_left(self, load=None) -> bool:
+        """Asks about drawings that were not saved when Easel stopped. load(): the page has to load again first. False: nothing to ask."""
+        with self.asking:
+            again = self.draw.stopped(self.question) if self.draw and not self.leaving else None
+        if again is None:
+            return False
+        if load:
+            load()
+        if again and (not self.ready.wait(60) or self.js(f"easelDraw.open({json.dumps(again)})", 60) != 1):
+            self.log("a drawing was not opened again; it waits in Draw")
+        return True
+
+    def drawings_done(self) -> bool:
+        """Before closing: what the page still holds goes to the disk, then the unsaved drawings are asked about. False: stay open."""
+        if not self.draw:
+            return True
+        if not self.asking.acquire(blocking=False):  # the question stands on the screen already
+            return False
+        try:
+            kept = 1 if self.crashed else self.js("window.easelDraw?easelDraw.keep():1", PAGE_LIMIT)
+            if kept == 2 and self.question({"type": "error", "message": "The last changes to the drawing are not kept.", "detail": "If you close now, what you drew last is lost.",
+                                            "buttons": ["Keep open", "Close anyway"], "defaultId": 0, "cancelId": 0}) != 1:
+                return False
+            if kept is None:
+                self.log("closing: the page did not say whether the drawing is kept")
+            return self.draw.closing(self.question)
+        finally:
+            self.asking.release()
+
+    def pick(self, kind: str, name: str) -> str | None:
+        """Windows' own "Save as". Only what it answers becomes a place the page may name. None: no place was chosen, or it can't be used."""
+        if self.hidden or not self.draw:
+            return None
+        path = self.shell.do("dialog", 86400, kind="save", options={
+            "title": "Save as", "defaultPath": str(self.data.parent / "drawings" / name), "filters": [{"name": PICK[kind], "extensions": [kind]}]})
+        why = self.draw.picked(kind, path) if path else ""
+        if why:
+            self.question({"type": "error", "message": "This place can't be used.", "detail": why, "buttons": ["OK"], "defaultId": 0, "cancelId": 0})
+        return path if path and not why else None
 
     def open_link(self, m: dict) -> bool:
         'Details left out.'
@@ -200,11 +260,13 @@ class App(suitewin.Window):
 
     # ---- closing
     def page_done(self, limit: float) -> None:
-        if not self.crashed and self.js("window.leaveNow?leaveNow().then(v=>v?1:2):1", limit) != 1:
+        if not self.crashed and self.js("Promise.all([window.leaveNow?leaveNow().then(v=>v?1:2):1,window.easelDraw?easelDraw.keep():1]).then(a=>Math.max(...a))", limit) != 1:
             self.log("closed before the page had handed over its last choices")
 
     def on_close(self) -> bool:
         if not self.sure and not self.crashed and self.js("window.easelTyped&&easelTyped()?1:0", 3) == 1 and not self.ask_leave():
+            return False
+        if not self.sure and not self.drawings_done():
             return False
         self.page_done(PAGE_LIMIT)
         self.leaving = True
@@ -264,6 +326,18 @@ class Api(suitewin.WinApi):
     def page_pass(self):
         """pixelhub's server answers only a page that shows this."""
         return self._win.secret
+
+    def page_pick(self, kind, name):
+        """Where a drawing or an export shall go."""
+        return self._win.pick(kind, name)
+
+
+def is_open(app_id: str) -> bool:
+    """True while an Easel with this id runs (App.lock)."""
+    h = _k.OpenMutexW(0x00100000, False, "Local\\" + app_id)  # SYNCHRONIZE
+    if h:
+        _k.CloseHandle(h)
+    return bool(h)
 
 
 def message_box(text: str, name="Easel") -> None:

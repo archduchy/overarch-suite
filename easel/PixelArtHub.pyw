@@ -47,12 +47,10 @@ VERSION_FILES = []
 
 # The project's own work, zipped once a day (Settings > Backups): drawings, prompts, scripts, icon sources, notes.
 # Not layers/ and output/ (made again by the scripts) and never .pixelhub/ or backups/.
-BACKUP = ["source", "prompts", "tools", "logo", "*.md", "*.pyw"]
+BACKUP = ["source", "drawings", "parts", "reference", "docs", "prompts", "tools", "logo", "version.json", "*.md", "*.pyw"]
 
-# Of these folders the backup takes only files with these endings. review_scratch is where the reviews of 2026-12-21
-# worked: 1.2 GB of frames cut from the drawings and videos of that day, kept whole once in
-# backups/review_scratch-2026-12-21.zip. Its scripts, notes and figures go into every backup.
-BACKUP_TEXT = {"tools/lab/review_scratch": [".py", ".md", ".json"]}
+# {folder: endings}: of these folders the daily backup takes only files with these endings.
+BACKUP_TEXT = {}
 
 # Seconds the page gets to draw before the window closes and an earlier version starts (only when there is one).
 DRAW_WAIT = 30

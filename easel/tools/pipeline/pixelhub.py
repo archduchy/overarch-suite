@@ -293,6 +293,11 @@ CHARACTER = ""                                       # every other folder, and e
 NO_CHARACTER = "Other"
 
 
+def named(folder):
+    """True when the launcher names a character for this folder."""
+    return any(fnmatch.fnmatch(folder.lower(), g.lower()) for _, globs in CHARACTERS for g in globs)
+
+
 def char_of(folder):
     for name, globs in CHARACTERS:
         if any(fnmatch.fnmatch(folder.lower(), g.lower()) for g in globs):
@@ -750,6 +755,7 @@ def _read_entry(root, d, name, fs, files, base=None, deep=True):
             "v": _tag(sts[show]), "w": fw, "h": fh, "frames": frames, "ms": ms, "fps": fps,
             "date": stamp(mt), "mtime": mt, "links": links, "char": char_of(top), "video": vids or None,
             "pdurs": [int(x) for x in pd] if pd and len(pd) > 1 else None, "punit": punit,
+            "draws": any(e.name.lower() in (f"{name}_sheet.png".lower(), f"{name}_1x.gif".lower()) for e in _entries(d)),
             "lazy": bool(fs and not deep)}
 
 
@@ -838,6 +844,8 @@ def scan_animations(root, ignore, files):
                 _broken(root, d, name)
             if a:
                 a["test"], a["testdir"] = test, test
+                if d.name.startswith("draw-"):
+                    _draw().own(root / "output", d.name, a, named, char_of)
                 ents[name] = a
         for name in list(ents):                       # <name>_slow etc. on the same canvas: a speed variant of <name>'s card
             m = SPEED_SUFFIX.fullmatch(name)
@@ -854,12 +862,12 @@ def scan_animations(root, ignore, files):
             out.append(a)
     big = {}                                         # each character's largest canvas among its non-test animations
     for a in out:
-        if not a["testdir"]:
+        if not a["testdir"] and not a.get("drawn"):  # a drawing may have any size
             w, h = big.get(a["char"], (0, 0))
             big[a["char"]] = (max(w, a["w"]), max(h, a["h"]))
     for a in out:
         w, h = big.get(a["char"], (0, 0))
-        if not a["testdir"] and (a["w"] < PART_SHARE * w or a["h"] < PART_SHARE * h):
+        if not a["testdir"] and not a.get("drawn") and (a["w"] < PART_SHARE * w or a["h"] < PART_SHARE * h):
             a["test"] = True                         # a part-sized export: a test, whatever its folder
     for a in out:
         a["tests"] = [t for t in out if t["test"] and t.get("of") and t["of"] == a["name"]] if not a["test"] else []
@@ -1276,6 +1284,13 @@ def _more():
     return pixelmore
 
 
+def _draw():
+    """pixeldraw.py: the tab "Draw"."""
+    import pixeldraw
+    pixeldraw.LOG = log
+    return pixeldraw
+
+
 def scan(root, ignore, join=False):
     """What the page shows. One at a time; join: a caller that had to wait takes the result it waited for (the page's
     first request while the start's own scan still runs)."""
@@ -1337,7 +1352,7 @@ def _scan(root, ignore):
             damaged = []
             pv.versions(root, damaged)
             if damaged:
-                tell("Saved versions that can't be read", ", ".join(damaged) + ". They are missing from Version history.")
+                tell("Saved versions that can't be read", ", ".join(damaged) + ". They are missing from Settings, Older versions.")
             versions = pv.listing(root, VERSION_FILES)
             run = VER["id"] or os.environ.get("PIXELHUB_FALLBACK", "")
             for v in versions:                       # the code this window runs, which an edit on disk does not change
@@ -1643,7 +1658,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;width:1
 .chead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .chead h3{margin:0;font-size:17px;font-weight:600;letter-spacing:-.015em}.chead .tags{display:flex;gap:6px;flex-wrap:wrap}
 .mute{color:var(--mute)}.small{font-size:12.5px}
-.empty.card{color:var(--mute)}
+.empty.card{color:var(--mute)}.empty .pbtn{display:flex;margin-top:12px}
 .anims{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 .anim{padding:16px 18px 18px;flex:none;width:min-content;max-width:100%}   /* the card is as wide as its media box (set from the native size x zoom); chips, pills and menus wrap inside it, never widen it */
 .stage{background:var(--soft);border-radius:12px;padding:12px;margin-bottom:14px;display:flex;overflow-x:auto;overflow-y:hidden;min-width:0}
@@ -1699,7 +1714,7 @@ details.fold pre{margin:10px 0 0;padding:14px 16px;background:var(--soft);border
 .toast{pointer-events:auto;max-width:420px;padding:9px 14px;border-radius:12px;font-size:13px;background:var(--pop);color:var(--ink);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
  box-shadow:0 0 0 1px var(--rim),0 8px 24px rgba(0,0,0,.3);border-left:3px solid var(--blue)}
 .toast.ok{border-left-color:var(--green)}.toast.warn{border-left-color:var(--orange)}.toast.error{border-left-color:var(--red)}
-.toast b{font-weight:600}.toast .sub{color:var(--ink2);font-size:12.5px;margin-top:2px}
+.toast .mbtn{display:flex;margin-top:7px;padding:4px 12px;min-height:26px;font-size:12.5px;pointer-events:auto}.toast b{font-weight:600}.toast .sub{color:var(--ink2);font-size:12.5px;margin-top:2px}
 .howto{color:var(--ink2);font-size:13px;margin:-8px 2px 18px}.howto b{color:var(--ink);font-weight:600}
 kbd{font:11px ui-monospace,"SF Mono",Consolas,monospace;color:var(--mute);background:var(--fill);border:0;border-radius:5px;padding:2px 6px;white-space:nowrap}
 /* the shapes of a screen change: a fixed layer under the page, cut to the scrolling area by the script; a shell
@@ -1781,7 +1796,7 @@ if(window.pywebview||/[?&]chrome=1/.test(location.search))document.body.classLis
   <div class="tleft"><div class="brand">__TITLE__<span></span></div><span class="pill" id="proj" title="The project folder Easel shows"></span></div>
   <nav class="tabs" id="tabs"><i class="lens"></i>
    <button class="charbtn" id="charbtn" hidden aria-haspopup="menu" aria-expanded="false" title="Show one character, or all of them"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z"/><path d="M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z"/><path d="M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z"/><path d="M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z"/></svg><span id="charlab">All animations</span><svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15l5 5l5-5M7 9l5-5l5 5"/></svg></button><i class="sep" id="charsep" hidden></i>
-   <button data-v="anims">Animations<span class="n" id="na"></span></button><button data-v="tests" title="Tests: lab folders and exports of single parts">Testing<span class="n" id="nt"></span></button><button data-v="reqs">Gemini requests<span class="n" id="nr"></span></button><button data-v="fixes">Fixes<span class="n" id="nf"></span></button></nav>
+   <button data-v="anims">Animations<span class="n" id="na"></span></button><button data-v="tests" title="Tests: lab folders and exports of single parts">Testing<span class="n" id="nt"></span></button><button data-v="reqs">Gemini requests<span class="n" id="nr"></span></button><button data-v="fixes">Fixes<span class="n" id="nf"></span></button><button data-v="draw" title="New drawings, and copies of animations to change (Alt+6)">Draw</button></nav>
   <div class="tright"><button class="iconbtn" id="oagear" title="Settings" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></svg></button></div>
  </header></div>
 <div class="rz n" data-rz="n"></div><div class="rz nw" data-rz="nw"></div><div class="rz ne" data-rz="ne"></div>
@@ -1801,15 +1816,16 @@ if(window.pywebview||/[?&]chrome=1/.test(location.search))document.body.classLis
    <nav class="tabs sub" id="subtabs" hidden aria-label="Requests by animation"><i class="lens"></i></nav>
    <div class="ctrls"><div class="seg2" id="rfilter"><i class="lens"></i><button data-f="todo">To do</button><button data-f="all">All</button></div></div></div>
   <p class="howto">Per request: <b>Copy all images</b>, click in Gemini's message box, <kbd>Ctrl</kbd>+<kbd>V</kbd> and wait for the thumbnails.
-   Then <b>Copy prompt</b>, <kbd>Ctrl</kbd>+<kbd>V</kbd>, send. Download Gemini's images in order.</p>
+   Then <b>Copy prompt</b>, <kbd>Ctrl</kbd>+<kbd>V</kbd>, send. Download Gemini's images in order.<span class="todrop" hidden> Then drop them on the card.</span></p>
   <div id="rlist"></div>
  </section>
  <section class="view" id="v-fixes">
   <div class="titlerow"><h1>Fixes</h1><span class="cmp" id="fcmp"></span><button class="pbtn fdone" id="fdone" type="button" hidden aria-pressed="false">Done (0)</button></div>
   <p class="howto">Per request: <b>Copy all images</b>, click in Gemini's message box, <kbd>Ctrl</kbd>+<kbd>V</kbd> and wait for the thumbnails.
-   Then <b>Copy prompt</b>, <kbd>Ctrl</kbd>+<kbd>V</kbd>, send. Download Gemini's images in order.</p>
+   Then <b>Copy prompt</b>, <kbd>Ctrl</kbd>+<kbd>V</kbd>, send. Download Gemini's images in order.<span class="todrop" hidden> Then drop them on the card.</span></p>
   <div class="reqs" id="flist"></div>
  </section>
+ <section class="view" id="v-draw"></section>
  <section class="view" id="v-set">
   <div class="titlerow"><h1>Settings</h1></div>
   <div class="setgrid">
@@ -1824,7 +1840,7 @@ if(window.pywebview||/[?&]chrome=1/.test(location.search))document.body.classLis
     <div class="srow"><div><div class="slab">Say what changed</div><div class="mute shint">A short note in the corner names the animation or request that came in.</div></div>
      <div class="sctl"><button class="gsw2" id="sNote" role="switch" title="Notes about what changed, on or off"></button></div></div></section>
    <section class="card" id="bcard" hidden><div class="chead"><h3>Beta build</h3></div><div id="brows"></div></section>
-   <section class="card wide" id="vcard" hidden><div class="chead"><h3>Version history</h3><span class="cmp" id="vcmp"></span></div>
+   <section class="card wide" id="vcard" hidden><div class="chead"><h3>Older versions</h3><span class="cmp" id="vcmp"></span></div>
     <p class="note">The app's code is saved each time it opens changed. Restoring is safe: the code it replaces is kept as a version too.
      Only the app changes: drawings, animations and prompts stay. If a version cannot start, the newest one that opened fine starts instead.</p>
     <div id="vrows"></div></section>
@@ -2070,13 +2086,16 @@ for(const t of['wheel','keydown'])addEventListener(t,()=>{if(LATE.length)lateFit
 /* one line of plain text ("Not saved: the reason"), as in Keystone; a second line only for a second piece of information,
    mostly what to do next: toast('Copied',['Press Ctrl+V.'],'ok') */
 /* toasts open where they stand out of a thin bar at their right end and squeeze back into it (no slide, no fade) */
-function toast(title,sub,kind){const box=$('#toasts'),two=Array.isArray(sub);while(box.children.length>=4)box.firstElementChild.remove();
- const t=h('div',{class:'toast '+(kind||''),role:'status'},two?h('b',{},title):sub?title+': '+sub:title,two?h('div',{class:'sub'},sub[0]):null);box.append(t);
+/* act: {label, go}, a button in the message. The same message again: the one that is there stays longer */
+function toast(title,sub,kind,act){const box=$('#toasts'),two=Array.isArray(sub),key=JSON.stringify([title,sub||'',kind||'']),was=box.lastElementChild;if(was&&was._key===key){was._stay();return}
+ while(box.children.length>=4)box.firstElementChild.remove();let end=0;
+ const t=h('div',{class:'toast '+(kind||''),role:'status'},two?h('b',{},title):sub?title+': '+sub:title,two?h('div',{class:'sub'},sub[0]):null,act?h('button',{class:'mbtn',type:'button',onclick:()=>{clearTimeout(end);leave();act.go()}},act.label):null);t._key=key;box.append(t);
  const bar='inset(30% 0px 30% calc(100% - 6px) round 3px)',box0='inset(0px 0px 0px 0px round 12px)',out='inset(-30px -30px -30px -30px round 42px)';
  if(!off())run(t,[{clipPath:bar},{clipPath:box0,offset:.88},{clipPath:out}]);
- setTimeout(()=>{const gone=()=>{const rest=[...box.children].filter(x=>x!==t).map(x=>[x,x.getBoundingClientRect().top]);t.remove();
+ const leave=()=>{t._key=null;const gone=()=>{const rest=[...box.children].filter(x=>x!==t).map(x=>[x,x.getBoundingClientRect().top]);t.remove();
    if(!off())for(const[x,y]of rest){const d=Math.max(-TRAVEL,Math.min(TRAVEL,y-x.getBoundingClientRect().top));if(d)run(x,[{translate:'0 '+px(d)},{translate:'0 0'}],T.small)}};
-  if(off()){gone();return}run(t,[{clipPath:out},{clipPath:box0,offset:.12},{clipPath:bar}],T.exit,'both').finished.then(gone,gone)},kind==='error'?6500:3400)}
+  if(off()){gone();return}run(t,[{clipPath:out},{clipPath:box0,offset:.12},{clipPath:bar}],T.exit,'both').finished.then(gone,gone)};
+ t._stay=()=>{clearTimeout(end);end=setTimeout(leave,kind==='error'||act?6500:3400)};t._stay()}
 /* ---- menus and dialogs open out of the control they belong to and go back into it (Keystone's dropdown and dialog motion):
    440 ms open, 220 ms closed, solid from the first frame. The element itself is there, or gone, at once; what still moves
    after a closing is a stand-in that takes no clicks. While an outline grows, its shadow is drawn by a rim behind it. */
@@ -2159,7 +2178,7 @@ function modal(body,o){o=o||{};const wrap=h('div',{class:'oamodal'}),bx=h('div',
  wrap.addEventListener('click',e=>{const c=e.target.closest('[data-oaclose]');if(c)m.close(c.dataset.oaclose||null)});
  MODALS.push(m);const f=bx.querySelector('[autofocus],textarea,input:not([type=checkbox],[type=radio])')||wrap.querySelector('.oaprimary')||(o.wide?bx:wrap.querySelector('button'));if(f)f.focus({preventScroll:true});
  veilIn(wrap);openOut(panel,rectOf(from));return m}
-function confirm_(text,o){o=o||{};const m=modal([h('p',{class:'oaq'},text),h('div',{class:'oabtns'},h('button',{class:'pbtn','data-oaclose':'no'},o.cancel||'Cancel'),
+function confirm_(text,o){o=o||{};const m=modal([h('p',{class:'oaq'},text),h('div',{class:'oabtns'},h('button',{class:'pbtn','data-oaclose':'no',autofocus:o.danger?'':null},o.cancel||'Cancel'),
   h('button',{class:'pbtn pri oaprimary'+(o.danger?' danger':''),'data-oaclose':'yes'},o.ok||'OK'))],{title:o.title});return m.done.then(v=>v==='yes')}
 addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat&&MODALS.length){e.preventDefault();e.stopImmediatePropagation()}   /* a held Enter must not also answer the question it opened */
  else if($('#pickmenu,#charmenu'))return;   /* a menu over the dialog has its own keys */
@@ -2186,13 +2205,13 @@ function lens(seg,btn,glide){const l=seg.querySelector('.lens');if(!btn){l.style
 /* tabs wider than their place scroll sideways, with the picked one in sight */
 function tabsFit(btn,glide){const t=$('#tabs'),o=t.scrollWidth>t.clientWidth+1;t.classList.toggle('ovf',o);if(!o||!btn)return;
  t.scrollTo({left:btn.offsetLeft+btn.offsetWidth/2-t.clientWidth/2,behavior:glide&&!off()?'smooth':'instant'})}
-let view=store.get('view','reqs'),zoom=+store.get('zoom','2')||2,rf=store.get('filter','todo'),last=null;
+let view=store.get('view','anims'),zoom=+store.get('zoom','2')||2,rf=store.get('filter','todo'),last=null;
 let ch=store.get('char',''),ra=store.get('anim','');   /* the character shown ('' = all) and the picked animation tab of the requests */
 /* the refresh button and the time of the last read stand in the title row of the view that is open */
 function headTools(v){const t=v==='set'?null:$('#v-'+v+' .titlerow');if(!t)return;const h1=t.querySelector('h1:not(.oa-ghost)'),c=t.querySelector('.cmp:not(#upd)');if($('#refresh').previousElementSibling!==h1)h1.after($('#refresh'));c.after($('#upd'))}
 function showView(v,all){view=v;store.set('view',v);document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));headTools(v);if(!all)lateSet($('#v-'+v));$('#scroller').scrollTop=0;fitCards();subShow();
  for(const s of document.querySelectorAll('.view.on .seg2'))lens(s,s.querySelector('button.on'))}
-function setView(v,first){closePick();if(MORE.chosen)MORE.chosen(v);if(!first&&v===view){$('#scroller').scrollTo({top:0,behavior:off()?'auto':'smooth'});return}
+function setView(v,first){if(!first&&drOn())return drLeave(()=>setView(v));closePick();if(MORE.chosen)MORE.chosen(v);if(!first&&v===view){$('#scroller').scrollTo({top:0,behavior:off()?'auto':'smooth'});return}
  const tb=$(`#tabs button[data-v="${v}"]`),g=$('#oagear'),was=view==='set';
  if(!tb)$('#tabs').querySelectorAll('button').forEach(b=>{b.classList.remove('on');b.setAttribute('aria-pressed',false)});
  lens($('#tabs'),tb,!first);g.classList.toggle('on',v==='set');g.setAttribute('aria-pressed',v==='set');
@@ -2250,7 +2269,7 @@ addEventListener('mousedown',e=>{const m=$('#charmenu');if(m&&!m.contains(e.targ
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#charmenu')){e.preventDefault();closeCharMenu()}});
 addEventListener('blur',closeCharMenu);
 function paintChar(s){const cs=s.chars||[],many=cs.length>1;if(ch&&!cs.includes(ch))ch='';if(!many)ch='';
- cb.hidden=!many;$('#charsep').hidden=!many;$('#charlab').textContent=ch||'All animations';if(!many)closeCharMenu()}
+ cb.hidden=!many;$('#charsep').hidden=!many;$('#charlab').textContent=ch||'All animations';cb.classList.toggle('one',!!ch);cb.title=(ch?`Only ${ch} is shown. `:'')+'Show one character, or all of them';if(!many)closeCharMenu()}
 /* the requests' second row: one tab per animation that still has a request to do. A tab goes when the animation's
    last result is saved; with All picked, a last tab "Finished" keeps the animations that are done */
 const reqsOfAll=s=>s.groups.flatMap(g=>g.requests);
@@ -2354,8 +2373,8 @@ function panStage(el){const g=el.querySelector('.stage');g.addEventListener('dra
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);g.classList.remove('drag');
    if(moved){el.__drag=1;setTimeout(()=>{el.__drag=0},60)}};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)})}
-function ctlClick(e,card){const p=card._pl;if(!p||!p.live)return false;const b=e.target.closest('.ctl button'),on=!!e.target.closest('.mbox');if(!b&&!on)return false;
- if(on||b.dataset.act==='play')hold(p,!pst(p.id).held);else if(b.dataset.sp)setSpeed(p,+b.dataset.sp);else if(b.dataset.act==='back')stepBy(p,-1);else if(b.dataset.act==='fwd')stepBy(p,1);return true}
+function ctlClick(e,card){if(MORE&&card._a&&e.target.closest('.mbox')){rvOpen(card._a);return true}const p=card._pl,b=e.target.closest('.ctl button');if(!b||!p||!p.live)return false;
+ if(b.dataset.act==='play')hold(p,!pst(p.id).held);else if(b.dataset.sp)setSpeed(p,+b.dataset.sp);else if(b.dataset.act==='back')stepBy(p,-1);else if(b.dataset.act==='fwd')stepBy(p,1);return true}
 /* WHICH PATH A CARD PLAYS, decided here and nowhere else: true = the canvas player (frames drawn from the export's own strip with its own
    delays, so the loop is a plain draw of frame 0 over the last frame: no decoder seek), false = its <video>. Every card that has a frame strip
    (a GIF / WebP of several frames: its sheet delays) plays on the canvas, also when it has an mp4; the <video> is only for an mp4 with no strip. */
@@ -2417,7 +2436,7 @@ function fillCard(el,a,old){const{v,m,ver,part,sp}=shownOf(a),sec=m.ms?(m.ms/100
  const me=animMedia(m,el);box.replaceChildren(me);if(k){me.style.opacity=0;box.append(k)}if(el.isConnected)fitCards(el);
  for(const b of el.querySelectorAll('.spd button'))b.classList.toggle('on',!ver&&(b.dataset.sp||'')===sp);
  el.querySelector('.tags').replaceChildren(tag(`${m.frames||'?'} frames`),tag(`${m.fps||'?'} fps`),tag(sec));
- el.querySelector('.szl').textContent=`${m.w}\u00d7${m.h} px \u00b7 ${ampm(m.date)} \u00b7 output/${m.where||m.folder}/`;
+ el.querySelector('.szl').textContent=`${m.w}\u00d7${m.h} px \u00b7 ${ampm(m.date)}`;el.querySelector('.szl').title=`output/${m.where||m.folder}/`;
  el.querySelector('.files').replaceChildren(...m.links.map(l=>h('a',{href:`/f/${l.id}?v=${l.v||m.v}`,target:'_blank',title:'Open in the browser'},`${l.name} \u00b7 ${l.kb>=1024?(l.kb/1024).toFixed(1)+' MB':l.kb+' KB'}`)));
  const vb=el.querySelector('.vbtn[data-k="ver"] .v'),pb=el.querySelector('.vbtn[data-k="part"] .v');
  if(vb)vb.textContent=ver||'Current';if(pb)pb.textContent=part?m.name:'Whole'}
@@ -2426,9 +2445,9 @@ function animCard(a,old){const vs=(a.versions||[]).length,ps=hasParts(a);
  const vr=a.variants||[],fl=x=>`${x.fps||'?'} fps`,
   spd=vr.length?h('div',{class:'spd',role:'group','aria-label':'Speed variants'},h('button',{type:'button','data-sp':'',title:'output/'+a.where+'/'},fl(a)),...vr.map(x=>h('button',{type:'button','data-sp':x.suffix,title:'output/'+x.where+'/'+x.name},`${x.suffix} \u00b7 ${fl(x)}`))):null;
  const el=h('div',{class:'card anim','data-sig':animSig(a),'data-pid':a.id},
-  h('div',{class:'stage'},h('div',{class:'mbox'})),ctlRow(),
+  h('div',{class:'stage'},h('div',{class:'mbox',title:'Open in Review'})),ctlRow(),
   h('div',{class:'chead'},h('h3',{},a.name),h('div',{class:'tags'})),
-  vs||ps||spd?h('div',{class:'picks'},spd,vs?btn('ver','Version',`${vs} older version${vs===1?'':'s'} in output/${a.folder}/prev*/`):null,ps?btn('part','Part','Each part of the animation on its own, and tests of it'):null):null,
+  vs||ps||spd?h('div',{class:'picks'},spd,vs?btn('ver','Round',`${vs} older round${vs===1?'':'s'} in output/${a.folder}/prev*/`):null,ps?btn('part','Part','Each part of the animation on its own, and tests of it'):null):null,
   h('div',{class:'mute small szl'}),h('div',{class:'files'}));
  panStage(el);el.addEventListener('click',e=>{if(el.__drag)return;if(ctlClick(e,el))return;const sb=e.target.closest('.spd button');if(sb){pick(el,a,'sp',sb.dataset.sp);return}const b=e.target.closest('.vbtn');if(b)openPick(b,el,a,b.dataset.k)});if(MORE)MORE.card(el,a);fillCard(el,a,old);return el}
 function closePick(q){const m=$('#pickmenu');if(m)dropMenu(m,q)}
@@ -2487,15 +2506,16 @@ function testsOf(s,q){let ts=(s.tests||[]).filter(a=>!ch||a.char===ch);if(MORE)t
  const by=new Map();for(const a of ts){let g=by.get(a.folder);if(!g)by.set(a.folder,g={folder:a.folder,t:0,items:[]});g.items.push(a);g.t=Math.max(g.t,a.mtime)}
  return[...by.values()].sort((x,y)=>y.t-x.t)}
 function renderAnims(s){const al=$('#alist'),an=animsOf(s);
- if(!an.length){al.replaceChildren(h('div',{class:'empty card'},MORE&&MORE.none()||(ch&&s.animations.length?`No finished animation of ${ch} yet. Pick All animations (left of the tabs) to see the others.`:'No animation here yet. Put a GIF or WebP into a folder of its own inside output, for example output/walk/walk.gif, and it shows up here by itself.')));}
+ if(!an.length){const why=MORE&&MORE.none()||(ch&&s.animations.length?`No finished animation of ${ch} yet. Pick All animations (left of the tabs) to see the others.`:'');
+  al.replaceChildren(h('div',{class:'empty card'},why||'No animation here yet. Put a GIF or WebP into a folder of its own inside output, for example output/walk/walk.gif, and it shows up here by itself.',!why&&s.groups.length?h('button',{class:'pbtn',onclick:()=>setView('reqs')},'See the requests'):null))}
  else{if(al.querySelector('.empty'))al.replaceChildren();keyed(al,an,animSig,animCard,a=>a.id)}
  $('#na').textContent=an.length;const br=s.broken||[],nb=s.nbroken||br.length,ac=$('#acmp');
- ac.textContent=[an.length?`${ch?ch+' \u00b7 ':''}${an.length} finished \u00b7 newest first`:'',nb?`${nb} not readable`:''].filter(Boolean).join(' \u00b7 ');
+ ac.textContent=[an.length?`${ch?ch+' \u00b7 ':''}${an.length} finished \u00b7 ${MORE?MORE.order():'newest first'}`:'',nb?`${nb} not readable`:''].filter(Boolean).join(' \u00b7 ');
  ac.title=br.length?'These exports could not be read (broken, or still being written): '+br.join(', ')+(nb>br.length?` and ${nb-br.length} more`:''):''}
 /* Testing: the exports of the TESTING folders (lab-*) and part-sized exports, one section per folder, newest first */
 function renderTests(s){const tl=$('#tlist'),gs=testsOf(s),nt=gs.reduce((n,g)=>n+g.items.length,0);
  $('#nt').textContent=nt;$('#tcmp').textContent=nt?`${ch?ch+' \u00b7 ':''}${nt} test${nt===1?'':'s'} \u00b7 newest folder first`:'';
- if(!nt){tl.replaceChildren(h('div',{class:'empty card'},MORE&&MORE.none()||(ch&&(s.tests||[]).length?`No test of ${ch}. Pick All animations (left of the tabs) to see the others.`:'No tests. Exports in output/lab-* folders, and exports of a single part, show up here.')));return}
+ if(!nt){tl.replaceChildren(h('div',{class:'empty card'},MORE&&MORE.none()||(ch&&(s.tests||[]).length?`No test of ${ch}. Pick All animations (left of the tabs) to see the others.`:'No tests yet. They appear here by themselves as soon as Claude has made one.')));return}
  const secs=new Map([...tl.children].filter(e=>e.dataset.file).map(e=>[e.dataset.file,e]));const out=[];
  for(const g of gs){let sec=secs.get(g.folder);if(!sec)sec=h('div',{'data-file':g.folder},h('div',{class:'sect'}),h('div',{class:'anims'}));
   sec.querySelector('.sect').textContent=`output/${g.folder}/ \u00b7 ${g.items.length} test${g.items.length===1?'':'s'}`;keyed(sec.querySelector('.anims'),g.items,animSig,animCard,a=>a.id);out.push(sec)}
@@ -2503,7 +2523,7 @@ function renderTests(s){const tl=$('#tlist'),gs=testsOf(s),nt=gs.reduce((n,g)=>n
 function renderReqs(s){const rl=$('#rlist');const all=reqsOfAll(s).filter(r=>(!ch||r.char===ch)&&(!MORE||MORE.hit(r)));
  $('#nr').textContent=all.length;const todo=all.filter(r=>!counts(r).all).length,R=reqTabs(s),cur=R.cur;paintSub(R);
  $('#rcmp').textContent=`${all.length} request${all.length===1?'':'s'} \u00b7 ${todo} to do`;const ur=s.unread||[];$('#rcmp').title=ur.length?'No prompt text found for: '+ur.join(', '):'';
- if(!all.length){rl.replaceChildren(h('div',{class:'empty card'},MORE&&MORE.none()||(ch&&s.groups.length?`No request for ${ch}. Pick All animations (left of the tabs) to see the others.`:'No request file in prompts/.')));return}
+ if(!all.length){rl.replaceChildren(h('div',{class:'empty card'},MORE&&MORE.none()||(ch&&s.groups.length?`No request for ${ch}. Pick All animations (left of the tabs) to see the others.`:'No requests yet. They appear here by themselves as soon as Claude needs a drawing from Gemini.')));return}
  if(!cur){rl.replaceChildren(h('div',{class:'empty card'},'Every request has all its results saved. Pick All to see them.'));return}
  /* the picked tab: its requests under the name of the file they are in (To do leaves the saved ones out) */
  const want=[];for(const t of cur.done||[cur.t])for(const[file,fr]of t.files){const rs=cur.done?fr:fr.filter(r=>rf==='all'||!counts(r).all);
@@ -2577,8 +2597,8 @@ async function refresh(first,auto,more){let ok=true;const b=$('#refresh');if(bus
   const newA=oa?allA(s).filter(a=>!oa.has(animSig(a))).map(a=>a.name):[],newR=orq?reqsOf(s).filter(r=>!orq.has(r.id+reqSig(r))).map(r=>(r.id.startsWith('fix-requests:')?'fix ':'')+r.n):[];
   const ids=x=>allA(x).map(a=>a.id).concat(reqsOf(x).map(r=>r.id)),has=new Set(ids(s)),out=last?ids(last).filter(i=>!has.has(i)).length:0;
   last=s;morph(()=>render(s),first?{from:[],screen:true}:{});drew=true;
-  if(first&&s.fallback)toast('An earlier version is running',['The newest version did not start. This is the one saved '+ampm(s.fallback)+'. To keep it: the gear (Settings), Version history, Restore.'],'error');
-  if(!first){if(newA.length||newR.length||out)(auto&&!SET.note)||toast((auto?'Updated. ':'Refreshed. ')+[newA.length?`New or changed: ${few(newA)}`:'',newR.length?`Requests changed: ${few(newR)}`:'',out?`${out} removed`:''].filter(Boolean).join(' \u00b7 '),'','ok');else if(!auto)toast('Up to date. No new animation or prompt change.')}}
+  if(first&&s.fallback)toast('An earlier version is running',['The newest version did not start. This is the one saved '+ampm(s.fallback)+'. To keep it: the gear (Settings), Older versions, Restore.'],'error');
+  if(!first&&!drOn()){if(newA.length||newR.length||out)(auto&&!SET.note)||toast((auto?'Updated. ':'Refreshed. ')+[newA.length?`New or changed: ${few(newA)}`:'',newR.length?`Requests changed: ${few(newR)}`:'',out?`${out} removed`:''].filter(Boolean).join(' \u00b7 '),'','ok');else if(!auto)toast('Up to date. No new animation or prompt change.')}}
  catch(e){ok=false;said=e.folder===true;const gone=!!e.gone,why=e.message;
   if(!last)wait_(`${/^The folders/.test(why)?'':'The folders could not be read. '}${why.replace(/\.?$/,'.')} The page tries again by itself.`);
   if(first?!auto:!gone||!auto)toast(first?'Not loaded':'Refresh failed',why,'error')}
@@ -2588,13 +2608,13 @@ const few=a=>a.length>6?a.slice(0,5).join(', ')+` and ${a.length-5} more`:a.join
 function wait_(t){for(const q of['#alist','#tlist','#rlist','#flist'])$(q).replaceChildren(h('div',{class:'empty card'},t))}
 setTimeout(()=>{if(!last&&busy)wait_('Reading the folders\u2026')},600);
 $('#refresh').onclick=()=>refresh(false);
-addEventListener('keydown',e=>{if(e.key==='F5'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='r')){e.preventDefault();if(!e.repeat)refresh(false)}
- if(e.altKey&&!MODALS.length&&['1','2','3','4'].includes(e.key)){e.preventDefault();if(MORE)MORE.leave();setView({'1':'anims','2':'tests','3':'reqs','4':'fixes'}[e.key])}});   /* in the order of the tabs */
+addEventListener('keydown',e=>{if(e.key==='F5'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='r')){e.preventDefault();if(!e.repeat){refresh(false);if(view==='draw')drShow()}}
+ if(e.altKey&&!MODALS.length&&['1','2','3','4','6'].includes(e.key)){e.preventDefault();if(MORE)MORE.leave();setView({'1':'anims','2':'tests','3':'reqs','4':'fixes','6':'draw'}[e.key])}});   /* in the order of the tabs */
 function hdr(){document.documentElement.style.setProperty('--hdr',$('#chromebar').offsetHeight+'px')}
 function relens(){lens($('#tabs'),$('#tabs button.on'));if(view==='reqs'&&!$('#subtabs').hidden)lens($('#subtabs'),$('#subtabs button.on'));for(const s of document.querySelectorAll('.view.on .seg2'))lens(s,s.querySelector('button.on'))}
 addEventListener('resize',()=>{stopMorph();closeCharMenu(true);closePick(true);hdr();relens()});
 /*__MORE_JS__*/
-hdr();$(`#rfilter button[data-f="${rf==='all'?'all':'todo'}"]`).classList.add('on');setZoom(zoom,true);paintTheme(false);setView(QS.get('view')==='set'?'set':['anims','tests','fixes'].includes(view)?view:'reqs',true);   /* ?view=set: a test hook, for stills of Settings */
+hdr();$(`#rfilter button[data-f="${rf==='all'?'all':'todo'}"]`).classList.add('on');setZoom(zoom,true);paintTheme(false);setView(QS.get('view')==='set'?'set':['reqs','tests','fixes','draw'].includes(view)?view:'anims',true);   /* ?view=set: a test hook, for stills of Settings */
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(relens);
 refresh(true);
 /* the heartbeat also carries the folders' fingerprint: when it differs from the state on screen and has stayed the same
@@ -2848,6 +2868,8 @@ class Handler(BaseHTTPRequestHandler):
             key = urllib.parse.parse_qs(self.path.partition("?")[2]).get("k", [""])[0]
             if not m or not same(key, file_key(ctx["pass"], m.group(1))):
                 return self._send(403, {"error": "no pass"})
+        if path.startswith(("/draw/", "/api/draw/")):
+            return _draw().get(self, path)
         if path == "/":
             if ctx.get("in"):
                 ctx["in"].set()
@@ -2924,6 +2946,8 @@ class Handler(BaseHTTPRequestHandler):
             if 0 < n <= 4096:
                 self.rfile.read(n)
             return self._send(403, {"error": "no pass"})
+        if path.startswith("/api/draw/"):
+            return _draw().post(self, path, n)
         more = path.startswith("/api/more/")         # notes, and pictures the page made (one frame, a contact sheet)
         most = 48 << 20 if more and self.headers.get("X-Hub") == "1" else NOTE_MAX if path == "/api/note" else 4096
         raw = self.rfile.read(min(n, most)) if n else b""
@@ -3454,7 +3478,7 @@ def _selftest_auto(win, root):
     res["ok"] = bool(res["cards"].get("ok") and res["appeared"] and res["gone"] and t["tab"] and t["row"] and t["menuShown"] and t["one"] and t["all"]
                      and t["items"][:1] == [""] and "Zz tester" in t["items"] and t["tabGone"] and t["menuGone"]
                      and res["gearStill"] and v.get("view") == "v-set" and v.get("gearOn") and v.get("tabsOn") == 0
-                     and v.get("heads") == ["Look", "Updates", "Beta build", "Signals", "Your set", "Version history", "Backups"]
+                     and v.get("heads") == ["Look", "Updates", "Beta build", "Signals", "Your set", "Older versions", "Backups"]
                      and v.get("switches") == 5 and v.get("autoOn") and v.get("rows", 0) >= 1 and v.get("inUse") == 1
                      and "no beta build" in v.get("beta", "") and v.get("betaOff") and v.get("themeOn") == "Dark"
                      and v["light"] and v["dark"] and v["reduceOn"] and v["reduceOff"] and v["diff"] and v["diffClosed"]
@@ -4219,12 +4243,12 @@ def _selftest_fit(win, root):
         res["zoomReach"] = reach
         ok = ok and all(r[1] and all(g[1] for g in r[2:]) for r in reach) and any(r[4][0] > 200 for r in reach)
         js("document.querySelector('#scroller').scrollTop=0")
-        # drag pans without toggling pause; a plain click still does
-        drag = """(function(){var c=%s,g=c.querySelector('.stage'),mb=c.querySelector('.mbox'),h0=!!mb.firstElementChild.dataset.held,x=500;
+        # drag pans and opens nothing; a plain click opens Review
+        drag = """(function(){var c=%s,g=c.querySelector('.stage'),mb=c.querySelector('.mbox'),h0=RW.on,x=500;
           g.dispatchEvent(new PointerEvent('pointerdown',{clientX:x,clientY:300,button:0,bubbles:true}));
           dispatchEvent(new PointerEvent('pointermove',{clientX:x-120,clientY:300,buttons:1,bubbles:true}));   /* as a mouse sends it: the button is down */
           dispatchEvent(new PointerEvent('pointerup',{clientX:x-120,clientY:300,bubbles:true}));mb.click();
-          var h1=!!mb.firstElementChild.dataset.held,sl=g.scrollLeft;return JSON.stringify({h0:h0,h1:h1,sl:sl})})()"""
+          var h1=RW.on,sl=g.scrollLeft;return JSON.stringify({h0:h0,h1:h1,sl:sl})})()"""
         js("document.querySelector('%s [data-z=\"3\"]').click()" % zbtn)
         time.sleep(1.2)
         js("%s.scrollIntoView({block:'center'})" % (card % "zz-wd"))
@@ -4232,9 +4256,10 @@ def _selftest_fit(win, root):
         dg = json.loads(js(drag % (card % "zz-wd")) or "{}")
         time.sleep(0.2)
         js("%s.querySelector('.mbox').click()" % (card % "zz-wd"))
-        held2 = bool(js("!!%s.querySelector('.mbox').firstElementChild.dataset.held" % (card % "zz-wd")))
-        res["drag"] = [dg, held2]
-        ok = ok and dg.get("sl", 0) > 20 and dg["h0"] == dg["h1"] and held2 != dg["h0"]
+        opened = js("RW.on&&RW.a.name")
+        js("rvClose()")
+        res["drag"] = [dg, opened]
+        ok = ok and dg.get("sl", 0) > 20 and dg["h0"] is False and dg["h1"] is False and opened == "zz-wd"
         js("document.querySelector('.shell').style.maxWidth='%s';dispatchEvent(new Event('resize'))" % old)
         js("document.querySelector('%s [data-z=\"%d\"]').click()" % (zbtn, zoom0))
         js("document.querySelector('#tabs button[data-v=\"%s\"]').click()" % was)
@@ -4701,6 +4726,14 @@ def _selftest_window(win):
         _selftest.done.set()
 
 
+def other_open(root):
+    """True while the beta and the app are both open: the drawings of the other one are not left over."""
+    if not BETA:
+        return _ver().running(_ver().beta_dir(root))
+    from easelwin import window as easel
+    return easel.is_open(APP_ID.removesuffix(".Beta"))
+
+
 def run_window(root, url, ctx, relaunch=None, selftest=False):
     """The app's window on the page at url; returns when it is closed (with selftest: the result). ctx: the server's, None
     when another process serves the page."""
@@ -4714,6 +4747,8 @@ def run_window(root, url, ctx, relaunch=None, selftest=False):
     win = easel.App(d, lambda t: log(root, t), name=APP_NAME, app_id=APP_ID, old=d / ("webview-beta" if BETA else "webview"),
                     beta=bool(BETA), hidden=bool(selftest))
     win.secret, win.outside = PASS["now"], outside
+    if ctx is not None:
+        win.draw = _draw().Waiting(root, lambda: other_open(root))
     _CHROME["win"] = win
     window_look(root)
     win.lock()
@@ -4746,6 +4781,8 @@ def run_window(root, url, ctx, relaunch=None, selftest=False):
         ctx["focus"] = focus
         if DRAW_WAIT > 0:
             must_draw()
+        if not ctx.get("failed"):
+            win.drawings_left()
 
     def must_draw():                                 # DRAW_WAIT: a page that never draws is a broken version
         if ctx.get("scanned"):                       # reading the folders is not the page's fault
@@ -4885,7 +4922,7 @@ def main(argv=None):
                 VER["id"] = pv.save(root, pv.app_files(root, VERSION_FILES))["id"]
         except Exception:
             log(root, "version not saved\n" + traceback.format_exc())
-            tell("This version of Easel was not saved", "It will be missing from Version history. Details are in .pixelhub/app.log.")
+            tell("This version of Easel was not saved", "It will be missing from Settings, Older versions. Details are in .pixelhub/app.log.")
         if not a.selftest:                           # Overarch's daily backup, on its own thread
             pv.backup_async(root, BACKUP_ITEMS or pv.BACKUP_ITEMS, log=lambda t: log(root, t), tell=tell)
     load_info(root)

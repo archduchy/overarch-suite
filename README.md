@@ -7,7 +7,7 @@ All the apps of the Overarch family in one place. Each folder is a full copy of 
 | [`overarch`](overarch) | Overarch | The hub that shows, opens and closes all the others |
 | [`keystone`](keystone) | Keystone | Writing long novels |
 | [`relay`](relay) | Relay | One board for every Claude Code session on this PC |
-| [`easel`](easel) | Easel | Looking through and versioning pixel art and animations |
+| [`easel`](easel) | Easel | Drawing, looking through and reviewing pixel art and animations |
 | [`emboss`](emboss) | Emboss | Designing screens and interfaces, built on OpenPencil |
 | [`armature`](armature) | Armature | Posing and animating Roblox characters by hand |
 | [`checkpoint`](checkpoint) | Checkpoint | All your Roblox games in one window |

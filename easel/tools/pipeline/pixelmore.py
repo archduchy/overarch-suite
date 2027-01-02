@@ -743,7 +743,7 @@ def handle(path, body, root, hub):
 def page_parts():
     """(css, js) for the hub's page."""
     css, js = [], []
-    for name in ("pixelreview", "pixelextra"):       # pixelreview first: it declares MORE
+    for name in ("pixelreview", "pixelextra", "pixeldraw"):       # pixelreview first: it declares MORE
         m = __import__(name)
         css.append(m.CSS)
         js.append(m.JS)

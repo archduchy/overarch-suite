@@ -1,0 +1,85 @@
+/* The editor as a whole: layer, top bar, tool bar, dialogs, menus, the line at the pointer. Panels and the row of frames: panels.css, loaded before this.
+   Only Easel's own variables for colours. */
+.dr{position:fixed;inset:0;z-index:120;display:grid;grid-template:"bar bar bar" 46px "line line line" auto "tools canvas side" minmax(0,1fr) "tools lower lower" auto "tools frames frames" auto/48px minmax(0,1fr) 248px;background:var(--canvas);color:var(--ink);font:12.5px/1.35 var(--sans);font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none}
+body.chrome .dr{top:42px}
+.dr,.dr *,.dr-modal *,.dr-menu *{box-sizing:border-box}
+:is(.dr,.dr-modal,.dr-menu) [hidden]{display:none!important}
+:is(.dr-bar,.dr-tools,.dr-dialog,.dr-line,.dr-menu) :is(button,input,select):focus{outline:0}
+:is(.dr-bar,.dr-tools,.dr-dialog,.dr-line,.dr-menu) :is(button,input,select):focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 80%,var(--ink));outline-offset:1px}
+
+/* ---- top bar */
+.dr-bar{grid-area:bar;display:flex;align-items:center;gap:6px;min-width:0;padding:0 10px 0 8px;overflow:hidden;background:var(--card);border-bottom:1px solid var(--line)}
+.dr-b{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:30px;height:30px;padding:0;border:0;border-radius:99px;background:none;color:var(--ink2);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .2s var(--ease),transform .35s var(--spring)}
+.dr-b:has(.dr-t){padding:0 11px 0 9px}
+.dr-b:hover{background:var(--ctlh);color:var(--ink)}.dr-b:active:not([aria-disabled=true]){transform:scale(.96)}
+.dr-b[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 30%,transparent);color:var(--ink)}
+.dr-b[aria-disabled=true]{opacity:.4;cursor:default;background:none}
+.dr-who{flex:0 1 auto;display:flex;align-items:center;gap:5px;min-width:96px}
+.dr-title{flex:0 1 auto;display:flex;align-items:center;gap:3px;min-width:0;height:30px;padding:0 6px 0 8px;border:0;border-radius:9px;background:none;color:var(--ink);font:600 13px/1 var(--sans);cursor:pointer}
+.dr-title span{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}.dr-title .dr-ic{width:13px;height:13px;color:var(--mute)}.dr-title:hover{background:var(--fill)}
+.dr-dot{flex:none;width:8px;height:8px;border-radius:50%}.dr-dot.dr-is{background:var(--orange)}
+.dr-opts,.dr-chips,.dr-group{flex:none;display:flex;align-items:center;gap:4px}.dr-opts{padding-left:8px;border-left:1px solid var(--line)}.dr-group{gap:0}
+.dr-zooms{margin-left:auto}.dr-zoom{min-width:42px;padding:0 4px}
+.dr-count{min-width:22px;font-weight:600;text-align:center}.dr-slide{gap:7px;padding:0 4px}.dr-slide input{width:110px;height:16px;margin:0;accent-color:var(--blue)}
+.dr-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 7px 0 9px;border:0;border-radius:99px;background:var(--warnbg);color:var(--warnfg);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer}
+.dr-chip .dr-ic{width:13px;height:13px}.dr-chip:hover{background:color-mix(in srgb,var(--warnfg) 22%,var(--warnbg))}
+.dr-pill{background:var(--ctl);box-shadow:var(--ctlsh);color:var(--ink)}.dr-main2{background:color-mix(in srgb,var(--blue) 86%,#000);color:#fff;box-shadow:none}.dr-main2:hover{background:color-mix(in srgb,var(--blue) 76%,#000);color:#fff}
+.dr-b[aria-busy]{opacity:.7}.dr-only-narrow{display:none}
+:is(.dr-bar[data-less="1"],.dr-bar[data-less="2"],.dr-bar[data-less="3"]) .dr-chip .dr-t,:is(.dr-bar[data-less="2"],.dr-bar[data-less="3"]) .dr-opts .dr-t,.dr-bar[data-less="3"] .dr-t{display:none}
+.dr-bar[data-less="2"] .dr-opts .dr-b,.dr-bar[data-less="3"] .dr-b{padding:0}.dr-bar[data-less="3"]{gap:4px}.dr-bar[data-less="3"] .dr-who{min-width:70px}.dr-bar[data-less="3"] .dr-slide input{width:84px}.dr-bar[data-less="3"] .dr-chip{gap:3px;padding:0 6px}
+/* Save and Export keep their words where there is room for them with every option and chip: not below 900 */
+@media (min-width:900px){.dr-bar[data-less="3"] .dr-pill:not(.dr-main2){padding:0 9px}.dr-bar[data-less="3"] .dr-pill:not(.dr-main2) .dr-t{display:inline}}
+
+/* ---- the line under it */
+.dr-line{grid-area:line;display:flex;align-items:center;gap:10px;padding:7px 12px;background:var(--soft);color:var(--ink);border-bottom:1px solid var(--line)}
+.dr-line span{min-width:0;margin-right:auto}.dr-line.dr-bad{background:var(--badbg);color:var(--badfg);font-weight:500}
+
+/* ---- tool bar */
+.dr-tools{grid-area:tools;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-height:0;padding:4px 0;overflow:hidden;background:var(--card);border-right:1px solid var(--line)}
+.dr-toolset{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;gap:clamp(0px,calc((100vh - 560px)/12),4px)}
+.dr-tool{flex:0 1 30px;min-height:24px;border-radius:9px}.dr-tool .dr-ic{width:16px;height:16px}.dr-dim{opacity:.5}.dr-tool[aria-pressed=true]{background:var(--blue);color:#fff}
+.dr-colours2{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+.dr-pair2{position:relative;width:38px;height:34px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer}
+.dr-pair2 i{position:absolute;width:24px;height:24px;border-radius:6px;background:linear-gradient(var(--c,transparent),var(--c,transparent)),repeating-conic-gradient(color-mix(in srgb,var(--ink) 22%,var(--card)) 0 25%,var(--card) 0 50%) 0 0/8px 8px;box-shadow:0 0 0 2px var(--card),inset 0 0 0 1px color-mix(in srgb,var(--ink) 24%,transparent)}
+.dr-two1{left:0;top:0}.dr-two2{right:0;bottom:0}
+.dr-words{width:46px;margin:0;color:var(--ink2);font-size:11px;line-height:1.25;text-align:center}
+
+/* ---- canvas, side, frames */
+.dr-canvas{grid-area:canvas;position:relative;min-width:0;min-height:0;overflow:hidden;outline:0;touch-action:none}
+.dr-side{grid-area:side;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--card);border-left:1px solid var(--line)}
+.dr-lower{grid-area:lower;min-width:0;background:var(--card);border-top:1px solid var(--line)}.dr-lower:empty{display:none}
+.dr-frames{grid-area:frames;min-width:0;background:var(--card);border-top:1px solid var(--line)}
+.dr-bare :is(.dr-tools,.dr-side,.dr-lower,.dr-frames){display:none}.dr-bare .dr-canvas{grid-column:1/-1;grid-row:3/-1}
+
+/* ---- why nothing happens, and what was done */
+.dr-why{position:fixed;z-index:5;display:flex;align-items:center;gap:9px;padding:6px 7px 6px 12px;border-radius:99px;background:var(--menu);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);color:var(--menuink);white-space:nowrap;pointer-events:none}
+.dr-why button{pointer-events:auto}
+.dr-say{position:fixed;z-index:350;left:50%;top:60px;transform:translateX(-50%);max-width:min(520px,calc(100vw - 40px));padding:8px 15px;border-radius:16px;background:var(--menu);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);color:var(--menuink);font:500 12.5px/1.35 var(--sans);text-align:center;pointer-events:none;animation:dr-in .25s var(--spring)}
+body.chrome .dr-say{top:102px}
+@keyframes dr-in{from{opacity:0}}
+
+/* ---- dialogs */
+.dr-modal{position:fixed;inset:0;z-index:330;display:flex;align-items:flex-start;justify-content:center;padding:9vh 16px 16px;overflow:auto;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:dr-in .18s var(--ease)}
+.dr-dialog{width:min(440px,100%);display:flex;flex-direction:column;gap:13px;margin:0;padding:20px 22px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);color:var(--ink);font:13px/1.4 var(--sans);outline:0;overflow-wrap:anywhere}
+.dr-dialog h2{margin:0;font:600 17px/1.25 var(--disp)}.dr-dialog p{margin:0;color:var(--ink2)}.dr-dialog .dr-wrong{color:var(--badfg);background:var(--badbg);padding:7px 11px;border-radius:10px}
+.dr-row2{display:flex;align-items:center;gap:12px}.dr-row2>span{flex:0 0 92px;color:var(--ink2)}.dr-row2>:last-child{flex:1;min-width:0}.dr-row2 .dr-field,.dr-dialog .dr-field{height:30px;font-size:13px}
+.dr-sides>label>span{flex:0 0 auto}.dr-sides>label{flex:1;min-width:0}.dr-sides>label:first-child>span{flex:0 0 92px}.dr-sides>label:first-child{flex:1.9}
+.dr-dialog .dr-seg button{padding:5px 4px}.dr-check{display:flex;align-items:center;gap:8px}.dr-check input{accent-color:var(--blue);margin:0}.dr-says2{font-size:12px}
+.dr-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:3px}.dr-buttons .dr-btn{min-height:32px;padding:5px 16px;font-size:13px}
+.dr-btn.dr-danger{background:var(--badbg);color:var(--badfg);box-shadow:none}.dr-btn.dr-danger:hover{background:color-mix(in srgb,var(--red) 25%,var(--badbg))}
+
+/* ---- menus */
+.dr-menu{position:fixed;z-index:340;min-width:190px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:5px;border-radius:13px;background:var(--menu);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--menush);color:var(--menuink);font:13px/1.35 var(--sans);outline:0;animation:dr-in .12s var(--ease)}
+.dr-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px 6px 7px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+.dr-menu button:focus{background:var(--menuact)}.dr-menu span{flex:1}.dr-menu kbd{margin-left:18px;color:var(--ink2);font:inherit;font-size:12px}
+.dr-menu .dr-ic{width:13px;height:13px;visibility:hidden}.dr-menu [aria-checked=true] .dr-ic{visibility:visible}.dr-menu [aria-disabled=true]{opacity:.45;cursor:default}.dr-menu .dr-danger{color:var(--badfg)}
+.dr-menu hr{height:1px;margin:5px 8px;border:0;background:var(--line)}
+
+@media (max-width:1149.98px){.dr{grid-template-columns:48px minmax(0,1fr) 210px}}
+@media (max-width:859.98px){
+  .dr{grid-template-columns:48px minmax(0,1fr) 0}.dr-only-narrow{display:inline-flex}.dr-words{display:none}
+  .dr-side{display:none}.dr-sided .dr-side{display:flex;grid-area:canvas;justify-self:end;width:248px;z-index:4;box-shadow:var(--shadow)}
+}
+@media (max-height:599.98px){.dr-words{display:none}}
+@media (prefers-reduced-motion:reduce){:is(.dr,.dr-modal,.dr-menu,.dr-say),:is(.dr,.dr-modal,.dr-menu) *{transition:none!important;animation:none!important}}
+.oa-reduced :is(.dr,.dr-modal,.dr-menu,.dr-say),.oa-reduced :is(.dr,.dr-modal,.dr-menu) *{transition:none!important;animation:none!important}

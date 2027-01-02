@@ -291,12 +291,16 @@ def main():
     while todo or live:
         while todo and len(live) < 3:                # three at a time
             g = todo.pop(0)
-            live[g] = subprocess.Popen([sys.executable, __file__, "--one", g, str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+            said = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")      # a file, not a pipe: a long result fills a pipe and the group never ends
+            live[g] = subprocess.Popen([sys.executable, __file__, "--one", g, str(port)], stdout=said, stderr=subprocess.STDOUT)
+            live[g].said = said
             port = 9450 + (port - 9449) % 20
         for g, p in list(live.items()):
             if p.poll() is None:
                 continue
-            out = p.stdout.read()
+            p.said.seek(0)
+            out = p.said.read()
+            p.said.close()
             del live[g]
             line = next((x for x in out.splitlines() if x.startswith("RESULT ")), None)
             r = json.loads(line[7:]) if line else {"run": "FAILED: " + out[-1500:]}
