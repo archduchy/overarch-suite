@@ -3,6 +3,7 @@
     python setup.py                      Python packages, the shared window program, and the lists with this PC's folders
     python setup.py --no-packages        without installing Python packages
     python setup.py --electron FILE      use an Electron zip you already have instead of fetching it
+    python setup.py --accept-licence     without the question: you have read LICENSE.txt and accept it
 
 Everything stays in this folder, except the Python packages, which go to the Python that runs this. It can be run again
 at any time: it never replaces a list you filled in yourself. Emboss has to be built first (see its README)."""
@@ -21,6 +22,17 @@ HERE = Path(__file__).resolve().parent
 ELECTRON = "45.7.0"
 SHA256 = "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82"
 URL = f"https://github.com/electron/electron/releases/download/v{ELECTRON}/electron-v{ELECTRON}-win32-x64.zip"
+
+
+def licence() -> None:
+    print("Overarch suite: free to use, not open source, no warranty.")
+    try:
+        answer = input("The licence is in LICENSE.txt. Type yes to accept it: ")
+    except EOFError:  # nobody there to answer
+        print()
+        answer = ""
+    if answer.strip() != "yes":
+        raise SystemExit("Nothing was installed.")
 
 
 def packages() -> None:
@@ -125,9 +137,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--no-packages", action="store_true")
     p.add_argument("--electron", default="")
+    p.add_argument("--accept-licence", action="store_true")
     a = p.parse_args()
     if sys.platform != "win32" or not (3, 10) <= sys.version_info[:2] <= (3, 13):
         raise SystemExit("This needs Windows and Python 3.10 to 3.13.")
+    if not a.accept_licence:
+        licence()
     if not a.no_packages:
         packages()
     window_program(a.electron)
