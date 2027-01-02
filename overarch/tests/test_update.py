@@ -16,7 +16,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 import wave
@@ -162,6 +161,7 @@ def calls(w: AllApps) -> list[tuple]:
         ("foley", "match_loudness", {"sounds": [at("knock.wav")], "target": -20, "to": at("even"), "overwrite": True}, "LUFS", True),
         ("airtime", "drafts", {}, test_real.DRAFT), ("airtime", "ideas", {}, ""), ("airtime", "calendar", {}, ""),
         ("commons", "boards", {}, "Castle plans"), ("commons", "board_map", {"board": w.board}, "dragon gate"),
+        ("commons", "board", {"board": w.board}, "dragon gate"), ("commons", "search", {"text": "dragon gate"}, "  - dragon gate"),
         ("relay", "usage", {}, "41 % used"), ("relay", "sizes", {}, ""), ("relay", "orders", {}, ""), ("relay", "tokens", {}, "10k"),
         ("tether", "status", {}, "Tether"),
         ("emboss", "list_documents", {}, "list_documents"), ("armature", "status", {}, "status")]
@@ -261,6 +261,9 @@ class Sessions(unittest.TestCase):
 
     def test_the_real_241(self):
         self.kept("2.4.1")
+
+    def test_the_real_242(self):
+        self.kept("2.4.2")
 
     def test_a_call_and_a_job_over_the_swap(self):
         """Opened with the real 2.3.1: a call runs and a job runs while today's files come. Both end with the code they began with, the job is
@@ -409,6 +412,18 @@ def slow(app, a, cancel):
 TOOLS = [Tool("slow", "Waits for a file.", obj(("go",), go=path("the file")), slow, long=60), Tool("which", "Which version runs.", obj(), lambda app, a, cancel: "runs " + code())]
 """
 
+# The link's own server, with files of the next version coming in at each look of a waiting call, however fast this PC copies just then.
+PACED = """
+import runpy, shutil, sys, time
+looks, real = %(looks)r, time.sleep
+def sleep(seconds):
+    if looks and sys._getframe(1).f_code.co_name == "renew":
+        for p in looks.pop(0): shutil.copy2(%(of)r + "/" + p, %(to)r + "/" + p)
+    real(seconds)
+time.sleep = sleep
+runpy.run_path(%(server)r, run_name="__main__")
+"""
+
 
 class Takes(unittest.TestCase):
     """A running link and the next version."""
@@ -515,22 +530,22 @@ class Takes(unittest.TestCase):
 
     def test_a_copy_that_goes_on(self):
         """The rest comes while a call waits for it, and a part that came after a pause is taken too."""
+        parts = [p.relative_to(self.next).as_posix() for p in sorted((self.next / "link").rglob("*.py")) if p.name != "planted.py" and p.name != "safe.py"]
+        put(w.root / "paced.py", PACED % {"server": str(w.over / "link/server.py"), "of": str(self.next), "to": str(w.over), "looks": [parts[i::3] for i in range(3)]})
+        self.c.p.kill()
+        c = self.c = Client(w.root / "paced.py", w.envs[2])
+        self.addCleanup(c.p.kill)
+        c.hello()
         self.assertEqual(self.which(), "first")
         for part in ("version.json", "link/safe.py"):
             shutil.copy2(self.next / part, w.over / part)
-
-        def rest():
-            for p in sorted((self.next / "link").rglob("*.py")):
-                if p.name != "planted.py":
-                    shutil.copy2(p, w.over / p.relative_to(self.next))
-                    time.sleep(0.02)
-        th = threading.Thread(target=rest)
-        th.start()
-        self.assertEqual(self.which(), "next")
-        th.join()
+        new = lambda: [p for p in parts if (w.over / p).read_bytes() == (self.next / p).read_bytes()]  # noqa: E731
+        self.assertEqual(new(), [])
+        self.assertEqual(self.which(), "next")  # one call, and all of it came during that one
+        self.assertEqual(new(), parts)
         put(w.over / "link/apps/planted.py", PLANTED.replace('"the next one"', '"now the first one"'))
         self.assertEqual(self.which(), "first")
-        self.assertEqual(self.c.end(), 0)
+        self.assertEqual(c.end(), 0)
 
     def test_an_update_before_the_first_call(self):
         w.lay(self.next)

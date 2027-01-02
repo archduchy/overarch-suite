@@ -1,3 +1,9 @@
+## Overarch 2.5.0, 2027-01-01
+- Mended: Commons' boards can be read again. `board`, and `board_file` with `place`, failed with Commons 1.5.1 and later.
+- Commons: when something on a board can't be read, `board`, `board_map` and `board_picture` say so, and `search` names those boards first. Then "nothing found" doesn't mean that it isn't there.
+- Mended: a call right after Armature was closed no longer says that another program uses its address.
+- No tool writes into `Setup files`, the installer's folder beside Overarch.
+
 ## Overarch 2.4.0, 2026-12-31
 - Mended: normal long file names came back as `[hidden]`. Only what looks like a key is hidden now.
 - Foley: `sound_facts` says when each hit starts, and `trim` cuts a quiet hum before the sound away too. `item` says whether a credit is needed. `match_loudness` says sample rate and mono or stereo, and can make mono. How to cut one knock, and how loud: guide `foley`.

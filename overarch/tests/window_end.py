@@ -24,6 +24,8 @@ u.GetWindow.restype, u.GetWindow.argtypes = W.HWND, [W.HWND, W.UINT]
 
 def child(root):
     """The hub: opens both apps with its page's own button, says where it is, and then waits for its end."""
+    import no_box
+    no_box.forbid()
     root = Path(root)
     hub = hw.Hub(root / "apps.json", root / "_data", hidden=True, control_kw=dict(focus=print))
 

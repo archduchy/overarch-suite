@@ -127,7 +127,7 @@ Each thing needs `id` (6 to 24 letters, digits, `-` or `_`, only once) and `t`, 
 (colour name or `#rrggbb`), `z` (what lies on top), `f` (the id of the frame it lies in; places stay those of the board).
 Kinds: `note` `text` `shape` (`k` form, `fl` filling, `st` border) `frame` `img` (`src`: the sha256) `line` (needs both ends, `a` and `e`: `o` the id it
 holds on to or `""`, `x` `y`, `u` `v` where on it, -1 for the nearest side). The rest: `app/page/shared/schema.js` in `{folder:commons}`.
-**A thing with a mistake is left out without a word**, so count them with `board` after "Open a file".
+**A thing with a mistake is left out without a word**, so count them with `board_map` after "Open a file". Only missing pictures are told, by Commons itself (since 1.5.1).
 ```json
 {
   "board": 1,

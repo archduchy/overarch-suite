@@ -261,6 +261,9 @@
     });
     return c;
   };
-  Suite.init({ cards: [claude, apps, keys, () => Taste.keys()] });
+  // the update notice (update.js): only where the hub has one, so in no copy that the installer didn't make
+  const updates = info.updates ? [() => Updates.card()] : [];
+  Suite.init({ cards: [claude, apps, ...updates, keys, () => Taste.keys()] });
+  if (updates.length) Updates.start($('update'), () => { if (taste()) Taste.go('apps'); });
   build(); Suite.ready(() => { poll(); askClaude(); });
 })();

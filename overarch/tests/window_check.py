@@ -21,7 +21,7 @@ u.GetForegroundWindow.restype = W.HWND
 bad = []
 NO_WINDOW = 0x08000000
 # what the page may call: suite.js's messages and the hub's own
-NAMES = ["hub_do", "hub_info", "hub_link", "hub_state", "hub_taste", "win_close", "win_drag", "win_frame", "win_fullscreen", "win_min", "win_motion", "win_state", "win_theme",
+NAMES = ["hub_do", "hub_info", "hub_link", "hub_state", "hub_taste", "hub_update", "win_close", "win_drag", "win_frame", "win_fullscreen", "win_min", "win_motion", "win_state", "win_theme",
          "win_zoom"]
 
 last = [""]
@@ -332,12 +332,12 @@ def main():
                   and js("document.querySelectorAll('h1').length") == 1)
 
             js("window.said=0;Suite.confirm({title:'Sure',text:'?',ok:'Yes',danger:true}).then(v=>{window.said=v?1:2});1")
-            check("a question opens with its edge moving, the page behind it rests", js("document.querySelectorAll('.veil > .rim').length") == 1
-                  and js("document.querySelector('main').inert && document.activeElement.textContent") == "Yes")
+            check("a red question opens with its edge moving, on Cancel, and the page behind it rests", js("document.querySelectorAll('.veil > .rim').length") == 1
+                  and js("document.querySelector('main').inert && document.activeElement.textContent") == "Cancel")
             js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
             check("Esc is no", wait(lambda: js("window.said") == 2 and js("!document.querySelector('.veil,.rim') && !document.querySelector('main').inert") is True, 3))
             js("Suite.menu(document.getElementById('all'),[{text:'One',on:true},'-',{text:'Two',run(){window.said=3}}]);1")
-            grown = js("(()=>{const m=document.querySelector('.menu'),h=m.offsetHeight,x=[...m.querySelectorAll('.more')];x.forEach(n=>n.style.display='none');"
+            grown = js("(()=>{const m=document.querySelector('.menu'),h=m.offsetHeight,x=[...m.querySelectorAll('.menu-edge')];x.forEach(n=>n.style.display='none');"
                        "const was=m.offsetHeight;x.forEach(n=>n.style.display='');return [x.length,h-was]})()")
             check("a menu's scroll arrows take no room", grown == [2, 0], grown)
             time.sleep(0.6)
@@ -393,7 +393,7 @@ def main():
             time.sleep(0.5)
             check("the usual size again", (rect()[2] - r.left, r.bottom - r.top) == size, str(rect()))
 
-            code = (f"import sys;sys.path.insert(0,{str(HERE.parent)!r});from hub import window as w;from pathlib import Path;"
+            code = (f"import sys;sys.path[:0]=[{str(HERE.parent)!r},{str(HERE)!r}];import no_box;no_box.forbid();from hub import window as w;from pathlib import Path;"
                     f"h=w.Hub(Path({str(b.root / 'apps.json')!r}),Path({str(b.root / '_data')!r}),hidden=True);"
                     f"h.app_id={hub.app_id!r};print(h.run())")
             out = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW)
@@ -534,9 +534,11 @@ def renew():
     note = b.root / "started.txt"
     code = f"""
 import sys, threading, time
-sys.path.insert(0, {str(HERE.parent)!r})
+sys.path[:0] = [{str(HERE.parent)!r}, {str(HERE)!r}]
 from pathlib import Path
+import no_box
 from hub import window as hw
+no_box.forbid()
 hub = hw.Hub(Path({str(b.root / 'apps.json')!r}), Path({str(b.root / '_data')!r}), hidden=True)
 hub.app_id = {hub.app_id!r}
 def drive(h):

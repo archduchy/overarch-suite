@@ -332,7 +332,7 @@ def _search(t, x, words: str, cancel) -> tuple[list, int]:
     if x.id in ("foley", "commons") and "search" in own:
         rows_ = ask("search", text=words)
         n = int(m[1]) if (m := re.match(r"(\d+)", rows_[0] if rows_ else "")) and x.id == "foley" else 0
-        return out + (rows_[1:] if x.id == "foley" else [] if len(rows_) == 1 and rows_[0].lower().startswith(("no", "0 ")) else rows_), len(out) + n
+        return out + (rows_[1:] if x.id == "foley" else [r for r in rows_ if r != "Nothing found."]), len(out) + n
     if x.id == "keystone" and "books" in own:
         for b in ask("books")[0].removeprefix("Books: ").split(", "):
             if re.fullmatch(r"[a-z0-9][a-z0-9-]*", b) and not cancel.is_set():

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" class="THEME">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>The update notice by itself</title>
+<style>/*SUITE_CSS*/
+/*UPDATE_CSS*/
+.tile{height:120px;border-radius:var(--r);background:var(--card)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}</style>
+</head>
+<body>
+<header class="chrome"><div class="tbar"><span class="wtitle">Test page</span></div><div class="top"><div class="mid"></div><div class="tright"></div></div></header>
+<main class="scroller"><div class="shell">
+ <div class="titlerow"><h1>Apps</h1><div class="ctrls"><button class="btn" id="before" type="button">Open all</button></div></div>
+ <div id="update" hidden></div>
+ <div class="tiles"><div class="tile"></div><div class="tile"></div><div class="tile"></div></div>
+ <p><button class="btn" id="after" type="button">Something behind it</button></p>
+</div></main>
+<script>/*SUITE_ICONS*/</script>
+<script>/*SUITE_JS*/</script>
+<script>/*EXTRA*/</script>
+<script>/*UPDATE_JS*/</script>
+<script>Suite.init({ cards: [() => Updates.card()] }); Updates.start(document.getElementById('update'));</script>
+</body>
+</html>

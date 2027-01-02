@@ -8,6 +8,7 @@ import secrets
 from pathlib import Path
 
 from .. import folders
+from ..cuts import fill
 from ..safe import Refused, choice, decimal, flag, hide, line, many, number, obj, path, python_exe, run, text
 from ..tool import Tool
 
@@ -19,9 +20,9 @@ PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 
 def _js(app, ask: dict, cancel) -> dict:
     from ..small import _node
-    out = run([_node(app), str(HERE / "commons_look.mjs"), str(app.folder)], app.folder, 90, feed=json.dumps(ask), cancel=cancel)
+    out = run([_node(app), str(HERE / "commons_look.mjs"), str(app.folder)], app.folder, 90, feed=json.dumps(ask | {"whole": True}), cancel=cancel)
     try:
-        d = json.loads(out)
+        d = fill(json.loads(out))
     except ValueError:
         raise Refused("Commons' code gave no proper answer. Try again; if it stays, report it with overarch's feedback.") from None
     if d.get("refused"):
@@ -29,8 +30,13 @@ def _js(app, ask: dict, cancel) -> dict:
     return d
 
 
+HURT = "Its file is damaged, so things may be missing; this is what could be read."
+
+
 def _who(d: dict) -> str:
     n = d["others"]
+    if n is None:
+        return "Who else has been on this board could not be read: take it as SHARED."
     return (f"SHARED: {n} other {'person has' if n == 1 else 'people have'} been on this board. Whatever stands on it, they see." if n else
             "Nobody else has been on this board so far; whoever gets its link sees everything on it.")
 
@@ -109,7 +115,7 @@ def board_map(app, a, cancel):
     counts = ", ".join(f"{d['counts'][k]} {k}{'s' if d['counts'][k] != 1 else ''}" for k in ORDER if k in d["counts"])
     head = [f"{d['name']}: {counts or 'empty'}. It runs from {x}, {y} and is {w} x {h} large (x to the right, y down; at = left, top, width x height)."]
     if d["broken"]:
-        head.append("Its file is damaged; this is what could be read.")
+        head.append(HURT)
     return {"text": hide("\n".join([*head, *(_item(i, a.get("detail", False)) for i in rows)]) + ("" if rows else "\nNothing fits that.") + (f"\nPage {n} of {last}, {len(some)} in all." if last > 1 else "")) + f"\n{_who(d)}",
             "data": {"name": d["name"], "size": d["size"], "counts": d["counts"], "others": d["others"], "items": rows, "pages": last}}
 
@@ -124,6 +130,9 @@ def board_picture(app, a, cancel):
     tmp = folders.store() / f"board-{secrets.token_hex(4)}.part"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
+        for x in d["list"]:  # a key or a password somebody typed is hidden in the picture too
+            if x.get("tx"):
+                x["tx"] = hide(x["tx"])[:6000]
         ask = {k: d[k] for k in ("list", "region", "back")} | {"width": a.get("width", 1600), "file": str(tmp)}
         try:
             got = json.loads(run([python_exe(app), "-I", str(HERE / "commons_draw.py")], HERE, 90, feed=json.dumps(ask), cancel=cancel))
@@ -134,6 +143,8 @@ def board_picture(app, a, cancel):
         tmp.unlink(missing_ok=True)
     x, y, w, h = d["region"]
     out = [f"{f['path']}, {f['bytes']} bytes, {got['size'][0]} x {got['size'][1]} pixels: {d['name']}, the area from {x:.0f}, {y:.0f}, {w:.0f} x {h:.0f} large."]
+    if d["broken"]:
+        out.append(HURT)
     left = [k for k in d["left"]] + ([f"{got['bad']} things that could not be drawn"] if got["bad"] else []) + ([f"{got['tiny']} texts too small to read: draw a part"] if got["tiny"] else [])
     if left:
         out.append("Left out or simplified: " + "; ".join(left) + ".")
@@ -242,8 +253,8 @@ def _board_now(app, a, r) -> str:
 
 
 def health(app) -> list[str]:
-    return [f"{f} is not in Commons any more, so board_map, board_picture and board_file can't work" for f in
-            ("app/page/shared/schema.js", "app/page/js/geo.js", "app/page/js/thing-ink.js", "app/page/js/thing-look.js", "host/store.mjs", "host/boards.mjs") if not (app.folder / f).is_file()]
+    return [f"{f} is not in Commons any more, so not all of its tools can work" for f in
+            ("app/page/shared/schema.js", "app/page/js/geo.js", "app/page/js/thing-ink.js", "app/page/js/thing-look.js", "app/page/js/mind.js", "host/store.mjs", "host/boards.mjs", "host/pictures.mjs", "host/home.mjs") if not (app.folder / f).is_file()]
 
 
 BOARD = text("the board's id, from `boards`", 24, pattern=r"[A-Za-z0-9_-]{6,24}")

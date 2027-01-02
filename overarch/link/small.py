@@ -11,7 +11,8 @@ import sys
 from pathlib import Path
 
 from . import gamenotes
-from .safe import (Refused, choice, flag, inside, line, number, obj, python_exe, read_json, read_text, run, text, when)
+from .cuts import fill
+from .safe import (Refused, choice, flag, hide, inside, line, number, obj, python_exe, read_json, read_text, run, text, when)
 from .tool import Tool
 
 HERE = Path(__file__).resolve().parent
@@ -431,21 +432,39 @@ def _node(app) -> str:
 
 
 def _js(app, script: str, ask: dict, cancel) -> str:
-    out = run([_node(app), str(HERE / script), str(app.folder)], app.folder, 60, feed=json.dumps(ask), cancel=cancel)
+    out = run([_node(app), str(HERE / script), str(app.folder)], app.folder, 60, feed=json.dumps(ask | {"whole": True}), cancel=cancel)
     try:
         d = json.loads(out)
     except ValueError:
         raise Refused(f"{app.name} could not answer that.") from None
     if d.get("refused"):
         raise Refused(line(d["refused"]))
-    return d["text"]
+    return fill(d)["text"]
+
+
+def _piece(text: str, words: list[str]) -> str:
+    """A little of a text around the first word. Hidden first and cut then: a piece of a key, or a password without the word
+    before it, doesn't look like one any more."""
+    text = " ".join(hide(text).split())
+    at = max(0, text.lower().find(words[0]) - 40)
+    return ("…" if at else "") + text[at:at + 160] + ("…" if len(text) > at + 160 else "")
+
+
+def commons_search(app, a, cancel) -> str:
+    got, words = _js(app, "commons_read.mjs", {"do": "search", "text": a["text"]}, cancel), a["text"].lower().split()
+    out = []  # what is missing stands first: a long answer, and the search over all apps, are cut at the end
+    if got["unread"]:
+        out.append("Not everything could be read, so something may be missing from: " + ", ".join(got["unread"]) + ".")
+    if got["most"]:
+        out.append("The search ends at 100 boards with a hit, so older ones may be missing. More words find fewer.")
+    out += ["\n".join([b["head"], *("  - " + _piece(s, words) for s in b["texts"])]) for b in got["hits"]] or ["Nothing found."]
+    return "\n".join(out)
 
 
 # Left out in Commons: links to a board, host.json, private notes, votes, and any change (that needs the host's key).
 COMMONS = [
     Tool("boards", "The boards on this PC.", obj(), lambda app, a, c: _js(app, "commons_read.mjs", {"do": "boards"}, c)),
-    Tool("search", "Find text on all boards.", obj(("text",), text=text("words to look for")),
-         lambda app, a, c: _js(app, "commons_read.mjs", {"do": "search", "text": a["text"]}, c)),
+    Tool("search", "Find text on all boards.", obj(("text",), text=text("words to look for")), commons_search),
     Tool("board", "The text on one board, without private notes.", obj(("board",), board=text("its id, from `boards`", 24, pattern=r"[A-Za-z0-9_-]{6,24}")),
          lambda app, a, c: _js(app, "commons_read.mjs", {"do": "board", "board": a["board"]}, c)),
 ]

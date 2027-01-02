@@ -5,12 +5,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { answer, asked, cut } from '../cuts.mjs';
 
 const root = path.resolve(process.argv[2]), data = path.join(root, 'data');
 const load = (f) => import(pathToFileURL(path.join(root, f)).href);
-const answer = (d) => new Promise((r) => process.stdout.write(JSON.stringify(d), r));
 let raw = ''; for await (const c of process.stdin) raw += c;
-const ask = JSON.parse(raw);
+const ask = JSON.parse(raw); asked(ask);
 const M = await load('app/page/shared/schema.js'), G = await load('app/page/js/geo.js'), I = await load('app/page/js/thing-ink.js'), K = await load('app/page/js/thing-look.js');
 const { Boards } = await load('host/boards.mjs'), P = await load('host/pictures.mjs');
 const one = (s, n = 400) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
@@ -23,10 +23,11 @@ async function open(id) {
   const boards = new Boards(data);
   if (!M.isId(id) || !await boards.has(id)) throw new No('There is no such board. `boards` lists them.');
   const door = await boards.door(id), { Store } = await load('host/store.mjs'), dir = path.join(data, 'boards', id);
-  const { state, lines } = await new Store(dir).load(true);
+  const store = new Store(dir), { state, lines } = await store.load(true).catch((e) => { if (!e.unread) throw e; console.error(e.stack); throw new No('A file of this board is there but can’t be read right now. Try again in a moment.'); });
+  const names = state ? [] : await fs.readdir(dir), hurt = store.notes.length > 0 || (!names.includes('log-0.txt') && names.some((f) => /^log-[1-9]/.test(f))); // no whole copy and no edits from the start on: the beginning is missing
   const objs = new Map((state?.objs || []).map((o) => [o.id, o]));
   for (const l of lines || []) for (const step of l.ops || []) M.apply(objs, step);
-  const seats = Object.keys(door?.members || {}).filter((m) => m !== HOST).length;
+  const seats = door ? Object.keys(door.members || {}).filter((m) => m !== HOST).length : null;
   const at = new Map(), nodes = [...objs.values()].filter((o) => o.t === 'node'); // where mind maps and kanban cards lie is worked out, not saved
   if (nodes.length) for (const [k, p] of (await load('app/page/js/mind.js')).arrange(nodes)) at.set(k, { x: p.x, y: p.y });
   for (const k of objs.values()) if (k.t === 'kan' && k.cl.length) {
@@ -36,7 +37,7 @@ async function open(id) {
   for (const [id2, p] of at) objs.set(id2, { ...objs.get(id2), ...p });
   const pics = new Map();
   for (const f of await fs.readdir(path.join(dir, 'pics')).catch(gone([], 'pics'))) { const m = /^([0-9a-f]{64})\.(png|jpg|webp)$/.exec(f); if (m) pics.set(m[1], { file: path.join(dir, 'pics', f), ext: m[2] }); }
-  return { name: one(door?.name || 'Damaged board', 120), others: seats, objs, pics, broken: !state };
+  return { name: cut(door?.name || 'Damaged board', 120), others: seats, objs, pics, broken: hurt };
 }
 async function sizeOf(p) { // of a picture, from its first bytes
   if (!p || p.w) return p;
@@ -47,7 +48,7 @@ async function sizeOf(p) { // of a picture, from its first bytes
 
 // ---- words for places
 const CALLED = { note: 'note', text: 'text', shape: 'shape', line: 'line', pen: 'drawing', img: 'picture', frame: 'frame', emo: 'emoji', card: 'card', kan: 'kanban', tab: 'table', node: 'mind map part', cmt: 'comment' };
-const nice = (s, n = 60) => { s = one(s, n); return s ? `“${s}”` : ''; };
+const nice = (s, n = 60) => { s = cut(s, n); return s ? `“${s}”` : ''; };
 const nameOf = (o) => (o.t === 'note' && o.pv ? `private note ${o.id}` : [o.t === 'shape' ? `${o.k} shape` : CALLED[o.t] || o.t, nice(o.tx) || o.id].join(' '));
 const inner = (u, v) => { const a = u < 0.36 ? 'left' : u > 0.64 ? 'right' : '', b = v < 0.36 ? 'upper' : v > 0.64 ? 'lower' : ''; return a && b ? `${b} ${a}` : b ? `${b} middle` : a ? `middle ${a}` : 'middle'; };
 const clip = (v) => Math.max(0, Math.min(1, v));
@@ -123,29 +124,29 @@ async function map() {
   const col = (c) => (c && c !== 'none' ? c : '');
   for (const o of boxes) {
     if (!inRoom(G.around(o))) continue;
-    const d = { ...place(o), text: o.t === 'note' && o.pv ? '' : one(o.tx, 1000), ...(o.lk ? { locked: true } : {}), ...(o.url ? { link: true } : {}) };
+    const d = { ...place(o), text: o.t === 'note' && o.pv ? '' : cut(o.tx, 1000), ...(o.lk ? { locked: true } : {}), ...(o.url ? { link: true } : {}) };
     if (o.t === 'note') put('note', o, { ...d, color: o.c, ...(o.pv ? { private: true } : {}) });
     else if (o.t === 'text') put('text', o, { ...d, color: o.c });
     else if (o.t === 'shape') { const u = where.under(G.around(o), o.id), mark = !o.tx?.trim() && o.fl === 'none'; put('shape', o, { ...d, shape: o.k, color: col(o.fl), border: col(o.st), ...(mark || u.on?.name.startsWith('picture') ? { points: u } : {}) }); }
     else if (o.t === 'img') { const p = await sizeOf(B.pics.get(o.src)); put('picture', o, { ...d, pixels: p?.w ? [p.w, p.h] : null, ...(o.cp?.length ? { crop: o.cp } : {}), ...(o.ms ? { cut: o.ms } : {}) }); }
     else if (o.t === 'frame') put('frame', o, { ...d, color: col(o.fl), holds: every.filter((q) => q.f === o.id).length, ...(o.hd ? { hidden: true } : {}) });
     else if (o.t === 'emo') put('emoji', o, { ...d, points: where.under(G.around(o), o.id) });
-    else if (o.t === 'card') { const k = o.f && get(o.f); put('card', o, { ...d, color: o.c, more: one(o.ds, 500), ...(o.dn ? { done: true } : {}), ...(k?.t === 'kan' ? { column: one((k.cl.find((c) => c.i === o.col) || k.cl[0])?.tx, 60) } : {}) }); }
-    else if (o.t === 'kan') put('kanban', o, { ...d, columns: o.cl.map((c) => one(c.tx, 60)) });
-    else if (o.t === 'tab') put('table', o, { ...d, rows: o.rw.slice(0, 60).map((r) => o.cl.slice(0, 20).map((c) => one(get(M.cellId(o.id, r.i, c.i))?.tx, 120))) });
-    else if (o.t === 'node') put('mind map part', o, { ...d, ...(o.p && get(o.p) ? { below: one(get(o.p).tx, 60) || o.p } : {}) });
+    else if (o.t === 'card') { const k = o.f && get(o.f); put('card', o, { ...d, color: o.c, more: cut(o.ds, 500), ...(o.dn ? { done: true } : {}), ...(k?.t === 'kan' ? { column: cut((k.cl.find((c) => c.i === o.col) || k.cl[0])?.tx, 60) } : {}) }); }
+    else if (o.t === 'kan') put('kanban', o, { ...d, columns: o.cl.map((c) => cut(c.tx, 60)) });
+    else if (o.t === 'tab') put('table', o, { ...d, rows: o.rw.slice(0, 60).map((r) => o.cl.slice(0, 20).map((c) => cut(get(M.cellId(o.id, r.i, c.i))?.tx, 120))) });
+    else if (o.t === 'node') put('mind map part', o, { ...d, ...(o.p && get(o.p) ? { below: cut(get(o.p).tx, 60) || o.p } : {}) });
   }
   const end = (l, k, p) => { const o = l[k].o && get(l[k].o); return o ? { id: o.id, name: nameOf(o) } : where.spot(p.x, p.y, l.id); };
   for (const l of every) if (l.t === 'line') {
     const w = G.linePath(l, get), b = G.union([0, 1].map((i) => (i ? w.e : w.a)).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 })));
-    if (inRoom(b)) put('line', l, { from: end(l, 'a', w.a), to: end(l, 'e', w.e), ends: [M.CAPS[l.ha], M.CAPS[l.he]], at: [w.a.x, w.a.y, w.e.x, w.e.y].map(r0), color: l.c, text: one([l.tx, ...(l.cs || []).map((c) => c.tx)].filter(Boolean).join(' / ')) });
+    if (inRoom(b)) put('line', l, { from: end(l, 'a', w.a), to: end(l, 'e', w.e), ends: [M.CAPS[l.ha], M.CAPS[l.he]], at: [w.a.x, w.a.y, w.e.x, w.e.y].map(r0), color: l.c, text: cut([l.tx, ...(l.cs || []).map((c) => c.tx)].filter(Boolean).join(' / ')) });
   }
   for (const d of drawings(every)) if (inRoom(d.box)) {
     const [x1, y1, x2, y2] = d.ends || [];
     put('drawing', d.o, { is: d.kind, ids: d.ids.slice(0, 40), strokes: d.ids.length, color: d.c, at: [d.box.x, d.box.y, d.box.w, d.box.h].map(r0), ...(d.kind === 'arrow' ? { from: where.spot(x1, y1), to: where.spot(x2, y2) } : { points: where.under(d.box) }) });
   }
-  const answers = (id) => every.filter((m) => m.t === 'msg' && m.th === id).sort((a, b) => (a.at || 0) - (b.at || 0)).map((m) => one(m.tx, 400));
-  for (const c of every) if (c.t === 'cmt') { const o = c.o && get(c.o); if (inRoom({ x: c.x, y: c.y, w: 0, h: 0 })) put('comment', c, { at: [r0(c.x), r0(c.y)], text: one(c.tx, 800), done: !!c.ok, on: o ? { id: o.id, name: nameOf(o) } : where.spot(c.x, c.y), answers: answers(c.id) }); }
+  const answers = (id) => every.filter((m) => m.t === 'msg' && m.th === id).sort((a, b) => (a.at || 0) - (b.at || 0)).map((m) => cut(m.tx, 400));
+  for (const c of every) if (c.t === 'cmt') { const o = c.o && get(c.o); if (inRoom({ x: c.x, y: c.y, w: 0, h: 0 })) put('comment', c, { at: [r0(c.x), r0(c.y)], text: cut(c.tx, 800), done: !!c.ok, on: o ? { id: o.id, name: nameOf(o) } : where.spot(c.x, c.y), answers: answers(c.id) }); }
   return { name: B.name, others: B.others, broken: B.broken, size: [all.x, all.y, all.w, all.h].map(r0), counts, items, chat: every.filter((o) => o.t === 'say').length };
 }
 
@@ -164,14 +165,14 @@ async function draw() {
   const ring = (o, w = o.w, h = o.h) => Array.from({ length: 72 }, (_, i) => { const a = (i * Math.PI) / 36; return G.world(o, o.x + o.w / 2 + Math.cos(a) * w / 2, o.y + o.h / 2 + Math.sin(a) * h / 2); }).flat();
   const round = (o, r) => { r = Math.min(r, o.w / 2, o.h / 2); const out = []; for (const [cx, cy, s] of [[o.x + o.w - r, o.y + r, -90], [o.x + o.w - r, o.y + o.h - r, 0], [o.x + r, o.y + o.h - r, 90], [o.x + r, o.y + r, 180]]) for (let i = 0; i <= 8; i++) { const a = ((s + i * 11.25) * Math.PI) / 180; out.push(...G.world(o, cx + r * Math.cos(a), cy + r * Math.sin(a))); } return out; };
   const alpha = (o) => 1 - (o.tr || 0), poly = (pts, fill, line, w, more) => list.push({ k: 'poly', pts, fill, line: line || null, w: w || 0, ...more });
-  const words = (o, b, more) => { if (o.tx?.trim()) list.push({ k: 'text', tx: o.tx.slice(0, 6000), box: [b.x, b.y, b.w, b.h], fs: o.fs || 0, al: o.al || 'c', va: o.va || '', b: o.b || 0, i: o.i || 0, rot: o.rot || 0, mid: G.mid(o), color: K.textColor(o), ...more }); };
+  const words = (o, b, more) => { if (o.tx?.trim()) list.push({ k: 'text', tx: o.tx, box: [b.x, b.y, b.w, b.h], fs: o.fs || 0, al: o.al || 'c', va: o.va || '', b: o.b || 0, i: o.i || 0, rot: o.rot || 0, mid: G.mid(o), color: K.textColor(o), ...more }); };
   const DASH = [0, [3, 2.2], [1, 2]], dash = (o) => (o.da ? DASH[o.da].map((n) => n * Math.max(2, o.sw)) : null);
   const cap = (n, q, d, c, w, fill) => { const s = Math.max(9, w * 4), a = Math.atan2(d[1], d[0]), pt = (l, t) => [q[0] - l * Math.cos(a + t), q[1] - l * Math.sin(a + t)]; if (!n) return; if (n === 1 || n === 4) poly([...q, ...pt(s, 0.42), ...pt(s, -0.42)], n === 1 ? c : fill, c, w); else if (n === 3) list.push({ k: 'way', pts: [...pt(s, 0.5), ...q, ...pt(s, -0.5)], line: c, w }); else if (n === 2 || n === 7) poly(ring({ x: q[0] - s / 3, y: q[1] - s / 3, w: s / 1.5, h: s / 1.5 }), n === 2 ? c : fill, c, w); else { miss('special line ends (drawn as a dot)'); poly(ring({ x: q[0] - s / 4, y: q[1] - s / 4, w: s / 2, h: s / 2 }), c, c, 0); } };
   const seen = (b) => G.over(R, { x: b.x - 1, y: b.y - 1, w: b.w + 2, h: b.h + 2 });
   const order = every.filter((o) => o.t !== 'cell').sort((a, b) => (a.t === 'frame' ? 0 : 1) - (b.t === 'frame' ? 0 : 1) || (a.t === 'frame' ? G.isBox(b) && areaOf(b) - areaOf(a) : 0) || (a.z || 0) - (b.z || 0));
   let pin = 0; const pins = [];
-  for (const o of order) {
-    if (G.isBox(o) && !seen(G.around(o))) continue;
+  const put = (o) => {
+    if (G.isBox(o) && !seen(G.around(o))) return;
     if (o.t === 'frame') { poly([o.x, o.y, o.x + o.w, o.y, o.x + o.w, o.y + o.h, o.x, o.y + o.h], K.color(o.fl) || K.look.card, K.blend(K.look.ink, K.look.back, 0.25), 1); words({ ...o, tx: o.tx, fs: 0 }, { x: o.x, y: o.y - Math.max(18, o.w * 0.025), w: o.w, h: Math.max(18, o.w * 0.025) }, { al: 'l', most: Math.max(14, o.w * 0.02), color: K.look.ink, title: 1 }); }
     else if (o.t === 'note' || o.t === 'card') {
       poly(o.t === 'card' ? round(o, 8) : round(o, 3), K.paper(o.c), K.blend('#000000', K.paper(o.c), 0.12), 1);
@@ -187,18 +188,20 @@ async function draw() {
     else if (o.t === 'line') {
       const w = G.linePath(o, get), c = K.color(o.c) || K.look.ink; list.push({ k: 'way', pts: w.pts, line: c, w: o.sw, a: alpha(o), dash: dash(o) });
       cap(o.ha, w.pts.slice(0, 2), w.da, c, o.sw, K.look.back); cap(o.he, w.pts.slice(-2), w.de, c, o.sw, K.look.back);
-      for (const [t, at] of [[o.tx, 0.5 + (o.tp || 0)], ...(o.cs || []).map((q) => [q.tx, 0.5 + q.p])]) if (t?.trim()) { const [x, y] = G.along(w.pts, at); list.push({ k: 'label', tx: t, at: [x, y], fs: o.fs || 14, color: K.look.ink, back: K.look.back }); }
+      const on = K.groundOf?.(o, get) || ''; // the filled frame it lies in: its words stand on that colour
+      for (const [t, at] of [[o.tx, 0.5 + (o.tp || 0)], ...(o.cs || []).map((q) => [q.tx, 0.5 + q.p])]) if (t?.trim()) { const [x, y] = G.along(w.pts, at); list.push({ k: 'label', tx: t, at: [x, y], fs: o.fs || 14, color: on ? (K.dark(on) ? '#ffffff' : '#1d1d1f') : K.look.ink, back: on || K.look.back }); }
     } else if (o.t === 'emo') list.push({ k: 'emoji', tx: o.tx, box: [o.x, o.y, o.w, o.h] });
     else if (o.t === 'tab') {
       const W = o.cl.reduce((s, c) => s + c.w, 0) || 1, H = o.rw.reduce((s, r) => s + r.h, 0) || 1, X = [], Y = []; let x = o.x, y = o.y; for (const c of o.cl) { X.push(x); x += (c.w * o.w) / W; } X.push(x); for (const r of o.rw) { Y.push(y); y += (r.h * o.h) / H; } Y.push(y);
       o.rw.forEach((r, j) => o.cl.forEach((c, i) => { const q = get(M.cellId(o.id, r.i, c.i)), b = { x: X[i], y: Y[j], w: X[Math.min(o.cl.length, i + (q?.cw || 1))] - X[i], h: Y[Math.min(o.rw.length, j + (q?.ch || 1))] - Y[j] }; poly([b.x, b.y, b.x + b.w, b.y, b.x + b.w, b.y + b.h, b.x, b.y + b.h], (q?.fl && K.color(q.fl)) || K.look.card, K.blend(K.look.ink, K.look.back, 0.3), 1); if (q?.tx) list.push({ k: 'text', tx: q.tx, box: [b.x + 6, b.y + 3, b.w - 12, b.h - 6], fs: q.fs || 14, al: q.al || 'l', va: '', b: q.b || (o.hd && !j) || 0, i: q.i || 0, rot: 0, mid: G.mid(b), color: q.tc && q.tc !== 'auto' ? K.color(q.tc) : K.look.ink }); }));
     } else if (o.t === 'kan') { poly(round(o, 12), K.look.card, K.blend(K.look.ink, K.look.back, 0.25), 1); words({ ...o, fs: 18, al: 'l', b: 1 }, { x: o.x + 14, y: o.y + 8, w: o.w - 28, h: 36 }, { color: K.look.ink }); const w = (o.w - 24) / Math.max(1, o.cl.length); o.cl.forEach((c, i) => words({ ...o, tx: c.tx, fs: 14, al: 'l', b: 1 }, { x: o.x + 20 + i * w, y: o.y + 60, w: w - 16, h: 32 }, { color: K.look.ink })); miss('the exact kanban layout (cards stand roughly)'); }
     else if (o.t === 'node') { const p = o.p && get(o.p); if (p) { const l = o.x > p.x; list.push({ k: 'way', pts: [l ? p.x + p.w : p.x, p.y + p.h / 2, l ? o.x : o.x + o.w, o.y + o.h / 2], line: K.color(o.c), w: 2 }); } poly(round(o, 10), K.look.card, K.color(o.c), 2); words(o, { x: o.x + 6, y: o.y + 3, w: o.w - 12, h: o.h - 6 }, { color: K.look.ink }); }
-    else if (o.t === 'cmt') { if (ask.comments && !o.ok && G.over(R, { x: o.x, y: o.y, w: 1, h: 1 })) { pin++; pins.push({ n: pin, text: one(o.tx, 200) }); list.push({ k: 'pin', at: [o.x, o.y], n: pin }); } else if (!ask.comments) miss('comments (`comments: true` draws them as numbers)'); }
+    else if (o.t === 'cmt') { if (ask.comments && !o.ok && G.over(R, { x: o.x, y: o.y, w: 1, h: 1 })) { pin++; pins.push({ n: pin, text: cut(o.tx, 200) }); list.push({ k: 'pin', at: [o.x, o.y], n: pin }); } else if (!ask.comments) miss('comments (`comments: true` draws them as numbers)'); }
     else if (o.t === 'rea') miss('reactions');
     if (o.rt?.length) miss('colours and bold letters inside a text');
-  }
-  return { name: B.name, others: B.others, region: [R.x, R.y, R.w, R.h], back: K.look.back, list: list.sort((a, b) => (a.k === 'pin') - (b.k === 'pin')), left, pins };
+  };
+  for (const o of order) if (K.inked) K.inked(o, get, () => put(o)); else put(o); // since 1.5.1: automatic colours that can be seen on a filled frame
+  return { name: B.name, others: B.others, broken: B.broken, region: [R.x, R.y, R.w, R.h], back: K.look.back, list: list.sort((a, b) => (a.k === 'pin') - (b.k === 'pin')), left, pins };
 }
 
 // ---- a new board, checked piece by piece with Commons' own rules
@@ -246,7 +249,8 @@ async function make() {
   const temp = await fs.mkdtemp(path.join(path.dirname(ask.file), 'board-'));
   try {
     const b = new Boards(temp, { log: () => {} }); await fs.mkdir(path.join(temp, 'boards'), { recursive: true });
-    const id = await b.putIn(file); await b.stop();
+    const got = await b.putIn(file), id = got.id || got; await b.stop(); // since 1.5.1 {id, missing}, before that the id alone
+    if (got.missing) out.trouble.push(`${got.missing} of its pictures did not come along into Commons`);
     const to = path.join(data, 'boards', id);
     if (await fs.stat(to).catch(gone(null, to))) throw new Error('taken');
     await fs.rename(path.join(temp, 'boards', id), to);

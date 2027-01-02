@@ -135,7 +135,7 @@ def chrome(text, w, h, *more, budget=3000):
     with tempfile.TemporaryDirectory(prefix="tasteshot-", ignore_cleanup_errors=True) as t:
         f = Path(t) / "p.html"
         f.write_text(text, "utf-8")
-        return subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-breakpad", f"--user-data-dir={t}\\prof", f"--window-size={w},{h}",
+        return subprocess.run([CHROME, "--headless=new", "--mute-audio", "--disable-gpu", "--no-first-run", "--disable-breakpad", f"--user-data-dir={t}\\prof", f"--window-size={w},{h}",
                                f"--virtual-time-budget={budget}", *more, f.as_uri()], stdin=subprocess.DEVNULL, capture_output=True, timeout=110).stdout.decode("utf-8", "replace")
 
 

@@ -36,7 +36,7 @@ class Control:
     # how long each step may take, in seconds (the tests shorten them)
     ask_after = 6.0       # a window still there this long after a close request is probably asking something
     restart_wait = 90.0   # a restart keeps waiting this long for the answer to that question
-    end_wait = 115.0      # from the window's end to the program's end: longer than the suite's shared window may take (shellwin, 111 s)
+    end_wait = 121.0      # from the window's end to the program's end: longer than the suite's shared window may take (111 s in shellwin, 6 s in suitewin)
     settle = 5.0          # a program that ended without a window may have handed over to another copy of itself
     tick = 0.2
     fade = 60.0           # a hint that may no longer be true goes after this long

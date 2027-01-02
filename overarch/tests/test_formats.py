@@ -66,7 +66,8 @@ const root = process.argv[2], load = (f) => import(pathToFileURL(path.join(root,
 const { Boards } = await load('host/boards.mjs'), { cleanObject } = await load('app/page/shared/schema.js');
 const b = new Boards(path.join(root, 'data')); fs.mkdirSync(path.join(root, 'data', 'boards'), { recursive: true });
 for (const text of JSON.parse(fs.readFileSync(path.join(root, 'ask.json'), 'utf8'))) {
-  try { const id = await b.putIn(text), r = await b.open(id); out.push({ name: r.door.name, objs: [...r.objs.values()], clean: JSON.parse(text).objs.map((o) => cleanObject(o) !== null) }); }
+  try { const got = await b.putIn(text), r = await b.open(got.id || got); // {id, missing} since Commons 1.5.1
+    out.push({ name: r.door.name, objs: [...r.objs.values()], clean: JSON.parse(text).objs.map((o) => cleanObject(o) !== null) }); }
   catch (e) { out.push({ refused: String(e.message) }); }
 }
 await b.stop(); console.log(JSON.stringify(out)); process.exit(0);

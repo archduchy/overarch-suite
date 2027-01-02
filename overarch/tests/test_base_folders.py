@@ -98,6 +98,26 @@ class Folders(unittest.TestCase):
                 folders.write_path(p)
         self.assertTrue(str(folders.write_path("data/link/out/x.txt")).endswith("x.txt"))
 
+    def test_the_installers_lists(self):
+        """Beside Overarch's own folder lies what the installer and the update notice go by. A session may work in the folder above both."""
+        lists = self.t / "Setup files"
+        lists.mkdir()
+        (lists / "installed.json").write_text("{}", "utf-8")
+        junction(self.game / "way", lists)
+        for work in (self.t, lists, self.game):
+            folders.begin(self.root, str(work), guarded=([], []))
+            for p in ("Setup files/installed.json", "setup FILES/accepted.json", "Setup files/new/x.txt", "other/../Setup files/x.png", "way/x.txt"):
+                p = str(self.game / p if p.startswith("way") else self.t / p)
+                for write in (lambda: folders.write_path(p, True), lambda: folders.write_path(p, dry=True), lambda: folders.write(p, "x", True), lambda: folders.write_folder(p)):
+                    with self.subTest(work=work.name, p=p), self.assertRaises(Refused) as e:
+                        write()
+                    self.assertIn("outside the folders" if work == self.game else "the installer keeps", str(e.exception))
+        self.assertEqual([(f.name, f.read_text("utf-8")) for f in lists.iterdir()], [("installed.json", "{}")])
+        folders.begin(self.root, str(self.t), guarded=([], []))
+        self.assertEqual(folders.read_path("Setup files/installed.json"), lists / "installed.json")  # reading it is fine
+        for p in ("Setup files 2/x.txt", "other/Setup files/x.txt"):
+            self.assertEqual(folders.write_path(p), self.t / p)
+
     def test_owner_list(self):
         f = self.root / "data/link/folders.json"
         f.parent.mkdir(parents=True)

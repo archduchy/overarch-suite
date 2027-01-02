@@ -1,0 +1,16 @@
+/* The update notice: the strip above the tiles and the card in Settings. Colours, buttons and the card come from the kit. */
+.upd{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;line-height:1.5}
+.upd[hidden]{display:none}
+.upd:focus{outline:none}
+.upd:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.upd .say{flex:1 1 320px;min-width:0}
+.upd b{font-weight:600;color:var(--ink)}
+.upd p{margin:0}
+.upd p+p,.upd .new{margin-top:4px}
+.upd ul{margin:0;padding-left:18px}
+.upd .acts2{display:flex;gap:8px;flex:none;flex-wrap:wrap}
+.upd .bar{height:4px;margin-top:8px;border-radius:2px;background:var(--fill);overflow:hidden}
+.upd .bar i{display:block;height:100%;width:100%;border-radius:2px;background:var(--blue);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+:root.oa-reduced .upd .bar i{transition:none}
+.updsay{color:var(--mute);font-size:12.5px}
+@media (forced-colors:active){.upd .bar{border:1px solid ButtonText}.upd .bar i{background:Highlight}}

@@ -79,9 +79,20 @@ def _start(app, port: int, cancel=None) -> int:
     raise Refused("Armature was started without a window, but its tools don't answer yet. Try again in a moment.")
 
 
+def _there(port: int) -> tuple[int, dict | None]:
+    """(the process number on the port or 0, the process). One that was just closed keeps its port for a moment after its end:
+    that is nobody, so this looks again until Windows has freed it. A process we may not look at stays None."""
+    end = time.monotonic() + 2
+    while (pid := winapi.port_owner(port)) and not (p := winapi.process(pid)) and time.monotonic() < end:
+        time.sleep(0.02)
+    return pid, p if pid else None
+
+
 def _is_it(app, port: int, cancel=None) -> None:
     """The key goes to Armature and to nobody else who happens to listen there."""
-    p = winapi.process(winapi.port_owner(port) or _start(app, port, cancel))
+    pid, p = _there(port)
+    if not pid:
+        p = winapi.process(_start(app, port, cancel))
     if p and p["argv"][-1:] == [QUIET]:
         p = {**p, "argv": p["argv"][:-1]}
     same = p and (app.is_mine(p) or app.script is None and os.path.normcase(os.path.normpath(p["exe"])) == os.path.normcase(str(app.exe)))

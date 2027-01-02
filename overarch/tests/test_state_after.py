@@ -314,7 +314,7 @@ class Marquee(Case):
         r = self.call("place_lock", place="100001", who="ann", mode="write", **{"for": "a wall"})
         self.assertRegex(r["text"].split(NOW)[1], r"Lobby.*“ann”.*\(a wall\), until")
         token = r["data"]["token"]
-        self.assertRegex(self.now("place_refresh", place="100001", token=token, minutes=30), r"“ann”.*until \d{1,2}:\d\d [AP]M")
+        self.assertRegex(self.now("place_refresh", place="100001", token=token, minutes=30), r"“ann”.*until (\d{4}-\d\d-\d\d )?\d{1,2}:\d\d [AP]M")  # with the day when it ends after midnight
         self.assertRegex(self.now("place_release", place="100001", token=token), r"Lobby.*: free\. Last: “ann”")
 
     @covers("marquee.game_note", "marquee.playtest_note", "marquee.fault_note", "marquee.asset_note")

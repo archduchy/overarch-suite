@@ -1,7 +1,7 @@
 # Commons: the owner's whiteboards
 
 Read a board in words and numbers, see what the owner circled or pointed at, get a picture of it, and make a new board as a file.
-This is about Commons 1.4.1.
+This is about Commons 1.7.0; the tools work with 1.4.1 and later.
 
 **Not for:** changing a board that exists, writing or answering comments on one, sharing, links, keys. No tool can do that: it needs
 the host's secret key, which stays unread. Private notes and who voted for what are never shown.
@@ -40,6 +40,8 @@ the host's secret key, which stays unread. Private notes and who voted for what 
 - Settings.
 
 ## Limits
+- When a file of a board is damaged or locked, the answer says that things may be missing, and `search` names those boards. Then
+  "nothing found" doesn't mean that it isn't there. `search` shows 5 texts per board and ends at 100 boards with a hit.
 - "SHARED" in an answer means that other people have been on that board. Put nothing private on it, and don't quote it as only the
   owner's: `board_map` doesn't say who drew what.
 - Circles, boxes, arrows, crosses and lines are recognised by their form. Anything else is "a scribble" with its place; look at it

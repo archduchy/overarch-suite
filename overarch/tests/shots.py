@@ -65,7 +65,7 @@ def shot(name, look, rows, w, h, err="", then=""):
     with tempfile.TemporaryDirectory(prefix="hubshot-", ignore_cleanup_errors=True) as t:
         file = Path(t) / "p.html"
         file.write_text(page(look, rows, err, then).replace("</body>", REST), encoding="utf-8")
-        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-breakpad", f"--user-data-dir={t}\\prof",
+        subprocess.run([CHROME, "--headless=new", "--mute-audio", "--disable-gpu", "--no-first-run", "--disable-breakpad", f"--user-data-dir={t}\\prof",
                         f"--window-size={w},{h}", "--virtual-time-budget=2500", f"--screenshot={out / (name + '.png')}",
                         file.as_uri()], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=60)

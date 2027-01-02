@@ -112,10 +112,21 @@ class Launcher(unittest.TestCase):
         (t / "hub/window.py").write_text("def main():\n    raise RuntimeError('made up')\n")
         if data_is_a_file:
             (t / "data").write_text("")
-        code = "import ctypes, runpy; ctypes.windll.user32.MessageBoxW = lambda *a: print(a[1]); runpy.run_path('Overarch.pyw')"
-        p = subprocess.run([sys.executable, "-B", "-c", code], cwd=t, capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+        p = subprocess.run([sys.executable, "-B", str(HERE / "no_box.py"), "Overarch.pyw"], cwd=t, capture_output=True, text=True, timeout=60, creationflags=0x08000000)
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         return t, p.stdout
+
+    def test_no_way_to_a_real_box_is_left(self):
+        """In the tests each of Overarch's own boxes becomes a line: loaded before no_box or after it, and with no_box.forbid() the process ends."""
+        ask = ("import sys; sys.path[:0] = sys.argv[1:3]\n"
+               "{}\n"
+               "import ctypes\n"
+               "assert all(u.MessageBoxW is no_box.box for u in (ctypes.windll.user32, ctypes.WinDLL('user32'), suitewin._u))\n"
+               "update_start.box('one'); window.message_box('two\\nlines'); no_box.forbid(); window.message_box('three'); print('went on')")
+        load = ["import no_box", "from hub import suitewin, update_start, window"]
+        for order in (load, load[::-1]):
+            p = subprocess.run([sys.executable, "-B", "-c", ask.format("\n".join(order)), str(HERE), str(HERE.parent)], capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+            self.assertEqual((p.returncode, p.stdout.splitlines()), (97, ["box: one", "box: two|lines", "box: three"]), p.stderr)
 
     def test_the_log_is_named(self):
         t, said = self.box(False)
@@ -132,7 +143,7 @@ class Launcher(unittest.TestCase):
 class OneAtATime(Base):
     def test_no_wait_is_shorter_than_the_kits(self):
         """What the shared window may take from the click on close until its program is gone."""
-        kit = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT
+        kit = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 3 * hw.suitewin.winmotion.THREAD_LIMIT
         self.assertGreater(hw.FREE_WAIT, kit)
         self.assertGreater(Control.end_wait, kit)
 

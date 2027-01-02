@@ -22,6 +22,7 @@ CLOSED_DIRS = frozenset(".git .ssh .aws .azure .gnupg .kube .docker .claude".spl
 CLOSED_FILES = re.compile(r"\.env(?:\..*)?|.*\.env|.*\.(?:key|pem|pfx|p12|ppk|kdbx|jks|keystore)|\.?credentials.*|id_(?:rsa|dsa|ecdsa|ed25519).*|"
                           r"[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.mcp\.json|\.claude\.json|mcp-token|client_secret.*", re.I | re.S)
 OWN = ("data", "link", "hub", "kit", "shell", "tests", "icon", "logo", "release", "backups", "apps.json", "version.json", "overarch.pyw")  # Overarch's own parts: no tool writes there
+SETUP = "Setup files"  # beside Overarch's folder: the lists that the installer and Overarch's look for newer versions go by
 
 
 class NotHere(Refused):
@@ -245,6 +246,8 @@ def _find(p, writes: bool) -> str:
         raise NotHere(f"“{shown}”: “{x}” is a name for keys, sign-ins or settings, so it is never {'written' if writes else 'read'} here.")
     if writes and re.search(r"[\\/]project-shelf[\\/]commands\.json$", real, re.I):
         raise NotHere(f"“{shown}” names the commands table_whatif may run, so no tool writes it. It is written by hand.")
+    if writes and _under(real, _real(_Now.root.parent / SETUP)):
+        raise NotHere(f"“{shown}” is in the folder where the installer keeps its lists, so no tool writes there. Results go to {out().as_posix()} or your project folder.")
     o = _real(out())
     if _under(real, str(_Now.root)) and not _under(real, o):
         first = real[len(str(_Now.root)):].strip("\\/").split(os.sep)[0].lower()

@@ -5,7 +5,8 @@ It can call the methods Hub.allowed names and nothing else; each call's argument
 The frame, full screen, size switches, theme and remembered place are the suite kit's (suitewin.py, shellwin.py, winmotion.py
 and page/suite.css, suite.js, icons.js): copies that are never changed here.
 The window belongs to a child program that ends with the hub. The apps are started from this program, not from that one, so
-they stay open however either of the two ends."""
+they stay open however either of the two ends.
+Only the update notice (updates.py) talks to the internet, and only in a copy that the installer made; the page sends it one word."""
 from __future__ import annotations
 
 import ctypes
@@ -31,9 +32,10 @@ PAGE = Path(__file__).resolve().parent / "page"
 ORIGIN = "app://overarch"  # the page's own address; the window shows nothing else
 LOG_CAP = 200_000
 ACTIONS = ("open", "close", "restart", "folder", "dismiss", "open_all", "settings", "refresh", "beta")
-# A hub that closes keeps its lock until its window's program is gone. The kit waits at most this long for that (111 s), so a
-# second start waits a little longer; only then is the way free.
-FREE_WAIT = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 4
+# A hub that closes keeps its lock until its window's program is gone (the kit waits at most 111 s for that) and its three helper
+# threads too (2 s each), so a second start waits a little longer; only then is the way free.
+FREE_WAIT = shellwin.CLOSE_WAIT + shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 3 * suitewin.winmotion.THREAD_LIMIT + 4
+UPDATE_STOP = 5.0  # seconds: a download that runs when the window closes gets this long to end and clean up
 PROFILES = (".window", ".window-2")  # the window program's own files; the second one while a newer hub takes over
 
 _u = ctypes.WinDLL("user32", use_last_error=True)
@@ -56,7 +58,7 @@ class Hub(suitewin.Window):
     """One hub window. data: its own folder (window place, theme, log, the window's profile). hidden: for the self-test,
     not to be seen, never active, no taskbar button."""
 
-    def __init__(self, config: Path = ROOT / "apps.json", data: Path = ROOT / "data", hidden=False, control_kw=None, link=None):
+    def __init__(self, config: Path = ROOT / "apps.json", data: Path = ROOT / "data", hidden=False, control_kw=None, link=None, updates=None):
         self.data, self.hidden = Path(data), hidden
         self.data.mkdir(parents=True, exist_ok=True)
         self.log_lock = threading.Lock()
@@ -72,6 +74,7 @@ class Hub(suitewin.Window):
         self.control = Control(self.reg, log=self.log, **{"focus": self.bring_forward, **(control_kw or {})})
         self.linking = Linking(self, link or (None if hidden else Linking.real))
         self.taste = Taste(self.data / "taste", log=self.log)
+        self.updates = (updates or update_notice)(self)
         self.mutex = self.profile_lock = None
         self.blocked: list[str] = []
         self.refused = 0
@@ -140,6 +143,11 @@ class Hub(suitewin.Window):
             return not args
         if name == "hub_link":
             return len(args) == 1 and type(args[0]) is str and args[0] in WORDS
+        if name == "hub_update":
+            if self.updates is None:  # no notice in this copy, so there is nothing to say to it
+                return False
+            from .updates import WORDS as UPDATE_WORDS
+            return len(args) == 1 and type(args[0]) is str and args[0] in UPDATE_WORDS
         if name == "hub_taste":
             return self.taste.allowed(args)
         if name == "hub_do":
@@ -153,7 +161,7 @@ class Hub(suitewin.Window):
             return False  # odd arguments: the call itself refuses them
         if name == "hub_taste":
             return self.taste.changes(args)
-        return name == "hub_do" and args[0] not in ("folder", "settings")  # hub_link has its own lock and may take a while
+        return name == "hub_do" and args[0] not in ("folder", "settings")  # hub_link and hub_update have their own locks, and a link may take a while
 
     def refresh(self) -> dict:
         """The refresh button. A newer hub than the running one: it opens in this one's place. Otherwise the list and
@@ -208,12 +216,12 @@ class Hub(suitewin.Window):
         return winapi.bring_forward(h, self.hwnd, shell and (lambda until: shell.post("blur", until=int(until * 1000))))
 
     def page(self) -> str:
-        return build_page(self.look_class(), self.control.info())
+        return build_page(self.look_class(), {**self.control.info(), "updates": self.updates is not None})
 
     # ---- one hub at a time -------------------------------------------------------------------------------------------
     def first(self) -> bool:
         """True for the first hub. A second start brings the first one's window forward and returns False."""
-        end = time.time() + FREE_WAIT
+        end = time.time() + FREE_WAIT + (UPDATE_STOP if self.updates else 0)
         with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
             while time.time() <= end:
                 ctypes.set_last_error(0)
@@ -246,10 +254,14 @@ class Hub(suitewin.Window):
                              relaunch=subprocess.list2cmdline(launch_command()), then=then, size=(1060, 760),
                              media={"taste": str(self.taste.root)})  # its pictures: media://taste/<board>/<picture>, from this folder only
         finally:
-            for h in (self.profile_lock, self.mutex):
-                if h:
-                    _k.CloseHandle(h)
-            self.profile_lock = self.mutex = None
+            try:
+                if self.updates:  # first: the next hub must not find a download of this one still at work
+                    self.updates.close(UPDATE_STOP)
+            finally:
+                for h in (self.profile_lock, self.mutex):
+                    if h:
+                        _k.CloseHandle(h)
+                self.profile_lock = self.mutex = None
         if self.lost:
             self.say_lost()
         self.control.finish()
@@ -296,6 +308,30 @@ class Hub(suitewin.Window):
         self.shell.post("html", html=self.page())
 
 
+def update_notice(hub: Hub):
+    """The update notice (updates.py), or None: for a hidden hub, in a copy that no installer made, and as long as no key is known,
+    because nothing could be believed then. Its code, with the network in it, is loaded only when there is a notice.
+    Each of its files is loaded in here, never at the top: an update that was cut short can have damaged it, and Overarch opens all the same."""
+    apps = ROOT.parent  # the folder with all the apps
+    if hub.hidden or not os.path.exists(apps / "Setup files" / "installed.json"):
+        return None
+    try:
+        from . import update_start
+        if half := update_start.unfinished(apps):
+            hub.log(f"the last setup or update of the apps was cut short: {str(half)[:200]}")
+    except Exception:
+        hub.log("whether the last update was cut short can't be told:\n" + traceback.format_exc())
+    try:
+        from . import update_trust
+        if not update_trust.KEYS:
+            return None
+        from .updates import Updates, open_apps_of, update_folder
+        return Updates(apps, hub.data, update_folder(), open_apps=lambda: open_apps_of(hub.control), log=hub.log)
+    except Exception:  # Overarch itself works without it
+        hub.log("there is no update notice this time:\n" + traceback.format_exc())
+        return None
+
+
 def launch_command() -> list[str]:
     exe = Path(sys.executable).with_name("pythonw.exe")
     return [str(exe if exe.is_file() else sys.executable), str(ROOT / "Overarch.pyw")]
@@ -319,6 +355,9 @@ class Api(suitewin.WinApi):
 
     def hub_link(self, word):
         return self._safe(self._win.linking.do, word)
+
+    def hub_update(self, word):
+        return self._safe(self._win.updates.do, word) if self._win.updates else {"ok": False}
 
     def hub_taste(self, word, args):
         return self._safe(self._win.taste.do, word, args)
@@ -348,12 +387,24 @@ def build_page(look: str, info: dict, extra: str = "") -> str:
         return (PAGE / name).read_text(encoding="utf-8")
     data = json.dumps(info).replace("<", "\\u003c")
     parts = {"/*CSS*/": read("app.css"), "/*DATA*/null": data, "/*EXTRA*/": extra, "/*JS*/": read("app.js"),
-             "/*TASTE_CSS*/": read("taste.css"), "/*TASTE_JS*/": read("taste.js"), "THEME": look, **suitewin.page_parts()}
+             "/*TASTE_CSS*/": read("taste.css"), "/*TASTE_JS*/": read("taste.js"),
+             "/*UPDATE_CSS*/": read("update.css"), "/*UPDATE_JS*/": read("update.js"), "THEME": look, **suitewin.page_parts()}
     return re.sub("|".join(re.escape(k) for k in parts), lambda m: parts[m.group()], read("index.html"))
 
 
 def message_box(text: str) -> None:
     ctypes.WinDLL("user32").MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p("Overarch"), 0x10010)
+
+
+def setup_line(hub: Hub | None) -> str:
+    """One more line for the error box when a cut-short update may be the reason, else "". update_start.py can be damaged by it too."""
+    try:
+        from . import update_start
+        return update_start.error_line(ROOT.parent)
+    except Exception:
+        if hub:  # without one, Overarch.pyw has logged it: it asks that file before it loads this one
+            hub.log(traceback.format_exc())
+        return ""
 
 
 def main() -> int:
@@ -365,6 +416,6 @@ def main() -> int:
     except Exception as e:
         if hub:
             hub.log(traceback.format_exc())
-        message_box(f"Overarch could not open its window.\n\n{type(e).__name__}: {e}\n\n"
-                    f"Details: {ROOT / 'data' / 'app.log'}")
+        message_box("\n\n".join(x for x in ("Overarch could not open its window.", setup_line(hub), f"{type(e).__name__}: {e}",
+                                           f"Details: {ROOT / 'data' / 'app.log'}") if x))
         return 1

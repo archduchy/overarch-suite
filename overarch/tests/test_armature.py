@@ -9,10 +9,14 @@ import sys
 import threading
 import time
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from bench import LINK, PYW, World, put
 
 sys.path.insert(0, str(LINK.parent))
+from hub import winapi  # noqa: E402
+from link import armature, safe  # noqa: E402
 
 KEY = secrets.token_hex(32)
 READS = {"status", "list_animations", "read_animation", "sample_pose", "list_game_moves", "render_frames", "open_in_app", "snapshot",
@@ -93,6 +97,10 @@ class ArmatureTest(unittest.TestCase):
                 os.kill(pid, 9)
             except OSError:
                 pass  # it has ended already
+        end = time.monotonic() + 10
+        while winapi.port_owner(self.port):  # an ended process keeps its port for a moment: the next test would take it for its own stand-in
+            self.assertLess(time.monotonic(), end, "the port of the stand-in is still taken")
+            time.sleep(0.01)
         (self.d / "quiet.txt").unlink(missing_ok=True)
 
     def quiet(self):
@@ -235,6 +243,21 @@ class ArmatureTest(unittest.TestCase):
             time.sleep(0.05)
         self.c.raw(b'{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9001}}')
         self.run_(False, "read_app", "status")  # and nothing comes for 9001: run_ would have taken it
+
+    def test_one_that_was_just_closed_is_not_another_program(self):
+        mine = {"pid": 8, "exe": "x", "argv": ["x"]}
+        app = SimpleNamespace(is_mine=lambda p: p is mine, script="app.pyw")
+        on = lambda owners, known: (mock.patch.object(armature.winapi, "port_owner", side_effect=owners), mock.patch.object(armature.winapi, "process", side_effect=known.get))  # noqa: E731
+        a, b = on([7, 7, 7, 8], {8: mine})  # closed and opened again
+        with a, b:
+            armature._is_it(app, 1)
+        a, b = on([7, 7, 0], {8: mine})  # closed: it is started
+        with a, b, mock.patch.object(armature, "_start", return_value=8) as start:
+            armature._is_it(app, 1)
+            start.assert_called_once()
+        a, b = on(lambda port: 7, {})  # one that nobody may look at, and that stays
+        with a, b, self.assertRaisesRegex(safe.Refused, "Another program"):
+            armature._is_it(app, 1)
 
     def test_ends_in_the_middle(self):
         def end():
