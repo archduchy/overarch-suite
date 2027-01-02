@@ -217,7 +217,6 @@ mark{background:color-mix(in srgb,var(--orange) 34%,transparent);color:inherit;b
  .row{gap:11px;padding:10px 6px}
  .row .share span{display:none}
  .row .share{padding:6px 9px}
- .setrow{flex-wrap:wrap}
  .path{text-align:left}
  .card{padding:18px 16px}
  .listcard{padding:6px}

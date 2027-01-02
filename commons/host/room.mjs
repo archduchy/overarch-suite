@@ -9,6 +9,7 @@ import { ANON, EVERYONE, LIMITS, TYPES, runWeight, allMay, apply, cleanMay, clea
 import { Bucket, HOST, RATES, buckets } from './limits.mjs';
 import { KEEP, Store } from './store.mjs';
 import { pack, unpack } from './pack.mjs';
+import { Erased, NOBODY, finish } from './erase.mjs';
 import { aside, freeBytes, miss, readJson, swap, tell, unread, writeWhole } from './disk.mjs';
 
 const gzip = promisify(zlib.gzip);
@@ -20,7 +21,7 @@ export const same = (a, b) => { const x = Buffer.from(hash(a)), y = Buffer.from(
 const RING_BYTES = 4_000_000, SEQS = 40, PAST = 20, PASS_MS = 72 * 3600_000;
 // What was taken away and who changed what: up to `keep` stays however old it is, up to `most` for 90 days.
 const hidden = (h) => h.tx.length + runWeight(h.rt); // what a hidden text takes up
-const BIN = { keep: { batches: 400, weight: 5_000_000 }, most: { batches: 5000, weight: 20_000_000 } }, ACTS = { keep: 500, most: 20_000 }, PAGE = 500;
+const BIN = { keep: { batches: 400, weight: 5_000_000 }, most: { batches: 5000, weight: 20_000_000 } }, ACTS = { keep: 500, most: 20_000 }, PAGE = 500, PRINTS = 200, FRESH = 600_000; // PRINTS: how many words after an @ are compared with erased names in one edit, and each counts as 10 steps of whoever sends it; FRESH: how long a picture counts as just sent
 const n2 = (v, max = LIMITS.coord) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? Math.round(v * 100) / 100 : null);
 
 export class Refused extends Error {}
@@ -47,11 +48,12 @@ export class Room {
     this.hush = new Map(); this.hushed = 0; this.hands = new Map(); this.bin = []; this.binWeight = 0; this.acts = new Map(); this.passes = new Bucket(0.2, 10);
     this.ring = []; this.ringBytes = 0; this.out = []; this.peers = new Set(); this.moved = new Set(); this.crowd = buckets(RATES.guests); this.each = new Map();
     this.incoming = new Map(); this.trouble = ''; this.changed = false; this.safeRev = 0; this.pics = new Map(); this.picBytes = 0; this.joins = new Bucket(HOST.joinsPerMinute / 60, HOST.joinsPerMinute);
-    this.binShut = false; this.binHurt = false; this.early = new Map(); this.uncovered = new Map(); this.doorBad = false; this.binBad = false; this.closed = false; // see readBin; Bad: the last try to save it failed
+    this.binShut = false; this.binHurt = false; this.early = new Map(); this.uncovered = new Map(); this.doorBad = false; this.binBad = false; this.closed = false; this.sealed = false; this.small = new Set(); this.used = 0; this.newPics = new Map(); this.erased = new Erased(); // see readBin; Bad: the last try to save it failed; sealed: what this room still holds may never be written again
     this.store = new Store(dir, { onSafe: (r) => { this.safeRev = r; this.tell({ t: 'safe', r }); }, onTrouble: (why) => { this.trouble = why; this.tell({ t: 'trouble', why }); opts.log?.(`board ${id}: ${why ? 'saving failed (' + why + '), trying again' : 'saving works again'}`); }, ...opts.store });
   }
 
   async load() {
+    await finish(this.dir, { log: this.opts.log }); this.erased = await Erased.of(this.dir); // something that was to be erased when the host ended: before anything is read
     this.store.named = (at) => !!this.door?.named?.[at];
     this.door = (await readJson(path.join(this.dir, 'door.json'))) || (await readJson(path.join(this.dir, 'door.prev.json')));
     if (!this.door) throw unread(path.join(this.dir, 'door.json'), { message: 'missing or damaged' });
@@ -102,6 +104,7 @@ export class Room {
   }
   async copy(version = false) { this.copied = Date.now(); this.changed = false; const ok = await this.store.compact(() => this.state(), { version }); if (!ok) this.changed = true; else if (this.binNew) await this.saveBin().catch(tell); return ok; }
   async saveBin() { // one after the other, each with everything there is by then
+    if (this.sealed) no('busy');
     return this.binWrite = (this.binWrite || Promise.resolve()).catch(() => {}).then(async () => {
       try { if (this.binShut && !(await this.binBack())) throw new Error(`board ${this.id}: the bin is not saved, bin.json can't be read`); this.binNew = false; await writeWhole(path.join(this.dir, 'bin.json'), await pack({ r: this.rev, bin: [...this.bin], acts: [...this.acts] })); this.binBad = false; } catch (e) { this.binNew = true; this.binBad = true; throw e; }
     });
@@ -146,7 +149,7 @@ export class Room {
   noCoHosts() { for (const [id, m] of Object.entries(this.door.members)) if (m.co) { delete m.co; this.sayRole(id); } }
   saveDoorNow() { this.saveDoor().catch((e) => { tell(e); this.saveDoorSoon(); }); } // who may come in, and as what: not a moment later
   async saveDoor() {
-    clearTimeout(this.doorTimer); this.doorTimer = null;
+    clearTimeout(this.doorTimer); this.doorTimer = null; if (this.sealed) no('busy');
     this.doorWrite = (this.doorWrite || Promise.resolve()).catch(() => {}).then(async () => { const s = JSON.stringify(this.door, null, 1); try { await writeWhole(path.join(this.dir, 'door.json'), s); await writeWhole(path.join(this.dir, 'door.prev.json'), s); this.doorBad = false; } catch (e) { this.doorBad = true; throw e; } });
     return this.doorWrite;
   }
@@ -166,16 +169,24 @@ export class Room {
     if (known) {
       if (opened) { known.pw = P.id; known.pwAt = opened; }
       if (link && !known.set && ROLES.indexOf(link) > ROLES.indexOf(known.role)) known.role = link;
-      if (name) known.name = name; const was = known.seen || 0; known.color = color; known.seen = Date.now(); this.saveDoorSoon();
+      if (name && this.nameOk(member, name)) known.name = name; const was = known.seen || 0; known.color = color; known.seen = Date.now(); this.saveDoorSoon();
       return { id: member, role: known.role, was };
     }
     if (!link) no('link');
     if (this.joins.take(1)) no('busy');
     this.makeRoomForMembers();
     const id = newId(10), s = secret();
-    M[id] = { h: hash(s), role: link, name: name || 'Guest', color, seen: Date.now(), ...(opened ? { pw: P.id, pwAt: opened } : {}) }; this.saveDoorSoon();
+    const again = isId(member) && this.erased.who.has(member); // their seat is gone, but the browser still shows whose it was
+    M[id] = { h: hash(s), role: link, name: again ? NOBODY : name || 'Guest', ...(again ? { ask: 1, of: member } : {}), color, seen: Date.now(), ...(opened ? { pw: P.id, pwAt: opened } : {}) }; this.saveDoorSoon();
     return { id, role: link, secret: s };
   }
+  // Somebody's name or colour. own: typed in by themselves just now. Pages also say the name they know by themselves: after it was erased that doesn't count until they have typed one (ask: 1 they are to be asked, 2 they have), and the erased one never does
+  nameOk(id, s) { const w = this.man(id); return !w.ask || (w.ask === 2 && !this.erased.is(id, s) && !(w.of && this.erased.is(w.of, s))); } // of: the seat they had when it was erased
+  callMe(id, m) {
+    const w = this.man(id), s = cleanName(m.name); if (!w || !s) return; if (Number.isInteger(m.color) && m.color >= 0 && m.color < 12) w.color = m.color;
+    if (m.own === 1 || this.nameOk(id, s)) { w.name = s; if (w.ask) w.ask = 2; if (m.own === 1 && !this.sealed && [id, w.of].filter((i) => i && this.erased.again(i, s)).length) this.saveErased(); } this.saveDoorSoon(); this.who();
+  }
+  saveErased() { this.erasedWrite = (this.erasedWrite || Promise.resolve()).then(() => this.erased.save(this.dir)).catch(tell); } // not written: only their own name stays taken out of their texts a little longer
   makeRoomForMembers() { // names that never did anything make way first; nobody who is here now does
     const M = this.door.members, ids = Object.keys(M); if (ids.length < HOST.members) return;
     const here = new Set([...this.peers].map((p) => p.member));
@@ -219,18 +230,19 @@ export class Room {
   }
   // Checks a whole edit against the board as it is now, without changing anything. Gives the steps as they will count.
   // back: things out of the bin, just as they were.
-  judge(member, role, raw, back = false) {
+  judge(member, role, raw, back = false, most = { n: PRINTS }) {
     if (!Array.isArray(raw) || !raw.length || raw.length > LIMITS.opsPerEdit) no('bad');
     if (role === 'view') no('view');
     const host = role === 'host', talkOnly = role === 'comment', work = new Map(), steps = [], L = this.limits, hide = [], priv = this.side.priv;
     const get = (id) => (work.has(id) ? work.get(id) : this.objs.get(id));
-    const lockOk = this.may('lock') || this.boss({ member, role }); let count = this.objs.size, load = this.weight, threads = null, binned = null; const placed = new Set(), hung = new Set();
+    const lockOk = this.may('lock') || this.boss({ member, role }); let count = this.objs.size, load = this.weight, threads = null, binned = null, erased = false; const names = { most }, placed = new Set(), hung = new Set();
     const mine = (o) => host || o.by === member;
     const put = (id, was, o) => { load += (o ? weight(o) : 0) - (was ? weight(was) : 0); count += (o ? 1 : 0) - (was ? 1 : 0); work.set(id, o); };
     for (const s of raw) {
       if (!Array.isArray(s)) no('bad');
       if (s[0] === '+') {
-        const o = cleanObject(s[1]); if (!o) no('bad');
+        let o = cleanObject(s[1]); if (!o) no('bad'); if (this.erased.ids.has(o.id)) { erased = true; continue; } // gone for good: no undo and no old page brings it back
+        o = this.erased.unname(o, this.door.members, o, names);
         if (talkOnly && !isTalk(o.t)) no('view');
         const covered = o.pv; delete o.pv; if (o.t === 'cell') { const T = get(o.o); if (!T || T.t !== 'tab') continue; if (T.lk && !(host && T.lk === 2)) no('locked'); }
         const there = get(o.id);
@@ -256,7 +268,7 @@ export class Room {
       } else if (s[0] === '=') {
         if (!isId(s[1])) no('bad');
         const was = get(s[1]); if (!was) continue; // somebody took it away: gone stays gone
-        const p = cleanProps(was.t, s[2]); if (!p) no('bad');
+        let p = cleanProps(was.t, s[2]); if (!p) no('bad'); p = this.erased.unname(p, this.door.members, was, names);
         delete p.pv; if (!Object.keys(p).length) continue;
         if (isTalk(was.t)) {
           if (was.t === 'rea') no('author');
@@ -297,6 +309,7 @@ export class Room {
         if (was.t === 'tab') for (const o of this.objs.values()) if (o.t === 'cell' && o.o === was.id && get(o.id)) { put(o.id, o, null); steps.push(['-', o.id]); }
       } else no('bad');
     }
+    if (erased && !steps.length) no('gone');
     if (placed.size) this.checkPlaces(placed, work, get);
     if (hung.size) { const now = []; for (const o of this.objs.values()) if (o.t === 'node' && !work.has(o.id)) now.push(o); for (const o of work.values()) if (o) now.push(o); if (tooDeep(now, hung).length) no('deep'); } // the page cuts longer chains too, see mind.js
     const share = host ? 1 : L.guestShare;
@@ -323,7 +336,7 @@ export class Room {
       if (peer.role !== 'host' && Array.isArray(raw)) for (const s of raw) if (Array.isArray(s) && [s[1], s[2]].some((o) => Array.isArray(o?.mn) && o.mn.includes(EVERYONE)) && this.bucket(peer.member, 'all').take(1)) no('busy'); // calling everybody: not all the time
       if (this.lowDisk && peer.role !== 'host') no('disk');
       if (this.store.waitingBytes > 40_000_000) no('disk');
-      j = this.judge(peer.member, peer.role, raw);
+      const n = { n: PRINTS }; try { j = this.judge(peer.member, peer.role, raw, false, n); } finally { if (n.n < PRINTS) this.bucket(peer.member).steps.owe((PRINTS - Math.max(0, n.n)) * 10); } // also when it is refused
     } catch (e) { if (!(e instanceof Refused)) throw e; this.setSeq(peer.member, c, n); peer.send({ t: 'no', c, n, why: e.message }); return; }
     this.accept(peer, j, c, n);
   }
@@ -341,7 +354,7 @@ export class Room {
   }
   commit(m, c, n, ops, load) {
     const veil = this.veil; this.remember(veil ? ANON : m, Date.now(), ops);
-    this.weight = load; this.rev++; this.changed = true; this.setSeq(m, c, n);
+    this.weight = load; this.rev++; this.changed = true; this.setSeq(m, c, n); if (this.newPics.size) for (const s of ops) if (s[0] !== '-' && s.at(-1).src) this.newPics.delete(s.at(-1).src);
     const M = this.door.members[m]; if (M && !M.did) { M.did = 1; this.saveDoorSoon(); }
     const real = { r: this.rev, m, c, n, ops }, entry = veil ? { ...real, m: ANON, c: '', n: 0 } : real, text = JSON.stringify(entry);
     this.store.add(veil ? { ...real, v: 1 } : real);
@@ -564,7 +577,7 @@ export class Room {
     const clean = []; const seen = new Set();
     for (const raw of objs) { const o = cleanObject(raw, true); if (!o || seen.has(o.id) || (o.t === 'img' && !this.pics.has(o.src))) continue; seen.add(o.id); delete o.pv; o.by ||= HOST_ID; o.at ||= Date.now(); clean.push(o); }
     this.tick();
-    this.objs = new Map(clean.slice(0, this.limits.objects).map((o) => [o.id, o])); this.straighten(); this.weigh(); this.rev++; this.epoch = newId(10); this.ring = []; this.ringBytes = 0; this.packed = null; this.trash.clear(); this.dropHush(); if (this.side.priv) this.side = { ...this.side, priv: null };
+    this.objs = new Map(clean.slice(0, this.limits.objects).map((o) => [o.id, o])); this.straighten(); this.weigh(); this.rev++; this.epoch = newId(10); this.ring = []; this.ringBytes = 0; this.packed = null; this.trash.clear(); for (const o of this.objs.values()) if (o.src) this.newPics.delete(o.src); this.dropHush(); if (this.side.priv) this.side = { ...this.side, priv: null };
     let ok = false; try { ok = await this.copy(true); } finally { for (const p of this.peers) { p.sub = false; p.send({ t: 'reload' }); } } // also when the disk fails: nobody may stay on the old one
     if (!ok) throw new Error('disk');
     return clean.length;
@@ -577,10 +590,12 @@ export class Room {
     if (this.lowDisk) no('disk');
     const max = this.limits.assetsPerBoard * (host ? 1 : LIMITS.guestShare);
     if (this.picBytes + size > max) { await this.dropUnused(); if (this.picBytes + size > max) no('full'); if (this.pics.has(src)) return src; }
-    this.pics.set(src, { ext: info.ext, size }); this.picBytes += size; const to = path.join(this.dir, 'pics', `${src}.${info.ext}`);
-    try { await (file ? swap(file, to) : writeWhole(to, data)); } catch (e) { this.pics.delete(src); this.picBytes -= size; throw e; }
+    this.pics.set(src, { ext: info.ext, size }); this.picBytes += size; this.newPics.set(src, Date.now()); if (this.newPics.size > 1000) this.newPics.delete(this.newPics.keys().next().value); const to = path.join(this.dir, 'pics', `${src}.${info.ext}`); // in the list before anybody can name it
+    try { await (file ? swap(file, to) : writeWhole(to, data)); } catch (e) { this.pics.delete(src); this.newPics.delete(src); this.picBytes -= size; throw e; }
     return src;
   }
+  // Pictures that were sent a moment ago and that nothing on the board has ever named: somebody is about to place them
+  justSent() { return [...this.newPics].filter(([, t]) => Date.now() - t < (this.opts.picFresh ?? FRESH)).map(([s]) => s); }
   async dropUnused() { // pictures that neither the board nor a kept version shows. None goes while the bin or an older state couldn't be read: it may need them. The copy of a damaged bin counts for as long as a bin keeps things
     if (this.binShut || this.binHurt) return; for (const f of await fs.readdir(this.dir)) { const m = /^damaged-(\d+)-bin\.json$/.exec(f); if (m && Date.now() - m[1] < KEEP.days * 86400_000) return; } this.store.missed = null;
     const used = new Set(), see = (l) => { for (const o of l) if (o.t === 'img') used.add(o.src); };

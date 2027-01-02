@@ -23,7 +23,7 @@ New boards work on this PC only. Under **Sharing** you choose who else can reach
 
 In every case a person needs the link of a board. Whoever has a link can pass it on. In the Share window, **Make new links** stops the old links for new people, and **Lock everybody out** throws everybody out and stops all old links.
 
-You are the host: what people put on your board is on your PC, and you are responsible for it. Give the link only to people you know. If somebody puts up something illegal or something that isn't theirs, delete it and send the person away. Older versions of a board stay on your PC, some of them for as long as the board is there. To remove something from those too, move the whole board to the bin and delete it there for good.
+You are the host: what people put on your board is on your PC, and you are responsible for it. Give the link only to people you know. If somebody puts up something illegal or something that isn't theirs, delete it and send the person away. Older versions of a board stay on your PC, some of them for as long as the board is there. To remove something from those too, use **Delete everywhere, older versions too** in the bin of the board (see below). To remove everything, move the whole board to the bin and delete it there for good.
 
 If you turn on "Internet", the connection runs through Cloudflare and Cloudflare's own terms apply. Quick tunnels are for trying things out. For a board that stays online, use your own Cloudflare tunnel.
 
@@ -113,7 +113,7 @@ Start the host with `--name boards.example.org --no-open`, or enter the address 
 
 1. Open Commons. Press **Join a board…** on the page with your boards.
 2. Paste the link your friend sent (`https://…/b/…#…`) and press **Join**. If asked, type your name, and the password if the board has one.
-3. The board stays under **Boards you joined**. Click it to open it again. The button with the three dots has: open, copy the link, put in a new link, take it off the list.
+3. The board stays under **Boards you joined**. Click it to open it again. The button with the three dots has: open, copy the link, put in a new link, **Remove from the list**.
 
 It works only while your friend has Commons open and shares the board. Shared over the internet, a board gets a new address each time the sharing is started: ask for the new link and paste it. Commons then asks whether the board has moved; say yes and you stay the same person there. Opening the link in a browser still works too.
 
@@ -126,6 +126,11 @@ The links are in `data/joined.json`. Whoever has that file can open those boards
 - Older versions: Boards > … > **Older versions**. The app makes them by itself while people work and clears old ones away. **Keep this state** keeps the board as it is now under a name, and that one stays. From an older state you can go back, or open it as a new board and leave the present one alone.
 - The app keeps one older version for each hour of change and one each time everybody has left, for 90 days, as long as they fit into 200 MB for one board. The newest ones, one a day for two weeks and those with a name always stay.
 - Deleted boards stay in the Bin for 90 days. **Delete** in the Bin can't be undone, not from an older version either.
+- **To remove a picture or a note completely** (somebody put it on the board by mistake, or asks you to): delete it on the board, open **Bin of this board**, press the trash can beside it and choose **Delete everywhere, older versions too**. It goes from the board, its bin, every older version, the list of who changed what, everybody's undo, and the picture file goes from the folder. A picture that something else on this board uses too stays for that one; the question says so first. Only the host can do this, and it can't be undone. **Read the question before you press the button:** somebody who may edit can change another person's note into something bad, so that you delete it. The question then says that an older state shows something else, and whose it was. In that case open the older version as a board of its own first.
+- **To remove a person's name:** People > … beside the person > **Erase this person's name**. It becomes "Guest" everywhere on this board, in older versions too. What they wrote stays. They are asked for a new name.
+- Neither of the two reaches: other boards, also those made as a copy of this one or from a template (do it there as well), boards saved as a file, your own copies of `data`, and what others have saved or still have open, or what their browser keeps for a while of pictures it has shown. A name somebody simply wrote into a text stays: change that text by hand. A name they had before the present one isn't looked for. Things already taken out of the bin with **Delete from the bin** can't be chosen any more, and older versions may still hold them until those are cleared away.
+- Before it starts, Commons checks that every file of the board can be read and changed. If not, nothing happens and it says so.
+- If the host is stopped in the middle of it, the next start finishes the work before the board opens.
 - Folders and your own templates are in `data` too (`home.json`, `templates`), so a copy of `data` holds them.
 - Docker: `docker stop commons`, then `docker cp commons:/data ./commons-backup`, then `docker start commons`.
 

@@ -32,6 +32,21 @@ Written 2026-12-26 from `research.md`.
 - **Saving:** each edit is added to `log-<rev>.txt` with a check number and forced to the disk; whole copies are written beside the old one and swapped; the copy before stays;
   older versions every 10 minutes of work (24 newest, then one an hour and one each time everybody has left, for 90 days, up to 200 MB per board), to go back to.
 
+## Out of a board for good (1.8.0, `host/erase.mjs`)
+
+Two jobs: things with their pictures, or a person's name. Only with the host key.
+
+- **All or nothing over many files:** `erase.json` is written first, whole. From that moment it is decided: the board closes, every file is read, cleaned and swapped in whole, and `erase.json` goes last. While it lies there the board doesn't open; the start of the host, and every try to open the board, go through all files again. Each step may be done twice without harm. So a hard end leaves the job unwritten (nothing happened) or unfinished (it is finished before anybody sees the board).
+- **Before it is decided** (`ready()`) every file that will have to be read or changed is opened once. One that can't be would keep the board closed, so then nothing happens (`files`). With a name the page also sends the one it asked about; another one by now: `changed`.
+- **What an older state says differently:** `look()` counts the chosen things that an older version or another entry of the bin shows with other content or another maker (everything but place and looks, `LOOKS`; `was: {n, tx, by}`). Somebody with the right to edit could otherwise get another person's work deleted for good by changing it into something bad. Hidden words of private notes are never in there.
+- **It doesn't stop the others:** cleaning goes in pieces of about 8 ms, and a text that older versions hold again and again is looked at once. In an edit at most 200 words after an @ are compared with erased names (`PRINTS`), and each counts as 10 steps of the person's share, so whoever sends many is slowed down.
+- **Pictures just sent:** one that nothing on the board has ever named since it came, for 10 minutes at most (`justSent()`), stays, because somebody is about to place it. The list is only in memory. One that a file still shows on the erased things goes all the same.
+- **Files it cleans:** `board.json`, `board.prev.json` (the same after it), the logs, `bin.json`, every older version with `versions/pics.json`, `pics/` (every picture that none of these uses any more), for a name `door.json` and `door.prev.json`. Removed: `thumb.png`, `cover.png`, copies of damaged files, halves of files, and any damaged file, because nobody can look into those.
+- **Nobody brings it back:** `erased.json` stays for ever. It holds the ids of the things, and for a name only a print of it made with a random key (HMAC-SHA256) and its length, never the name. The host leaves out every `+` with such an id, from undo, redo, unsent work or an old page, and takes the erased name out of the places where the app itself writes names (after `@` in comments, answers and chat, `wh` on cards). Pages get the ids in the welcome (`wiped`) and forget them in undo and redo.
+- **Names:** `ask: 1` on the member: the name their page knows by itself doesn't count any more, only one typed in (`own: 1` in the message `name`). A name that somebody else on the board has too stays theirs.
+- **Other boards are not touched,** also not copies and templates: they are boards of their own with other ids, maybe in use by other people. The question says so.
+- **Limits:** whoever has the folder and guesses the name can check the guess against the print. Only the name somebody has now is looked for, not one they had before. Free text is not searched. A page that is open holds what it has shown until it loads again. A friend's Commons before 1.8.0 can't send `own`, so there they stay "Guest" until they update.
+
 ## Safety
 
 - Link = `/b/<board>#<secret>`; three kinds: edit, comment, view. The secret stays in the browser and goes in the first message, never in an address the host logs.

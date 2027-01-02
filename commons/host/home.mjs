@@ -11,6 +11,7 @@ import { exists, miss, readJson, swap, tell, writeWhole } from './disk.mjs';
 import { HOST_ID, Refused } from './room.mjs';
 import { pack, unpack } from './pack.mjs';
 import { Store } from './store.mjs';
+import { pending } from './erase.mjs';
 
 const MOST = { folders: 200, templates: 300, about: 500, words: 200, boards: 100, hits: 5, cache: 40_000_000 };
 const breath = () => new Promise((r) => setImmediate(r)), no = (why) => { throw new Refused(why); };
@@ -51,8 +52,9 @@ export class Home {
     }
     return { boards: out.sort((x, y) => y.named - x.named), unread };
   }
+  unlearn(id) { const had = this.texts.get(id); if (had) { this.texts.delete(id); this.size -= had.size; } } // nothing of this board's words stays in memory
   async textsOf(id) { // -> {l, hurt: not everything on it could be read}. Read once, then kept until the board changes
-    const open = this.boards.rooms.get(id), R = open && await open.catch(() => null), dir = path.join(this.boards.dir, id); let stamp = '';
+    const open = this.boards.rooms.get(id), R = open && await open.catch(() => null), dir = path.join(this.boards.dir, id); let stamp = ''; if (!R && await pending(dir)) { this.unlearn(id); return { l: [], hurt: true }; } // something in there is to be erased first
     if (R) stamp = `${R.epoch}:${R.rev}`; else for (const f of await fs.readdir(dir).catch(miss([]))) if (/^(board\.json|log-\d+\.txt)$/.test(f)) { const s = await fs.stat(path.join(dir, f)).catch(miss()); if (s) stamp += `${f}:${s.size}:${s.mtimeMs};`; }
     const had = this.texts.get(id); if (had?.stamp === stamp) { this.texts.delete(id); this.texts.set(id, had); return had; }
     let objs, hurt = false; if (R) objs = R.objs; else { const store = new Store(dir), read = await store.load(true).catch((e) => miss()(e) || { gone: e.code === 'ENOENT' }); if (read.gone !== undefined) return { l: [], hurt: !read.gone }; hurt = store.notes.length > 0; const { state, lines } = read; objs = new Map((state?.objs || []).map((o) => [o.id, o])); for (const e of lines) if (e.ops) for (const s of e.ops) apply(objs, s); }
@@ -69,7 +71,7 @@ export class Home {
   async keep({ board, ids, name, about, words }) {
     name = cleanBoardName(name); if (!name) no('name'); if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > LIMITS.objects || !ids.every(isId))) no('bad');
     if ((await fs.readdir(this.dir)).length >= MOST.templates) no('full'); const R = isId(board) ? await this.boards.open(board) : null; if (!R) no('board');
-    try {
+    return this.boards.during(R, async () => {
       const pick = ids && new Set(ids), all = [...R.objs.values()], tags = new Set(); if (pick) for (const o of all) if (pick.has(o.id)) for (const t of o.tg || []) tags.add(t);
       const list = all.filter((o) => !isTalk(o.t) && (!pick || (o.t !== 'set' && (pick.has(o.id) || tags.has(o.id) || (o.t === 'cell' && pick.has(o.o)))))), here = new Set(list.map((o) => o.id)); if (!list.some((o) => o.t !== 'set' && o.t !== 'tag')) no('empty');
       const objs = list.map(({ by, at, pv, sa, ...o }) => { for (const k of ['f', 'g', 'p']) if (typeof o[k] === 'string' && o[k] && k !== 'g' && !here.has(o[k])) o[k] = ''; if (o.url?.startsWith('#') && !here.has(o.url.slice(1))) delete o.url; if (o.t === 'note' && !words) { o.tx = ''; delete o.rt; } return o; });
@@ -80,13 +82,13 @@ export class Home {
         await swap(tmp, this.at(id));
       } catch (e) { await fs.rm(tmp, { recursive: true, force: true }).catch(tell); throw e; }
       return id;
-    } finally { this.boards.left(R); }
+    });
   }
   async describe(id, m) { const a = await this.about(id); if (m.name !== undefined) { const s = cleanBoardName(m.name); if (!s) no('name'); a.name = s; } if (m.about !== undefined) { const s = cleanText(m.about, MOST.about); if (s === undefined) no('bad'); a.about = s; } await writeWhole(this.at(id, 'about.json'), JSON.stringify(a)); }
   async drop(id) { await this.about(id); await swap(this.at(id), this.at('x~' + id)); await fs.rm(this.at('x~' + id), { recursive: true, force: true, maxRetries: 3 }).catch(tell); } // this one, for good
   async things(id) { await this.about(id); const v = await fs.readFile(this.at(id, 'things.json'), 'utf8').then(unpack, miss()); if (!v) no('template'); return v.objs.map((o) => cleanObject(o, true)).filter(Boolean); }
   pic(id) { return async (src) => { for (const ext of ['png', 'jpg', 'webp']) { const file = this.at(id, 'pics', `${src}.${ext}`), s = await fs.stat(file).catch(miss()); if (s) return { file, ext, size: s.size }; } return null; }; }
   // Its things for a page to put on a board, like something pasted; its pictures are on that board already then
-  async use(id, board) { const objs = await this.things(id), R = isId(board) ? await this.boards.open(board) : null; if (!R) no('board'); try { await this.boards.bring(R, objs, this.pic(id)); } finally { this.boards.left(R); } return { objs }; }
+  async use(id, board) { const objs = await this.things(id), R = isId(board) ? await this.boards.open(board) : null; if (!R) no('board'); await this.boards.during(R, () => this.boards.bring(R, objs, this.pic(id))); return { objs }; }
   async board(id, name) { const a = await this.about(id), objs = await this.things(id); return this.boards.make(cleanBoardName(name) || a.name, async (R) => { await this.boards.bring(R, objs, this.pic(id)); await R.replace(objs.map((o) => ({ ...o, by: HOST_ID }))); }); }
 }

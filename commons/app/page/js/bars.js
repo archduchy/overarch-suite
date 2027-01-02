@@ -65,7 +65,8 @@ export function drawTools() {
   for (const [i, t] of list.entries()) { const T = TOOLS[t]; if (i && grouped && groupOf(t) !== groupOf(list[i - 1])) main.append(sep()); const b = iconBtn(T.icon, `${T.name} (${T.key})`, () => { const had = B.tool === t, o = OPTIONS[t]; if (!had || !o) setTool(t); if (o) pop(b, o(B.style), { side: 'right', label: T.name }); }); b.dataset.t = t; b.setAttribute('aria-keyshortcuts', T.key); if (OPTIONS[t]) b.classList.add('hasopt'); main.append(b); }
   if (canEdit()) main.append(sep(), iconBtn('smileadd', 'Emojis', (e, b) => say('emoji', b)), iconBtn('picture', 'Picture', () => say('pick')), iconBtn('template', 'Templates', (e, b) => say('templates', b)));
   // The foot stands still, only the tools above it are pushed on in a low window
-  const foot = el('div', 'tgroup tfoot'), on1 = iconBtn('next', 'More tools', () => (innerWidth <= 640 ? tools.scrollBy({ left: 160, behavior: 'smooth' }) : main.scrollBy({ top: 120, behavior: 'smooth' })), 'tool tmore'); on1.tabIndex = -1; on1.setAttribute('aria-hidden', 'true');
+  // The arrow is for the mouse only and hidden from screen readers: a press never gives it the keys
+  const foot = el('div', 'tgroup tfoot'), on1 = iconBtn('next', 'More tools', () => (innerWidth <= 640 ? tools.scrollBy({ left: 160, behavior: 'smooth' }) : main.scrollBy({ top: 120, behavior: 'smooth' })), 'tool tmore'); on1.tabIndex = -1; on1.setAttribute('aria-hidden', 'true'); on1.onmousedown = (e) => e.preventDefault();
   main.addEventListener('scroll', further, { passive: true }); foot.append(iconBtn('more', canEdit() ? 'More: timer, voting, saving' : 'More', (e, b) => say('more', b))); tools.append(main, foot);
   if (canEdit()) { const u = el('div', 'tgroup two'), one = (id) => { const b = iconBtn(ACTIONS[id].icon, `${ACTIONS[id].text} (${keyOf(id)})`, () => { finish(); turn(id); }); b.id = id; return b; }; u.append(one('undo'), one('redo')); foot.append(sep(), u); }
   foot.append(on1); tools.hidden = false; lit(); further(); room.disconnect(); room.observe(tools); room.observe(main);
@@ -168,7 +169,7 @@ function drawBar() {
   if (B.editing) { if (bar.firstChild?.matches('.sep')) bar.firstChild.remove(); fresh(); return; }
   if (new Set(l.map((o) => o.t)).size > 1) { const by = {}; for (const o of l) (by[o.t] ||= []).push(o.id); const b = iconBtn('shapes', 'Keep only one kind selected', () => S.menu(b, [{ head: 'Keep only' }, ...Object.entries(by).map(([t, ids]) => ({ text: KINDS[t].name, count: ids.length, run: () => select(ids) }))], { label: 'Keep only' })); bar.append(b); }
   if (l.length > 1) { const b = iconBtn('alignleft', 'Line up', () => S.menu(b, lineUp(l.length), { label: 'Line up' })); bar.append(sep(), b, act(can('group') ? 'group' : 'ungroup')); }
-  const on1 = iconBtn('next', 'More buttons', () => bar.scrollBy({ left: 160, behavior: 'smooth' }), 'tool tmore'); on1.tabIndex = -1; on1.setAttribute('aria-hidden', 'true');
+  const on1 = iconBtn('next', 'More buttons', () => bar.scrollBy({ left: 160, behavior: 'smooth' }), 'tool tmore'); on1.tabIndex = -1; on1.setAttribute('aria-hidden', 'true'); on1.onmousedown = (e) => e.preventDefault();
   bar.append(sep(), act('duplicate'), act('remove'), on1, iconBtn('more', 'More', (e, b) => S.menu(b, menuOf(ON_THING), { label: 'More' }), 'tool pin')); if (bar.firstChild?.matches('.sep')) bar.firstChild.remove(); fresh();
 }
 const oneBar = single(bar), more = () => bar.classList.toggle('further', bar.scrollWidth - bar.clientWidth - bar.scrollLeft > 12); bar.addEventListener('scroll', more, { passive: true }); addEventListener('resize', more);

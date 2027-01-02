@@ -40,7 +40,7 @@ try {
     }
   });
   await step('a refused picture for the list is not sent again and again', async () => {
-    const q = await board(await host.board('Refused')); await q.js(`import('/p/js/together-board.js').then(m=>{m.thumbs.rest=50;m.thumbs.gap=300;const f=window.fetch;window.sent=[];window.fetch=(u,o)=>{if(!/\\/thumb$/.test(u))return f(u,o);sent.push(Math.round(performance.now()));return Promise.resolve(new Response('{"why":"big"}',{status:400}))}})`);
+    const q = await board(await host.board('Refused')); await q.js(`import('/p/js/together-board.js').then(m=>{m.thumbs.rest=50;m.thumbs.gap=300;const f=window.fetch;window.sent=[];window.fetch=(u,o)=>{if(!/\\/thumb\\/[^/]+$/.test(u))return f(u,o);sent.push(Math.round(performance.now()));return Promise.resolve(new Response('{"why":"big"}',{status:400}))}})`);
     await put(q, [note('note-first1', 0, 0, 'a')]); await until(() => q.js('sent.length>=1'), 'sent once'); for (let i = 0; i < 40; i++) { await q.js(`board.sync.edit([['=','note-first1',{tx:'a${i}'}]])`); await sleep(100); } const l = await q.js('sent'); q.errors = q.errors.filter((e) => !/^Error: big/.test(e)); assert.ok(l.length >= 2 && l.length <= 4, 'not every 300 ms: ' + l.join(' ')); for (let i = 2; i < l.length; i++) assert.ok(l[i] - l[i - 1] > 1.5 * (l[i - 1] - l[i - 2]), 'longer each time: ' + l.join(' '));
   });
   await step('automatic colours can be read on a filled frame, in the theme that would hide them', async () => {

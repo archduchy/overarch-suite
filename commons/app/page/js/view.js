@@ -76,6 +76,7 @@ let tick = 0; function moment(p) { // of a picture that moves: the frame for now
 const lay = (p) => { for (const b of p.reel ? p.reel.list : p.bmp ? [p.bmp] : []) { pixels -= b.width * b.height; b.close(); } p.bmp = p.reel = null; p.side = 0; }; // out of the memory
 export function forgetBad() { for (const p of pics.values()) p.bad = 0; paint(); }
 export async function blobOf(src) { let p = pics.get(src); if (!p) pics.set(src, p = { blob: null, bmp: null, side: 0, busy: false, bad: 0, seen: 0 }); if (!p.blob) p.blob = await B.sync.getPicture(src); return p.blob; }
+export function onlyPics(used) { for (const [src, p] of pics) if (!used.has(src) && !p.busy) { lay(p); pics.delete(src); } } // all others out of this page's memory
 export const giveBlob = (src, blob) => { if (!pics.has(src)) pics.set(src, { blob, bmp: null, side: 0, busy: false, bad: 0, seen: 0 }); };
 export const bitmapNow = (src) => pics.get(src)?.bmp || null;
 async function load(src, p, side) {

@@ -130,7 +130,7 @@ export class Sync {
         if (this.me && this.blind(this.me.role) && !this.blind(m.me.role)) this.epoch = ''; // now there is more to see: a whole copy
         this.me = { ...m.me, peer: m.you }; this.session = m.session; this.name = m.board.name; this.limits = m.limits; this.rights = allMay(m.may); this.trouble = m.trouble; this.had = m.seqs; this.setMembers(m.members);
         if (m.me.secret) { this.who.member = m.me.id; this.who.secret = m.me.secret; this.say('secret', { member: m.me.id, secret: m.me.secret }); }
-        this.say('welcome', m);
+        if (m.wiped) this.forget(m.wiped); this.say('welcome', m);
         if (this.rev >= 0 && this.epoch === m.epoch) this.send({ t: 'from', e: this.epoch, r: this.rev }); else this.whole();
         break;
       case 'reload': this.epoch = ''; if (this.state === 'live') { this.set('loading'); for (const e of this.queue) e.sent = false; } this.whole(); break;
@@ -163,6 +163,11 @@ export class Sync {
       case 'left': this.say('left'); break; // somebody else's board: something on it is unknown here
       case 'bye': this.why = m.why; break;
     }
+  }
+  // Things the host has deleted everywhere, older versions too: no undo and nothing kept here holds them any longer. What is still to be sent stays as it is, the host leaves them out
+  forget(ids) {
+    const out = new Set(ids); for (const id of ids) { this.texts.delete(id); this.hush.delete(id); }
+    for (const l of [this.undos, this.redos]) { for (const e of l) for (const id of e.was.keys()) if (out.has(id)) e.was.delete(id); l.splice(0, l.length, ...l.filter((e) => e.was.size)); }
   }
   blind(role) { return role !== 'edit' && role !== 'host'; } // gets no presenter's notes
   setMembers(l) { this.members = new Map(l.map((x) => [x.id, x])); this.say('members'); }

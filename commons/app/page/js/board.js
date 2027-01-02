@@ -3,7 +3,7 @@
 import { Sync } from './sync.js';
 import { cleanBoardName, isId } from '../shared/schema.js';
 import { $, B, S, boxOf, canEdit, canTalk, changed, el, get, icon, isHost, keep, layers, on, role, say, select, selected, everything } from './core.js';
-import { camFor, forgetBad, jumpTo, paint, showBox, stats } from './view.js';
+import { camFor, forgetBad, jumpTo, onlyPics, paint, showBox, stats } from './view.js';
 import { finish } from './text.js';
 import { drawTools } from './bars.js';
 import { lastOverlay, setTool } from './tools.js';
@@ -109,6 +109,7 @@ function start(who, pre) {
   way = pre;
   const s = B.sync = new Sync({ live: location.origin.replace(/^http/, 'ws') + (joined ? '/join' : '/live'), http: location.origin, at: joined ? '/api/j/' : '/api/b/', board: id, who, store: noStore ? null : memory(pre) });
   watchLine(s); s.on('secret', (m) => keep.set('me:' + id, m));
+  let wiped = ''; s.on('welcome', (m) => { if (m.wiped && wiped !== m.epoch) wiped = '?' + m.epoch; }); s.on('change', (ids) => { if (ids || wiped !== '?' + s.epoch) return; wiped = s.epoch; onlyPics(new Set([...s.view.values()].map((o) => o.src).filter(Boolean))); }); // pictures the host has deleted everywhere don't stay in here either
   s.on('welcome', () => { title.textContent = s.name; document.title = `${s.name} - ${app}`; drawTools(); chrome(); say('welcome'); say('members'); });
   s.on('change', (ids) => { changed(ids); paint(); say('change', ids); pillSoon(); });
   s.on('left', () => S.toast('Some things on this board cannot be shown here. The other side may have a newer version of Commons.', { kind: 'warn', ms: 12_000 }));

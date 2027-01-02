@@ -91,9 +91,10 @@ test('a removed guest is out, with the old links too; the others stay', async ()
 });
 
 test('a guest who never reads is let go', async () => {
-  const { h, b, a, room, end } = await two(); const lazy = new Raw(h); await lazy.in(b, 'view'); lazy.ws.pause(); const id = newId(); a.edit([['+', note(0, 0, { id })]]);
-  for (let i = 0; i < 2600 && !lazy.code && [...room.peers].length > 2; i++) { a.edit([['+', note(i, 0, { tx: 'y'.repeat(5000) })]]); if (i % 20 === 0) { await until(() => !a.queue.length); if (i % 1000 === 900) { a.edit([...a.view.keys()].filter((k) => k !== id).map((k) => ['-', k])); } } }
-  await until(() => room.peers.size === 2, 'the lazy one is gone'); const mem = process.memoryUsage().rss / 1e6; assert.ok(mem < 900, `${mem} MB`); lazy.ws.terminate(); await end();
+  const { h, b, a, room, end } = await two(); const here = new Set(room.peers), lazy = new Raw(h); await lazy.in(b, 'view'); lazy.ws.pause(); const his = [...room.peers].find((p) => !here.has(p)).ws, id = newId(); let most = 0; a.edit([['+', note(0, 0, { id })]]);
+  // Windows itself keeps some MB for a line nobody reads, how many differs: so it goes on until the host holds too much, at most 40 MB
+  for (let i = 0; i < 8000 && !lazy.code && [...room.peers].length > 2; i++) { most = Math.max(most, his.bufferedAmount); a.edit([['+', note(i, 0, { tx: 'y'.repeat(5000) })]]); if (i % 20 === 0) { await until(() => !a.queue.length); if (i % 1000 === 900) { a.edit([...a.view.keys()].filter((k) => k !== id).map((k) => ['-', k])); } } }
+  await until(() => room.peers.size === 2, 'the lazy one is gone'); assert.ok(most > HOST.behind / 2 && most < HOST.behind + 1_000_000, `${most} bytes held for it`); const mem = process.memoryUsage().rss / 1e6; assert.ok(mem < 900, `${mem} MB`); lazy.ws.terminate(); await end();
 });
 
 test('empty connections don\'t pile up', async () => {

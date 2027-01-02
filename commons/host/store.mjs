@@ -4,7 +4,8 @@
      log-<rev>.txt                 edits after that rev
      versions/<time>.json.gz       older states the host can go back to; <time>e: as it was when the last one left
      versions/pics.json            which pictures those need
-     pics/<hash>.<ext>             pictures */
+     pics/<hash>.<ext>             pictures
+   erase.json and erased.json: see erase.mjs, which cleans all of these */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -15,7 +16,8 @@ import { ANON } from '../app/page/shared/schema.js';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 const sum = (s) => zlib.crc32(s).toString(16).padStart(8, '0');
-const LOG = /^log-(\d+)\.txt$/, VERSION = /^(\d{13})(e?)\.json\.gz$/;
+export const LOG = /^log-(\d+)\.txt$/, VERSION = /^(\d{13})(e?)\.json\.gz$/;
+export const line = (entry) => { const s = JSON.stringify(entry); return `${sum(s)} ${s}\n`; }; // one edit in the log
 export const KEEP = { days: 90, versionBytes: 200_000_000 };
 
 export class Store {
@@ -65,8 +67,7 @@ export class Store {
 
   // ---- edits
   add(entry) {
-    const s = JSON.stringify(entry), line = `${sum(s)} ${s}\n`;
-    this.waiting.push([entry.r, line]); this.waitingBytes += line.length;
+    const s = line(entry); this.waiting.push([entry.r, s]); this.waitingBytes += s.length;
     this.pump();
   }
   pump() { if (!this.busy && this.waiting.length && !this.closed) this.busy = this.flush().finally(() => { this.busy = null; if (this.waiting.length && !this.trouble) this.pump(); }); return this.busy; }
@@ -108,7 +109,7 @@ export class Store {
   // ---- a whole new copy. `take` gives the state; it is called at the moment the new log begins, so nothing falls between.
   // version: true = keep it as an older state too, 'end' = the same, as the state in which everybody left
   async compact(take, { version = false } = {}) {
-    while (this.compacting) await this.compacting;
+    while (this.compacting) await this.compacting; if (this.closed) return false; // the files may belong to the next room already
     this.compacting = this.writeCopy(take, version).finally(() => { this.compacting = null; });
     return this.compacting;
   }
@@ -171,7 +172,7 @@ export class Store {
 
   async close(take) {
     if (take) await this.compact(take).catch(tell);
-    await this.settle(); this.closed = true; clearTimeout(this.again);
+    await this.settle(); while (this.compacting) await this.compacting; /* a copy under way writes the whole board once more */ this.closed = true; clearTimeout(this.again);
     if (this.log) await this.log.close().catch(tell); this.log = null;
   }
 }

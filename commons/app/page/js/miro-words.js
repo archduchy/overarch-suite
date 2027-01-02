@@ -58,4 +58,4 @@ export function stayed(rows, seen, lack) {
   return `Only the words can be edited. The ${many ? 'pictures of the board show' : 'picture of the board shows'} the places, colours and lines. Comments stayed in Miro.`;
 }
 // What the person is told, also outside of the window
-export const RTB = 'Miro locks its backup files, so no other app can read them. In Miro, choose Export, then Save as CSV: its words come in as notes. A PDF comes in as a picture of each page.', ONLY_WORDS = 'Only the words came along. A PDF or picture of the board can lie beside them, to show where things were.';
+export const RTB = 'Miro locks its backup files, so Commons can’t read them. In Miro, choose Export, then Save as CSV: its words come in as notes. A PDF comes in as a picture of each page.', ONLY_WORDS = 'Only the words came along. A PDF or picture of the board can lie beside them, to show where things were.';

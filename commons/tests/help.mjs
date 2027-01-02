@@ -1,5 +1,6 @@
 // A host in a folder of its own, and people made of the very same sync.js the page uses.
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,13 +17,18 @@ const made = [];
 export const folder = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'commons-test-')); made.push(d); return d; };
 process.on('exit', () => { for (const d of made) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.error(`left in the temp folder: ${d} (${e.code})`); } });
 
+// A port for a host that is ended and started again at the same place. Not one of those Windows hands out by itself (49152 and up): another program could get it in between.
+export async function port() {
+  for (let n = 0; n < 50; n++) { const p = 20_000 + Math.floor(Math.random() * 25_000), s = net.createServer(); if (await new Promise((r) => { s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); })) return p; }
+  throw new Error('no free port');
+}
 export async function until(f, what = 'something', ms = 20_000) {
   const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error('waited in vain for: ' + (typeof what === 'function' ? what() : what)); await sleep(15); }
 }
 export class Host {
   constructor(o = {}) { this.o = o; this.data = o.data || folder(); this.logs = []; }
-  async start(port = this.port || 0) {
-    this.server = new Server({ root, data: this.data, key: KEY, brand: { name: 'Test' }, version: '0.0.0', settings: {}, port, log: (s) => this.logs.push(s), keepOpenMs: this.o.keepOpenMs ?? 60_000, room: { freeDisk: 0, ...this.o.room }, licence: this.o.licence || path.join(this.data, 'no-licence.txt') });
+  async start(at = this.port) {
+    this.server = new Server({ root, data: this.data, key: KEY, brand: { name: 'Test' }, version: '0.0.0', settings: {}, port: at || await port(), log: (s) => this.logs.push(s), keepOpenMs: this.o.keepOpenMs ?? 60_000, room: { freeDisk: 0, ...this.o.room }, licence: this.o.licence || path.join(this.data, 'no-licence.txt') });
     this.port = await this.server.start(); return this;
   }
   async stop() { await this.server.stop(); }
@@ -36,8 +42,8 @@ export class Host {
 }
 // The same thing as a program of its own, so that it can be killed without warning.
 export class HostProgram extends Host {
-  async start(port = this.port || 0) {
-    const c = this.child = spawn(process.execPath, [path.join(root, 'host', 'main.mjs'), '--data', this.data, '--port', String(port), '--child'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, env: { ...process.env, ...this.o.env } });
+  async start(at = this.port) {
+    const c = this.child = spawn(process.execPath, [path.join(root, 'host', 'main.mjs'), '--data', this.data, '--port', String(at || await port()), '--child'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, env: { ...process.env, ...this.o.env } });
     this.ended = new Promise((r) => c.on('exit', r));
     const first = await new Promise((ok, bad) => { let s = ''; c.stdout.on('data', (d) => { s += d; if (s.includes('\n')) ok(JSON.parse(s.split('\n')[0])); }); c.on('exit', (n) => bad(new Error('the host ended: ' + n))); });
     this.first = first; if (first.error) throw new Error(first.error);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { Host, HostProgram, Raw, ask, live, note, person, same, sleep, until } from './help.mjs';
 import { cleanObject, newId, tooDeep, weight } from '../app/page/shared/schema.js';
+import { Store } from '../host/store.mjs';
 import { arrange, below, family, hidden } from '../app/page/js/mind.js';
 
 const two = async (o) => { const h = await new Host(o).start(), b = await h.board(), a = person(h, b, 'host'), r = new Raw(h); await live(a); await r.in(b); const room = await h.room(b.id); return { h, b, a, r, room, end: async () => { a.stop(); r.ws.terminate(); await h.stop(); } }; };
@@ -42,6 +43,21 @@ test('bringing back leaves what this person may not have in the bin', async () =
   const { a, r, room, end } = await two(), x = note(0, 0, { tx: 'open' }), y = note(9, 9, { tx: 'locked', lk: 2 }); a.edit([['+', x], ['+', y]]); await until(() => room.objs.size === 2 && !a.unsaved); a.edit([['-', x.id], ['-', y.id]]); await until(() => room.objs.size === 0 && room.bin.length === 1);
   r.send({ t: 'revive', id: room.bin[0].i }); await until(() => room.objs.has(x.id)); assert.equal(room.objs.has(y.id), false); assert.deepEqual(room.bin.map((q) => q.objs.map((o) => o.id)), [[y.id]]); assert.ok(Math.abs(room.binWeight - weight(room.bin[0].objs[0])) < 1);
   assert.equal(await ask(r, { t: 'revive', id: room.bin[0].i }), 'locked'); assert.equal(room.bin.length, 1); a.send({ t: 'revive', id: room.bin[0].i }); await until(() => room.objs.has(y.id)); assert.equal(room.bin.length, 0); assert.equal(room.binWeight, 0); await end();
+});
+
+test('a board nobody is on is not closed while the host still works on it, however long that takes', async () => {
+  const h = await new Host({ keepOpenMs: 60 }).start(), B = h.server.boards, b = await h.board(), p = person(h, b); await live(p); p.edit([['+', note(0, 0, { tx: 'first' })]]); await until(() => !p.unsaved, 'saved'); p.stop(); const at = (await h.api(`boards/${b.id}/versions`, { keep: 'then' })).at, slow = Store.prototype.writeCopy; await until(() => !B.rooms.size, 'closed', 5000);
+  Store.prototype.writeCopy = async function (...a) { await sleep(400); return slow.apply(this, a); };
+  try {
+    const c = await B.copy(b.id); const C = await B.open(c); assert.equal(C.objs.size, 1, 'a copy'); B.left(C); assert.equal((await h.api(`boards/${b.id}/versions`, { at })).objects, 1, 'going back'); assert.ok((await h.api(`boards/${b.id}/versions`, { keep: 'again' })).at > at, 'keeping it');
+  } finally { Store.prototype.writeCopy = slow; } await until(() => !B.rooms.size, 'then it closes again', 5000); await h.stop();
+});
+
+test('a host that is ending lets nobody in any more, however long the last saving takes', async () => {
+  const h = await new Host().start(), B = h.server.boards, b = await h.board(), p = person(h, b); await live(p); p.edit([['+', note(0, 0, { tx: 'last words' })]]); await until(() => !p.unsaved, 'saved');
+  let back = 0; p.on('welcome', () => back++); const slow = Store.prototype.close; Store.prototype.close = async function (...a) { await sleep(1500); return slow.apply(this, a); };
+  try { await h.stop(); } finally { Store.prototype.close = slow; }
+  assert.equal(back, 0, 'nobody came back in'); assert.equal(B.rooms.size, 0, 'no board is open'); await assert.rejects(B.open(b.id), /busy/); await h.start(); await live(p); assert.deepEqual([...p.view.values()].map((o) => o.tx), ['last words']); p.stop(); await h.stop();
 });
 
 test('a board closes again after a refused visitor, a new name, a saved copy or a missing version', async () => {

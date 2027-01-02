@@ -4,6 +4,8 @@ export class Bucket {
   fill() { const now = Date.now(); this.left = Math.min(this.burst, this.left + (now - this.at) * this.rate / 1000); this.at = now; }
   // Takes n and gives 0, or takes nothing and gives the milliseconds to wait. One bigger than the bucket waits for a full one.
   take(n) { this.fill(); const need = Math.min(n, this.burst); if (this.left >= need) { this.left -= n; return 0; } return Math.ceil((need - this.left) / this.rate * 1000); }
+  // For work that is done already: it counts in any case, below nothing too, and whoever comes next waits for it
+  owe(n) { this.fill(); this.left -= n; }
 }
 export const RATES = {
   guest: { bytes: [300_000, 3_000_000], steps: [3000, 12_000], messages: [120, 300] },

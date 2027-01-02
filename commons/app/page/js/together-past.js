@@ -3,7 +3,7 @@ import { B, S, boxOf, canEdit, clock, colorOf, el, get, icon, isHost, nameOf, on
 import { loose } from './view.js';
 import { union } from './geo.js';
 import { KINDS } from './kinds.js';
-import { api } from './people.js';
+import { AFTER, api, erase, hurtFiles } from './people.js';
 import { act } from './together-keys.js';
 import { may } from './together-rights.js';
 import { days, hour, live, off, place, seek, send, titleOf } from './together-bits.js';
@@ -24,11 +24,19 @@ async function forGood(l, more) {
   const n = l.reduce((k, g) => k + g.n, 0), one = l.length === 1 ? l[0].l.map((o) => o.tx.replace(/\s+/g, ' ').trim() || kindName(o.t)).join(', ').slice(0, 120) : ''; if (!(await S.confirm({ title: `Delete ${plural(n, 'thing')} for good?`, text: `${one ? `“${one}”${l[0].n > l[0].l.length ? ' and more' : ''}. ` : more ? 'These are the ones in the list so far. ' : 'Everything in this list. '}This can’t be undone. Older versions of the board may still hold ${n === 1 ? 'it' : 'them'}.`, ok: n === 1 ? 'Delete' : `Delete ${n} things`, danger: true }))) return;
   try { await api(`boards/${B.id}/gone`, { ids: l.map((g) => g.i) }); S.toast(`${plural(n, 'thing')} deleted`, { kind: 'ok' }); } catch { S.toast('That did not work. Try again later.', { kind: 'error' }); } load('gone');
 }
+// The same, and out of everything else the host keeps of this board
+async function everywhere(g) {
+  const r = await erase({ ids: [g.i] }, true); if (!r) return; const one = g.l.map((o) => o.tx.replace(/\s+/g, ' ').trim() || kindName(o.t)).join(', ').slice(0, 120), it = r.n === 1 ? 'it' : 'them', at = [r.board && `${r.board} on the board`, r.bin && `${r.bin} in the bin`, r.old && plural(r.old, 'older version')].filter(Boolean);
+  const was = r.was ? `\n\n${r.was.not ? 'Careful: ' : 'Also: '}${r.was.n === 1 ? 'an older state shows something else in its place' : `for ${r.was.n} of these, an older state shows something else`}${r.was.tx || r.was.by ? `, ${r.was.n === 1 ? '' : 'for example '}${[r.was.tx && `“${r.was.tx}”`, r.was.by && `by ${r.was.by}`].filter(Boolean).join(' ')}` : ''}. That goes as well.${r.was.not ? ' Somebody may have changed or replaced what another person made.' : ''} To keep it, press Cancel and look at the older versions first: one can be opened as a board of its own.` : '';
+  const stays = r.pics ? `\n\n${r.pics === 1 ? 'One picture is' : `${r.pics} pictures are`} also used by something else (${at.join(', ')}). The picture stays for that.` : '', on = !r.on ? '' : ` ${r.n === 1 ? 'It is' : r.on === r.n ? 'They are' : `${r.on} of them ${r.on === 1 ? 'is' : 'are'}`} on the board again, and ${r.on === 1 ? 'goes' : 'go'} from there too.`;
+  if (!(await S.confirm({ title: `Delete ${plural(r.n, 'thing')} everywhere?`, text: `“${one}”${g.n > g.l.length ? ' and more' : ''}. Gone from this board, its bin, ${r.versions ? plural(r.versions, 'older version') : 'its older versions'}, the activity list and everybody’s undo, with the picture files.${on}${was}${stays}\n\nComments about ${it} stay. Other boards, copies of this one and templates are not touched. Whoever has saved a picture or a copy still has it, and a browser may keep pictures it has shown for a while. The small picture of the board is made anew${r.cover ? ', and the one you chose is taken off' : ''}.${hurtFiles(r.hurt)}\n\n${AFTER}`, ok: 'Delete everywhere', danger: true }))) return;
+  if ((await erase({ ids: [g.i] }))?.done) S.toast(`${plural(r.n, 'thing')} deleted everywhere`, { kind: 'ok' }); load('gone');
+}
 export function bin(at) {
   lists.gone = null; bad = false; side('bin', 'Bin of this board', (b) => {
     if (wait(b, 'gone')) return; const l = lists.gone; if (!l.length) { b.append(el('p', 'empty', 'Nothing was deleted lately.')); return; } b.append(el('p', 'tip', 'The newest are at the top. Things stay here for 90 days at most.')); let d = '';
     for (const g of l) { if (day(g.at) !== d) { d = day(g.at); b.append(el('h3', 'sect', d)); } const r = el('div', 'prow bin'), t = el('span', 'lt'), first = g.l[0]; t.append(el('span', 'cut', g.l.map((o) => o.tx.replace(/\s+/g, ' ').trim() || kindName(o.t)).join(', ') || 'Things'), el('small', '', `${plural(g.n, 'thing')} · ${nameOf(g.m)} · ${hour(g.at)}`)); r.append(icon(ICON[first?.t] || 'trash'), t);
-      if (canEdit() && may('back')) { const k = off(S.btn('Put back', 'small', () => { if (send({ t: 'revive', id: g.i })) k.disabled = true; })); k.dataset.k = g.i; r.append(k); } if (isHost() && B.key) { const x = off(iconBtn('trash', 'Delete', () => forGood([g]), 'x')); x.dataset.k = 'x' + g.i; r.append(x); } b.append(r); }
+      if (canEdit() && may('back')) { const k = off(S.btn('Put back', 'small', () => { if (send({ t: 'revive', id: g.i })) k.disabled = true; })); k.dataset.k = g.i; r.append(k); } if (isHost() && B.key) { const x = off(iconBtn('trash', 'Delete', () => S.menu(x, [{ text: 'Delete from the bin…', icon: 'trash', run: () => forGood([g]) }, { text: 'Delete everywhere, older versions too…', icon: 'eraser', danger: true, run: () => everywhere(g) }], { label: 'Delete' }), 'x')); x.dataset.k = 'x' + g.i; r.append(x); } b.append(r); }
     if (isHost() && B.key && l.length > 1) { const x = off(S.btn(`Delete ${plural(l.reduce((k, g) => k + g.n, 0), 'thing')}`, 'small', () => forGood([...l], l.more))); x.dataset.k = 'xall'; b.append(x); } further(b, 'gone');
   }, at?.nodeType ? at : null); if (sideOpen() === 'bin') load('gone');
 }

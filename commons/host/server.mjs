@@ -66,8 +66,8 @@ export class Server {
     for (const ip of homeAddresses()) await new Promise((r) => { const s = this.make(); s.once('error', (e) => { this.homeWhy = e.code; r(); }); s.listen(this.port, ip, () => { this.homeServers.push(s); r(); }); });
   }
   async stop() {
-    clearInterval(this.pulse); this.tunnel.stop(); for (const d of await Promise.allSettled([this.joined.stop(), this.boards.stop()])) if (d.status === 'rejected') throw d.reason;
-    for (const s of [this.http, ...this.homeServers]) { s?.close(); }
+    clearInterval(this.pulse); this.tunnel.stop(); for (const s of [this.http, ...this.homeServers]) s?.close(); // first: whoever is sent away now would be back before the last board is saved
+    for (const d of await Promise.allSettled([this.joined.stop(), this.boards.stop()])) if (d.status === 'rejected') throw d.reason;
     await new Promise((r) => setTimeout(r, 60)); for (const p of this.peers) p.ws.terminate(); for (const s of [this.http, ...this.homeServers]) s?.closeAllConnections?.();
   }
 
@@ -122,8 +122,8 @@ export class Server {
     } catch (e) { await h.close().catch(tell); await fs.promises.rm(file, { force: true }).catch(tell); throw e; } finally { clearInterval(look1); }
   }
   async few(q) { let v; try { v = JSON.parse((await this.body(q, 2_000_000)).toString('utf8') || '{}'); } catch (e) { throw e instanceof Refused ? e : new Refused('bad'); } return v && typeof v === 'object' ? v : {}; } // a list of many ids
-  async png(q, a, f, post) { // a small picture of a board or a template
-    if (post) { const data = await this.body(q, 400_000), info = look(data); if (!info || info.ext !== 'png' || info.w > 1000 || info.h > 1000) throw new Refused('picture'); await writeWhole(f, data); return this.json(a, 200, { ok: true }); }
+  async png(q, a, f, post, save = (data) => writeWhole(f, data)) { // a small picture of a board or a template
+    if (post) { const data = await this.body(q, 400_000), info = look(data); if (!info || info.ext !== 'png' || info.w > 1000 || info.h > 1000) throw new Refused('picture'); await save(data); return this.json(a, 200, { ok: true }); }
     const data = await fs.promises.readFile(f).catch(miss()); if (!data) return this.json(a, 404, { why: 'none' }); a.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': data.length }); return a.end(data);
   }
   file(q, a, name, code = 200) {
@@ -252,15 +252,19 @@ export class Server {
       if (act === 'file' && !post) { const s = Buffer.from(await B.takeOut(id)); a.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': s.length, 'Cache-Control': 'no-store' }); return a.end(s); }
       if (post && act === 'copy') return this.json(a, 200, { id: await B.copy(id, cleanBoardName((await small()).name)) });
       if (post && act === 'star') { const on = !!(await small()).on; return this.json(a, 200, { ok: await B.mark(id, (d) => { if (on) d.star = 1; else delete d.star; }) }); }
+      if (post && act === 'erase') { // {ids: [entry of its bin, ...]} or {who: somebody's id}: gone everywhere on this board. look: only says what would go
+        const m = await small(), things = m.who === undefined; if (things ? !Array.isArray(m.ids) || !m.ids.length || m.ids.length > 5000 || !m.ids.every(isId) : !isId(m.who) || m.ids !== undefined || (m.name !== undefined && typeof m.name !== 'string')) throw new Refused('bad');
+        const r = await B.erase(id, { ids: m.ids, who: m.who, name: m.name, look: m.look === 1 }); this.my.unlearn(id); return this.json(a, 200, r);
+      }
       const pic = (n) => path.join(B.dir, id, n + '.png'); // thumb: made by the page as it goes; cover: chosen by the host, goes before it until it is taken off again
       if (act === 'cover' && post && arg === 'remove') { await fs.promises.rm(pic('cover'), { force: true }); return this.json(a, 200, { ok: true }); }
-      if ((act === 'cover' && post) || act === 'thumb') return this.png(q, a, pic(act === 'cover' || (!post && fs.existsSync(pic('cover'))) ? 'cover' : 'thumb'), post);
+      if ((act === 'cover' && post) || act === 'thumb') return this.png(q, a, pic(act === 'cover' || (!post && fs.existsSync(pic('cover'))) ? 'cover' : 'thumb'), post, (data) => B.picture(id, act + '.png', data, arg));
       let R; try { R = await B.open(id); } catch (e) {
         if (!e.unread || act !== 'versions') throw e; tell(e); // its older states are files of their own: they are there without the board
         if (!post) return this.json(a, 200, { unread: 1, versions: await this.older(id) }); const m = await small(); if (m.as !== 'new') throw e;
         return this.json(a, 200, await B.copyUnread(id, m.at, cleanBoardName(m.name)));
       }
-      try {
+      if (R) R.used++; try {
       if (act === 'links') { if (post) { const m = await small(); if (m.shut) R.shutLinks(m.shut); else if (typeof m.pass === 'string') R.setPass(m.pass); else if (m.all) R.everyoneAgain(); else R.newLinks(); await R.saveDoor(); } B.left(R); return this.json(a, 200, { links: R.door.links, shut: R.door.shut || [], pass: !!R.door.pass, ...this.reach() }); }
       if (post && act === 'gone') { const l = (await small()).ids; if (!Array.isArray(l) || !l.length || l.length > 5000 || !l.every(isId)) throw new Refused('bad'); const n = await R.forget(l); B.left(R); return this.json(a, 200, { gone: n }); } // things out of this board's bin for good
       if (act === 'versions' && !post) { B.left(R); return this.json(a, 200, { versions: await this.older(id, R.store) }); }
@@ -273,7 +277,7 @@ export class Server {
         if (m.as === 'new') { const id2 = await B.copy(id, cleanBoardName(m.name) || `${R.door.name.slice(0, 60)} (older)`, objs); return this.json(a, 200, { id: id2 }); }
         const n = await R.replace(objs); B.left(R); return this.json(a, 200, { objects: n });
       }
-      } finally { if (R) B.left(R); } // whatever happened: a board nobody uses closes again
+      } finally { if (R) { R.used--; B.left(R); } } // whatever happened: a board nobody uses closes again
     }
     return this.json(a, 404, { why: 'none' });
   }

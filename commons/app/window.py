@@ -624,6 +624,8 @@ def find_window(app_id: str) -> int:
 
 
 def message_box(text: str) -> None:
+    if os.environ.get("TESTS_SILENT") == "1":  # a test: Windows plays a sound with a box, and nobody is there to press OK
+        return print(f"BOX {text}", file=sys.stderr, flush=True)
     _u.MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p(NAME), 0x10010)
 
 

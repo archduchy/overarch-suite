@@ -5,7 +5,8 @@ import { B, PEOPLE, keep, me, nameOf, on } from './core.js';
 const key = () => 'color:' + B.id, any = () => { let c = keep.get('color', null); if (!Number.isInteger(c)) keep.set('color', c = Math.floor(Math.random() * PEOPLE.length)); return c; };
 export const boardColor = () => { const c = keep.get(key(), null); return Number.isInteger(c) ? c : any(); }; // what this board gave, else the liked one
 export const takenBy = () => { const m = new Map(); for (const x of B.sync?.members.values() || []) if (x.here && !x.ban && x.id !== me()) m.set(x.color || 0, x.name); return m; }; // colour -> who here has it
-export function wear(color, name = nameOf(me())) { keep.set(key(), color); B.sync.who.color = color; B.sync.who.name = name; B.sync.send({ t: 'name', name, color }); }
+// own: typed in just now, not what this page knows by itself. After the host erased a name only that counts
+export function wear(color, name = nameOf(me()), own = false) { keep.set(key(), color); B.sync.who.color = color; B.sync.who.name = name; B.sync.send({ t: 'name', name, color, ...(own ? { own: 1 } : {}) }); }
 let wish = -1, wishAt = 0, fresh = false; function settle(came) {
   if (B.sync?.state !== 'live') return; const all = [...B.sync.members.values()], mine = all.find((m) => m.id === me()); if (!mine) return; if (came) fresh = false; const c = mine.color || 0; if (c === wish) wish = -1; else if (wish >= 0 && Date.now() - wishAt < 3000) return; // my last change is still on its way
   const here = all.filter((m) => (m.here || m === mine) && !m.ban), at = here.indexOf(mine), same = (m) => (m.color || 0) === c, before = here.slice(0, at), gone = new Set(all.filter((m) => !here.includes(m)).map((m) => m.color || 0));

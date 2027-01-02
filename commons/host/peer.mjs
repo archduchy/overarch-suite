@@ -1,5 +1,5 @@
 // One connection of one person: reads its messages at a pace the host can stand, and lets go of whoever misbehaves.
-import { PROTOCOL, allMay, cleanName, cleanText, isId, newId } from '../app/page/shared/schema.js';
+import { PROTOCOL, allMay, cleanText, isId, newId } from '../app/page/shared/schema.js';
 import { Bucket, HOST } from './limits.mjs';
 import { HOST_ID, Refused, seat, secret } from './room.mjs';
 import { tell } from './disk.mjs';
@@ -42,6 +42,7 @@ export class Peer {
   }
   async hello(m) {
     this.held = setTimeout(() => {}, 0); // nothing else is read until the door has answered
+    clearTimeout(this.late); this.late = setTimeout(() => this.leave(CODES.busy, 'busy'), HOST.helloMs); // it has said who it is: a board that takes long to open is no wrong link, the page tries again
     let room = null;
     try {
       if (m.v !== PROTOCOL) return this.leave(CODES.version, 'version');
@@ -57,7 +58,7 @@ export class Peer {
       this.since = [...room.peers].some((p) => p.member === who.id) ? 0 : was; // the last visit ended then; with another page still open it hasn't
       room.peers.add(this); this.desk.sessions.set(this.session, this);
       if (who.secret) { await room.saveDoor().catch((e) => { tell(e); room.saveDoorSoon(); }); if (this.gone) return; }
-      this.send({ t: 'welcome', you: this.id, me: { ...who, co: room.man(who.id)?.co ? 1 : 0 }, session: this.session, epoch: room.epoch, rev: room.rev, may: allMay(room.door.may), board: { id: room.id, name: room.door.name }, members: room.members(), seqs: Object.fromEntries(room.seqs.get(who.id) || []), trouble: room.trouble, limits: { objects: room.limits.objects, weight: room.limits.weight } });
+      this.send({ t: 'welcome', you: this.id, me: { ...who, co: room.man(who.id)?.co ? 1 : 0, ...(room.man(who.id)?.ask === 1 && room.may('name') ? { ask: 1 } : {}) }, session: this.session, epoch: room.epoch, rev: room.rev, may: allMay(room.door.may), board: { id: room.id, name: room.door.name }, members: room.members(), seqs: Object.fromEntries(room.seqs.get(who.id) || []), trouble: room.trouble, limits: { objects: room.limits.objects, weight: room.limits.weight }, ...(room.erased.ids.size && who.role !== 'view' ? { wiped: [...room.erased.ids].slice(-5000) } : {}) });
     } catch (e) {
       if (e instanceof Refused) this.leave(CODES[e.message] || 4001, e.message); else { tell(e); if (e.unread) this.leave(CODES.unread, 'unread'); else this.leave(1011, 'error'); }
     } finally { if (room && !this.room) this.desk.left(room); if (!this.gone) this.work(); } // turned away: the board may close again
@@ -71,7 +72,7 @@ export class Peer {
       }
       case 'at': if (this.sub) R.at(this, m); break;
       case 'from': if (R.bucket(this.member, 'from').take(1)) return this.leave(4008, 'flood'); if (!R.follow(this, m.e, m.r)) this.send({ t: 'reload' }); break;
-      case 'name': { const w = R.door.members[this.member], s = cleanName(m.name); if (w && s) { w.name = s; if (Number.isInteger(m.color) && m.color >= 0 && m.color < 12) w.color = m.color; R.saveDoorSoon(); R.who(); } break; }
+      case 'name': R.callMe(this.member, m); break;
       case 'timer': R.timer(this, m); break;
       case 'vote': R.vote(this, m); break;
       case 'priv': R.private(this, m); break;

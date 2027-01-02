@@ -18,7 +18,7 @@ const same = async (...l) => { let all; await until(async () => { all = await Pr
 const write = async (p, x, y, words) => { await p.key('Escape'); await p.key('n'); await p.click(x, y); await p.type(words); await p.key('Escape'); await p.key('Escape'); }, has = (p, words) => until(() => p.js(`board.objects.some(o=>o.tx===${JSON.stringify(words)})`), 'to have: ' + words);
 
 // What the host's page writes when the host ends while the small picture for the list is on its way: only this request, from this place
-const lostPicture = [/^Failed to load resource: net::ERR_CONNECTION_REFUSED https?:\/\/[^/ ]+\/api\/host\/boards\/[^/ ]+\/thumb$/, /^TypeError: Failed to fetch\n(?:\s+at window\.fetch \(<anonymous>:\d+:\d+\)\n)?\s+at (?:async )?api \(\S+\/p\/js\/people\.js:\d+:\d+\)\n\s+at (?:async )?make \(\S+\/p\/js\/together-board\.js:\d+:\d+\)$/];
+const lostPicture = [/^Failed to load resource: net::ERR_CONNECTION_REFUSED https?:\/\/[^/ ]+\/api\/host\/boards\/[^/ ]+\/thumb\/[^/ ]+$/, /^TypeError: Failed to fetch\n(?:\s+at window\.fetch \(<anonymous>:\d+:\d+\)\n)?\s+at (?:async )?api \(\S+\/p\/js\/people\.js:\d+:\d+\)\n\s+at (?:async )?make \(\S+\/p\/js\/together-board\.js:\d+:\d+\)$/];
 
 try {
   b = await host.board('Four browsers'); let H, A, C, P;
@@ -53,7 +53,7 @@ try {
     await same(H, A, C, P); assert.equal(await H.js("board.objects.filter(o=>o.id.startsWith('crash-')).length"), 80, 'all 80, none twice');
   });
   await step('the host ends while the small picture for the list is on its way: it is sent again once the host is back', async () => {
-    const M = "import('/p/js/together-board.js')", made = await H.js(`${M}.then(m=>{const f=window.fetch;window.fetch=async(u,o)=>{if(String(u).endsWith('/thumb')){window.fetch=f;await new Promise(go=>{window.letGo=go});}return f(u,o)};m.thumbs.rest=200;m.thumbs.gap=500;return m.thumbs.made})`);
+    const M = "import('/p/js/together-board.js')", made = await H.js(`${M}.then(m=>{const f=window.fetch;window.fetch=async(u,o)=>{if(String(u).includes('/thumb/')){window.fetch=f;await new Promise(go=>{window.letGo=go});}return f(u,o)};m.thumbs.rest=200;m.thumbs.gap=500;return m.thumbs.made})`);
     await write(A, 350, 250, 'For the small picture'); await has(H, 'For the small picture'); await until(() => H.js('!!window.letGo'), 'the picture on its way', 80_000);
     await host.kill(); await until(() => H.js("board.sync.state!=='live'"), 'no line'); await H.js('window.letGo()'); await H.expected(...lostPicture); assert.equal(await H.js(`${M}.then(m=>m.thumbs.made)`), made, 'it did not arrive');
     await host.start(); for (const p of [H, A, C, P]) await until(() => p.js("board.sync.state==='live'"), 'the line again', 40_000); await until(() => H.js(`${M}.then(m=>m.thumbs.made>${made})`), 'the picture was sent again', 30_000);

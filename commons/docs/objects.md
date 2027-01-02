@@ -55,11 +55,14 @@ These are not kept when there is no connection (`send` gives false): switch the 
 | `hand` `on`, `lower` `id or 'all'` | all; edit | `members.get(id).hand` = time |
 | `ask` | view, comment | the host's page gets event `ask {m}` and can answer with `role` |
 | `come` `v: [x0,y0,x1,y1], to: member (optional)` | edit | event `come` |
+| `name` `name, color, own` | all | the own name and colour. `own: 1` (1.8.0): typed in just now, not said by the page by itself. After the host erased the name only such a one counts; `sync.me.ask` is 1 until then |
 | `revive` `id` | edit | brings back one entry of `await sync.lately('gone')`; event `revived` with ids. `lately('acts')`: who changed what |
 
 Who may use `timer`, `vote` (all but `cast` and `done`), `priv start` and `come` depends on the rights of the board, `fly` and `revive` too: ask `sync.may(k)` before showing a button.
 
 Words in a refusal (`sorry` and `refused`, field `why`): `view` this role may not, `may` the host has switched this off, `who` no such person or not one you may change, `bad` nonsense, `busy` too often or somebody else's turn, `locked`, `author` only its writer, `private` a hidden note of somebody else, `gone`, `running`, `full`, `picture`, `disk`, `ring` it would lie in itself, `deep` too many frames in one another.
+
+The `welcome` holds `wiped` (1.8.0): the ids of things that were deleted everywhere, the newest 5000. The page forgets them in undo and redo by itself. The host leaves out each `+` of such an id; an edit that is nothing else is refused with `gone`.
 
 Mouse position: `sync.at({x, y, v, s, e, c, l, f})`; new are `c` words at the mouse, `l: 1` a pointer that leaves a trace, `f` the peer whose view is followed.
 
@@ -166,6 +169,8 @@ New in round 2 (all but GET are POST; `why` says what was wrong):
 |---|---|
 | `bin/remove` | `{files: [...]}` as `state.bin` names them → `{done, not}`. For good. A wrong name refuses all; a board that is open or was changed meanwhile comes back in `not` |
 | `boards/<id>/gone` | `{ids: [entry.i, ...]}` → `{gone: n}`: out of this board's bin, for good |
+| `boards/<id>/erase` | `{ids: [entry.i, ...]}` the things of these entries of the bin, `{who: member, name}` the name of a person (`name`: the one that was asked about; they have another one now: `changed`): out of every file of this board, for good (1.8.0, `host/erase.mjs`) → `{done}`; `done: false`: decided, but a file couldn't be written yet, and the board stays closed until it is. With `look: 1` nothing happens: `{n, on, versions, pics, board, bin, old, hurt, cover, was: {n, tx, by, not}}` (`was`: of `n` of them an older state shows something else, for example `tx` by `by`; `not`: it was not that person who took it away). `files`: a file of the board can't be read or changed, nothing was done = things, of these on the board again, older versions that hold one, pictures that stay because something else uses them and where, damaged copies that go, a chosen picture in the list. Refused: `gone`, `who`, `disk`, `busy`, `bad`. Everybody is sent away with 1012 and comes back to a new `epoch` |
+| `boards/<id>/thumb/<epoch>` | the small picture, with the `epoch` of the board it was painted from. After something was erased one from before is refused (`gone`) |
 | `boards/<id>/cover` | a PNG like `thumb`: the picture the host chose. It goes before the one made by itself (`thumb` gives it, `cover: 1` in the list); `boards/<id>/cover/remove` |
 | `folders` | `{name}` → `{id}`; `folders/<id>/name {name}`, `folders/<id>/remove` (its boards stay, in no folder), `folders/move {boards: [...], folder: id or ''}`. `state.folders` `[{id, name, made}]`, each board's `folder`. At most 200 |
 | `search` | `{q}` → `{boards: [{id, name, folder, named, n, hits: [{id, t, in, tx}]}]}`: all words in one text; 5 hits for each board, `n` = how many, `in` = the table or comment around it. Text from guests: put in as text. Never the words of private notes. 429 when asked too fast, `newer` when another search began meanwhile: ignore both |

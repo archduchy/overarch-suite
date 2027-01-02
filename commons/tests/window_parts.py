@@ -299,7 +299,7 @@ def files(tmp):
     check("called off: nothing is said or left", a.js("saveFile('x.txt',new Blob(['new']))") is False and a.js("document.querySelectorAll('.toast').length") <= n and sorted(x.name for x in to.iterdir()) == ["Big one two .bin", "empty.txt", "keep.txt"], [x.name for x in to.iterdir()])
     a.app.saving.to = to
     a.draw("for the picture")
-    check("a file the page makes goes the same way", a.js("import('/p/js/core.js').then(c=>{c.download('from the page.txt',new Blob(['hello']));return 1})") == 1 and until(lambda: (to / "from the page.txt").is_file() and (to / "from the page.txt").read_text() == "hello", 10))
+    check("a file the page makes goes the same way", a.js("import('/p/js/core.js').then(c=>{return c.download('from the page.txt',new Blob(['hello']))})") is True and (to / "from the page.txt").read_text() == "hello")
     shot = "const c=document.createElement('canvas');c.width=60;c.height=40;c.getContext('2d').fillRect(0,0,60,40);const p=await new Promise(r=>c.toBlob(r)),d=new DataTransfer();d.items.add(new File([p],'dot.png',{type:'image/png'}));"
     pictures = lambda n: until(lambda: a.js("board.objects.filter(o=>o.t==='img').length") == n, 15)
     a.js(f"(async()=>{{{shot}document.querySelector('#stage').dispatchEvent(new DragEvent('drop',{{dataTransfer:d,clientX:400,clientY:300,bubbles:true,cancelable:true}}));return 1}})()")
