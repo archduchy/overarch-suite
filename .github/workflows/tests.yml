@@ -63,5 +63,12 @@ jobs:
       - name: Tests
         run: |
           cd /c/t && python -V && node -v
-          sed 's/{SUITE}/C:\\\\suite/g' overarch/apps.example.json > overarch/apps.json && python -c "import json; json.load(open('overarch/apps.json', encoding='utf-8'))"  # as its README says
+          python -B - <<'E'   # the list of apps, filled in as the suite's setup.py does it
+          import json, sys; from pathlib import Path
+          text = Path('overarch/apps.example.json').read_text('utf-8')
+          for mark, value in (('{SUITE}', r'C:\suite'), ('{PYTHONW}', Path(sys.executable).with_name('pythonw.exe')), ('{HOME}', Path.home())): text = text.replace(mark, str(value).replace('\\', '\\\\'))
+          json.loads(text); Path('overarch/apps.json').write_text(text, 'utf-8')
+          sys.path.insert(0, 'overarch'); from hub.registry import Registry
+          r = Registry(Path('overarch/apps.json')); print(len(r.apps), 'apps in the list', r.error); sys.exit(bool(r.error))
+          E
           python -B groups.py ${{ matrix.part }} 6
