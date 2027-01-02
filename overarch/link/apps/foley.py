@@ -331,8 +331,8 @@ def roblox(app, a, cancel):
         if hit:
             return {"text": f"{s['name']} is in Roblox already, don't upload it again:\n" + "\n".join(_up(u) for u in hit), "data": {"uploaded": hit}}
         if s["id"]:
-            u = [x for x in st.used(app, [s["id"]]).get(s["id"], []) if x["kind"] == st.UPLOADED]
-            hit = [y for x in u for y in rows if os.path.normcase(y["path"]) == os.path.normcase(x["path"])]
+            at = {os.path.normcase(x["path"]) for x in st.used(app, [s["id"]]).get(s["id"], []) if x["path"]}   # a game that is only named has no path
+            hit = [y for y in rows if os.path.normcase(y["path"]) in at]
             if hit:
                 return {"text": f"A copy of {s['name']} is in Roblox already:\n" + "\n".join(_up(u) for u in hit), "data": {"uploaded": hit}}
         words = {w for w in re.findall(r"[a-z]{3,}", re.sub(r"([a-z])([A-Z])", r"\1 \2", Path(s["path"]).stem + " " + s["name"]).lower())} - {"freesound", "wav", "ogg", "the", "sound"}

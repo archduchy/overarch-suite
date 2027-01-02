@@ -21,8 +21,9 @@ HERE = Path(__file__).resolve().parent
 # Everything of Foley's that these tools rely on. shape() compares it with what is really there; the queries are all in this file.
 SETTINGS = "settings.json"          # sources: [{"folder"}], catalogues: {"registry": path of registry.jsonl}
 NEEDS = {"files": ("id", "path", "source", "name", "ext", "type", "size", "mtime", "seconds", "width", "height", "title", "author", "url", "lic", "grp", "lead", "pic", "packpic", "hidden"),
-         "words": ("title", "name", "tags", "folder", "author"), "uses": ("file", "project", "path", "kind"), "hashes": ("path", "sha1")}
-UPLOADED = "registry"               # the kind in `uses` for a file that is in the toolkit's list
+         "words": ("title", "name", "tags", "folder", "author"), "uses": ("file", "project", "path", "kind"), "hashes": ("path", "size", "sha1")}
+UPLOADED = "registry"               # the catalogue in Foley's settings that is the toolkit's list
+HEAD = 65536                        # of a larger file `hashes` has the sum of its first 64 KB under its path, and that of the whole file under the path and a *
 MAY = {"cc0": "yes", "free": "yes", "own": "yes", "credit": "yes, with the credit line",
        "limited": "no, only in some cases", "other": "no, its licence doesn't fit", "unknown": "no, its licence is unknown"}
 GOOD = ("cc0", "free", "own", "credit")
@@ -70,12 +71,13 @@ def picture_place(a: dict, name: str):
 def sources(app) -> list[str]:
     d = read_json(app.folder, SETTINGS)
     some = d.get("sources") if isinstance(d, dict) else None
-    return [os.path.realpath(s["folder"]) for s in some or [] if isinstance(s, dict) and isinstance(s.get("folder"), str)]
+    return [os.path.realpath(s["folder"]) for s in (some if isinstance(some, list) else []) if isinstance(s, dict) and isinstance(s.get("folder"), str)]
 
 
 def catalogue(app, name: str) -> Path | None:
     d = read_json(app.folder, SETTINGS)
-    p = ((d or {}).get("catalogues") or {}).get(name) if isinstance(d, dict) else None
+    some = d.get("catalogues") if isinstance(d, dict) else None
+    p = some.get(name) if isinstance(some, dict) else None
     return Path(p) if isinstance(p, str) and p else None
 
 
@@ -124,9 +126,9 @@ def with_words(app, words: str) -> set[int]:
 
 
 def sums(app, paths: list[str]) -> dict:
-    """{path: sha1} for the files Foley has looked into."""
-    rows, = ask(app, (f"SELECT path, sha1 FROM hashes WHERE path IN ({','.join('?' * len(paths))})", paths))
-    return {os.path.normcase(r["path"]): r["sha1"] for r in rows}
+    """{path: sha1 of the whole file} for the files Foley has looked into that far."""
+    rows, = ask(app, (f"SELECT path, size, sha1 FROM hashes WHERE path IN ({','.join('?' * len(paths) * 2)})", [*paths, *(p + "*" for p in paths)]))
+    return {os.path.normcase(r["path"].rstrip("*")): r["sha1"] for r in rows if r["path"].endswith("*") or r["size"] <= HEAD}
 
 
 def pictured(app, words: str, kinds: list[str], good_only: bool, limit: int, skip: int) -> tuple[int, list, int]:

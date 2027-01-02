@@ -77,7 +77,8 @@ class Imports(unittest.TestCase):
                 names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if isinstance(n, ast.ImportFrom) and not n.level else []
                 odd += [f"{p.relative_to(LINK).as_posix()}: {x.split('.')[0]}" for x in names if x.split(".")[0] not in fine]
         self.assertEqual(set(odd), {"rbxfile/zstd.py: zstandard",           # taken when it is there; the same file unpacks without it
-                                    "apps/keystone_child.py: novelkit"})    # Keystone's own code, out of Keystone's folder
+                                    "apps/keystone_child.py: novelkit",     # Keystone's own code, out of Keystone's folder
+                                    "apps/easel_draw_worker.py: easeldraw"})    # Easel's own code, out of Easel's folder
         self.assertGreater(len(files), 60)
 
 

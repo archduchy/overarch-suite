@@ -1,3 +1,8 @@
+## Overarch 2.6.0, 2027-01-02
+- Easel 1.6.0's drawings: `draw_new`, `draw_open`, `draw_pixels`, `draw_palette`, `draw_frames` and `draw_export` make a drawing, draw on it, change its colours, frames and layers, and export it. Deleting a drawing stays with the owner. Guide: `easel`.
+- Mended: Foley sounds over 64 KB get their Roblox id by content too, and `roblox_sounds` finds copies that were uploaded and no longer calls a sound uploaded that wasn't.
+- Mended: odd values in Foley's settings give a plain sentence instead of an error.
+
 ## Overarch 2.5.0, 2027-01-01
 - Mended: Commons' boards can be read again. `board`, and `board_file` with `place`, failed with Commons 1.5.1 and later.
 - Commons: when something on a board can't be read, `board`, `board_map` and `board_picture` say so, and `search` names those boards first. Then "nothing found" doesn't mean that it isn't there.

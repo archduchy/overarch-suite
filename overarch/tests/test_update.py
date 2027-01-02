@@ -265,6 +265,9 @@ class Sessions(unittest.TestCase):
     def test_the_real_242(self):
         self.kept("2.4.2")
 
+    def test_the_real_250(self):
+        self.kept("2.5.0")
+
     def test_a_call_and_a_job_over_the_swap(self):
         """Opened with the real 2.3.1: a call runs and a job runs while today's files come. Both end with the code they began with, the job is
         found afterwards, and from the next call on the session has today's version by itself."""

@@ -28,6 +28,7 @@ import test_app_marquee_copies as copies_  # noqa: E402
 import test_app_marquee_views as views_  # noqa: E402
 import test_app_relay as relay_  # noqa: E402
 import test_base_link as link_  # noqa: E402
+import test_easel_draw as draw_  # noqa: E402
 import test_taste as taste_  # noqa: E402
 
 NOW = "\nAs it stands now: "
@@ -278,6 +279,22 @@ class Easel(Case):
         self.now("answer_note", note="n1", state="question", text="Which foot?")
         t = self.now("answer_note", note="n1", state="fixed", version="prev3", text="The foot stays")
         self.assertTrue("The foot stays" in t and "last of 2 answers" in t and t.endswith("the note is open."), t)
+
+    @covers("easel.draw_new", "easel.draw_pixels", "easel.draw_palette", "easel.draw_frames", "easel.draw_export")
+    def test_drawing(self):
+        c = self.borrow(draw_.Case)
+        is_ = lambda t, layers, frames, colours, older: self.assertRegex(
+            t, rf"^“Fox”, 20 x 16, {layers}, {frames}, {colours}, saved .* [AP]M, id [0-9a-f]{{32}}, {older}\.$")
+        is_(self.now("draw_new", name="Fox", width=20, height=16, colours=["#aa0000"]), "1 layer", "1 frame", "1 colour", "0 earlier versions")
+        is_(self.now("draw_pixels", drawing="Fox", layer=1, frame=1, do=[{"op": "pixels", "at": [[3, 4]], "colour": "#00bb00"}]),
+            "1 layer", "1 frame", "2 colours", "1 earlier version")
+        is_(self.now("draw_palette", drawing="Fox", do=[{"op": "add", "colours": ["#0000cc"]}]), "1 layer", "1 frame", "3 colours", "2 earlier versions")
+        is_(self.now("draw_frames", drawing="Fox", do=[{"op": "add", "after": 1}, {"op": "layer_add"}]), "2 layers", "2 frames", "3 colours", "3 earlier versions")
+        to = c.p / "fox.gif"
+        self.assertEqual(self.now("draw_export", drawing="Fox", kind="gif", to=str(to)), f"{to.as_posix()}, {to.stat().st_size:,} bytes")
+        review = lambda: self.now("draw_export", drawing="Fox", kind="review")
+        self.assertRegex(review(), r"^output/draw-fox belongs to this drawing and holds [1-9]\d* files in the current round, with 0 earlier rounds\.$")
+        self.assertRegex(review(), r"with 1 earlier round\.$")
 
 
 class Keystone(Case):

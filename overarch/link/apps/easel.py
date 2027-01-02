@@ -13,6 +13,7 @@ from .. import folders, pics
 from ..safe import MEDIA_MEMORY, Refused, choice, flag, inside, line, many, number, obj, path, read_json, run, text, when
 from ..small import _d, _l
 from ..tool import WRITTEN, Tool
+from . import easel_draw
 
 HERE = Path(__file__).resolve().parent
 PICTURE = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
@@ -368,6 +369,7 @@ TOOLS = [
     Tool("paint", "Paint a picture from one JSON: layers with blend modes, strokes with pressure, shapes, flood fill, smudge, eraser, placed pictures.",
          obj(painting={**FREE, "description": "{size: [w, h], background, layers: [{name, blend, opacity, clip, ops: [{do: stroke, erase, smudge, shape, fill or picture, ...}]}]} (see the guide)"},
              painting_file=path("instead: a .json file with it"), to=path("where the picture goes (.png)"), overwrite=OVER), paint, changes=True, long=True, now=WRITTEN),
+    *easel_draw.TOOLS,
 ]
 
 

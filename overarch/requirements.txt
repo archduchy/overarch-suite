@@ -6,3 +6,4 @@ colorama==0.4.6
 reportlab==5.1.0
 charset-normalizer==3.5.2
 numpy==2.2.6
+cryptography==50.0.2
