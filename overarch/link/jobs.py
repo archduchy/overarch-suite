@@ -35,10 +35,18 @@ _mine: dict = {}    # in the job's own process: its folder and state
 def _hold(p: Path):
     """The open file while this process has it for itself, else None. Windows lets go of it when the process ends, however it ends."""
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        f = open(p, "a+b")
+        f = _opened(p)
     except OSError:
         return None
+    return _locked(f)
+
+
+def _opened(p: Path):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return open(p, "a+b")
+
+
+def _locked(f):
     try:
         f.seek(0)
         msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
@@ -118,7 +126,7 @@ def start(root: Path, app: str, tool: str, args: dict, project, session: str, li
         p.kill()
         p.wait()
         shutil.rmtree(folder() / job, ignore_errors=True)
-        raise OSError("the background process did not start")
+        raise OSError(json.loads(word[3:]) if word.startswith(b"no ") else "the background process did not start")
     p.stdout.close()
     p.wait(30)
     return {"busy": [x for x in every() if x["state"] == "running"]}
@@ -217,7 +225,12 @@ def main() -> int:
     root = Path(spec["root"])
     folders.begin(root)
     where = folder()
-    place = next((f for n in range(PLACES) if (f := _hold(where / f"place-{n + 1}"))), None)
+    try:
+        place = next((f for n in range(PLACES) if (f := _locked(_opened(where / f"place-{n + 1}")))), None)
+    except OSError as e:  # not "busy": nobody has the place
+        sys.stdout.write(f"no {json.dumps(f'{where.as_posix()} can not be written: {e.strerror or type(e).__name__}')}\n")
+        sys.stdout.flush()
+        return 1
     if place is None:
         sys.stdout.write("busy\n")
         sys.stdout.flush()

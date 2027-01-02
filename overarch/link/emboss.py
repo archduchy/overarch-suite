@@ -71,6 +71,9 @@ def changes(tool: dict) -> bool:
     return tool["name"] not in READS or (tool.get("annotations") or {}).get("readOnlyHint") is not True
 
 
+NO_OVER = "Pass overwrite: true to replace it, or another path."  # Emboss's advice about a file already there; refused over the link
+
+
 def shown(tool: dict) -> dict:
     """One tool as a session sees it. `overwrite` is left out: `call` and `new_file` refuse to replace a file, so it would only mislead."""
     about, schema = str(tool.get("description", "")), tool.get("inputSchema", {})
@@ -252,7 +255,8 @@ class Emboss:
         r = self._ask("tools/call", {"name": name, "arguments": args}, SECONDS, cancel)
         if named and r.get("isError") is not True:
             self.rested = False
-        return [c for c in r.get("content", []) if isinstance(c, dict)], r.get("isError") is True
+        return [{**c, "text": c["text"].replace(NO_OVER, "Take another name or folder.")} if isinstance(c.get("text"), str) else c
+                for c in r.get("content", []) if isinstance(c, dict)], r.get("isError") is True
 
     def close(self) -> None:
         if self.p:

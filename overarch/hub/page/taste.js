@@ -105,7 +105,7 @@ else window.Taste = (() => {
     const grid = (l) => { const g = el('div', 'boards'); for (const b of l) { const sig = JSON.stringify(b), k = old.get(b.id), n = k && k.sig === sig ? k.n : boardCard(b); cards.set(b.id, { sig, n }); g.append(n); } return g; };
     const top = el('div', 'titlerow'), parts = [top]; top.append(el('h1', '', 'Taste'));
     if (waits.length) parts.push(grid(waits));
-    if (shown.length) { parts.push(el('h2', 'sect', 'Done'), grid(shown)); if (shown.length < done.length) { const m = btn('Show all ' + done.length, 'more', () => { all = true; drawList(); }); parts.push(m); } }
+    if (shown.length) { parts.push(el('h2', 'sect', 'Done'), grid(shown)); if (shown.length < done.length) { const m = btn('Show all ' + done.length, 'show-all', () => { all = true; drawList(); }); parts.push(m); } }
     if (!some.length && listed) parts.push(el('p', 'empty', listed.length ? 'Nothing matches.' : 'Nothing to look at or listen to yet.'));
     else if (!waits.length && listed && !q.value) top.after(parts.splice(1, 0, el('p', 'empty', 'Nothing waits for you.'))[0] || '');
     root.replaceChildren(...parts.filter(Boolean));

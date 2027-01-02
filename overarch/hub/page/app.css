@@ -38,7 +38,11 @@ h2.mark .word.dark,:root.light h2.mark .word.light{display:inline}
 .card.up .acts .btn:not(.be):hover,.acts .be.on:hover{filter:brightness(1.1)}
 .card.up .acts .btn:not(.be):focus-visible,.acts .be.on:focus-visible{outline-offset:2px} /* the blue ring stands off the button, on the card */
 .asktitle{margin:0 0 10px;font-size:17px;font-weight:600;letter-spacing:-.015em}
-.linkctl{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px}
+.setrow.linkrow{flex-direction:column;align-items:stretch;gap:12px} /* up to four buttons: under the text, over as many lines as they need */
+.setrow.linkrow .hint{max-width:none}
+.linkctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.linkrow .ctl{flex:0 1 auto}
+.ask+.notice{margin:-4px 0 18px}
 .badge.linked{color:var(--ink)}
 .kbds{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:0;font-size:13px}
 .kbds dt{justify-self:start}.kbds dd{margin:0;color:var(--ink2)}

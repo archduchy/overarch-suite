@@ -202,7 +202,8 @@ def front():
             check("an app under the hub's window", wait(lambda: one not in above(hub.hwnd), 5))
             hub.control.do("open", "one")  # Show
             check("Show asks Windows first", wait(lambda: asked == [one], 10), asked)
-            check("refused: it is put over the hub's window", wait(lambda: one in above(hub.hwnd), 5) and not flashed)
+            check("refused: it is put over the hub's window and its taskbar button flashes", wait(lambda: one in above(hub.hwnd) and flashed == [one], 5), flashed)
+            flashed.clear()
             lay, post = [], hub.shell.post
 
             def let_go(do, **kw):  # what lies right under the hub's window at the moment its program is asked
@@ -213,10 +214,10 @@ def front():
             hub.shell.post, gives = let_go, True
             check("the window program knows the hand-over", hub.shell.do("blur", until=0) is None)
             check("given away: the app is next under the hub's window and gets it", hub.bring_forward(one) is True and lay == [one], (lay, one))
-            check("and is not put on top as well", one not in above(hub.hwnd))
+            check("and is not put on top as well, nothing flashes", one not in above(hub.hwnd) and not flashed, flashed)
             at[0], gives, t0 = hub.hwnd, False, time.monotonic()
             check("not given away: it is put over the hub's window", hub.bring_forward(one) is False and time.monotonic() - t0 < 1 and lay == [one, one]
-                  and wait(lambda: one in above(hub.hwnd), 5), (lay, one, time.monotonic() - t0))
+                  and wait(lambda: one in above(hub.hwnd), 5) and flashed == [one], (lay, one, flashed, time.monotonic() - t0))
             three = opened["three"]
             asks = u.GetWindow(W.HWND(three), 6)  # GW_ENABLEDPOPUP; Windows names a dialog "last active" only after it had the keyboard
             winapi._u.GetLastActivePopup = lambda h: asks if h == three else real["GetLastActivePopup"](h)
@@ -233,6 +234,7 @@ def front():
             below(one)
             wait(lambda: one not in above(hub.hwnd), 5)
             asked.clear()
+            flashed.clear()
             winapi.bring_forward(one)
             time.sleep(0.5)
             check("the owner is elsewhere: nothing jumps in front, its taskbar button flashes", asked == [one] and flashed == [one] and one not in above(hub.hwnd))

@@ -42,9 +42,10 @@ def _a_name(m) -> bool:
         and 1.6 * words(m[0]) >= sum(len(p) for p in pieces if not p.isdigit())
 
 
+MIX = re.compile(r"(?<![\w-])(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[a-z])(?=[\w-]{0,200}[A-Z])[\w-]{32,}")
 SECRETS = (  # and what people write down in a chat or on a board
     (re.compile(r"\b[A-Z2-7]{26,}\b"), HIDDEN), (re.compile(r"\b(?:[A-Z2-7]{4}[ -]){6,15}[A-Z2-7]{2,4}\b"), HIDDEN),
-    (re.compile(r"(?<![\w-])(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[a-z])(?=[\w-]{0,200}[A-Z])[\w-]{32,}"), lambda m: m[0] if _a_name(m) else HIDDEN),
+    (MIX, lambda m: m[0] if _a_name(m) else HIDDEN),
     (re.compile(r"(\bPIN\b(?:\W{1,5}[a-z]{1,20}){0,3}\W{1,5})\d(?:[ -]?\d){3,11}\b", re.I), rf"\1{HIDDEN}"),
     (re.compile(r"\b\d{4,12}(?=\W{1,5}(?:is|=)\W{1,5}(?:[a-z]{1,20}\W{1,5}){0,2}PIN\b)", re.I), HIDDEN),
     (re.compile(r"\b((?:password|passcode|passphrase|passwort|pwd)\b[\"'”’]?\s{0,5}(?:is\b|was\b|[:=])\s{0,5})"
@@ -224,11 +225,12 @@ def line(s, most=300) -> str:
     return s if len(s) <= most else s[:most - 1] + "…"
 
 
-def hide(text: str, secrets=True) -> str:
+def hide(text: str, secrets=True, known=None) -> str:
     """The last look at every answer. The files that hold keys are never opened; this is for one that somebody typed.
-    secrets=False for books and designs: a made-up password in a story is the person's work, not a secret."""
+    secrets=False for books and designs: a made-up password in a story is the person's work, not a secret.
+    known(token): whether a long mix of letters and digits is a name in the app's own list of files (listed.py)."""
     for find, put in KEYS + (SECRETS if secrets else ()):
-        text = find.sub(put, text)
+        text = find.sub((lambda m: m[0] if known(m[0]) else put(m)) if known and find is MIX else put, text)
     return text
 
 

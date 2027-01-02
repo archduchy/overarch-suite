@@ -134,6 +134,14 @@ class EmbossTest(unittest.TestCase):
         other = {"name": "paint", "description": "Paints.", "annotations": {}, "inputSchema": {"type": "object"}}
         self.assertEqual((emboss.shown(other)["description"], emboss.shown(other)["inputSchema"]), ("Paints.", {"type": "object"}))
 
+    def test_an_answer_gives_no_advice_the_link_refuses(self):
+        e = emboss.Emboss.__new__(emboss.Emboss)
+        e.rested = False
+        said = {"content": [{"type": "text", "text": "a.png is there already. Pass overwrite: true to replace it, or another path."}, {"type": "image", "data": "x"}], "isError": True}
+        with mock.patch.object(e, "list", lambda app: [{"name": "export_set", "annotations": {}, "inputSchema": {}}]), mock.patch.object(e, "_ask", lambda *a: said):
+            self.assertEqual(e.call(SimpleNamespace(folder=self.w.root / "emboss"), "export_set", {"folder": "icons"}, True, None),
+                             ([{"type": "text", "text": "a.png is there already. Take another name or folder."}, {"type": "image", "data": "x"}], True))
+
     def test_no_file_is_written_over(self):
         designs = self.w.root / "designs"
         for tool, path in (("export_svg", "logo.fig"), ("export_svg", str(designs / "logo.fig")), ("export_svg", "old.svg"), ("export_svg", "OLD.SVG"),

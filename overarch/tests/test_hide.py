@@ -75,6 +75,37 @@ class HideTest(unittest.TestCase):
             hide(text)
             self.assertLess(time.monotonic() - t, 3, text[:12])
 
+    def test_names_in_foleys_list(self):
+        """A name no rule can tell from a key is shown when Foley's list has it, in Foley's answers and the search over all apps only."""
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        name, title, key = "DSGNGlss_BoxHit10_InMotion_BlueTextures4.wav", "Clock_Tick_OmegaBay_F6_LCT440_192kHz_32bit", "q7Rk2mVx9TzL4bNc8WpH3sYd6JfG1aEu"
+        with tempfile.TemporaryDirectory(prefix="ovlink-f-", ignore_cleanup_errors=True) as d:
+            (Path(d) / "data").mkdir()
+            db = sqlite3.connect(Path(d) / "data/index.db")
+            db.execute("CREATE TABLE files(id, name, title, dir)")
+            db.execute("INSERT INTO files VALUES(1,?,?,'')", (name, title))
+            db.commit()
+            db.close()
+            foley = SimpleNamespace(id="foley", name="Foley", folder=Path(d))
+            said = f"- 1: {name}, {title}, {name[:38]}…, {key}, x{name}, ghp_{key}, PIN 482913"
+
+            class Fake(Tools):
+                def __init__(self):
+                    self.reg = SimpleNamespace(get=lambda id: foley if id == "foley" else None)
+
+                def _call(self, name, args, cancel):
+                    return [{"type": "text", "text": said}], False
+            for app in ("foley", "overarch"):
+                out = Fake().call("read_app", {"app": app}, None)[0][0]["text"]
+                self.assertEqual(out, f"- 1: {name}, {title}, {name[:38]}…, {HIDDEN}, {HIDDEN}.wav, {HIDDEN}, PIN {HIDDEN}")
+            self.assertEqual(Fake().cleaned("foley", {"ok": True, "text": name, "data": {"a": [name, key]}, "files": [], "problems": []})["data"], {"a": [name, HIDDEN]})
+            self.assertNotIn(name, Fake().call("read_app", {"app": "relay"}, None)[0][0]["text"])
+            (Path(d) / "data/index.db").unlink()
+            self.assertNotIn(name, Fake().call("read_app", {"app": "foley"}, None)[0][0]["text"])
+
     def test_every_way_out(self):
         class Fake(Tools):
             def __init__(self):

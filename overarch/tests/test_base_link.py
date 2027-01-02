@@ -286,6 +286,18 @@ class Base(unittest.TestCase):
         from hub import winapi
         self.assertIsNone(winapi.process(pid), "the helper still runs")
 
+    def test_a_job_folder_that_cannot_be_written_is_said(self):
+        where = self.w.over / "data/link/jobs"
+        away = where.with_name("jobs-away")
+        if where.exists():
+            where.rename(away)
+            self.addCleanup(away.rename, where)
+        put(where, "a file stands where the folder belongs")
+        self.addCleanup(where.unlink)
+        said = self.serve("lab", "slow", False, steps=1, background=True)["text"]
+        self.assertIn("data/link/jobs can not be written", said)
+        self.assertNotIn("run already", said)
+
     def test_a_job_without_its_guard_says_so(self):
         f = self.w.over / "link/safe.py"
         self.addCleanup(f.write_bytes, f.read_bytes())

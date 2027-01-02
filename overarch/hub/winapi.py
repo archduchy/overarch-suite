@@ -265,7 +265,7 @@ def bring_forward(h: int, hub: int = 0, let_go=None) -> bool:
         ok = bool(let_go) and hand_over(h, hub, let_go)
         if not ok:
             put_on_top(h)
-    elif not ok:
+    if not ok:
         _u.FlashWindow(h, True)
     return ok
 

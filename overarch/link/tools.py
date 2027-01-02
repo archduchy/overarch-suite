@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 from hub.registry import Registry, Version
 
-from . import folders, jobs, whole
+from . import folders, jobs, listed, whole
 from .safe import ANSWER_CAP, Refused, check, cut, flag, hide, line, log, obj, text
 from .shared import HISTORY_CAP, ME, PLAIN, USE, add, make
 from .tool import WRITTEN, Tool
@@ -275,15 +275,15 @@ class Tools:
 
     def cleaned(self, id: str, r: dict) -> dict:
         """The answer for the command line: every text through hide(), as call() does it for Claude."""
-        kinds = id not in WORKS
+        kinds, known = id not in WORKS, self._names(id)
 
         def go(v):
             if isinstance(v, dict):
                 return {str(k): go(x) for k, x in v.items()}
             if isinstance(v, (list, tuple)):
                 return [go(x) for x in v]
-            return hide(v, kinds and not re.match(r"[A-Za-z]:[\\/][^\n]*$", v)) if isinstance(v, str) else v
-        return {"ok": r["ok"], "text": self._out(id, hide(r["text"], kinds)), "data": go(r["data"]), "files": r["files"], "problems": go(r["problems"])}
+            return hide(v, kinds and not re.match(r"[A-Za-z]:[\\/][^\n]*$", v), known) if isinstance(v, str) else v
+        return {"ok": r["ok"], "text": self._out(id, hide(r["text"], kinds, known)), "data": go(r["data"]), "files": r["files"], "problems": go(r["problems"])}
 
     # ---- what Claude sees ------------------------------------------------------------------------------------------------
     def listed(self) -> list[dict]:
@@ -311,12 +311,16 @@ class Tools:
 
     def call(self, name: str, args: dict, cancel) -> tuple[list, bool]:
         """(content, is_error). Every text that goes out passes hide()."""
-        all_kinds = args.get("app") not in WORKS
+        all_kinds, known = args.get("app") not in WORKS, self._names(args.get("app"))
         try:
             content, bad = self._call(name, args, cancel)
         except Refused as e:
             raise Refused(hide(str(e), all_kinds and not isinstance(e, folders.NotHere))) from None
-        return [{"type": "text", "text": self._out(args.get("app"), hide(c["text"], all_kinds and not c.get("paths")))} if c.get("type") == "text" else c for c in content], bad
+        return [{"type": "text", "text": self._out(args.get("app"), hide(c["text"], all_kinds and not c.get("paths"), known))} if c.get("type") == "text" else c for c in content], bad
+
+    def _names(self, id):
+        """For hide(): which long names stand in Foley's own list. Foley's answers show them, and a search over all apps."""
+        return listed.known(foley) if id in ("foley", ME) and (foley := self.reg.get("foley")) else None
 
     def _out(self, id: str, text: str) -> str:
         """Not longer than an answer may be. The apps with tools of their own can't always give the next part, so theirs is kept whole."""

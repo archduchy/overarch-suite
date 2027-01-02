@@ -197,7 +197,7 @@ def main():
             lit = [f"rgb({c}) rgb(17, 17, 21)" for c in ("22, 163, 74", "254, 188, 46", "229, 72, 77")]
             check("open: Show green, Restart yellow, Close red, dark words", wait(lambda: paint(0) == lit, 4), str(paint(0)))
             check("closed: Open blue, the other two plain", not set(x.split(")")[0] for x in paint(1)) & set(x.split(")")[0] for x in lit)
-                  and paint(1)[0].startswith("rgb(75, 118, 255)" if own == "dark" else "rgb(47, 91, 255)"), str(paint(1)))
+                  and paint(1)[0].startswith("rgb(58, 105, 255)" if own == "dark" else "rgb(47, 91, 255)"), str(paint(1)))
             fade = lambda: js("getComputedStyle(document.querySelector('.card.up .acts .cl')).transitionDuration")
             check("they light up in 440 ms, at once with reduced motion", "0.44s" in fade() and js(
                 "(()=>{const r=document.documentElement,h=r.classList.contains('oa-reduced');r.classList.add('oa-reduced');"
@@ -337,6 +337,9 @@ def main():
             js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
             check("Esc is no", wait(lambda: js("window.said") == 2 and js("!document.querySelector('.veil,.rim') && !document.querySelector('main').inert") is True, 3))
             js("Suite.menu(document.getElementById('all'),[{text:'One',on:true},'-',{text:'Two',run(){window.said=3}}]);1")
+            grown = js("(()=>{const m=document.querySelector('.menu'),h=m.offsetHeight,x=[...m.querySelectorAll('.more')];x.forEach(n=>n.style.display='none');"
+                       "const was=m.offsetHeight;x.forEach(n=>n.style.display='');return [x.length,h-was]})()")
+            check("a menu's scroll arrows take no room", grown == [2, 0], grown)
             time.sleep(0.6)
             js("for(const key of ['ArrowDown','Enter'])document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))")
             check("a menu works by keys and goes away", wait(lambda: js("window.said") == 3 and js("!document.querySelector('.menu')") is True, 3))

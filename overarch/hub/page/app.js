@@ -189,8 +189,8 @@
   // ---- Claude: asked the first time Overarch opens and never again; after that only the box in Settings. Python keeps count.
   const YOURS = 'Claude can then open and close your apps, look things up in them, and change designs or answer notes in some of them when you ask it to. Anything Claude reads in your apps becomes part of your chat with it.';
   const HOW = { starting: 'Getting ready\u2026', closing: 'Closing Claude\u2026', linking: 'Linking your apps with Claude\u2026', opening: 'Opening Claude again\u2026', waiting: 'Testing: waiting for Claude to open the link\u2026' };
-  const restart = (s) => 'Claude only sees the link after a restart, so it closes and opens again by itself. '
-    + (s.sessions ? `This ends ${s.sessions === 1 ? 'the Code session' : `the ${s.sessions} Code sessions`} open in it, and` : 'This stops') + ' anything Claude is working on right now' + (s.sessions ? ' stops' : '') + ': let it finish first, or link without a restart.';
+  const RESTART = 'Claude only sees the link after a restart. Without one, that is the next time you open Claude. With one, it closes and opens again by itself now.';
+  const ends = (s) => (s.sessions ? `Restarting ends ${s.sessions === 1 ? 'the Code session that is' : `the ${s.sessions} Code sessions that are`} open in Claude.` : 'Restarting stops anything Claude is working on.');
   const NO_ANSWER = { ok: false, text: 'That did not work. Try again in a moment.' };
   async function linkClaude(word, say) { // a program of its own does it; the page asks how far it is
     const r = await Suite.callLong('hub_link', word); if (word === 'unlink') return r || NO_ANSWER;
@@ -215,13 +215,13 @@
   });
   async function askClaude() {
     const s = await Suite.callLong('hub_link', 'ask'); if (!s || !s.ask) return;
-    const title = 'Link your apps with your Claude?', h = el('h3', 'asktitle', title), said = el('p', 'ask'), row = el('div', 'btns');
-    said.textContent = s.claude ? YOURS + (s.open ? '\n\n' + restart(s) : '') + '\n\nThis adds one entry to Claude\u2019s settings and keeps a copy of them. You can undo it in Settings.'
+    const title = 'Link your apps with your Claude?', h = el('h3', 'asktitle', title), said = el('p', 'ask'), row = el('div', 'btns'), cost = s.claude && s.open ? [el('p', 'notice', ends(s))] : [];
+    said.textContent = s.claude ? YOURS + (s.open ? '\n\n' + RESTART : '') + '\n\nThis adds one entry to Claude\u2019s settings and keeps a copy of them. You can undo it in Settings.'
       : s.note + '\n\nIf you get Claude later, you can link them in Settings.';
     let busy = false;
     const no = Suite.btn(s.claude ? 'Not now' : 'OK', '', () => d.close());
     const go = async (word) => {
-      busy = true; for (const b of row.children) b.disabled = true;
+      busy = true; for (const b of row.children) b.disabled = true; for (const c of cost) c.remove();
       h.textContent = 'Linking'; d.el.setAttribute('aria-label', 'Linking'); said.setAttribute('role', 'status'); said.textContent = HOW.starting;
       const r = await linkClaude(word, (t) => { if (said.textContent !== t) said.textContent = t; }); busy = false;
       if (r.ok && r.tested) { d.close(); Suite.toast(r.text, { kind: 'ok', ms: 12000 }); return; }
@@ -230,13 +230,13 @@
       no.textContent = 'Close'; no.disabled = false; row.replaceChildren(no, promptButton()); no.focus();
     };
     row.append(no);
-    if (s.claude && s.open) row.append(Suite.btn('Link without a restart', '', () => go('stay')));
-    if (s.claude) row.append(Suite.btn(s.open ? 'Link and restart Claude' : 'Link', 'primary', () => go(s.open ? 'link' : 'stay')));
-    const d = Suite.dialog({ quick: true, wide: !!(s.claude && s.open), mayClose: () => !busy, body: [h, said, row] });
+    if (s.claude && s.open) row.append(Suite.btn('Link and restart Claude', '', () => go('link')));
+    if (s.claude) row.append(Suite.btn(s.open ? 'Link without a restart' : 'Link', 'primary', () => go('stay'))); // the dialog puts the keyboard on it: one Enter never ends a session
+    const d = Suite.dialog({ quick: true, wide: !!(s.claude && s.open), mayClose: () => !busy, body: [h, said, ...cost, row] });
     d.el.setAttribute('aria-label', title);
   }
   const claude = () => { // always there; built anew each time Settings opens, so it says what is true now
-    const ctl = el('div', 'linkctl'), hint = el('span', '', 'Looking\u2026'), c = Suite.card('Claude', [Suite.row('Your Claude', ctl, '')]);
+    const ctl = el('div', 'linkctl'), hint = el('span', '', 'Looking\u2026'), line = Suite.row('Your Claude', ctl, ''), c = Suite.card('Claude', [line]); line.classList.add('linkrow');
     c.querySelector('.lab').after(el('div', 'hint')); c.querySelector('.hint').append(hint); hint.setAttribute('role', 'status');
     const say = (t) => { if (hint.textContent !== t) hint.textContent = t; };
     const show = (s, text) => {
@@ -244,14 +244,13 @@
       if (!s || !('claude' in s)) { hint.textContent = 'The link is not available here.'; return; }
       const whole = s.linked && !s.part, again = s.claude && s.open && !(whole && s.tested);
       if (whole) ctl.append(el('span', 'badge linked', s.tested ? 'Connected' : 'Not tested yet'));
-      say((text || [s.said, s.note].filter(Boolean).join(' ') || YOURS) + (again ? ' ' + restart(s) : ''));
+      say((text || [s.said, s.note].filter(Boolean).join(' ') || YOURS) + (again ? ` ${RESTART} ${ends(s)}` : ''));
       const act = (word, name) => ctl.append(Suite.btn(name, '', async () => {
         for (const x of ctl.querySelectorAll('button')) x.disabled = true;
         const r = await linkClaude(word, say); show('claude' in r ? r : s, r.text); const n = ctl.querySelector('button'); if (n) n.focus({ preventScroll: true });
       }));
-      if (s.claude && whole) act('stay', 'Test');
+      if (s.claude) act('stay', whole ? 'Test' : s.open ? 'Link without a restart' : 'Link');
       if (again) act('link', whole ? 'Restart Claude and test' : 'Link and restart Claude');
-      if (s.claude && !whole) act('stay', s.open ? 'Link without a restart' : 'Link');
       if (s.claude && !(whole && s.tested)) ctl.append(promptButton());
       if (s.linked) act('unlink', 'Unlink');
     };

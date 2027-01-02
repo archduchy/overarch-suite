@@ -312,13 +312,13 @@ def own_rule(app, g, place: int | None = None) -> str:
     return ""
 
 
-def _script_locks(g, d: Path, now: float) -> list[dict]:
+def _script_locks(g, d: Path, now: float, read) -> list[dict]:
     'tools/studio-lock.ps1:'
     mine, out, L = known()["own"].get(g["id"], {}), [], d / ".locks"
     ids = lambda k: mine.get(k) or (g["places"][0]["id"] if k == "main" and len(g["places"]) == 1 else None)  # noqa: E731
 
     def one(folder: str, keys, how):
-        s = _read(L / folder / "owner.txt").strip()
+        s = read(L / folder / "owner.txt").strip()
         seen = _age(L / folder)
         if seen is None:
             return
@@ -350,12 +350,12 @@ def _label(g, place, else_) -> str:
     return next((f"{p['name']} ({p['id']})" for p in g["places"] if p["id"] == place), f"“{line(else_, 60)}” (place not known here)")
 
 
-def _log_locks(g, d: Path, now: float) -> list[dict]:
+def _log_locks(g, d: Path, now: float, read) -> list[dict]:
     """The hand-written list: "<who>, <place> only, WRITING; <time>" or "..., FREE (saved 308); <time>". Whoever's last line for a
     place doesn't say FREE is still there."""
     from .marquee_store import _same, names_of
     last: dict = {}
-    for s in _read(d / OWN_LINES / "owner").splitlines():
+    for s in read(d / OWN_LINES / "owner").splitlines():
         s = " ".join(s.split())
         if not s:
             continue
@@ -373,11 +373,11 @@ def _log_locks(g, d: Path, now: float) -> list[dict]:
     return out
 
 
-def _play_locks(g, d: Path, now: float) -> list[dict]:
+def _play_locks(g, d: Path, now: float, read) -> list[dict]:
     """tools/playtest-lock.sh: a folder or a file with the holder's name first; ends 150 s after its last renewal."""
     out = []
     for f, stamp in ((d / ".locks/playtest/owner.txt", d / ".locks/playtest"), (d / ".claude/playtest.lock",) * 2):
-        s = _read(f, 2000).strip()
+        s = read(f, 2000).strip()
         seen = _age(stamp)
         if seen is None:
             continue
@@ -387,24 +387,29 @@ def _play_locks(g, d: Path, now: float) -> list[dict]:
     return out
 
 
-def own_locks(app, g, place: int | None = None) -> list[dict]:
+def own_locks(app, g, place: int | None = None, read=_read) -> list[dict]:
     out, now = [], time.time()
     for d in _dirs(app, g):
         if (d / ".locks").is_dir() and (d / SCRIPT).is_file():
-            out += _script_locks(g, d, now)
+            out += _script_locks(g, d, now, read)
         if (d / OWN_LINES).is_dir():
-            out += _log_locks(g, d, now)
+            out += _log_locks(g, d, now, read)
         if (d / OWN_PLAYTEST).is_file():
-            out += _play_locks(g, d, now)
+            out += _play_locks(g, d, now, read)
     return [x for x in out if place is None or x["place"] in (place, None)]
 
 
 def own_locks_or_why(app, g, place: int | None = None) -> tuple[list[dict], str]:
-    """(the locks, why they can't be read), for an answer that says more than the locks."""
-    try:
-        return own_locks(app, g, place), ""
-    except Refused as e:
-        return [], str(e)
+    """(the locks that can be read, why the others can't), for an answer that says more than the locks."""
+    why = []
+
+    def read(*a) -> str:
+        try:
+            return _read(*a)
+        except Refused as e:
+            why.append(str(e))
+            return ""
+    return own_locks(app, g, place, read), " ".join(dict.fromkeys(why))
 
 
 PLACE = text("the place's id, or its name as Checkpoint lists it (with `game` when several games have one of that name)", 80)

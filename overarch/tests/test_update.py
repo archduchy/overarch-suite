@@ -238,12 +238,29 @@ class Sessions(unittest.TestCase):
     def test_opened_with_230(self):
         self.good("2.3.0")
 
-    def test_the_real_versions(self):
-        for v in ("2.1.0", "2.2.0", "2.3.0", "2.3.1"):
-            if real(v):
-                self.good(v, True)
-            else:
-                print(f"NOTE  the real {v} is not kept on this PC; only its stand-in was tried", file=sys.stderr)
+    def kept(self, v: str) -> None:
+        if real(v):
+            self.good(v, True)
+        else:
+            print(f"NOTE  the real {v} is not kept on this PC; only its stand-in was tried", file=sys.stderr)
+
+    def test_the_real_210(self):
+        self.kept("2.1.0")
+
+    def test_the_real_220(self):
+        self.kept("2.2.0")
+
+    def test_the_real_230(self):
+        self.kept("2.3.0")
+
+    def test_the_real_231(self):
+        self.kept("2.3.1")
+
+    def test_the_real_240(self):
+        self.kept("2.4.0")
+
+    def test_the_real_241(self):
+        self.kept("2.4.1")
 
     def test_a_call_and_a_job_over_the_swap(self):
         """Opened with the real 2.3.1: a call runs and a job runs while today's files come. Both end with the code they began with, the job is

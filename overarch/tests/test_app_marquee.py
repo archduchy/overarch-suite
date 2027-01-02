@@ -342,6 +342,14 @@ class OwnLocks(Base):
             self.assertFalse(r["data"]["ready"])
             self.assertIn("the game's own lock: ", r["text"])
 
+    def test_one_unreadable_lock_hides_no_other(self):
+        self.rpg(main="farm-1", combat="daynight")
+        with held(self.root / "rpg/.locks/studio-main/owner.txt"):
+            t = self.run_("places_now", game="my-game")
+            self.assertIn("owner.txt can't be read right now", t["text"])
+            self.assertIn("“daynight” writing", t["text"])
+            self.no("place_lock", "owner.txt can't be read right now", place="town", who="me", mode="write", **{"for": "x"})
+
     def test_a_lock_held_for_a_moment_is_read_again(self):
         self.rpg(main="farm-1")
         with held(self.root / "rpg/.locks/studio-main/owner.txt") as let_go:

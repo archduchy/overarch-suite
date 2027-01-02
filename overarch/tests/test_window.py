@@ -145,6 +145,21 @@ class OneAtATime(Base):
         hw._k.CloseHandle(self.hub.mutex)
         self.assertEqual(self.log(), "")
 
+    def test_a_box_says_that_the_last_run_is_still_closing(self):
+        """Only while that one is closing, not while it is starting."""
+        from hub import suitewin
+        k.CreateEventW.argtypes, k.CreateEventW.restype = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p
+        said = []
+        self.hub.hidden = False
+        for closing in (False, True):
+            m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
+            mark = k.CreateEventW(None, True, False, suitewin._closing_name(self.hub.app_id)) if closing else None
+            threading.Timer(3, lambda m=m, mark=mark: [k.CloseHandle(x) for x in (m, mark) if x]).start()
+            with mock.patch.object(suitewin.StillClosing, "_show", lambda note: said.append(note.text())):
+                self.assertTrue(self.hub.first())
+            hw._k.CloseHandle(self.hub.mutex)
+            self.assertEqual([x[:38] for x in said], [f"{self.hub.title} is still closing from last time"[:38]] if closing else [])
+
     def test_gives_up_when_it_never_ends(self):
         m = k.CreateMutexW(None, False, "Local\\" + self.hub.app_id)
         self.addCleanup(k.CloseHandle, m)
@@ -272,7 +287,7 @@ class HandOver(unittest.TestCase):
         p = mock.patch.object(winapi, "_u", d)
         p.start()
         self.addCleanup(p.stop)
-        self.ON_TOP = [("top", d.APP), ("top", d.APP)]
+        self.ON_TOP = [("top", d.APP), ("top", d.APP), ("flash", d.APP)]  # in full view, and its button says it waits
 
     def forward(self, let_go="blur", hub=Desk.HUB):
         t0 = time.monotonic()
@@ -306,7 +321,7 @@ class HandOver(unittest.TestCase):
     def test_an_older_window_program_does_nothing(self):
         said = []
         self.assertFalse(self.forward(said.append))
-        self.assertEqual(self.d.did[-2:], self.ON_TOP)  # as before: in full view
+        self.assertEqual(self.d.did[-3:], self.ON_TOP)
         self.assertEqual((self.d.front, self.d.z[0], len(said)), (Desk.HUB, Desk.APP, 1))
         self.assertLess(self.took, 1)
 
@@ -322,11 +337,11 @@ class HandOver(unittest.TestCase):
         self.d.stuck = True
         self.assertFalse(self.forward())
         self.assertNotIn(("blur",), self.d.did)
-        self.assertEqual(self.d.did[-2:], self.ON_TOP)
+        self.assertEqual(self.d.did[-3:], self.ON_TOP)
 
     def test_another_window_came_forward(self):
         self.assertFalse(self.forward(lambda until: setattr(self.d, "front", Desk.OTHER)))
-        self.assertEqual(self.d.did[-2:], self.ON_TOP)
+        self.assertEqual(self.d.did[-3:], self.ON_TOP)
 
     def test_one_that_hangs_is_not_waited_for(self):
         self.d.hung.add(Desk.APP)
@@ -337,7 +352,7 @@ class HandOver(unittest.TestCase):
     def test_always_on_top_stays_on_top(self):
         self.d.topmost.add(Desk.APP)
         self.assertFalse(self.forward())
-        self.assertEqual(self.d.did, [("ask", Desk.APP)])  # it lies over the hub already
+        self.assertEqual(self.d.did, [("ask", Desk.APP), ("flash", Desk.APP)])  # it lies over the hub already
 
     def test_the_owner_is_elsewhere(self):
         self.d.front = Desk.OTHER

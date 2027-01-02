@@ -188,7 +188,10 @@ def restarts(hub, js, settings, data, first):
     from link.restart import Apps
     pids = lambda: {a["pid"] for a in Apps(hub.linking.make().env).running()}
     check("the question says that Claude restarts", wait(lambda: "closes and opens again by itself" in asked(js), 10), asked(js))
-    check("three ways to answer", js(f"[...{BOX}.querySelectorAll('button')].map(b=>b.textContent).join()") == "Not now,Link without a restart,Link and restart Claude", asked(js))
+    check("three ways to answer", js(f"[...{BOX}.querySelectorAll('button')].map(b=>b.textContent).join()") == "Not now,Link and restart Claude,Link without a restart", asked(js))
+    lit = js(f"[...{BOX}.querySelectorAll('button')].map(b=>[b.classList.contains('primary'),b===document.activeElement])")
+    check("Enter links without a restart: that one is blue and has the keyboard", lit == [[False, False], [False, False], [True, True]], lit)
+    check("what a restart ends stands in a box of its own", js(f"({BOX}.querySelector('.notice')||{{}}).textContent") == "Restarting ends the 3 Code sessions that are open in Claude.", asked(js))
     check("nothing is restarted before the answer", pids() == first)
     press(js, "Link and restart Claude")
     seen = set()
@@ -199,6 +202,34 @@ def restarts(hub, js, settings, data, first):
     check("Claude is a new one", len(pids()) == 1 and pids() != first, (first, pids()))
     js("document.getElementById('gear').click();1")
     check("Settings says Connected and when", wait(lambda: badge(js) == "Connected" and "last opened the link at" in card(js) and words(js) == "Test,Unlink", 10), card(js))
+
+
+def cards(hub, js, settings, data):
+    """Every state of the Claude card at three widths, all made up: nothing here is pressed."""
+    asked_for, now = [], {}
+    hub.linking.do = lambda word: asked_for.append(word) or dict(now)
+    base = {"claude": True, "linked": False, "part": False, "open": 1, "sessions": 3, "tested": False, "said": "", "note": ""}
+    states = {"not linked": ({}, "Link without a restart,Link and restart Claude,Copy setup prompt"),
+              "half linked": ({"linked": True, "part": True, "note": "Only partly connected."}, "Link without a restart,Link and restart Claude,Copy setup prompt,Unlink"),
+              "not tested": ({"linked": True, "said": "Claude has not opened the link yet."}, "Test,Restart Claude and test,Copy setup prompt,Unlink"),
+              "linked": ({"linked": True, "tested": True, "said": "Claude last opened the link at 3:05 AM."}, "Test,Unlink")}
+    scale = js("devicePixelRatio")
+    for width in (800, 1060, 1400):
+        u.SetWindowPos(W.HWND(hub.hwnd), None, 0, 0, round(width * scale), round(760 * scale), 0x16)  # not moved, not in front, not active
+        check(f"{width} wide", wait(lambda: abs(js("innerWidth") - width) < 20, 6), js("innerWidth"))
+        for name, (more, buttons) in states.items():
+            now.clear()
+            now.update(base, **more)
+            js("document.querySelector('.card .linkctl')&&document.getElementById('gear').click();1")
+            wait(lambda: not card(js), 5)
+            js("document.getElementById('gear').click();1")
+            check(f"{width}, {name}: its buttons, Unlink last", wait(lambda: words(js) == buttons, 6), words(js))
+            time.sleep(0.6)
+            m = js("(()=>{const c=" + CARD + ",k=c.getBoundingClientRect(),h=c.querySelector('.hint').getBoundingClientRect(),"
+                   "out=[...c.querySelectorAll('button')].filter(b=>{const q=b.getBoundingClientRect();return q.left<k.left||q.right>k.right||q.right>innerWidth||q.top<h.bottom}).map(b=>b.textContent);"
+                   "return [out,Math.round(h.width/k.width*100),Math.round(h.height)]})()")
+            check(f"{width}, {name}: every button under the text and inside the card, the text over its width", m[0] == [] and m[1] >= 80 and m[2] <= 260, m)
+    check("only looked at", set(asked_for) == {"state"}, asked_for)
 
 
 def with_claude():
@@ -216,6 +247,7 @@ def with_claude():
         subprocess.Popen([str(make(base)), f"--user-data-dir={d}"], env={**os.environ, **env})
         check("the made-up Claude is open", wait(lambda: (base / "diary.txt").exists() and " ready" in (base / "diary.txt").read_text(), 30))
         first = {a["pid"] for a in Apps(env).running()}
+        Apps.sessions = staticmethod(lambda apps: 3)
         run("restarts", lambda *a: restarts(*a, first), more=env)
     finally:
         for a in Apps(env).running():
@@ -229,6 +261,7 @@ PARTS = {"restarts": with_claude, "yes": lambda: run("yes", yes), "later": lambd
          "answered": lambda: run("shown before", answered, kept={"shown": "2026-12-28T22:00:00+0100"}),
          "linked": lambda: run("linked", quiet, linked=True),
          "partly": lambda: run("partly", partly, linked=True),
+         "cards": lambda: run("cards", cards, linked=True),
          "none": lambda: run("no Claude", none, claude=False)}
 
 if __name__ == "__main__":

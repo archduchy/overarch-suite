@@ -1,6 +1,6 @@
 /* The Taste view: boards of pictures to judge. Everything common is suite.css; the lit buttons are those of an open app. */
 #views{grid-column:1;justify-self:start}
-#views .n{display:inline-block;min-width:17px;margin:0 -4px 0 6px;padding:0 5px;border-radius:99px;font:600 11px/17px var(--sans);text-align:center;color:#fff;background:var(--blue);-webkit-text-stroke:0;font-variant-numeric:tabular-nums}
+#views .n{display:inline-block;min-width:17px;margin:0 -4px 0 6px;padding:0 5px;border-radius:99px;font:600 11px/17px var(--sans);text-align:center;color:#fff;background:var(--bluefill);-webkit-text-stroke:0;font-variant-numeric:tabular-nums}
 .boards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
 .bcard{padding:14px;cursor:pointer;display:flex;flex-direction:column}
 .bcard:focus-visible{outline-offset:2px}
@@ -16,7 +16,7 @@
 .done .strip,.done .strip img{height:84px}
 .waves .strip div img{height:56px;object-fit:fill}
 .done .strip [data-v]:not([data-v=yes]) img{opacity:.45}
-.more{margin-top:18px}
+.show-all{margin-top:18px}
 
 .btitle{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;padding-bottom:.08em}
 .bhead .titlebox{flex:1 1 260px;min-width:0;display:flex;align-items:baseline;gap:10px}
