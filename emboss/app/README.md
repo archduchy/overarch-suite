@@ -22,25 +22,6 @@ Without the step above, paste the link in Emboss under "Join a board". To take t
 
 A link holds the secret of the board. It goes from `Emboss.exe` to the window through memory only: not through a log, a file, the window's address or a command line that stays. Windows itself puts it on the command line of the `Emboss.exe` it starts, which ends at once for that reason. It waits two minutes for the window at most, and one window gets it, once.
 
-## Give Emboss to a friend
-
-    node "build-friends.mjs"
-
-It takes the build in use (so run `build.mjs` first), and makes the folder `dist\Emboss` and `dist\Emboss.zip`, about 210 MB. `Setup prompt.txt` lands beside them (its source is `friends\Setup prompt.txt`). `--out <folder>` puts all three elsewhere. Send the zip and the text of the prompt, which your friend pastes into Claude Code on their PC.
-
-- **With the prompt**, Claude unpacks the zip to `%USERPROFILE%\Emboss` (an update keeps the old folder under another name) and leaves an empty file `app\ai-setup-off` there. While that file lies beside `config.json`, the first start does not open the "connect your AI" welcome; AI can still be set up in Settings. It then connects Emboss to the friend's Claude Code for all their projects (`claude mcp add --scope user emboss`), and says so only after the connection answered. The friend starts Emboss themselves.
-- **Without the prompt**, your friend follows `READ ME.txt` in the zip, and the welcome appears once.
-
-- Your friend needs Windows 10 or 11 and nothing else: the window and Node.js are inside, and no browser is needed. Their settings are in `%USERPROFILE%\.emboss`, and Claude's folder for designs is `%USERPROFILE%\Emboss designs`. Copies from before 2026-12-23 kept the settings in `%LOCALAPPDATA%\Emboss`: the first start takes them over and leaves the old folder. AppData does not work any more, because Windows shows programs started by the Claude app a private copy of it.
-- Nothing of yours is in it. Only files named in `build-friends.mjs` go in, and the result is searched for your user name, this PC's name, your folders, your git name and address, and keys. If anything is found, no copy is made. A new library file must be added there and in `lib\check-friends.mjs`.
-- Claude's connection is in it: `app\mcp.mjs`, run by the copy's own Node.js, and the server in `app\build\mcp`. `mcp.mjs --check` says whether it answers without opening a window, and `mcp.mjs --quit` ends running connections before an update. Without the prompt, `READ ME.txt` says how to connect by hand.
-- It uses the ports 1494 and 7694 (yours are 1490 and 7690), so it can run beside your own Emboss.
-- `licences\` holds the licences of Emboss, its parts, Node.js, and the window (Electron and Chromium).
-- The program is not signed, so Windows warns the first time. On a PC with Smart App Control on, Windows does not let it start at all.
-- Virus protection can stop a program that nobody signed. If it takes one away or lets nobody read it, `build-friends.mjs` says so and makes no copy.
-- For another version of Node.js, take over the text of its licence to `friends\node-licence.txt`.
-- Both of you need the same version of Emboss: send a new zip after an update.
-
 ## Update it
 
 After the app's code changed:
@@ -61,13 +42,13 @@ A build that another copy made and tried (the trial copy, or `beta\`) goes in us
 
 ## Version number
 
-`version.json` holds the only one. Raise it once for each finished version: the last number for fixes, the middle one for new features, the first for a new generation of the app. It is raised with every release. Overarch reads it. `build.mjs` puts it into the editor (Settings > General > About) and into what Claude is told, and records it in the build's `build.json`. The friends' copy gets the number of the build it is made from. `build.mjs --back` writes the number of the build it returns to into `version.json`, and the newer one when you go forward again; a build from before 2026-12-23 counts as 0.19.0. So after going back, look at the number before you raise it for the next build. The versions in the code's own `package.json` files are OpenPencil's and stay.
+`version.json` holds the only one. Raise it once for each finished version: the last number for fixes, the middle one for new features, the first for a new generation of the app. It is raised with every release. Overarch reads it. `build.mjs` puts it into the editor (Settings > General > About) and into what Claude is told, and records it in the build's `build.json`. `build.mjs --back` writes the number of the build it returns to into `version.json`, and the newer one when you go forward again; a build from before 2026-12-23 counts as 0.19.0. So after going back, look at the number before you raise it for the next build. The versions in the code's own `package.json` files are OpenPencil's and stay.
 
 ## Change the logo
 
 The icon is one file, `icon\emboss-2.ico` (`emboss.ico` is the old stand-in). It should hold sizes from 16 to 256 pixels.
 
-1. Save the new icon as a **new name**, such as `icon\emboss-3.ico`, and put that name under `icon` in `config.json`, in `lib\config.mjs`, and for the friends' copy in `build-friends.mjs` and `lib\check-friends.mjs` (the tests name it too). Windows remembers icons by file name, so the same name can keep showing the old picture.
+1. Save the new icon as a **new name**, such as `icon\emboss-3.ico`, and put that name under `icon` in `config.json` and in `lib\config.mjs` (the tests name it too). Windows remembers icons by file name, so the same name can keep showing the old picture.
 2. Run `node build.mjs`, then the icon script above again.
 3. If the taskbar still shows the old picture, change `appId` in `config.json` too (for example `Emboss.App.3`), build again, and pin the app again if you had pinned it.
 
@@ -90,7 +71,6 @@ It works whether the app is open or not. With the window open, Claude works in i
 - Presenting, sharing or joining a board and publishing a library need you at the window, so without one Claude hears that it has to be shown first.
 - The editor without a window is the same program with the same profile, and only one of the two runs at a time (`lib\editor.mjs`, `lib\hidden.mjs`). It ends with the helper, 10 minutes after Claude last did something. The documents open last (up to 8, unsaved changes included) come back with the next call or window.
 - If it breaks off, unsaved work comes back under the same document IDs, so Claude goes on where it was, and each Claude session hears once what came back and which files it has to open again (`run\open-documents.json` keeps track).
-- `mcp.mjs`, `lib\` and the server are the same files here and in the copy for friends; only `config.json` differs, and a test compares them.
 
 Claude can do nearly everything the editor's panels and menus do, and one undo takes back one step of Claude's. It cannot share a board, see its link, let a guest in or join one: it can only open the panel where you do that. Deleting saved versions stays with you too.
 
@@ -115,8 +95,8 @@ Nothing in the app signs in anywhere by itself or reports anything. The window, 
 
 - Emboss's own window has no part that asks a browser maker for anything. It does not check for dangerous sites, but it shows no other site either: links open in your browser. It is only as new as the last build, so a newer Electron has to be built in now and then.
 - In a browser one thing stays on, because it protects you: Safe Browsing, the browser's warning about dangerous sites. Firefox fetches its list from `safebrowsing.googleapis.com`, Chrome a key from `www.gstatic.com`. Neither is told anything about your designs.
-- Measured on 2026-12-24 and 25 with a window left alone: Chrome 159 and Firefox 149 connect only to the Safe Browsing address above. Brave also asks `static.ads.brave.com`, which Emboss blocks. Opera and Vivaldi were not measured. What you turn on yourself, such as font downloads or an AI provider, still connects.
-- When you host or join a board, the page connects to an introduction service (`broker.hivemq.com` or `broker.emqx.io`), asks `stun.l.google.com` or `stun.cloudflare.com` for its own internet address, and then connects to the other people's PCs. The window lets these through; nothing in it contacts them earlier.
+- Measured on 2026-12-24 and 25 with a window left alone: Chrome 159 and Firefox 149 connect only to the Safe Browsing address above. Brave also asks `static.ads.brave.com`, which Emboss blocks. Opera and Vivaldi were not measured. Online fonts are on from the start and connect to Fontsource and jsDelivr when they are needed; an AI provider or stock photos connect only when you set them up.
+- When you host or join a board, the page connects to two introduction services (`broker.hivemq.com` and `broker.emqx.io`), asks `stun.l.google.com` and `stun.cloudflare.com` for its own internet address, and then connects to the other people's PCs. The window lets these through; nothing in it contacts them earlier.
 - No browser has a setting that promises this. An update of it can bring new connections or rename the parts that are turned off, so measure again after a big one.
 - The window does not use a proxy set in Windows. On a network that needs one, font downloads and AI providers do not work.
 

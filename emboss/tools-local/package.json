@@ -8,7 +8,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "SEE LICENSE IN ../LICENSE.txt",
   "type": "commonjs",
   "dependencies": {
     "bun": "^1.5.0"

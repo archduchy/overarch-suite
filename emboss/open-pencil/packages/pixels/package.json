@@ -2,13 +2,7 @@
   "name": "@open-pencil/pixels",
   "version": "0.19.0-beta.2",
   "description": "The pixel engine behind picture editing: tiled RGBA pixels, selections, brushes, fills, transforms, exact PNG, a crash journal, and the worker that runs them. No DOM, no Vue, no scene graph.",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/open-pencil/open-pencil.git",
-    "directory": "packages/pixels"
-  },
-  "funding": "https://ko-fi.com/dannote",
+  "license": "SEE LICENSE IN ../../../LICENSE.txt",
   "files": [
     "dist",
     "src",

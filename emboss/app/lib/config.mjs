@@ -1,6 +1,6 @@
 // Where everything is. `config.json` names the repository and the ports; all that is made while
-// building or running lives in `data/`. Trials set EMBOSS_CONFIG and EMBOSS_DATA instead. The copy for
-// friends (`build-friends.mjs`) names a finished build and a data folder in their home folder.
+// building or running lives in `data/`. Trials set EMBOSS_CONFIG and EMBOSS_DATA instead. A copy for
+// friends names a finished build and a data folder in their home folder.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'

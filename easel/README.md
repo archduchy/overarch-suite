@@ -35,3 +35,9 @@ New in 1.6.0:
 ## Good to know
 
 Personal data, settings, backups and built programs are left out on purpose. Parts made by others are named in `THIRD-PARTY-NOTICES.md`.
+
+## Licence
+
+Free to use, but not open source. You may install and use Easel. You may not change it, share it or use its code without archduchy's own permission: see [`LICENSE.txt`](LICENSE.txt). There is no warranty. Parts made by others keep their own licences (`THIRD-PARTY-NOTICES.md`).
+
+Easel is independent: not made, sponsored, approved or supported by any other company named here. Other names belong to their owners and only say what is used or works together.

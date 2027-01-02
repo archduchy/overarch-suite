@@ -21,3 +21,9 @@ Your games are named in `games.json`, which is not in here. Copy `games.example.
 ## Good to know
 
 Personal data, settings, backups and built programs are left out on purpose. Parts made by others are named in `THIRD-PARTY-NOTICES.md`. Two tests check the owner's own list of games and fail without it.
+
+## Licence
+
+Free to use, but not open source. You may install and use Checkpoint. You may not change it, share it or use its code without archduchy's own permission: see [`LICENSE.txt`](LICENSE.txt). There is no warranty. Parts made by others keep their own licences (`THIRD-PARTY-NOTICES.md`).
+
+Checkpoint is independent: not made, sponsored, approved or supported by any other company named here. Other names belong to their owners and only say what is used or works together. Roblox and Roblox Studio are trademarks of Roblox Corporation.
