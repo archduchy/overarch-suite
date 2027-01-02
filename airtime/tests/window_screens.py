@@ -1,6 +1,6 @@
 """The newer screens in the real window, hidden, on a temporary copy with three videos waiting: every screen at four widths,
 keys and the pointer as events in the page (a hidden window never has the keyboard, so Windows' own can't reach it), hover previews,
-"Save as a file" and "Approve all". Run: python -B tests/window_screens.py"""
+"Export..." and "Approve all". Run: python -B tests/window_screens.py"""
 import ctypes
 import json
 import os
@@ -117,8 +117,29 @@ def main():
                 time.sleep(0.6)
                 got = json.loads(js(FITS))
                 check(f"every screen fits at {wide}", not got, "\n      ".join(got[:20]))
+            # in Drafts the whole picture, Play and the decision are in sight without scrolling, also with the bar about a kept note
+            for wide, high in ((1400, 860), (1060, 760)):
+                u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, round(wide / k), round(high / k), 0x0016)
+                wait(lambda: abs(js("innerWidth") - wide) < 10 and abs(js("innerHeight") - high) < 10, 8)
+                js("go('drafts');S.pick='%s';draw();$('kept').hidden=false;$('kept').textContent='A note';$('scroller').scrollTop=0;1" % WAITING[0])
+                time.sleep(0.5)
+                got = json.loads(js("""(()=>{const b=(s)=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.top),Math.round(r.bottom)]};return JSON.stringify([innerHeight,b('.drafts .player'),b('.drafts .pbar'),b('[data-act=approve]')])})()"""))
+                check(f"Play and Approve are in sight at {wide}x{high}", all(x[1] <= got[0] for x in got[1:]), got)
+            u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, round(900 / k), round(760 / k), 0x0016)
+            wait(lambda: abs(js("innerWidth") - 900) < 10, 8)
+            check("a narrow window has one line instead of the list", wait(lambda: js("!document.querySelector('.queue')&&document.querySelector('.dline').getBoundingClientRect().height<110") is True, 5))
+            got = json.loads(js("(()=>{const [v,t]=document.querySelector('.drafts .look').children,a=v.getBoundingClientRect(),b=t.getBoundingClientRect();return JSON.stringify([a.right<=b.left,Math.round(a.width),Math.abs(a.top-b.top)<4])})()"))
+            check("the text stands beside the video there", got[0] and got[2] and 200 <= got[1] <= 240, got)
             u.SetWindowPos(W.HWND(sh.hwnd), None, 0, 0, q.right - q.left, q.bottom - q.top, 0x0016)
             wait(lambda: js("innerWidth") > 1200, 8)
+            js("$('kept').hidden=true;go('today');$('sources').click();1")
+            time.sleep(0.5)
+            got = json.loads(js("(()=>{const r=$('datasources').getBoundingClientRect(),s=$('scroller').getBoundingClientRect();return JSON.stringify([S.tab,Math.round(r.top-s.top),innerHeight])})()"))
+            check("Sources shows its card on System", got[0] == "system" and -2 <= got[1] < 200, got)
+            js("Suite.toast('A message');1")
+            time.sleep(0.5)
+            got = json.loads(js("JSON.stringify([document.querySelector('.toast').getBoundingClientRect().top,$('paused').hidden?0:$('paused').getBoundingClientRect().bottom])"))
+            check("a message never lies on the strip about the pause", got[0] >= got[1], got)
             check("no error on the way", js("JSON.stringify(wrong)") == "[]", js("JSON.stringify(wrong)"))
             # what today's data doesn't have: posts planned for today and later, uploads, a reply, a phone post. In the page only
             js('''window.kept=S.d;S.d=structuredClone(S.d);{const at=(h)=>new Date(Date.now()+h*36e5).toISOString(),day=(h)=>new Date(new Date().setHours(h,30,0,0)).toISOString(),l=S.d.videos.slice(0,3),row=(v,p,t,state)=>({video_id:v.id,brand:v.brand,platform:p,at:t,state,version:'plain',why:null,url:null});
@@ -159,7 +180,7 @@ def main():
             to = data / "saved.csv"
             sh.ask_where = lambda name: to
             js("[...document.querySelectorAll('.fig .sheetbox')].find(b=>!b.hidden).querySelector('.save button').click();1")
-            check("Save as a file writes it and says so", wait(lambda: "Saved as saved.csv" in text(".toasts"), 6) and to.read_bytes()[:3] == b"\xef\xbb\xbf" and len(to.read_text(encoding="utf-8-sig").splitlines()) > 1)
+            check("Export... writes it and says so, with the way to the file", wait(lambda: "Saved as saved.csv" in text(".toasts") and "Show in folder" in text(".toasts"), 6) and to.read_bytes()[:3] == b"\xef\xbb\xbf" and len(to.read_text(encoding="utf-8-sig").splitlines()) > 1)
             # hover: a cover of the one real video plays silently after a moment
             js("go('drafts');S.pick='%s';draw();$('scroller').scrollTop=0;1" % DRAFT)
             wait(lambda: js("[...document.querySelectorAll('img.pic')].some(i=>i.naturalWidth>0)") is True, 30)

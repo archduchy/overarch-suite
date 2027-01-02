@@ -4,7 +4,7 @@ const JMP_PARTS = [['overview', 'Overview'], ['growth', 'Growth'], ['viewers', '
 function jmpAll() { // screens first, then their parts, then every video, newest first
   const lead = (t) => () => go(t);
   return [...TABS.map(([k, t]) => ({ t, s: 'Screen', f: lead(k) })), ...JMP_PARTS.map(([k, t]) => ({ t, s: 'Part of Results', f: () => { res.part = k; go('results'); } })),
-    { t: 'Replies', s: 'Part of Going on', f: () => { gon.part = 'replies'; go('goingon'); } }, { t: 'Sources', s: 'The files this app reads', f: showSources }, { t: 'Keys', s: 'Everything the keyboard does', f: keysShow },
+    { t: 'Replies', s: 'Part of Going on', f: () => { gon.part = 'replies'; go('goingon'); } }, { t: 'Data sources', s: 'Part of System: the files this app reads', f: showSources }, { t: 'Keys', s: 'Everything the keyboard does', f: keysShow },
     ...(S.d ? [...S.d.videos].sort((a, b) => (a.id < b.id ? 1 : -1)).map((v) => ({ t: v.title, s: v.brand + ', ' + (STATUS[v.status] || [words(v.status)])[0], id: v.id, f: () => sheet(v.id) })) : [])];
 }
 function jmpFind(q) {
@@ -29,7 +29,7 @@ function jumpShow() {
   jmp.d.el.setAttribute('aria-label', 'Jump to a screen or a video'); jmp.input.focus({ preventScroll: true });
 }
 const WATCH = [[', and .', 'One picture back or on'], ['0', 'From the start'], ['M', 'Sound on or off (in the calendar: month)'], ['< and >', 'Slower or faster']];
-const KEYS = [['Anywhere', [['Ctrl K', 'Jump to a screen or a video'], ['/', 'Search this screen, also with Ctrl F'], ['Alt Left', 'Back to where you were, also with the mouse\u2019s side button'], ['1 to 7', 'Switch screens, also with Ctrl'], ['F5', 'Read the files again'], ['F11', 'Full screen'], ['Ctrl + and \u2212', 'Everything larger or smaller. Ctrl 0: the usual size'], ['Ctrl ,', 'Settings'], ['?', 'Show this list'], ['Esc', 'Close what is open'], ['Right-click', 'On a video: open it, show its file or copy its caption. Also with Shift F10. In text: cut, copy, paste'], ['Drag', 'The picture of an open video you approved: into a folder or an upload page. A copy goes there; nothing is posted by this app']]],
+const KEYS = [['Anywhere', [['Ctrl K', 'Jump to a screen or a video'], ['/', 'Search this screen, also with Ctrl F'], ['Alt Left', 'Back to where you were, also with the mouse\u2019s side button'], ['1 to 7', 'Switch screens, also with Ctrl'], ['F5', 'Refresh: reads the files again'], ['F11', 'Full screen'], ['Ctrl + and \u2212', 'Everything larger or smaller. Ctrl 0: the usual size'], ['Ctrl ,', 'Settings'], ['?', 'Show this list'], ['Esc', 'Close what is open'], ['Right-click', 'On a video: open it, show its file or copy its caption. Also with Shift F10. In text: cut, copy, paste'], ['Drag', 'The picture of an open video you approved: into a folder or an upload page. A copy goes there; nothing is posted by this app']]],
   ['Calendar', [['Left, Right', 'Earlier or later'], ['T', 'Today'], ['M, W, D', 'Month, week or day']]], ['Drafts', [['J or Down', 'The next video in the list'], ['K or Up', 'The one before'], ['Space', 'Play or pause'], ['Left, Right', '5 seconds back or on'], ...WATCH, ['Esc', 'Leave the note box; what you wrote stays']]], ['A video that is open', [['Left, Right', 'The video before or after it'], ['Space', 'Play or pause'], ...WATCH]]];
 function keysShow() {
   if ($('keys')) return;

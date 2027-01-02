@@ -223,7 +223,7 @@ class Shell(suitewin.Window):
             return known
         text = all(type(a) is str for a in args)
         video = text and bool(args) and VIDEO_ID.fullmatch(args[0]) is not None
-        if name in ("app_info", "app_load", "app_thumbs", "decide_cancel"):
+        if name in ("app_info", "app_load", "app_thumbs", "decide_cancel", "show_saved"):
             return not args
         if name == "app_note":
             return len(args) == 2 and video and len(args[1]) <= NOTE_MAX
@@ -396,6 +396,8 @@ class Shell(suitewin.Window):
 class Api(suitewin.WinApi):
     """Everything the page can reach (Shell.allowed has checked the name and arguments before)."""
 
+    _saved = None  # the table exported last, for show_saved
+
     def _safe(self, fn, *a):
         try:
             return fn(*a)
@@ -448,7 +450,17 @@ class Api(suitewin.WinApi):
             to.write_text(text, encoding="utf-8-sig", newline="")
         except OSError as e:
             return {"ok": False, "why": f"It could not be saved there: {e.strerror or e}"}
+        self._saved = to
         return {"ok": True, "name": to.name}
+
+    def show_saved(self):
+        """Explorer with the table that was exported last. The page can't name a file here."""
+        to = self._saved
+        if not to or not to.is_file():
+            return {"ok": False}
+        if not self._win.hidden:
+            subprocess.Popen(f'explorer.exe /select,"{to}"')
+        return {"ok": True}
 
     def show_file(self, vid):
         """Explorer with the finished video marked. Opens nothing else."""
@@ -507,7 +519,7 @@ def build_page(look: str, info: dict, extra: str = "") -> str:
 
     def data(x):
         return json.dumps(x).replace("<", "\\u003c")
-    scripts = "\n".join(read(n) for n in ("numbers.gen.js", "base.js", "video.js", "calendar.js", "drafts.js",
+    scripts = "\n".join(read(n) for n in ("numbers.gen.js", "base.js", "plain.js", "video.js", "calendar.js", "drafts.js",
                                           "results.js", "ideas.js", "cards.js", "results-growth.js", "results-viewers.js",
                                           "works.js", "today.js", "video-numbers.js", "goingon.js", "system.js", "replies.js",
                                           "jump.js", "app.js"))

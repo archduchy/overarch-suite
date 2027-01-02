@@ -76,15 +76,15 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault(); previewOff(); tipOff();
   const r = n.getBoundingClientRect(), text = v.captions && v.captions.tiktok && v.captions.tiktok.caption;
   Suite.menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : { x: r.left + 12, y: Math.max(8, Math.min(innerHeight - 8, r.bottom, r.top + 32)) }, [
-    { text: 'Open', run: () => sheet(v.id) }, { text: 'Show the file', disabled: !v.file, run: () => showFile(v) },
-    { text: 'Copy the TikTok caption', disabled: !text, run: () => { if (!copyPlain(text)) Suite.toast('Copying did not work here. Open the video and copy it there.', { kind: 'warn' }); } }], { label: v.title });
+    { text: 'Open', run: () => sheet(v.id) }, { text: 'Show the file', disabled: v.file ? null : 'There is no finished file yet', run: () => showFile(v) },
+    { text: 'Copy the TikTok caption', disabled: text ? null : 'No caption is stored', run: () => { if (!copyPlain(text)) Suite.toast('Copying did not work here. Open the video and copy it there.', { kind: 'warn' }); } }], { label: v.title });
 });
 
 const MARK = { pass: ['check', 'k-ok', 'Passed'], not_applicable: ['minus', 'k-na', 'Not needed'], fail: ['x', 'k-bad', 'Failed'], unverified: ['help', 'k-warn', 'Open'] };
 function checks(v) {
   if (!v.checks.length) return h('p.empty', null, 'No check results are stored for this video.');
   const n = (...s) => v.checks.filter((c) => s.includes(c.status)).length;
-  const row = (c) => { const [m, k, t] = MARK[c.status] || ['help', 'k-warn', String(c.status)]; return h('li', null, h('span.' + k, { role: 'img', 'aria-label': t, title: t }, icon(m)), h('span', null, words(c.id)), h('span.copyable', null, c.evidence)); };
+  const row = (c) => { const [m, k, t] = MARK[c.status] || ['help', 'k-warn', String(c.status)]; return h('li', null, h('span.' + k, { role: 'img', 'aria-label': t, title: t }, icon(m)), h('span', { title: c.id }, checkName(c.id)), h('span.copyable', null, c.evidence)); };
   const open = v.checks.filter((c) => !['pass', 'not_applicable'].includes(c.status)), fine = v.checks.filter((c) => !open.includes(c));
   return h('div', null, h('p.count', { style: 'margin:0 0 4px' }, `${n('pass', 'not_applicable')} passed, ${n('unverified')} open, ${n('fail')} failed`),
     open.length ? h('ul.checks', null, open.map(row)) : null,
@@ -127,12 +127,13 @@ function musicNote(v) { // to read only: a version with music is approved where 
     all.length && missing.length ? h('p.note', null, `No sound for ${missing.map(([p, x]) => `${PNAME[p] || p} (${x})`).join(', ')}: it goes out without music there.`) : null,
     d ? h('p.note', null, h('b', null, MUSIC_DECIDED[d.decision] || words(d.decision)), ` ${when(d.at)}${d.volume_pct ? `, the added sound at ${num(d.volume_pct)}%` : ''}.${m.status === 'rereview' ? ' The video or the sound has changed since, so it needs a new listen.' : ''}`) : null,
     open ? h('p.note', null, 'It needs its own approval. That is done in the content dashboard, where its sound can be heard.') : null,
-    m.blockers.length && m.status === 'blocked' ? h('div.notice', { k: 'warn' }, h('b', null, 'What stops it'), h('ul', null, m.blockers.map((b) => h('li', null, b))), m.fixing ? CHECKS_AGAIN() : null) : null,
-    m.status === 'approved' && m.gate && m.gate.ok === false ? h('div.notice', { k: 'warn' }, h('b', null, 'Approved, but it still can\u2019t be posted'), h('ul', null, (m.gate.reasons || []).map((b) => h('li', null, b)))) : null,
+    m.blockers.length && m.status === 'blocked' ? h('div.notice', { k: 'warn' }, h('b', null, 'What stops it'), stops(m.blockers), m.fixing ? CHECKS_AGAIN() : null) : null,
+    m.status === 'approved' && m.gate && m.gate.ok === false ? h('div.notice', { k: 'warn' }, h('b', null, 'Approved, but it still can\u2019t be posted'), stops(m.gate.reasons || [])) : null,
     all.length ? more('How it is uploaded', h('ul.note', null, h('li', null, `The file exports/${v.id}.mp4 goes up as it is. It holds only our voice and effects.`), all.map(([p, x]) => h('li', null, `${PNAME[p] || p}: the sound \u201c${x.title}\u201d${x.artist ? ' by ' + x.artist : ''} is added in the app, the original at 100%${vol == null ? '' : ` and the added one at ${num(vol)}%`}.`)), h('li', null, 'Sounds can only be picked by hand: for TikTok in the browser, for Instagram and YouTube in their phone apps.'))) : null];
 }
 // the project repeats checks by itself after some changes (videos[].fixing)
 const CHECKS_AGAIN = () => 'Its checks are marked to run again by themselves' + (S.d.mode && S.d.mode.paused ? ', but not while the work is paused.' : '.');
+const DAYS_SET = 'Days are set by the content system, not here.';
 function postsOf(v) {
   const ps = S.M.posts.filter((p) => p.vid === v.id), rows = S.d.schedule.filter((r) => r.video_id === v.id);
   if (!rows.length) return null;
@@ -141,7 +142,7 @@ function postsOf(v) {
     return h('div.row', null, h('span.g', null, h('span.t', null, PNAME[r.platform] || r.platform), h('small', null, (r.state === 'posted' ? 'Posted ' : words((POST[r.state] || [r.state])[0]) + ', ') + when(r.at) + (r.version === 'music' ? ', with music' : '')), r.why ? h('small', null, r.why) : null),
       h('span', { style: 'text-align:right' }, l ? [h('b', null, num(l.v)), ' views', h('small', null, 'read ' + shortDay(l.t))] : h('small', null, 'no figures stored')),
       r.url ? openButton(v.id, r.platform) : null);
-  })), curve(ps)];
+  })), rows.some((r) => r.state !== 'posted') ? h('p.note', null, DAYS_SET) : null, curve(ps)];
 }
 const last = (p, k) => { for (let i = p.rs.length - 1; i >= 0; i--) { const v = k === 'pct' ? N.value(p, p.rs[i], 'pct') : p.rs[i].m[k]; if (v != null) return { v, t: p.rs[i].t }; } return null; };
 function curve(ps) { // views over time, one small picture per platform: same height scale, so they compare
@@ -156,10 +157,9 @@ function curve(ps) { // views over time, one small picture per platform: same he
     return h('div', null, h('b', null, `${PNAME[p.platform]}: ${num(pts[pts.length - 1][1])}`), h('small.mute', { style: 'display:block' }, `${shortDay(a)} to ${shortDay(b)}`), s);
   }))];
 }
-function facts(v, more = []) {
-  const f = [['Brand', v.brand], v.n == null ? null : ['Number', 'v' + String(v.n).padStart(2, '0')], ['Length', v.duration ? Math.round(v.duration) + ' seconds' : 'unknown'], ['Voice', voiceName(v.voice)], v.file ? ['File', (v.file.size / 1e6).toFixed(1) + ' MB, made ' + when(v.file.made)] : null, ...more, ['Id', v.id]].filter(Boolean);
-  return h('dl.facts.copyable', null, f.map(([a, b]) => [h('dt', null, a), h('dd', null, b)]));
-}
+const factsOf = (v, more = []) => [['Brand', v.brand], v.n == null ? null : ['Number', 'v' + String(v.n).padStart(2, '0')], ['Length', v.duration ? Math.round(v.duration) + ' seconds' : 'unknown'], ['Voice', voiceName(v.voice)], ...more].filter(Boolean);
+const fileFacts = (v) => [v.file ? ['File', (v.file.size / 1e6).toFixed(1) + ' MB, made ' + when(v.file.made)] : null, ['Id', v.id]].filter(Boolean);
+const factList = (f) => h('dl.facts.copyable', null, f.map(([a, b]) => [h('dt', null, a), h('dd', null, b)]));
 // the video other screens open. Going to the one before or after (jump.js) refills the open panel
 let shown = null;
 const sheetClose = () => { const d = shown; shown = null; if (d) d.close(); };
@@ -167,7 +167,7 @@ function sheet(id) {
   const v = video(id);
   if (!v) { Suite.toast('This video\u2019s folder isn\u2019t in the content project any more.', { kind: 'warn' }); return; }
   const toDrafts = () => { sheetClose(); toDraft(v.id); };
-  const body = h('div.look', null, player(v), h('div', null, v.promise ? h('p.copyable.first', null, v.promise) : null, facts(v), stepsOf(v), postsOf(v), videoNumbers(v), h('h4', null, 'Captions'), captions(v), musicNote(v), h('h4', null, 'Checks'), checks(v), history(v),
+  const body = h('div.look', null, player(v), h('div', null, v.promise ? h('p.copyable.first', null, v.promise) : null, factList([...factsOf(v), ...fileFacts(v)]), stepsOf(v), postsOf(v), videoNumbers(v), h('h4', null, 'Captions'), captions(v), v.may.includes('changes') ? h('p.note', null, 'To change one, open the video in Drafts, write it in the note and press Ask for changes.') : null, musicNote(v), h('h4', null, 'Checks'), checks(v), history(v),
     v.status === 'posted' && v.may.length ? h('p.note', null, undecided(v) ? 'It isn\u2019t on every platform yet, and you haven\u2019t decided on the rest. ' : 'Your last decision still counts for ' + openOn(v).join(' and ') + '. ', h('button.link', { onclick: () => { if (!undecided(v)) S.done[v.id] = true; toDrafts(); } }, undecided(v) ? 'Decide in Drafts' : 'Change it in Drafts')) : null));
   if (shown) { stopIn(shown.el); fill(shown.body, body); shown.body.scrollTop = 0; } else {
     const d = shown = panel('sheet', { title: v.title, wide: true, body });

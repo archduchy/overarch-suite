@@ -16,10 +16,11 @@ function draftStep(n) {
   S.pick = to.id; draw(); draftShow(inList);
 }
 function draftShow(focus) { // a new video starts at its top
-  const row = document.querySelector('.queue .row.on'), card = document.querySelector('.drafts > article');
-  if (!row || !card) return;
+  const row = document.querySelector('.queue .row.on');
+  $('scroller').scrollTop = 0;
+  if (!row) return; // the narrow window has its one line on top
   if (focus) row.focus({ preventScroll: true });
-  if (innerWidth > 980) { $('scroller').scrollTop = 0; row.scrollIntoView({ block: 'nearest' }); } else card.scrollIntoView({ block: 'start' });
+  row.scrollIntoView({ block: 'nearest' });
 }
 // true: the key was for this screen
 function draftKey(e) {
@@ -60,6 +61,17 @@ async function approveAll() {
   draw();
 }
 
+// a window too narrow for the list beside the video: one line on top instead (app.css has the same width)
+const slim = matchMedia('(max-width:980px)');
+slim.addEventListener('change', () => { if (S.tab === 'drafts' && S.d) draw(); });
+function draftLine(groups, flat, v, every) { // the one before, the whole list as a menu, the next one
+  const i = flat.indexOf(v), step = (n, name, text) => h('button.iconbtn', { title: text, 'aria-label': text, disabled: !flat[i + n] || !!dr.run, onclick: () => draftStep(n) }, icon(name));
+  const list = () => groups.flatMap(([t, l]) => [{ head: `${t} · ${l.length}` }, ...l.map((x) => ({ text: x.title, on: x === v, title: x.brand, run: () => { if (dr.run) return; S.pick = x.id; draw(); draftShow(); } }))]);
+  return h('div.card.dline', { role: 'group', 'aria-label': 'Drafts' }, step(-1, 'back', 'The video before'),
+    h('button.btn.dpick', { 'aria-haspopup': 'listbox', 'aria-label': 'Choose a draft', title: v.title, disabled: !!dr.run, onclick: (e) => Suite.menu(e.currentTarget, list(), { label: 'Drafts', list: true }) }, h('span.t', null, v.title), h('span.count', null, `${num(i + 1)} of ${num(flat.length)}`), Suite.arrow()),
+    step(1, 'next', 'The video after'), every);
+}
+
 function draftsView() {
   const others = (S.d.brands_never || []).filter((b) => S.d.videos.some((v) => v.brand === b)).map((b) => [b, b]);
   const list = S.d.videos.filter((v) => (v.status !== 'posted' || S.done[v.id] || (v.may.length && undecided(v))) && inBrand(v.brand) && match(v.title, v.brand, v.id));
@@ -68,13 +80,15 @@ function draftsView() {
   const music = S.d.videos.filter((x) => x.music && ['ready', 'rereview'].includes(x.music.status) && inBrand(x.brand));
   const head = title('Drafts', h('span.count', null, n ? `${plural(n, 'video')} waiting for your OK` + (m ? (n === 1 ? ', but it can go out without it' : `, but ${m === n ? 'they' : m + ' of them'} can go out without it`) : '') : 'Nothing is waiting for your OK'), h('div.ctrls', null, brandPills(others)));
   dr.list = flat;
-  if (!v) return [head, h('div.card', null, h('p.empty', null, S.q ? 'Nothing matches.' : S.d.videos.length ? 'No drafts here: every video that matches has been posted.' : 'No videos could be read. "Sources" at the top says what is missing.'))];
+  if (!v) return [head, h('div.card', null, h('p.empty', null, S.q ? 'Nothing matches.' : S.d.videos.length ? 'No drafts here: every video that matches has been posted.' : failed('videos') ? lookUp('No videos could be read.') : 'No videos yet.'), S.q || failed('videos') ? null : h('p.note', null, 'New videos come from the content system by themselves.'))];
   S.pick = v.id;
   const oks = flat.filter(canOk).length, all = waiting().filter(canOk).length;
   const every = dr.run ? h('div.every', null, h('button.btn.small', { id: 'approveall', onclick: () => { dr.run.stop = true; } }, `Stop approving (${dr.run.n} of ${dr.run.of})`))
     : oks > 1 ? h('div.every', null, h('button.btn.small', { id: 'approveall', onclick: approveAll }, `Approve all ${num(oks)}`), h('p.note', null, 'Asks about each video on its own.' + (all > oks ? ` ${num(all - oks)} more ${all - oks === 1 ? 'waits' : 'wait'} but ${all - oks === 1 ? 'is' : 'are'} not shown here.` : ''))) : null;
+  const withMusic = music.length ? [h('h4', null, 'With music · ' + music.length), h('p.note', { style: 'margin:0 8px' }, music.map((x) => x.title).join(', ') + ': the version with music waits for your OK in the content dashboard.')] : null;
+  if (slim.matches) return [head, draftLine(groups, flat, v, every), h('div.drafts', null, draftCard(v)), withMusic ? h('div.card', null, withMusic) : null];
   const queue = h('aside.card.queue', { 'aria-label': 'Drafts' }, every, groups.map(([t, l]) => [h('h4', null, `${t} · ${l.length}`), h('div.rows', null, l.map((x) => h('button.row' + (x === v ? '.on' : ''), { 'data-vid': x.id, 'aria-pressed': String(x === v), onclick: () => { if (dr.run) return; S.pick = x.id; draw(); } }, pic(x.id), h('span.g', null, h('span.t', null, x.title), h('small', null, `${x.brand} · ` + (isOn(x).length ? 'already on ' + isOn(x).join(' and ') : dayName(x.date + 'T12:00')))))))]),
-    music.length ? [h('h4', null, 'With music · ' + music.length), h('p.note', { style: 'margin:0 8px' }, music.map((x) => x.title).join(', ') + ': the version with music waits for your OK in the content dashboard.')] : null);
+    withMusic);
   return [head, h('div.drafts', null, queue, draftCard(v))];
 }
 function draftCard(v) {
@@ -86,12 +100,13 @@ function draftCard(v) {
   if ((v.on_way || []).length) box.push(h('div.notice', { k: 'warn' }, h('b', null, 'On its way already'), h('ul', null, v.on_way.map((x) => h('li', null, x))), v.standing.on_way.every((x) => x[1] === 'running') ? 'What you decide here may come too late for that. Look on the platform afterwards.' : 'What you decide here doesn\u2019t stop that. Remove it on the platform itself.'));
   if (v.standing && v.standing.failed.length) box.push(h('div.notice', { k: 'info' }, `The upload to ${v.standing.failed.map((p) => PNAME[p]).join(' and ')} failed. The video isn\u2019t there, and it isn\u2019t tried again by itself.`));
   const why = v.blockers.filter((b) => !(v.never_post && b === v.never_post));
-  if (why.length && v.status !== 'production') box.push(h('div.notice', { k: 'warn' }, h('b', null, 'What stops it'), h('ul', null, why.map((b) => h('li', null, b))), v.fixing ? CHECKS_AGAIN() : null));
-  if (v.gate && v.gate.ok === false && v.gate.reasons) box.push(h('div.notice', { k: 'warn' }, h('b', null, 'Approved, but it still can\u2019t be posted'), h('ul', null, v.gate.reasons.map((b) => h('li', null, b)))));
+  if (why.length && v.status !== 'production') box.push(h('div.notice', { k: 'warn' }, h('b', null, 'What stops it'), stops(why), v.fixing ? CHECKS_AGAIN() : null));
+  if (v.gate && v.gate.ok === false && v.gate.reasons) box.push(h('div.notice', { k: 'warn' }, h('b', null, 'Approved, but it still can\u2019t be posted'), stops(v.gate.reasons)));
   if (v.status === 'production') box.push(h('div.notice', { k: 'plain' }, 'Still being made. Done so far: ' + (v.stages.filter((s) => s.done).map((s) => s.name.toLowerCase()).join(', ') || 'nothing yet') + '.'));
   if (free(v).length) box.push(h('div.notice', { k: 'info' }, `It passes every check, so it can go to ${free(v).join(' and ')} without your OK${S.d.mode && S.d.mode.paused ? ' once content work starts again' : ''}. Only asking for changes or rejecting stops it.`));
   return h('article.card', null, h('div.chead', null, h('h3', null, v.title), badge(v.status), h('div.ctrls', null, h('button.btn.small', { title: 'Everything about this video', onclick: () => sheet(v.id) }, 'Details'))),
-    h('div.look', null, player(v), h('div', null, v.promise ? h('p.copyable.first', null, v.promise) : null, facts(v, [f.engine ? ['Engine', words(f.engine)] : null, v.test_variable ? ['Testing', words(v.test_variable)] : null]), box, decideBox(v), h('h4', null, 'Captions'), captions(v), h('h4', null, 'Checks'), checks(v), musicNote(v), history(v), (v.engagement || []).length ? [h('h4', null, 'Quality scores'), vnGate(v)] : null)));
+    h('div.look', null, player(v), h('div', null, box, decideBox(v), v.promise ? h('p.copyable.promise', null, v.promise) : null, factList(factsOf(v, v.test_variable ? [['Testing', words(v.test_variable)]] : [])), more('More about the file', factList([...fileFacts(v), ...(f.engine ? [['Engine', words(f.engine)]] : [])])),
+      h('h4', null, 'Captions'), captions(v), v.may.includes('changes') ? h('p.note', null, 'To change one, write it in the note and press Ask for changes.') : null, h('h4', null, 'Checks'), checks(v), musicNote(v), history(v), (v.engagement || []).length ? [h('h4', null, 'Quality scores'), vnGate(v)] : null)));
 }
 const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', reset: 'Take back my decision' };
 // A typed note lives in S.notes until it is saved. Python hears whether there is one, so that closing asks (closeAsk in app.js), and keeps
@@ -136,7 +151,7 @@ function decideBox(v) {
   if (!o.length) return v.status === 'production' ? null : h('div.decide', null, h('p.empty', null, S.d.can_decide ? v.file ? v.cannot || 'Nothing can be decided here right now.' : 'Nothing can be decided here: this video has no readable file.' : 'Decisions are off: the approval files or rules of the content project could not be read.'));
   const note = h('textarea', { maxlength: 2000, spellcheck: 'true', placeholder: 'What should change? Needed for changes and reject.', 'aria-label': 'Note', 'data-stay': 'note ' + v.id, oninput: (e) => noteKeep(v.id, e.target.value) });
   note.value = S.notes[v.id] || '';
-  return h('div.decide', null, note, v.cannot ? h('p.note', null, v.cannot) : null, h('div.acts', null, o.map((d) => h('button.btn' + (d === 'approve' ? '.primary' : ''), { 'data-act': d, onclick: (e) => ask(v, d, e.target.closest('.decide').querySelector('textarea')) }, LABEL[d] + (d === 'approve' ? ' the version without music' + (isOn(v).length ? ' for ' + openOn(v).join(' and ') : '') : '')))));
+  return h('div.decide', null, note, v.cannot ? h('p.note', null, v.cannot) : null, h('div.acts', null, o.map((d) => h('button.btn' + (d === 'approve' ? '.primary' : ''), { 'data-act': d, onclick: (e) => ask(v, d, e.target.closest('.decide').querySelector('textarea')) }, LABEL[d] + (d === 'approve' ? (v.music ? ' the version without music' : '') + (isOn(v).length ? ' for ' + openOn(v).join(' and ') : '') : '')))));
 }
 let asking = false;
 async function ask(v, decision, note, line) {

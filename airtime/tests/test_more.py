@@ -464,6 +464,24 @@ class Page(unittest.TestCase):
         self.assertEqual((self.dir / "run.bat.csv").read_text(encoding="utf-8-sig").replace("\r", ""), text.replace("\r", ""))
         self.assertFalse((self.dir / "run.bat").exists())
 
+    def test_show_the_saved_table(self):
+        """Only the file of the last export, never a path from the page, and nothing opens in a hidden test."""
+        self.assertEqual(self.api.show_saved(), {"ok": False}, "nothing exported yet")
+        self.assertTrue(self.s.allowed("show_saved", []))
+        self.assertFalse(self.s.allowed("show_saved", ["C:/x.csv"]))
+        to = self.dir / "shown.csv"
+        self.s.ask_where = lambda name: to
+        self.api.save_table("a", "x")
+        with mock.patch("app.window.subprocess.Popen") as opened:
+            self.assertEqual(self.api.show_saved(), {"ok": True})
+            opened.assert_not_called()
+            with mock.patch.object(self.s, "hidden", False):
+                self.assertEqual(self.api.show_saved(), {"ok": True})
+            self.assertIn(f'/select,"{to}"', opened.call_args[0][0])
+            to.rename(self.dir / "moved.csv")
+            self.assertEqual(self.api.show_saved(), {"ok": False})
+            self.assertEqual(opened.call_count, 1)
+
     def test_never_into_the_content_project(self):
         real = settings.CONTENT
         with mock.patch.object(Path, "write_text", side_effect=AssertionError("wrote")):

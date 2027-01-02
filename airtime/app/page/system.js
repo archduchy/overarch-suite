@@ -1,5 +1,5 @@
 // System: what was stored about the data, the posting setup and the budgets. It shows; it has no switches.
-const SYS_STATE = { ok: ['OK', 'ok'], waiting: ['Waiting', 'info'], warn: ['Late', 'warn'], bad: ['Broken', 'bad'] };
+const SYS_STATE = { ok: ['OK', 'ok'], wait: ['Waiting', 'info'], waiting: ['Waiting', 'info'], warn: ['Late', 'warn'], bad: ['Broken', 'bad'] };
 const SYS_EVENT = { posted: ['Posted', 'ok'], inbox: ['Draft sent', 'info'], scheduled: ['Planned', 'info'], failed: ['Failed', 'bad'], uncertain: ['Unclear', 'bad'], failed_out: ['Gave up', 'bad'], resolved: ['Resolved', ''] };
 
 const sysCard = (title, sub, ...body) => h('section.card', null, h('div.chead', null, h('h3', null, title), sub ? h('span.count', null, sub) : null), body);
@@ -15,13 +15,24 @@ function sysProblems() {
   return p.length ? h('div.notice', { k: 'bad' }, h('b', null, 'Some things could not be read:'), h('ul', null, p.map((x) => h('li', null, `${x.part}: ${x.why}`)))) : null;
 }
 
-function sysHealth() {
+// the files behind every screen, in the same words as the checks above them: one that is gone or can't be read whole is broken
+function sysFiles() {
+  const l = S.d.sources || [], bad = l.filter((s) => s.state !== 'ok'), fine = l.filter((s) => s.state === 'ok');
+  const row = (s) => h('div.row', null, h('span.g', null, h('span.t', null, s.about), h('small.copyable', null, s.file + (s.changed ? ', changed ' + when(s.changed) : '') + (s.state === 'missing' ? '. The file is missing' : '') + (s.note ? '. ' + words(s.note) : ''))), sysBadge(SYS_STATE, s.state === 'ok' ? 'ok' : 'bad'));
+  return [h('h4', null, 'The files this app reads'), h('p.count', null, `Read ${when(S.d.read_at)} from ${S.d.folder}. Nothing is fetched from the internet.`),
+    bad.length ? h('div.rows', null, bad.map(row)) : null, fine.length ? more(bad.length ? `Show the ${num(fine.length)} that are fine` : `All ${num(fine.length)} are fine. Show them`, h('div.rows', null, fine.map(row))) : null];
+}
+
+function sysHealth() { // "Sources" at the top of the window leads to this card
+  const n = sysChecks(), bad = sysProblems(); n.id = 'datasources'; if (bad) n.children[0].after(bad); n.append(...kidsOf([sysFiles()])); return n;
+}
+function sysChecks() {
   const H = S.d.health;
   if (!H) return sysCard('Data sources', null, h('p.empty', null, 'The data check could not be read.'));
   const list = H.sources || [];
   return sysCard('Data sources', H.at ? `Checked ${when(H.at)}` : '',
     H.error ? h('div.notice', { k: 'bad' }, 'Could not check: ' + H.error) : null,
-    list.length ? h('div.rows', null, list.map((s) => h('div.row', null, h('span.g', null, h('span.t', null, s.name), h('small', null, s.detail), s.at ? h('small', null, 'Figure dated ' + gonStamp(s.at)) : null, s.fix ? h('small', null, 'Old dashboard\u2019s note: ' + s.fix) : null), sysBadge(SYS_STATE, s.state)))) : h('p.empty', null, 'No sources are listed.'),
+    list.length ? h('div.rows', null, list.map((s) => h('div.row', null, h('span.g', null, h('span.t', { title: s.name === sourceName(s.name) ? null : s.name }, sourceName(s.name)), h('small', null, s.detail), s.at ? h('small', null, 'Figure dated ' + gonStamp(s.at)) : null, s.fix ? h('small', null, systemNote(s.fix)) : null), sysBadge(SYS_STATE, s.state)))) : h('p.empty', null, 'No sources are listed.'),
     list.some((s) => s.state !== 'ok') ? h('p.note', null, resPaused() ? 'Figures get old because the work is paused. Nothing will be fetched until it goes on again.' : 'This app fetches nothing itself; the content project does that when it runs.') : null);
 }
 
@@ -90,7 +101,7 @@ function sysPostingTop() {
   const stagger = r.stagger_minutes || {};
   return sysCard('Posting', P.at ? `Worked out ${when(P.at)}` : '',
     P.error ? h('div.notice', { k: 'bad' }, 'Could not read this: ' + P.error) : null,
-    h('div.notice', { k: mode.paused ? 'warn' : 'info' }, mode.paused ? 'Posting is paused: nothing posts.' : mode.paused === false ? 'The project does not have posting paused.' : 'Whether posting is paused could not be read.', hold ? ` The work is on hold${hold.until_at ? ' until ' + when(hold.until_at) : ''}. Note on file: ${hold.note || 'none'}` : ''),
+    h('div.notice', { k: mode.paused ? 'warn' : 'info' }, mode.paused ? 'Posting is paused: nothing new is posted.' : mode.paused === false ? 'The project does not have posting paused.' : 'Whether posting is paused could not be read.', hold ? ` The work is on hold${hold.until_at ? ' until ' + when(hold.until_at) : ''}. Note on file: ${hold.note || 'none'}` : ''),
     h('dl.facts', { style: 'margin-top:12px' }, h('dt', null, 'Mode'), h('dd', null, mode.mode === 'auto_after_qa' ? 'A draft that passes every check can post without your approval' : words(mode.mode) || 'unknown'),
       h('dt', null, 'Windows task'), h('dd', null, (P.task || 'Content Poster') + (P.task_installed == null ? ': not checked here' : P.task_installed ? ': installed' : ': not installed'))),
     r.per_brand_per_day ? h('p.note', null, `Rules: each brand posts ${num(r.per_brand_per_day)} videos a day at its times, at least ${num(r.min_gap_hours)} hours apart on one platform. ${PLATS.map((p) => `${PNAME[p]} ${num(stagger[p] || 0)} minutes after`).join(', ')}. A time missed by under ${num(r.catch_up_hours)} hours still runs. Every upload is checked against the quality checks, your decisions and the exact file.`) : null);
@@ -114,7 +125,7 @@ function sysWaiting() {
   const P = S.d.posting || {}, wait = (P.waiting_for_user || []).filter(sysFor), links = (P.links_pending || []).filter(sysFor), bad = (P.problems || []).filter(sysFor);
   const head = (x) => [sysVideo(x.video_id), ' on ' + (PNAME[x.platform] || x.platform)];
   return [sysCard('Posting problems', null, bad.length ? h('div.rows', null, bad.map((x) => h('div.row', null, h('span.g', null, h('span.t', null, head(x)), h('small', null, x.error || 'No reason stored')), sysBadge(SYS_EVENT, x.state)))) : h('p.empty', null, 'No upload is stuck or unclear.')),
-    wait.length ? sysCard('Waiting for you', plural(wait.length, 'item'), wait.map((x) => h('div.sysitem', null, h('b', null, head(x)), h('p.note.copyable', null, 'Old dashboard\u2019s note: ' + x.what), x.caption ? sysCaption(x.caption) : null))) : null,
+    wait.length ? sysCard('Needs you', plural(wait.length, 'item'), wait.map((x) => h('div.sysitem', null, h('b', null, head(x)), h('p.note.copyable', null, systemNote(x.what)), x.caption ? sysCaption(x.caption) : null))) : null,
     links.length ? sysCard('Post links not recorded yet', null, h('div.rows', null, links.map((x) => h('div.row', null, h('span.g', null, h('span.t', null, head(x)), h('small', null, 'Was planned for ' + when(x.publish_at))))))) : null];
 }
 
@@ -129,5 +140,5 @@ function sysRecent() {
 function systemView() {
   const brands = Object.entries((S.d.posting || {}).brands || {}).filter(([n]) => inBrand(n));
   return [title('System', h('span.count', null, `Files read ${when(S.d.read_at)}`), h('div.ctrls', null, brandPills(), platPills())),
-    sysProblems(), sysHealth(), sysSilent(), sysPostingTop(), ...brands.map(([n, b]) => sysBrand(n, b)), ...sysWaiting(), sysRecent(), sysWorkers(), sysGpu(), sysPipeline()].filter(Boolean);
+    h('p.count', null, 'This screen is about the data and the setup. What is wrong with the work itself is under ', h('button.link', { onclick: () => { gon.part = 'feed'; go('goingon'); } }, 'Going on'), '.'), sysHealth(), sysSilent(), sysPostingTop(), ...brands.map(([n, b]) => sysBrand(n, b)), ...sysWaiting(), sysRecent(), sysWorkers(), sysGpu(), sysPipeline()].filter(Boolean);
 }

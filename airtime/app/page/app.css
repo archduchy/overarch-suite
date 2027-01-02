@@ -9,7 +9,6 @@
 .paused{flex:none;margin:0;padding:8px 28px;background:var(--warnbg);color:var(--warnfg);font-size:13px;text-align:center}
 .paused b{font-weight:600}
 .paused.keptbar{background:var(--infobg);color:var(--infofg)}.keptbar .link{text-decoration:underline}
-body:has(#kept:not([hidden])) .toasts{margin-top:72px}
 /* page: one column with even gaps; an opening panel's edge (.rim) stands between the cards and must not count */
 #view{display:flex;flex-direction:column;gap:18px}
 #view>*{flex:none;min-width:0}
@@ -26,7 +25,7 @@ p.count{margin:0}
 .dragout:not([aria-disabled=true]){cursor:grab}
 .link{border:0;background:none;padding:0;color:var(--infofg);font-weight:500;text-align:left;cursor:pointer}.link:hover{text-decoration:underline}
 code{font:12px/1.4 var(--mono);background:var(--soft);border-radius:5px;padding:1px 5px}
-summary{display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;margin-top:8px;border-radius:6px;list-style:none;color:var(--ink2);font-size:13px;cursor:pointer}
+summary{display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;min-height:28px;margin-top:4px;border-radius:6px;list-style:none;color:var(--ink2);font-size:13px;cursor:pointer}
 summary::-webkit-details-marker{display:none}
 summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--oa-t-small) var(--oa-ease)}[open]>summary .ic{transform:rotate(90deg)}
 :root:not(.bym) summary:focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 80%,transparent);outline-offset:-2px}
@@ -41,6 +40,7 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 .row .when{flex:none;width:76px;font-variant-numeric:tabular-nums;color:var(--ink2)}
 .row .pl{margin:0;justify-content:flex-end}
 /* calendar */
+.platmenu{display:none}@media (max-width:1499px){.platmenu{display:inline-flex}.ctrls:has(>.platmenu) .seg[aria-label=Platform]{display:none}}
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
 .day{min-width:0;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);padding:12px 10px;min-height:180px}
 .day.today{box-shadow:var(--shadow),inset 0 0 0 2px var(--blue)}
@@ -67,7 +67,9 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 .card.queue{padding:14px;position:sticky;top:20px;max-height:calc(100vh - 190px);overflow-y:auto}.queue h4{margin:14px 8px 6px}.queue h4:first-child{margin-top:4px}
 .queue .rows{margin:0}.queue .row{gap:10px;padding:8px}.queue .row.on{background:var(--infobg)}
 .queue .row .t{font-size:13px}
+.card.dline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px}.dline .dpick{flex:1 1 200px;min-width:0;justify-content:flex-start;text-align:left}.dline .dpick .t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dline .dpick .count{flex:none;margin-right:auto}.dline .every{display:flex;align-items:center;gap:10px;margin:0}.dline .every .note{margin:0}
 .look{display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:28px}
+.drafts .look{grid-template-columns:clamp(200px,(100vh - 372px)*9/16,340px) minmax(0,1fr)} /* the whole picture and the bar with Play stay in sight */
 .look .notice{margin-top:12px}
 .player{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:9/16;width:100%}
 .player :is(video,img){position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
@@ -87,7 +89,8 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 .decide{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
 .decide textarea{display:block;width:100%;min-height:74px;max-height:240px;resize:none;field-sizing:content}
 .decide .btn{white-space:normal}
-#srcs{width:min(720px,100%)}#srcs .notice{margin-top:10px}#srcs .rows{margin:10px 0 0}
+.look>div>:is(.notice,.decide):first-child{margin-top:0}.look>div>.decide:first-child{border-top:0;padding-top:0} /* first beside the video: nothing above to part from */
+.promise{margin:20px 0 12px}
 #ask p{margin:12px 0 0}#ask .facts{margin-top:14px;background:var(--soft);border-radius:12px;padding:12px 14px}#ask .notice{margin-top:12px}
 #ask .t{font-size:15px;font-weight:600;overflow-wrap:anywhere}#ask .btns{margin-top:20px}
 /* a dialog scrolls inside: room at the sides for its rows and its scrollbar, above and below for the focus ring */
@@ -95,7 +98,6 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 #sheet .look{grid-template-columns:clamp(240px,(82vh - 220px)*9/16,340px) minmax(0,1fr)} /* the buttons under the player stay in sight */
 /* the question in a low window: everything it says fits without scrolling, since its buttons are always in sight */
 @media (max-height:640px){.veil:has(#ask){padding:8px 20px}#ask{width:min(740px,100%);max-height:100%;padding:12px 24px}#ask .chead{margin-bottom:4px}#ask .facts{margin-top:6px;padding:6px 14px;gap:3px 16px}#ask p{font-size:13px;line-height:1.35}#ask :is(p,.notice){margin-top:6px}#ask .btns{margin-top:10px}}
-.toasts{margin-top:36px} /* under the strip that says whether posting is paused */
 /* results */
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
 .kpi>span{display:block}.kpi b{font-size:30px}
@@ -118,6 +120,8 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 :root.light .tip{background-color:rgba(255,255,255,.55)}
 @media (prefers-reduced-transparency:reduce){:root .tip{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
 .ladder{display:flex;gap:8px;flex-wrap:wrap}.ladder span{padding:6px 12px;border-radius:99px;background:var(--soft);font-size:12.5px;font-variant-numeric:tabular-nums}
+/* a small link inside a table's row: easy to hit, without making the row higher */
+.link.inrow{padding:7px 8px;margin:-7px -8px}
 /* ideas */
 .idea{padding:14px 0;border-top:1px solid var(--line)}.idea:first-child{border-top:0;padding-top:0}
 .idea .hd{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.idea .hd b{font-weight:600;font-size:15px}
@@ -126,7 +130,7 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 .md table{border-collapse:collapse;margin:10px 0;font-size:13px}.md :is(td,th){border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}.md th{color:var(--mute);font-weight:500}
 /* narrower windows, down to 800 x 500 */
 @media (max-width:1180px){.look{grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:20px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.day .pic{display:none}.sheet :is(th,td){padding-inline:10px}}
-@media (max-width:980px){.drafts{grid-template-columns:minmax(0,1fr)}.card.queue{position:static;max-height:none}.week{grid-template-columns:minmax(0,1fr)}.day{min-height:0}.day .pic{display:block}.search kbd{display:none}
+@media (max-width:980px){.drafts{grid-template-columns:minmax(0,1fr)}.drafts .look{grid-template-columns:clamp(200px,(100vh - 372px)*9/16,240px) minmax(0,1fr)}.week{grid-template-columns:minmax(0,1fr)}.day{min-height:0}.day .pic{display:block}.search kbd{display:none}
  /* tables: headings and notes wrap so that every column fits */
  .sheet th,.sheet td small{white-space:normal}.sheet th{vertical-align:bottom;line-height:1.25}.sheet :is(th,td){padding-inline:6px}.sheet :is(th,td):first-child{padding-left:16px}.sheet :is(th,td):last-child{padding-right:16px}}
 @media (max-width:860px){.look{grid-template-columns:minmax(200px,240px) minmax(0,1fr)}.titlerow .ctrls{margin-left:0;width:100%}}
@@ -137,5 +141,7 @@ summary .ic{width:14px;height:14px;color:var(--mute);transition:transform var(--
 .then{flex:none;display:grid;grid-template-columns:auto auto;gap:4px 6px}.then small{grid-column:1/-1}.thenpic{border:0;background:none;padding:0;border-radius:6px;cursor:pointer}.then .pic{width:32px;height:57px}
 .bdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0;font-size:12.5px}.steps li{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:99px;background:var(--soft);color:var(--mute)}.steps li[data-k=ok]{background:var(--okbg);color:var(--okfg)}.steps .ic{width:12px;height:12px}
-.kpi .plot{margin:6px 0 4px}
+.kpinum{display:flex;align-items:flex-end;gap:14px}.kpinum .plot{flex:1;min-width:60px;max-width:190px;margin:0 0 5px}
+#datasources{scroll-margin-top:16px}
+.dayrows{margin-top:8px}.dayrows .pic{width:27px;height:48px}
 @media (forced-colors:active){.bdot{forced-color-adjust:none}}

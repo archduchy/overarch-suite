@@ -8,7 +8,7 @@ const openCards = {}; // which tables stay open over a redraw
 function figure(title, { id = title, sub, info, table, means, right } = {}, ...body) {
   const grid = table && table.rows.length ? h('div.sheetbox.inset', { hidden: !openCards[id] }, h('table.sheet', null, h('thead', null, h('tr', null, table.cols.map((c) => h('th', null, c)))), h('tbody', null, table.rows.map((r) => h('tr', null, r.map((c) => h('td', null, c == null ? '–' : c))))))) : null;
   const flip = grid && h('button.btn.small', { 'aria-expanded': String(!!openCards[id]), onclick: () => { openCards[id] = !openCards[id]; Suite.show(grid, openCards[id]); flip.setAttribute('aria-expanded', String(openCards[id])); flip.textContent = openCards[id] ? 'Hide numbers' : 'Numbers'; } }, openCards[id] ? 'Hide numbers' : 'Numbers');
-  if (grid) grid.prepend(h('div.save', null, h('button.link', { onclick: () => saveTable(id, table) }, 'Save as a file')));
+  if (grid) grid.prepend(h('div.save', null, h('button.link', { onclick: () => saveTable(id, table) }, 'Export...')));
   return h('section.card.fig', { 'data-fig': id }, h('div.chead', null, h('h3', null, title), sub ? h('span.count', null, sub) : null, right || flip ? h('div.ctrls', null, right, flip) : null),
     kidsOf(body).length ? body : h('p.empty', null, 'Nothing has been read for this yet.'), means ? h('p.means', null, h('b', null, 'What this means: '), means) : null,
     info ? more('How to read this', h('p.note', null, info)) : null, grid);
@@ -18,8 +18,9 @@ const csvCell = (c) => { let t = c == null ? '' : c instanceof Node ? c.textCont
 const csvOf = (t) => [t.cols, ...t.rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 async function saveTable(id, table) { // Python asks where; it never saves into the content project
   const a = await Suite.callLong('save_table', String(id).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60), csvOf(table));
-  if (a && a.ok) Suite.toast('Saved as ' + a.name, { kind: 'ok' }); else if (!a || a.why !== '') Suite.toast((a && a.why) || 'It could not be saved.', { kind: 'error' });
+  if (a && a.ok) Suite.toast('Saved as ' + a.name, { kind: 'ok', button: { text: 'Show in folder', run: showSaved } }); else if (!a || a.why !== '') Suite.toast((a && a.why) || 'It could not be saved.', { kind: 'error' });
 }
+async function showSaved() { const r = await call('show_saved'); if (!r || !r.ok) Suite.toast('The file isn\u2019t there any more.', { kind: 'error' }); }
 const legend = (items) => h('div.legend', null, items.map(([k, name, extra]) => h('span', null, h('i', { style: 'background:' + toneOf(k), 'aria-hidden': 'true' }), name, extra ? h('small', null, extra) : null)));
 const st = (style) => ({ style });
 const label = (x, y, text, anchor = 'middle', cls = '') => svg('text', { x, y, 'text-anchor': anchor, class: cls }, document.createTextNode(text));

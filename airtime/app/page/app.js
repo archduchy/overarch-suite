@@ -14,7 +14,7 @@ function keepFocus(box, change) {
   const all = [...box.querySelectorAll(f.tagName)].filter((n) => nameOf(n) === name), n = all[nth] || all[0] || box.querySelector('button');
   if (n) { n.focus({ preventScroll: true }); if (n.tagName === 'TEXTAREA') n.setSelectionRange(...at); }
 }
-let reading = null, again = false, readAt = 0, drawn = '';
+let reading = null, again = false, readAt = 0, drawn = '', goal = ''; // goal: the id of what the next drawing brings into sight
 
 const tabOf = (k) => $('tabs').querySelector(`[data-tab=${k}]`);
 function tabs() {
@@ -40,8 +40,8 @@ function go(tab, from = hereNow()) { // from: where he was, when something was c
 }
 function paused() {
   const m = S.d.mode, on = S.d.platforms_on;
-  fill($('paused'), h('b', null, !m ? 'Whether content work is paused could not be read.' : m.paused ? 'Content work is paused.' : 'Content work is not paused.'), ' ',
-    m && m.paused ? 'Nothing is being made or posted, and this app can\u2019t start it again.' : 'This app never posts anything itself.', on && on.length ? ' Automatic posting is switched on for ' + on.map((x) => x.replace('/', ' on ')).join(', ') + '.' : '');
+  fill($('paused'), h('b', null, !m ? 'Couldn\u2019t read whether posting is paused.' : m.paused ? 'Content work is paused.' : 'Content work is not paused.'), ' ',
+    m && m.paused ? 'Nothing new is being made or posted, and this app can\u2019t start it again.' : 'This app never posts anything itself.', on && on.length ? ' Automatic posting is switched on for ' + on.map((x) => x.replace('/', ' on ')).join(', ') + '.' : '');
 }
 let kept = '';
 function keepView() { // brand, platform, range and what videos are compared on stay for the next start
@@ -74,7 +74,7 @@ function draw() {
   let nodes;
   try { nodes = TABS.find((t) => t[0] === S.tab)[2](); } catch (e) { nodes = [title(tabName()), h('div.card.fail', null, h('b', null, 'This screen could not be drawn from the stored files'), h('span', null, e.message))]; }
   const top = landing ?? (same ? at : 0); landing = null;
-  const put = () => { keepFocus(view, () => { if (same) stay(view, nodes); view.querySelectorAll('video').forEach((v) => v.pause()); fill(view, nodes); }); $('scroller').scrollTop = top; };
+  const put = () => { keepFocus(view, () => { if (same) stay(view, nodes); view.querySelectorAll('video').forEach((v) => v.pause()); fill(view, nodes); }); $('scroller').scrollTop = top; const n = goal && $(goal); goal = ''; if (n) n.scrollIntoView({ block: 'start' }); };
   drawn = S.tab;
   if (same) put(); else Suite.page(put);
 }
@@ -83,12 +83,10 @@ function sources() {
   const bad = S.d.sources.filter((s) => s.state !== 'ok').length + S.d.problems.length, b = $('sources');
   fill(b, 'Sources', bad ? h('span.badge', { k: 'warn' }, bad) : null); b.title = bad ? plural(bad, 'source') + ' with a problem' : 'The files this app reads';
 }
-function showSources() {
+function showSources() { // the card Data sources on System; the way back leads to where he was
   if (!S.d) return;
-  const T = { ok: ['Read', 'ok'], missing: ['Missing', 'bad'], damaged: ['Partly unreadable', 'warn'] };
-  panel('srcs', { title: 'Where this comes from', body: kidsOf([h('p.count', null, `Read ${when(S.d.read_at)} from ${S.d.folder}. Nothing is fetched from the internet.`),
-    S.d.problems.map((p) => h('div.notice', { k: 'bad' }, h('b', null, p.part + ' could not be read. '), h('span.copyable', null, p.why))),
-    h('div.rows', null, S.d.sources.map((s) => h('div.row', null, h('span.g', null, h('span.t', null, s.about), h('small.copyable', null, s.file + (s.changed ? ', changed ' + when(s.changed) : '') + (s.note ? '. ' + words(s.note) : ''))), h('span.badge', { k: T[s.state][1] }, T[s.state][0]))))]) });
+  goal = 'datasources';
+  if (S.tab === 'system') { S.q = $('q').value = ''; draw(); } else go('system');
 }
 const playing = () => [...document.querySelectorAll('video')].some((v) => !v.paused);
 let folded = null;
@@ -115,7 +113,7 @@ async function readAll() {
   if (!r || !r.ok) {
     const why = (r && r.why) || '';
     if (S.d) Suite.toast((why || 'The content project could not be read.') + ' What you see is from the last time.', { kind: 'error' });
-    else fill($('view'), title(tabName()), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: loadAll }, 'Try again'))));
+    else { $('paused').textContent = 'Couldn\u2019t read whether posting is paused.'; fill($('view'), title(tabName()), h('div.card.fail', null, h('b', null, 'The content project could not be read'), h('span', null, why), h('div.acts', null, h('button.btn', { onclick: loadAll }, 'Try again')))); }
     return;
   }
   const busy = playing(), same = S.d && still(S.d) === still(r.data);
@@ -158,7 +156,7 @@ setInterval(() => { if (document.hasFocus() && S.d && Date.now() - readAt > 1100
 document.addEventListener('dragover', (e) => e.preventDefault()); document.addEventListener('drop', (e) => e.preventDefault());
 
 // the keys for searching, Settings, Back and the text size are the kit's (suite.js); the list of keys stays this app's own (KEYS in jump.js)
-Suite.init({ back: goBack, search: '#q', settingsKey: true, cards: [() => Suite.card('Keys', [Suite.row('Everything the keyboard does', h('button.btn', { onclick: keysShow }, 'Show the keys'), 'Also with the ? key.')])] });
+Suite.init({ back: goBack, search: '#q', settingsKey: true, toastUnder: '#paused, #kept', cards: [() => Suite.card('Keys', [Suite.row('Everything the keyboard does', h('button.btn', { onclick: keysShow }, 'Show the keys'), 'Also with the ? key.')])] });
 // A note that is not saved is lost with the window. Python calls this for every way of closing (Shell.on_close). 'asked': the question
 // is up and the window stays; 'free': it may close; drop: it may, and these notes are not to be kept. Asked again while it is up, there is still one question.
 let closing = false;

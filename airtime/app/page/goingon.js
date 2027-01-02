@@ -50,16 +50,16 @@ function gonExtra() {
 }
 
 function gonItem(i) {
-  const [tone, k] = GON_TONE[i.tone] || GON_TONE.info, w = gonWho(i.handling), link = gonLink(i.go);
+  const [tone, k] = GON_TONE[i.tone] || GON_TONE.info, w = gonWho(i.handling), link = elsewhere(i.fix) ? null : gonLink(i.go); // no way to a screen that only the content dashboard has
   const tag = i.brand || (GON_AREA.find(([a]) => a === i.area) || [0, words(i.area)])[1];
   return h(link ? 'button.row' : 'div.row', link ? { onclick: link.open } : null,
     h('span.g.gonrow', null,
       h('span.gonhead', null, h('span.badge', { k }, tone), h('span.count', null, tag + (i.at ? ', ' + gonStamp(i.at) : ''))),
-      h('span.t', null, i.title),
+      h('span.t', null, plainHead(i.title)),
       i.detail ? h('small', null, i.detail) : null,
       /^Claude is/.test(i.title || '') && resPaused() ? h('small', null, 'The work is paused, so nothing is being worked on now.') : null,
       w ? h('small', null, h('b', null, 'Who: '), w.who) : null,
-      i.fix ? h('small', null, 'Old dashboard\u2019s note: ' + i.fix) : null,
+      i.fix ? h('small', null, systemNote(i.fix)) : null,
       w && w.note ? h('small', null, 'Note on who has it: ' + w.note) : null,
       link ? h('small.gonopen', null, 'Open ' + link.name) : null));
 }
@@ -124,7 +124,7 @@ function gonAccounts() {
       [ahead.length ? `${num(ahead.length)} planned, next ${when(ahead[0])}` : null, phone ? `${num(phone)} waiting for the phone` : null].filter(Boolean).join('; ') || 'Nothing planned']);
   }
   const cols = ['Account', 'Followers', 'Posts', 'Plays', 'Last post', 'Coming up'];
-  return h('section.card.fig', null, h('div.chead', null, h('h3', null, 'Accounts'), h('span.count', null, 'As last read; plays are the last figure of every post added up'), h('div.ctrls', null, h('button.link', { onclick: () => saveTable('gon-accounts', { cols, rows }) }, 'Save as a file'))),
+  return h('section.card.fig', null, h('div.chead', null, h('h3', null, 'Accounts'), h('span.count', null, 'As last read; plays are the last figure of every post added up'), h('div.ctrls', null, h('button.link', { onclick: () => saveTable('gon-accounts', { cols, rows }) }, 'Export...'))),
     h('div.sheetbox', null, h('table.sheet', null, h('thead', null, h('tr', null, cols.map((c) => h('th', null, c)))), h('tbody', null, rows.map((r) => h('tr', null, r.map((c) => h('td', null, c))))))));
 }
 
@@ -152,7 +152,7 @@ function gonFeed() {
   const rest = sorted.filter((i) => !needs.includes(i) && !bad.includes(i));
   const group = (title, list, none) => gonCard(title, plural(list.length, 'item'), gonList(list.map(gonItem), none));
   return [
-    h('div.notice', { k: 'plain' }, (resPaused() ? 'The work is paused, so nothing on this list is being worked on. ' : 'This app only shows the list; it works on nothing itself. ') + (G.at ? `The list was put together ${when(G.at)} from stored figures.` : '')),
+    h('div.notice', { k: 'plain' }, (resPaused() ? 'The work is paused, so nothing on this list is being worked on. ' : 'This app only shows the list; it works on nothing itself. ') + (G.at ? `The list was put together ${when(G.at)} from stored figures. ` : ''), 'It is about the work; whether the data is fresh and readable is under ', h('button.link', { onclick: () => go('system') }, 'System'), '.'),
     G.error ? h('div.notice', { k: 'bad' }, 'Part of this could not be read: ' + G.error) : null,
     h('div', null, pills('gonarea', GON_AREA, gon.area, (a) => { gon.area = a; draw(); }, 'Area')),
     group('Needs you', needs, 'Nothing here needs you.'),

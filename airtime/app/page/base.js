@@ -72,8 +72,11 @@ function pills(id, choices, now, run, label) {
 }
 const brandPills = (extra = []) => pills('brand', [['all', 'All brands'], ...N.BRANDS.map((b) => [b, b]), ...extra], S.brand, (b) => { S.brand = b; draw(); }, 'Brand');
 const platPills = () => pills('plat', [['all', 'All platforms'], ...PLATS.map((p) => [p, PNAME[p]])], S.platform, (p) => { S.platform = p; draw(); }, 'Platform');
+// the same choice as one button, where two rows of pills wouldn't fit beside each other (app.css shows one of the two)
+const platMenu = () => h('button.btn.platmenu', { 'aria-haspopup': 'listbox', 'aria-label': 'Platform', onclick: (e) => Suite.menu(e.currentTarget, [['all', 'All platforms'], ...PLATS.map((p) => [p, PNAME[p]])].map(([v, text]) => ({ text, value: v, on: v === S.platform, run: () => { if (v !== S.platform) { S.platform = v; draw(); } } })), { label: 'Platform', list: true }) },
+  h('span', null, PNAME[S.platform] || 'All platforms'), Suite.arrow());
 // the first row of every screen: title, refresh, then what the screen adds
-const title = (text, ...more) => h('div.titlerow', null, h('h1', null, text), h('button.iconbtn', { id: 'refresh', title: 'Read the files again', 'aria-label': 'Read the files again', onclick: loadAll }, icon('refresh')), ...more);
+const title = (text, ...more) => h('div.titlerow', null, h('h1', null, text), h('button.iconbtn', { id: 'refresh', title: 'Refresh: reads the files again', 'aria-label': 'Refresh', onclick: loadAll }, icon('refresh')), ...more);
 const more = (label, ...inside) => h('details', null, h('summary', null, icon('next'), label), ...inside);
 // copies a text by the page's own way. box: where the page takes the focus just now (an open dialog keeps it to itself)
 function copyPlain(text, box = document.body) {

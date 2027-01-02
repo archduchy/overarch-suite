@@ -566,6 +566,126 @@ class Drafts(Decisions):
         self.assertEqual([c for c in self.calls if c[0] == "win_dragout"], [("win_dragout", [DRAFT])] * 2)
         self.assertEqual([c for c in self.calls if c[0] == "drag_why"], [("drag_why", DRAFT)])
 
+    def test_plain_words(self):
+        """What the content project writes for programmers is said in words, and its own text stays in the tooltip."""
+        r = self.page(r"""
+            const out = {}; out.names = ['dimensions_fps_duration', 'close_look', 'constructor', 'new_check'].map(checkName);
+            out.stops = ['QA word_check: missing', 'QA close_look: fail', 'QA motion: a new video must pass it, not unverified', 'no export yet (exports/x.mp4)', 'no readable qa.json: run the qa stage', "QA ran on 'a.mp4', not exports/x.mp4: run the qa stage on the real export",
+              'export changed after QA: re-run the qa stage', 'close look signed after QA: re-run the qa stage', 'episode.json changed after QA (package, hook or tags): re-run the qa stage', 'something else'].map(plainStop);
+            const twice = stops(['QA word_check: missing', 'QA word_check: missing', 'kept as it is']); out.twice = twice.children.map((n) => [n.textContent, n.getAttribute('title')]);
+            out.heads = [plainHead('Public reads: stale'), plainHead('The Public reads: x'), sourceName('Followers')];
+            out.notes = ["Resume it on Schedule when you're ready", 'The new one comes to Review by itself.', 'Use the With music card.'].map((n) => [elsewhere(n), systemNote(n)]);
+            const v = dr.list[0]; v.blockers = ['QA word_check: missing']; v.may = []; v.checks = [{ id: 'word_check', status: 'missing', evidence: '' }]; S.pick = v.id; draw();
+            const li = document.querySelector('.drafts .notice li'); out.shown = [li.textContent, li.getAttribute('title')]; return out;""")
+        self.assertEqual(r["names"], ["Picture size and length", "Close-ups", "Constructor", "New check"])
+        self.assertEqual(r["stops"], ["Spoken words: not done yet", "Close-ups: not right", "Smooth movement: still open", "There is no finished video file yet.", "The checks have not run yet.", "The checks ran on another file, so they have to run again.",
+                                      "The video was made again after its checks, so they have to run again.", "The close-ups were looked at after the checks, so the checks have to run again.", "Its title, hook or tags changed after the checks, so they have to run again.", "something else"])
+        self.assertEqual(r["twice"], [["Spoken words: not done yet", "QA word_check: missing\nQA word_check: missing"], ["kept as it is", None]])
+        self.assertEqual(r["heads"], ["Public pages: stale", "The Public reads: x", "Followers"])
+        self.assertEqual([x[0] for x in r["notes"]], [True, False, True])
+        self.assertEqual(r["notes"][0][1], "Note from the content system: Resume it on Schedule when you're ready. This is done in the content dashboard, not in Test.")
+        self.assertEqual(r["notes"][1][1], "Note from the content system: The new one comes to Review by itself.")
+        self.assertIn("Spoken words: not done yet", r["shown"][0])
+        self.assertEqual(r["shown"][1], "QA word_check: missing")
+
+    def test_drafts_in_a_narrow_window(self):
+        r = self.page("""
+            const out = {}; out.wide = [!!document.querySelector('.queue'), !!document.querySelector('.dline')]; window.innerWidth = 900; draw();
+            const line = () => document.querySelector('.dline'), ids = dr.list.map((v) => v.id), by = (t) => line().querySelectorAll('button').find((b) => b.getAttribute('aria-label') === t), menu = () => document.querySelectorAll('.menu').find((m) => !m.classList.contains('leaving'));
+            S.pick = ids[0]; draw(); out.slim = [!!document.querySelector('.queue'), !!line()]; out.says = line().querySelector('.dpick').textContent; out.ends = [by('The video before').disabled, by('The video after').disabled];
+            press(by('The video after')); out.next = S.pick === ids[1]; key('k'); out.back = S.pick === ids[0];
+            press(line().querySelector('.dpick')); out.list = menu().querySelectorAll('.item').map((n) => n.textContent); out.titles = dr.list.map((v) => v.title); out.groups = menu().querySelectorAll('.head').length;
+            press(menu().querySelectorAll('.item')[2]); out.third = S.pick === ids[2]; await until(() => !menu(), 'the list closes'); out.all = !!line().querySelector('#approveall');
+            S.pick = ids[ids.length - 1]; draw(); out.last = [by('The video before').disabled, by('The video after').disabled];
+            S.pick = ids.find((i) => canOk(video(i))); draw(); press(all()); await until(open, 'a question'); out.during = [by('The video before').disabled, by('The video after').disabled, line().querySelector('.dpick').disabled]; await no(); return out;""")
+        self.assertEqual((r["wide"], r["slim"]), ([True, False], [False, True]))
+        self.assertIn(f"1 of {len(r['titles'])}", r["says"])
+        self.assertEqual((r["ends"], r["last"]), ([True, False], [False, True]))
+        self.assertEqual((r["next"], r["back"], r["third"], r["all"]), (True, True, True, True))
+        self.assertEqual(r["list"], r["titles"])
+        self.assertGreaterEqual(r["groups"], 1)
+        self.assertEqual(r["during"], [True] * 3, "nobody steps away while Approve all asks")
+        self.assertEqual(self.saved(), [])
+
+    def test_the_decision_comes_first(self):
+        r = self.page("""
+            const out = {}, col = () => document.querySelector('.drafts .look').children[1], v = dr.list.find(canOk); S.pick = v.id; draw(); await wait(50);
+            out.first = col().children.map((n) => n.className || n.tagName.toLowerCase()); out.facts = col().querySelector('dl.facts').textContent; const fold = col().querySelectorAll('details').find((d) => /More about the file/.test(d.textContent)); out.fold = [!!fold, fold.textContent.includes(v.id)];
+            out.how = /To change one, write it in the note and press Ask for changes/.test(col().textContent);
+            const label = () => document.querySelector('[data-act=approve]').textContent, was = v.music; v.music = null; draw(); await wait(50); out.plain = label(); v.music = { status: 'none', sounds: {}, blockers: [] }; draw(); await wait(50); out.music = label(); v.music = was;
+            return out;""")
+        at = next(i for i, c in enumerate(r["first"]) if "decide" in c)
+        self.assertTrue(all("notice" in c for c in r["first"][:at]), f"only what stops or changes the decision is above it: {r['first']}")
+        self.assertNotIn("Id", r["facts"])
+        self.assertEqual((r["fold"], r["how"]), ([True, True], True))
+        self.assertNotIn("without music", r["plain"])
+        self.assertIn("without music", r["music"])
+
+    def test_today_says_what_the_pause_does(self):
+        r = self.page("""
+            const out = {}, at = (h) => new Date(new Date().setHours(h, 30, 0, 0)).toISOString(), late = (h) => new Date(Date.now() + h * 36e5).toISOString(), [x, y] = S.d.videos, row = (v, p, t, state) => ({ video_id: v.id, brand: v.brand, platform: p, at: t, state, version: 'plain', why: null, url: null });
+            S.brand = S.platform = 'all'; S.d.mode = { ...S.d.mode, paused: true }; S.d.hold = null; S.d.schedule = []; go('today'); const card = (t) => document.querySelectorAll('#view .card').find((c) => c.querySelector('h3') && c.querySelector('h3').textContent === t).textContent;
+            out.none = card('Goes out next'); out.idle = !!document.querySelector('#view > .notice');
+            S.d.schedule = [row(x, 'tiktok', at(0), 'posted'), row(x, 'youtube', at(23), 'scheduled'), row(y, 'youtube', late(30), 'scheduled'), row(y, 'instagram', late(31), 'phone')]; draw();
+            out.some = card('Goes out next'); out.order = $('view').children.map((c) => (c.dataset.fig || (c.querySelector('h3') || {}).textContent || c.className)); out.day = document.querySelectorAll('.dayrows .row').map((n) => [n.dataset.vid === x.id, n.querySelectorAll('.pl span').map((s) => [s.textContent, s.getAttribute('title')])]);
+            press(document.querySelector('.dayrows .row')); await until(() => $('sheet'), 'the video opens'); out.opened = $('sheet').dataset.id === x.id; out.sheet = $('sheet').textContent.includes(DAYS_SET); sheetClose(); await until(() => !$('sheet'), 'it closes');
+            go('calendar'); out.cal = $('view').textContent; paused(); out.strip = $('paused').textContent; S.d.mode.paused = false; go('today'); out.on = document.querySelectorAll('.dayrows .pl span').map((s) => s.getAttribute('title')); go('calendar'); out.calOn = $('view').textContent; return out;""")
+        self.assertLess(r["order"].index("Needs you"), r["order"].index("td-day"))
+        self.assertLess(r["order"].index("td-day"), r["order"].index("kpis"))
+        self.assertIn("Nothing goes out, because the work is paused.", r["none"])
+        self.assertFalse(r["idle"], "without the owner's own words the strip on top says it all")
+        for x in ("nothing new is planned", "still go", "1 post needs you and doesn\u2019t go out by itself", "the pause doesn\u2019t stop it" if "11:30 PM" in r["some"] else "still go"):
+            self.assertIn(x, r["some"])
+        self.assertEqual([x[0] for x in r["day"]], [True])
+        self.assertEqual([m[0] for m in r["day"][0][1]], ["TikTok, out", "YouTube, planned"])
+        self.assertIn("also while the work is paused", r["day"][0][1][1][1])
+        self.assertTrue(r["opened"] and r["sheet"])
+        self.assertIn("with the platforms already and still goes out", r["cal"])
+        self.assertNotIn("with the platforms already", r["calOn"])
+        self.assertIn("Nothing new is being made or posted", r["strip"])
+        self.assertTrue(all("paused" not in t for t in r["on"]))
+
+    def test_sources_lead_to_system(self):
+        r = self.page("""
+            const out = {}, n = S.d.sources.length; S.d.sources.forEach((s) => { s.state = 'ok'; s.note = null; }); S.d.sources[0].state = 'damaged'; S.d.sources[0].note = 'two lines are odd'; S.d.sources[1].state = 'missing'; let sight = null; El.prototype.scrollIntoView = function () { sight = this.id; };
+            press($('sources')); await wait(100); const card = $('datasources'); out.at = [S.tab, sight]; out.text = card.textContent; out.words = card.querySelectorAll('.badge').map((b) => b.textContent); out.n = n; out.fold = card.querySelectorAll('details').pop().textContent;
+            sight = null; draw(); await wait(50); out.again = sight; S.d.health = null; draw(); out.bare = $('datasources').textContent; out.link = $('view').querySelectorAll('button').some((b) => b.textContent === 'Going on'); return out;""".replace("El.prototype", "Element.prototype"))
+        self.assertEqual(r["at"], ["system", "datasources"])
+        self.assertIn("Nothing is fetched from the internet.", r["text"])
+        self.assertIn("Two lines are odd", r["text"])
+        self.assertEqual(r["words"].count("OK") >= r["n"] - 2, True, r["words"])
+        self.assertFalse({"Missing", "Partly unreadable", "Read"} & set(r["words"]), "one set of words for the state of data")
+        self.assertIn(f"Show the {r['n'] - 2} that are fine", r["fold"])
+        self.assertIsNone(r["again"], "only the button brings it into sight, not every drawing")
+        self.assertIn("The files this app reads", r["bare"])
+        self.assertTrue(r["link"])
+
+    def test_empty_is_not_unreadable(self):
+        r = self.page("""
+            const out = {}, say = (t) => { go(t); draw(); return $('view').textContent; }; S.d.problems = []; S.d.sources.forEach((s) => { s.state = 'ok'; }); S.d.videos = []; S.d.schedule = []; S.brand = S.platform = 'all'; S.pick = null;
+            out.empty = [say('drafts'), say('calendar')]; S.d.problems = [{ part: 'Videos', why: 'x' }, { part: 'Calendar', why: 'x' }]; out.failed = [say('drafts'), say('calendar')];
+            out.link = $('view').querySelectorAll('button').some((b) => b.textContent === 'See what is wrong'); S.d.mode = null; paused(); out.mode = $('paused').textContent; return out;""")
+        self.assertIn("No videos yet.", r["empty"][0])
+        self.assertIn("New videos come from the content system by themselves.", r["empty"][0])
+        self.assertIn("No posts yet.", r["empty"][1])
+        for t in r["empty"]:
+            self.assertNotIn("could be read", t)
+        self.assertIn("No videos could be read.", r["failed"][0])
+        self.assertIn("No posts could be read.", r["failed"][1])
+        self.assertTrue(r["link"])
+        self.assertIn("Couldn\u2019t read whether posting is paused.", r["mode"])
+
+    def test_results_and_calendar_order(self):
+        r = self.page("""
+            const out = {}; S.brand = S.platform = 'all'; S.range = 'all'; go('results'); press(document.querySelector('.seg [data-v=posts]')); await wait(50); out.cards = $('view').children.map((c) => (c.querySelector('h3') || {}).textContent).filter(Boolean);
+            press(document.querySelector('.seg [data-v=overview]')); await wait(50); const t = $('view').textContent; out.why = Object.values(RES_SURE).map((x) => t.split(`${x[0]}: ${x[2]}`).length - 1); out.rested = document.querySelectorAll('[data-fig=res-short] .badge').every((b) => !!b.getAttribute('title'));
+            go('calendar'); const b = document.querySelector('.platmenu'); press(b); const items = document.querySelector('.menu').querySelectorAll('.item'); out.items = items.map((i) => i.textContent); press(items[1]); out.took = S.platform; out.button = document.querySelector('.platmenu').textContent; return out;""")
+        self.assertLess(r["cards"].index("Every post"), r["cards"].index("Best against what\u2019s usual for the brand"))
+        self.assertTrue(all(n <= 1 for n in r["why"]) and any(r["why"]), r["why"])
+        self.assertTrue(r["rested"])
+        self.assertEqual(r["items"], ["All platforms", "TikTok", "YouTube", "Instagram"])
+        self.assertEqual((r["took"], r["button"]), ("tiktok", "TikTok"))
+
     def test_the_keys_of_the_kit(self):
         got = self.page("""
             const body = document.body, out = []; key('/', body); out.push(document.activeElement === $('q')); $('q').blur();
