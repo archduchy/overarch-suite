@@ -9,7 +9,7 @@ from .store import GROUPS, LENGTHS, SIZES, SORTS, TYPES
 
 ID_MAX = 1 << 53
 NONE = {"info", "quiet", "projects", "pick_folder", "send_state", "send_stop", "sent_open", "scan_start", "scan_stop", "scan_state",
-        "settings_open", "heard_clear"}
+        "settings_open", "heard_clear", "source_add", "look_start", "look_stop", "look_state", "look_result"}
 
 
 def num(v) -> bool:
@@ -20,8 +20,24 @@ def ids(v, most=500) -> bool:
     return type(v) is list and 0 < len(v) <= most and all(num(x) for x in v)
 
 
+def when(v) -> bool:
+    return type(v) in (int, float) and 0 < v < 1e11
+
+
+def places(v) -> bool:
+    return type(v) is list and 0 < len(v) <= 500 and all(place(x) for x in v)
+
+
+def place(v) -> bool:
+    return type(v) is int and 0 <= v < 100_000
+
+
 def text(v, most=300) -> bool:
     return type(v) is str and len(v) <= most and not re.search(r"[\x00-\x1f]", v)
+
+
+def source(v) -> bool:
+    return type(v) is str and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", v) is not None
 
 
 def coll(v) -> bool:
@@ -53,7 +69,8 @@ RULES = {
     "find": (query,), "item": (num,), "folders": (lambda v: text(v, 40), lambda v: text(v, 400)), "thumbs": (lambda v: ids(v, 24),),
     "big": (num,), "sheet": (num,), "sound": (num,), "star": (ids, lambda v: type(v) is bool), "coll_new": (lambda v: text(v, 100), lambda v: v == [] or ids(v)),
     "coll_rename": (num, lambda v: text(v, 100)), "coll_delete": (num,), "coll_put": (num, ids, lambda v: type(v) is bool), "lost": (coll,),
-    "reveal": (num,), "subfolders": (text, text), "plan": (ids, text, text),
+    "source_rename": (source, lambda v: text(v, 100)), "source_remove": (source,), "look_add": (when, places), "look_reveal": (when, place),
+    "reveal": (num,), "paper": (num,), "subfolders": (text, text), "plan": (ids, text, text),
     "send": (lambda v: type(v) is str and re.fullmatch(r"[0-9a-f]{24}", v) is not None,),
 }
 

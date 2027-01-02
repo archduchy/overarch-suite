@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config, licenses, store
-from .config import LOW, SKIP_IN_PROJECTS, inside, is_link, norm
+from .config import LOW, ONLINE, SKIP_IN_PROJECTS, inside, is_link, leads_away, norm, whole_name
 
 NO_WINDOW = 0x08000000
 HEAD = 65536
@@ -26,6 +26,7 @@ PROJECT_LIMIT = 150_000  # files per project looked through for copies
 SLOW_TRIES = 3  # scans that try a sound whose reading takes too long, before it counts as one that can't be read
 AGAIN = 24 * 3600  # seconds until such a sound gets one more try
 MUSIC = re.compile(r"(?:^|[^a-z])(music|songs?|soundtracks?|bgm|nihilore)(?:[^a-z]|$)")
+NO_MUSIC = re.compile(r"(?<![a-z])(sfx|fx|sound[ _-]?effects?|foley)(?![a-z])")  # such a folder in a library called "Music" holds sounds
 IMAGE_KIND = (("icon", re.compile(r"(?:^|[^a-z])icons?(?:[^a-z]|$)")), ("texture", re.compile(r"(?:^|[^a-z])textures?(?:[^a-z]|$)")),
               ("effect", re.compile(r"(?:^|[^a-z])(flipbooks?|effects?|vfx|particles?)(?:[^a-z]|$)")))
 FORMAT_FOLDER = re.compile(r"^(fbx|obj|glb|gltf|dae|collada|stl|blends?)(?:[^a-z].*)?$")
@@ -37,11 +38,14 @@ class Stopped(Exception):
     pass
 
 
-def guess(rel_dir: str, ext: str) -> str:
-    """The type, from the file's ending and the folders it lies in (the nearest folder that says something counts)."""
+def guess(rel_dir: str, ext: str, top: str = "") -> str:
+    """The type, from the file's ending and the folders it lies in (the nearest folder that says something counts). top: the
+    library folder itself, which counts last, by its own name."""
     parts = [p for p in rel_dir.lower().split("\\") if p][::-1]
+    own = [whole_name(top).lower()] if top else []
     if ext in store.SOUND:
-        return "music" if any(MUSIC.search(p) for p in parts) else "sound"
+        return "music" if any(MUSIC.search(p) for p in (parts if any(NO_MUSIC.search(p) for p in parts) else parts + own)) else "sound"
+    parts += own
     if ext in store.MODEL:
         return "model"
     if ext in store.IMAGE:
@@ -50,6 +54,15 @@ def guess(rel_dir: str, ext: str) -> str:
                 if rx.search(p):
                     return kind
     return "other"
+
+
+def writable(name: str) -> bool:
+    """False for a name with half a sign in it: Windows allows that, a list of names in a file doesn't."""
+    try:
+        name.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
 
 
 def is_preview(rel_dir: str, name: str) -> bool:
@@ -157,6 +170,7 @@ class Scan:
             old = {r["path"].lower(): (r["id"], r["size"], r["mtime"], r["source"]) for r in db.execute(
                 "SELECT id, path, size, mtime, source FROM files WHERE source=?", (s["id"],))}
             seen, bad, new, stack, n = set(), [], [], [root], 0
+            online = odd = 0
             while stack:
                 folder = stack.pop()
                 try:
@@ -175,12 +189,20 @@ class Scan:
                             self.away.append(norm(e.path))
                             seen.add(e.path.lower())
                         continue
+                    st = e.stat(follow_symlinks=False)
+                    far = st.st_file_attributes & ONLINE  # only in the cloud: looking into it would fetch it
                     if e.is_dir(follow_symlinks=False):
-                        if e.name.lower() not in s["skip"]:
+                        if e.name.lower() in s["skip"]:
+                            continue
+                        if far:
+                            online += 1
+                            bad.append(e.path.lower())
+                            self.away.append(norm(e.path))
+                        else:
                             stack.append(e.path)
                         continue
                     ext = os.path.splitext(e.name)[1].lower()
-                    if licenses.is_paper(e.name):
+                    if licenses.is_paper(e.name) and not far:
                         papers.append(e.path)
                     if ext not in MEDIA:
                         continue
@@ -188,14 +210,23 @@ class Scan:
                     if key in taken:
                         continue
                     taken.add(key)
-                    n += 1
-                    st = e.stat(follow_symlinks=False)
                     was = old.get(key)
                     seen.add(key)
+                    if far:  # one that is listed already stays as it is
+                        online += 1
+                        continue
+                    if not e.path.isprintable() and not writable(e.path):
+                        odd += 1
+                        continue
+                    n += 1
                     if not was or was[1] != st.st_size or was[2] != st.st_mtime_ns:
                         rel = os.path.dirname(e.path)[len(root):].strip("\\")
-                        new.append((e.path, s["id"], rel, e.name, ext, guess(rel, ext), st.st_size, st.st_mtime_ns, int(is_preview(rel, e.name))))
+                        new.append((e.path, s["id"], rel, e.name, ext, guess(rel, ext, root), st.st_size, st.st_mtime_ns, int(is_preview(rel, e.name))))
                 self.say(f"Looking through {s['name']}: {n:,} files", n)
+            if online:
+                self.problems.append(f"{s['name']}: {online:,} {'file or folder is' if online == 1 else 'files or folders are'} only online and not looked at.")
+            if odd:
+                self.problems.append(f"{s['name']}: {odd:,} {'file has a name' if odd == 1 else 'files have names'} that cannot be kept, so {'it is' if odd == 1 else 'they are'} not listed.")
             if new:
                 with db:  # so a scan stopped before the licenses are matched does that next time
                     store.set_meta(db, "papers", "")
@@ -319,7 +350,7 @@ class Scan:
             if self.away and any(inside(r["path"], x) for x in self.away):
                 continue
             a = p.answer(r["path"], roots.get(r["source"], r["path"]))
-            typ = guess(r["dir"], r["ext"])
+            typ = guess(r["dir"], r["ext"], roots.get(r["source"], ""))
             if typ == "sound" and "music" in a["tags"] and (r["seconds"] or a["seconds"] or 0) >= 20:
                 typ = "music"
             now = (a["title"], "|".join(a["tags"]), a["author"], a["url"], a["lic"], a["grp"], a["from"], a["note"], "\n".join(a["others"]),
@@ -459,6 +490,8 @@ class Scan:
         def one(x):
             h = hashlib.sha1()
             try:
+                if os.stat(x[0]).st_file_attributes & ONLINE:
+                    return x, ""
                 with open(x[0], "rb") as f:
                     b = f.read(HEAD)
                     while b and not self.stop.is_set():
@@ -489,7 +522,7 @@ def look(folder: str, bad: list | None = None) -> tuple[list, list, int]:
         try:
             if os.path.splitext(e.name)[1].lower() in MEDIA:
                 st = e.stat(follow_symlinks=False)
-                if not st.st_file_attributes & 0x400:
+                if not leads_away(st):
                     media.append((e.path, st.st_size, st.st_mtime_ns))
             elif e.name.lower() not in SKIP_IN_PROJECTS and e.is_dir(follow_symlinks=False) and not is_link(e, bad):
                 folders.append(e.path)

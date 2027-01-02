@@ -1,5 +1,5 @@
 """The real Foley window, hidden (not to be seen, never active, no taskbar button), on a small made-up library.
-Run: python tests/window_check.py [place|closing|listening|leaving|notes|long] (about two minutes). Prints one line per check, ends with 1 if one failed."""
+Run: python tests/window_check.py [place|closing|listening|leaving|notes|long|looking|wording] (about two minutes). Prints one line per check, ends with 1 if one failed."""
 import ctypes
 import json
 import os
@@ -12,7 +12,7 @@ import time
 from ctypes import wintypes as W
 from pathlib import Path
 
-from common import HERE, Bench, tone, wait
+from common import HERE, Bench, pic, tone, wait
 from app import folderdialog, window as fw
 from app.check import KNOWN
 
@@ -165,7 +165,7 @@ def main():
 
             typed("creak slam")
             wait(lambda: count("#rows>*") == 0, 8)
-            check("says when nothing matches", "Nothing matches" in (text("#empty") or ""))
+            check("says when nothing matches", "Nothing found for \u2018creak slam\u2019." in (text("#empty") or "") and text("#empty .btn") == "Clear search", text("#empty"))
             typed("creak")
             wait(lambda: count("#rows>*") == 1, 8)
             row("Old door")
@@ -262,7 +262,7 @@ def main():
             js("document.querySelector('.setgrid .switch').click()")
             check("reduce motion is kept", wait(lambda: app._read("window-settings.json").get("reduce_motion") is True, 5) and js("Suite.still()") is True)
             check("the next start draws it right at once", app.page().split('class="')[1].startswith('light oa-reduced"'))
-            js("[...document.querySelectorAll('.setgrid .btn')].find(b=>b.textContent==='Edit').click()")
+            js("[...document.querySelectorAll('.setgrid .textbtn')].find(b=>b.textContent==='Edit the list as a file').click()")
             check("Edit opens the list of folders", wait(lambda: any("settings.json" in str(x) for x in app.opened), 5), app.opened)
             key("Escape")
             check("Esc closes Settings", wait(lambda: seen("#rows"), 2))
@@ -272,7 +272,7 @@ def main():
             typed("creak")
             wait(lambda: count("#rows>*") == 1, 8)
 
-            js("document.querySelector('#pills .pill').focus();document.querySelector('#pills .pill').click()")
+            js("document.querySelector('#pills [data-p=source]').focus();document.querySelector('#pills [data-p=source]').click()")
             wait(lambda: count(".menu:not(.leaving)") == 1, 3)
             time.sleep(0.5)
             js("for(const key of ['ArrowDown','ArrowDown','Enter'])document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))")
@@ -282,13 +282,13 @@ def main():
             click("#pills .pill", "Collection")
             click(".menu:not(.leaving) .item", "First")
             wait(lambda: count("#pills .pill.on") == 1, 5)
-            click("#pills .pill", "Collection")
+            click("#pills [data-p=more]")
             click(".menu:not(.leaving) .item", "Delete")
             check("deleting asks first", wait(lambda: "Only the collection goes" in (text(".dialog") or ""), 4) and count(".dialog .btns .danger") == 1, text(".dialog"))
             time.sleep(0.6)
             key("Escape")
             check("Esc is no", wait(lambda: count(".veil") == 0, 3) and len(app.lib.collections()) == 2, app.lib.collections())
-            click("#pills .pill", "Collection")
+            click("#pills [data-p=more]")
             click(".menu:not(.leaving) .item", "Delete")
             wait(lambda: count(".dialog .danger") == 1, 4)
             click(".dialog .btns .danger")
@@ -595,7 +595,7 @@ def tools(app):
     t.playing = lambda: js("[...document.querySelectorAll('#rows .playing b')].map(x=>x.textContent).join()")
     t.sel = lambda: t.text("#rows .sel b")
     t.stars = lambda: [r["name"] for r in app.lib.find({"coll": "stars"})["rows"]]
-    t.switch = lambda: js("document.querySelector('.setgrid .switch[aria-label=\"Play on select\"]').click()")
+    t.switch = lambda: js("document.querySelector('.setgrid .switch[aria-label=\"Play as I go\"]').click()")
     t.settings = lambda: (js("document.getElementById('gear').click()"), wait(lambda: t.count(".setgrid") == 1, 3))
     t.back = lambda: (t.key("Escape"), wait(lambda: js("(n=>!!n&&n.offsetParent!==null)(document.querySelector('#rows'))") is True, 3), time.sleep(0.4))
     t.shut = lambda: (t.key("Escape"), wait(lambda: t.count(".menu") == 0, 3))
@@ -716,7 +716,7 @@ def listening():
 
             # ---- the right-click menu
             t.right("loose")
-            check("the menu of a sound", wait(lambda: t.menu() == "Play|Star|Add to collection|Send to project|Show in Explorer|Copy file|Copy path", 3) and t.sel() == "loose", t.menu())
+            check("the menu of a sound", wait(lambda: t.menu() == "Play|Star|Add to collection|Send to project|Show in Explorer|Open this folder here|Copy file|Copy path", 3) and t.sel() == "loose", t.menu())
             t.shut()
             check("Escape closes it", t.count(".menu") == 0 and t.count("#rows>*") == 3)
             t.right("Old door", "clientX:innerWidth-3,clientY:innerHeight-3")
@@ -987,7 +987,7 @@ def leaving():
             key("?", ",shiftKey:true")
             sheet = t.text(".dialog .keys")
             check("? shows all keys", all(x in sheet for x in ("CtrlC", "CtrlK", "CtrlF", "Alt\u2190", "Ctrl,", "Ctrl0", "Leave a word out", "F11")) and js("document.activeElement.id") != "q", sheet)
-            check("no key is there twice", (lambda l: len(l) == len(set(l)))(js("Suite.keyList().flatMap(([g,l])=>l.map(x=>x[0])).filter(k=>k!=='Esc')")), js("Suite.keyList()"))
+            check("no key is there twice", (lambda l: len(l) == len(set(l)))(js("Suite.keyList().flatMap(([g,l])=>l.flatMap(x=>x[0])).filter(k=>k!=='Esc')")), js("Suite.keyList()"))
             time.sleep(0.5)
             key("Escape")
             wait(lambda: t.count(".veil") == 0, 4)
@@ -1387,5 +1387,335 @@ def long():
     return end()
 
 
+def fits_in(t, box, *must):
+    """What of a view is cut off or too wide, by measuring."""
+    return t.js("""(([box,must])=>{const o=[],w=innerWidth;if(document.documentElement.scrollWidth>w)o.push('page '+document.documentElement.scrollWidth+' of '+w);
+      const inside=n=>{for(let p=n.parentElement;p;p=p.parentElement)if(/auto|scroll/.test(getComputedStyle(p).overflowX)&&p.scrollWidth>p.clientWidth&&!p.classList.contains('scroller'))return true;return false};
+      for(const n of document.querySelectorAll(box+' *')){const r=n.getBoundingClientRect();if(r.width&&(r.left<-0.5||r.right>w+0.5)&&!inside(n)){o.push(n.tagName+'.'+n.className+' '+Math.round(r.left)+'-'+Math.round(r.right)+' of '+w);break}}
+      for(const s of must){const n=document.querySelector(s),r=n&&n.getBoundingClientRect();if(!r||!r.width)o.push(s+' is not there')}
+      for(const n of document.querySelectorAll(box+' .pcr b')){if(n.getBoundingClientRect().width<60){o.push('a name has only '+Math.round(n.getBoundingClientRect().width));break}}
+      return o})(%s)""" % json.dumps([box, must]))
+
+
+def looking():
+    """Look through this PC on a made-up drive: from the first start to the files in the library; the list of folders in Settings; stopped and closed in the middle."""
+    b = Bench()
+    b.write(sources=[])
+    pc = b.root / "pc"
+    for n, folder, ext in ((6, "Audio/doors", ".wav"), (30, "Audio/rain", ".wav"), (25, "Art/icons", ".png"), (4, "Models", ".fbx"), (9, "Windows", ".wav"), (3, "game/node_modules", ".png")):
+        (pc / folder).mkdir(parents=True)
+        for i in range(n):
+            if ext == ".wav":
+                tone(pc / folder / f"{Path(folder).name}_{i}.wav", 0.02, 200 + i)
+            elif ext == ".png":
+                pic(pc / folder / f"{Path(folder).name}_{i}.png", (i, 9, 9), (16, 16))
+            else:
+                (pc / folder / f"thing_{i}{ext}").write_bytes(b"x%d" % i)
+    now, before = [], {k: v for k, v in b.everything().items() if k != str(b.settings)}
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+    there = lambda: {k: v for k, v in b.everything().items() if k != str(b.settings)}
+    sources = lambda: [(s["name"], s["folder"]) for s in json.loads(b.settings.read_text("utf-8"))["sources"]]
+
+    def drive(app):
+        t = tools(app)
+        js, key = t.js, t.key
+        app.looker.roots = [str(pc)]
+        see = lambda sel: js(f"(n=>!!n&&n.offsetParent!==null)(document.querySelector({json.dumps(sel)}))") is True
+        found = lambda: js("[...document.querySelectorAll('.pcr')].map(r=>[r.querySelector('b').textContent,r.querySelector('.what').textContent,r.querySelector('.badge')?.textContent||'',r.classList.contains('on'),r.querySelector('.ck').disabled])")
+        tick = lambda name: js(f"(()=>{{const r=[...document.querySelectorAll('.pcr')].find(r=>r.querySelector('b').textContent==={json.dumps(name)});if(r)r.click();return !!r}})()")
+        ended = lambda end="done": wait(lambda: app.looker.state["end"] == end and js("document.getElementById('pcgo').textContent") == "Look again", 40)
+        try:
+            check("opens", app.ready.wait(40))
+            js(SILENT)
+            check("no sound can leave this window", "--mute-audio" in " ".join(map(str, app.shell.proc.args)) if os.environ.get("TESTS_SILENT") else True, app.shell.proc.args)
+            check("the first start says what to do", wait(lambda: t.text("#empty b") == "No folders yet", 15) and js("[...document.querySelectorAll('#empty .btn')].map(x=>x.textContent).join('|')") == "Look through this PC|Add folder\u2026", t.text("#empty"))
+            check("nothing was looked through by itself", app.looker.proc is None and not (b.data / "inventory.json").exists())
+            t.click("#empty .btn", "Look through")
+            check("one click opens the view and begins", wait(lambda: see("#pc") and not see("#rows"), 4) and wait(lambda: app.looker.proc is not None, 5))
+            check("what it does and doesn't do is said at once", "only names, sizes and dates" in t.text("#pcbody") and "Nothing is opened, changed or sent" in t.text("#pcbody"), t.text("#pcbody"))
+            check("it ends by itself", ended(), app.looker.state)
+            check("the folders, summed up, the fullest first", found() == [["Audio", "36 sounds", "", False, False], ["Art", "25 icons", "", False, False], ["Models", "4 models", "", False, False]]
+                  or [x[:2] for x in found()] == [["Audio", "36 sounds"], ["icons", "25 icons"], ["Models", "4 models"]], found())
+            check("by drive and kind", js("[...document.querySelectorAll('.pctable th')].map(x=>x.textContent).join()") == "Drive,Sounds,Music,Icons,Pictures,Textures,Effects,Models,Other,Size"
+                  and js("[...document.querySelectorAll('.pctable tbody tr:first-child td')].slice(1,9).map(x=>x.textContent).join()") == "36,0,25,0,0,0,4,0", t.text(".pctable"))
+            check("what was left out, with examples", "Windows, programs and games" in t.text(".pcleft") and "2 folders" in t.text(".pcleft") and str(pc / "Windows") in t.text(".pcleft") and "USB sticks" in t.text(".pcleft"), t.text(".pcleft"))
+            check("nothing came into the library by it", sources() == [] and there() == before)
+            check("when it was", "M" in t.text("#pcwhen")[-2:], t.text("#pcwhen"))
+            check("it fits", fits_in(t, "#pc", "#pcgo", "#pcclose", ".pcr") == [], fits_in(t, "#pc"))
+            js("document.querySelector('.pclist [data-k=model]').click()")
+            check("one kind only", [x[0] for x in found()] == ["Models"] and js("document.activeElement.dataset.k") == "model", found())
+            js("document.querySelector('.pclist [data-k=\"\"]').click()")
+            js("[...document.querySelectorAll('.pcr .iconbtn')][0].click()")
+            check("shown in Explorer, not ticked by it", wait(lambda: str(pc / "Audio") in app.opened, 5) and not found()[0][3], app.opened)
+            tick("Audio")
+            check("a tick, and what it comes to", found()[0][3] and t.text("#pcmany span") == "1 folder, 36 files", t.text("#pcmany"))
+            tick("Audio")
+            check("and off again", not found()[0][3] and wait(lambda: not see("#pcmany"), 3))
+            tick("Audio")
+            tick("Models")
+            t.click("#pcmany button", "Add to library")
+            check("the ticked folders are on the list now", wait(lambda: sources() == [("Audio", str(pc / "Audio")), ("Models", str(pc / "Models"))], 8), sources())
+            check("and scanned the usual way", wait(lambda: see("#rows") and app.scanner.state["end"] == "done" and t.count("#rows>*") == 40, 40), (app.scanner.state, t.count("#rows>*")))
+            check("with licenses nobody states", all(r["grp"] == "unknown" for r in app.lib.find({})["rows"]))
+            t.click("#look")
+            check("the view opens with the last list, and looks at nothing", wait(lambda: see("#pc") and len(found()) == 3, 5) and not app.looker.state["on"], app.looker.state)
+            check("what the library has is said", [(x[2], x[4]) for x in found()] == [("In your library", True), ("", False), ("In your library", True)], found())
+            key("Escape")
+            check("Esc goes back to the library", wait(lambda: see("#rows") and not see("#pc"), 3) and js("document.querySelector('#types .on').dataset.v") == "")
+            t.click("#look")
+            wait(lambda: see("#pc"), 3)
+            key("k", ",ctrlKey:true")
+            check("Ctrl+K goes to the search", wait(lambda: see("#rows"), 3) and js("document.activeElement.id") == "q")
+            t.click("#look")
+            wait(lambda: see("#pc"), 3)
+            t.settings()
+            check("Settings over it", not see("#pc"))
+            key("Escape")
+            check("and back to it", wait(lambda: see("#pc"), 3))
+            js("document.querySelector('#types [data-v=sound]').click()")
+            check("a type leads to the library", wait(lambda: see("#rows") and t.count("#rows>*") == 36, 8), t.count("#rows>*"))
+            js("document.querySelector('#types [data-v=\"\"]').click()")
+
+            # ---- the list of folders in Settings
+            card = lambda: js("[...document.querySelectorAll('.card.folders .folder')].map(r=>r.textContent).join('|')")
+            t.settings()
+            check("the folders with their files", "Audio" in card() and "36 files" in card() and "4 files" in card() and str(pc / "Models") in card(), card())
+            js("document.querySelector('.card.folders .folder .iconbtn').click()")
+            wait(lambda: t.count(".dialog input") == 1, 4)
+            js("document.querySelector('.dialog input').value='My sounds'")
+            t.click(".dialog .btns button", "Save")
+            check("another name", wait(lambda: sources()[0][0] == "My sounds", 5) and wait(lambda: "My sounds" in card(), 5), (sources(), card()))
+            wait(lambda: t.count(".veil") == 0, 4)
+            app.dialog = str(pc / "Audio" / "doors")
+            t.click(".card.folders .btn", "Add folder")
+            check("a folder inside one that is there is refused, with the reason", wait(lambda: "My sounds" in t.text(".toasts"), 5) and len(sources()) == 2, t.text(".toasts"))
+            app.dialog = str(pc / "Art" / "icons")
+            t.click(".card.folders .btn", "Add folder")
+            check("added, and it offers the scan", wait(lambda: len(sources()) == 3 and "icons" in card(), 5) and wait(lambda: "Added icons. Scan now?" in t.text(".toasts"), 4), (sources(), t.text(".toasts")))
+            js("[...document.querySelectorAll('.toast button')].find(x=>x.textContent==='Scan').click()")
+            check("which runs", wait(lambda: see("#rows") and t.count("#rows>*") == 65, 40), t.count("#rows>*"))
+            wait(lambda: app.scanner.state["end"] == "done" and t.text("#scan") == "Scan", 10)
+            t.settings()
+            js("[...document.querySelectorAll('.card.folders .folder')].find(r=>r.textContent.startsWith('Models')).querySelector('.btn:last-of-type').click()")
+            check("Remove says that the files stay", wait(lambda: "The folder and its files stay where they are" in t.text(".dialog"), 4), t.text(".dialog"))
+            time.sleep(0.5)
+            t.click(".dialog .btns button", "Remove")
+            check("off the list", wait(lambda: [s[0] for s in sources()] == ["My sounds", "icons"], 5), sources())
+            check("every file is where it was", there() == before)
+            wait(lambda: t.count(".veil") == 0, 4)
+            b.settings.write_text("{ oops", encoding="utf-8")
+            js("window.dispatchEvent(new Event('focus'))")
+            off = lambda: js("[...document.querySelectorAll('.card.folders .folder .btn,.card.folders .foldbtns .btn:first-child')].map(x=>x.getAttribute('aria-disabled')==='true'&&x.title.length>20)")
+            check("with a mistake in the file the buttons are off and say why", wait(lambda: off() and all(off()), 6), (off(), card()))
+            b.write(sources=[{"id": "audio", "name": "Audio", "folder": str(pc / "Audio")}])
+            js("window.dispatchEvent(new Event('focus'))")
+            check("and on again once it is right", wait(lambda: off() == [False, False], 6), off())
+            check("the folders fit", fits_in(t, ".setgrid") == [], fits_in(t, ".setgrid"))
+            t.back()
+
+            # ---- a small window
+            js("document.getElementById('look').click()")
+            wait(lambda: see("#pc"), 3)
+            for w, h in ((1000, 700), (800, 500)):
+                u.SetWindowPos(W.HWND(app.hwnd), None, 0, 0, w, h, 0x0016)
+                time.sleep(0.8)
+                check(f"it fits at {w} by {h}", fits_in(t, "#pc", "#pcgo", "#pcclose", ".pcr") == [], fits_in(t, "#pc"))
+
+            # ---- stopped in the middle: Windows' own folder is large enough on every PC, and only its names are read
+            app.looker.roots = [os.environ["SystemRoot"]]
+            js("document.getElementById('pcgo').click()")
+            check("progress is shown", wait(lambda: app.looker.state["files"] > 2000 and "files seen" in t.text("#pctext"), 30), (app.looker.state, t.text("#pctext")))
+            check("and what was found so far, by kind", js("[...document.querySelectorAll('.pcnows small')].map(x=>x.textContent).join()") == "Sounds,Music,Icons,Pictures,Textures,Effects,Models" and wait(lambda: js("[...document.querySelectorAll('.pcnows b')].some(x=>x.textContent!=='0')"), 30), t.text(".pcnow"))
+            quick = time.monotonic()
+            js("document.getElementById('pcgo').click()")
+            check("Stop ends it soon", ended("stopped") and time.monotonic() - quick < 5, (time.monotonic() - quick, app.looker.state))
+            check("what was found so far stays, and it says so", "stopped before the end" in t.text("#pcbody") and json.loads((b.data / "inventory.json").read_text("utf-8"))["stopped"] is True, t.text("#pcbody")[:300])
+            check("no script errors", js("window.errs") == [], js("window.errs"))
+            js("document.getElementById('pcgo').click()")
+            check("again", wait(lambda: app.looker.state["on"] and app.looker.state["files"] > 2000, 30), app.looker.state)
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            t.js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+            wait(lambda: not u.IsWindow(W.HWND(app.hwnd)), 20)
+            went.append(time.monotonic())
+    went = []
+    try:
+        now.append(fw.App(b.settings, b.data, hidden=True))
+        app = now[-1]
+        finish0, own = app.finish, []
+
+        def finish(*a):
+            t0 = time.monotonic()
+            r = finish0(*a)
+            own.append(time.monotonic() - t0)
+            return r
+        app.finish = finish
+        app.run(drive)
+        print(f"      closed during an inventory: Foley's own part {sum(own):.1f} s, everything {time.monotonic() - went[0]:.1f} s, laps {getattr(app.shell, 'laps', None)}", flush=True)
+        check("an inventory ends with the window, Foley's own part within 4 s", app.looker.proc.poll() is not None and sum(own) < 4, own)
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
+def wording():
+    """Licenses in plain sentences, the panel after a new search, "Play as I go" by the player, stars and collections, small windows."""
+    b = Bench()
+    lic = b.sounds / "lic"
+    rows = [("nc", "https://creativecommons.org/licenses/by-nc/4.0/"), ("ncsa", "https://creativecommons.org/licenses/by-nc-sa/4.0/"), ("nd", "https://creativecommons.org/licenses/by-nd/4.0/"),
+            ("by", "https://creativecommons.org/licenses/by/4.0/"), ("limited", "Personal use only"), ("mine", "own"), ("none", ""), ("sonniss", "Sonniss GDC bundle")]
+    for n, _ in rows:
+        tone(lic / f"{n}.wav", 0.3, 300 + len(n))
+    with open(lic / "_manifest.csv", "w", newline="", encoding="utf-8") as f:
+        f.write("id,file,name,username,license,url,tags\n" + "".join(f"{i},{n}.wav,lic {n},Ann,{x},,\n" for i, (n, x) in enumerate(rows)))
+    b.scan()
+    now = []
+    done = watch(b, lambda: now[-1].hwnd if now else 0)
+
+    def drive(app):
+        t = tools(app)
+        js, key = t.js, t.key
+        try:
+            check("opens", app.ready.wait(40) and wait(lambda: t.count("#rows>*") == 18, 15), t.count("#rows>*"))
+            js(SILENT)
+            SELL, SAME, CREDIT = "Not for anything that earns money. A game that sells something counts.", "What you make from it has to carry the same license.", "Give credit."
+            for name, want, never in (("nc", [SELL, CREDIT], [SAME]), ("ncsa", [SELL, SAME, CREDIT], []), ("nd", ["Use it only as it is, without changes.", CREDIT], [SELL]), ("by", ["Free to use when you give credit."], [SELL, SAME]),
+                                      ("limited", ["Its license limits what you may do. Read it first."], [CREDIT]), ("mine", ["Your own work."], [CREDIT]), ("sonniss", ["Free to use. Its terms are in the file named below."], ["no credit"])):
+                t.row("lic " + name + "") if name != "nc" else js("[...document.querySelectorAll('#rows>*')].find(r=>r.querySelector('b').textContent==='lic nc').click()")
+                check(f"said plainly: {name}", wait(lambda: t.text("#side h2") == "lic " + name, 8) and all(x in t.text("#side") for x in [*want, "Foley doesn\u2019t check it."]) and not any(x in t.text("#side") for x in never), t.text("#side"))
+            js("[...document.querySelectorAll('#rows>*')].find(r=>r.querySelector('b').textContent==='lic none').click()")
+            check("none stated stays unknown", wait(lambda: t.text("#side h2") == "lic none", 8) and "Foley doesn\u2019t check it." not in t.text("#side"), t.text("#side"))
+            check("the word in the list", js("[...document.querySelectorAll('#rows>*')].filter(r=>r.querySelector('.lic').textContent==='Not for sale').map(r=>r.querySelector('b').textContent).sort().join()") == "lic nc,lic ncsa")
+            t.row("lic by")
+            wait(lambda: t.text("#side h2") == "lic by", 8)
+            check("the file that says so: its name only, its place as a tooltip", js("(b=>[b.textContent,b.title.includes('_manifest.csv')&&b.title.length>b.textContent.length||b.title].join())(document.querySelector('#side .from .textbtn'))") in ("_manifest.csv,true", "_manifest.csv,_manifest.csv"), t.text("#side .from"))
+            js("document.querySelector('#side .from .textbtn').click()")
+            check("a click shows it in Explorer", wait(lambda: str(lic / "_manifest.csv") in app.opened, 5), app.opened)
+            for n in ("lic ncsa", "lic by"):
+                t.row(n, ",ctrlKey:true")
+            t.click("#many button", "Send")
+            wait(lambda: t.count(".dialog .drop") == 1, 8)
+            t.click(".dialog .drop")
+            t.pick("Game Two")
+            check("the send dialog says it, and blocks nothing", wait(lambda: "1 file may not be used in something that earns money." in t.text(".plan"), 8) and js("document.querySelector('.veil:not(.leaving) .btns .primary').disabled") is False, t.text(".plan"))
+            time.sleep(0.5)
+            t.click(".dialog button", "Cancel")
+            wait(lambda: t.count(".veil") == 0, 4)
+            t.click("#many button", "Clear")
+
+            # ---- the panel after a new search
+            t.row("loose")
+            wait(lambda: t.text("#side h2") == "loose", 8)
+            t.typed("heavy")
+            check("a file that is not in the list leaves the panel", wait(lambda: "Pick a file to see it here." in t.text("#side"), 8), t.text("#side"))
+            t.typed("loose")
+            wait(lambda: t.names() == ["loose"], 8)
+            t.row("loose")
+            wait(lambda: t.text("#side h2") == "loose", 8)
+            js("document.getElementById('rows').focus()")
+            key(" ")
+            wait(lambda: t.playing() == "loose", 25)
+            t.typed("heavy")
+            check("one that plays stays, with a word", wait(lambda: "Not in the list now." in t.text("#side"), 8) and t.text("#side h2") == "loose", t.text("#side"))
+            js("window.au.fake=false;window.au.dispatchEvent(new Event('pause'));window.au.dispatchEvent(new Event('ended'));1")
+            check("and goes when it has ended", wait(lambda: "Pick a file to see it here." in t.text("#side"), 5), t.text("#side"))
+            t.typed("")
+            wait(lambda: t.count("#rows>*") == 18, 8)
+
+            # ---- play as I go
+            t.row("loose")
+            wait(lambda: t.count("#side .asigo") == 1, 8)
+            check("the button says what it does", js("document.querySelector('#side .asigo').title") == "A sound plays as soon as you pick it" and js("document.querySelector('#side .again').title") == "Repeat (Ctrl + Shift + L)")
+            n = t.plays()
+            js("document.querySelector('#side .asigo').click()")
+            check("on, and kept", wait(lambda: (app._read("window-settings.json").get("listen") or {}).get("follow") is True, 5) and js("document.querySelector('#side .asigo').getAttribute('aria-pressed')") == "true" and t.plays() == n)
+            t.row("Heavy")
+            check("the next one plays by itself", wait(lambda: t.playing() == "Heavy slam", 25), t.playing())
+            t.settings()
+            check("Settings shows the same", js("document.querySelector('.setgrid .switch[aria-label=\"Play as I go\"]').getAttribute('aria-checked')") == "true")
+            t.switch()
+            t.back()
+            check("and switches the button too", wait(lambda: js("document.querySelector('#side .asigo').getAttribute('aria-pressed')") == "false", 4))
+            js("document.getElementById('rows').focus()")
+            key(" ")
+
+            # ---- stars, collections, empty places
+            js("document.querySelector('#pills [data-p=stars]').click()")
+            check("no stars yet", wait(lambda: t.text("#empty b") == "No stars yet" and js("document.querySelector('#pills [data-p=stars]').getAttribute('aria-pressed')") == "true", 8), t.text("#empty"))
+            js("document.querySelector('#pills [data-p=stars]').click()")
+            wait(lambda: t.count("#rows>*") == 18, 8)
+            js("document.querySelector('#rows .st').click()")
+            wait(lambda: len(t.stars()) == 1, 5)
+            js("document.querySelector('#pills [data-p=stars]').click()")
+            check("one click shows the starred", wait(lambda: t.count("#rows>*") == 1, 8), t.count("#rows>*"))
+            t.click("#pills .pill", "Collection")
+            check("the stars are not in the menu of collections", wait(lambda: "New collection" in t.menu(), 4) and "Star" not in t.menu(), t.menu())
+            t.shut()
+            js("document.querySelector('#pills [data-p=stars]').click()")
+            wait(lambda: t.count("#rows>*") == 18, 8)
+            app.lib.coll_new("Mine", [r["id"] for r in app.lib.find({"text": "loose"})["rows"]])
+            js("window.dispatchEvent(new Event('focus'));1")
+            time.sleep(0.5)
+            t.click("#pills .pill", "Collection")
+            t.pick("Mine")
+            wait(lambda: t.count("#rows>*") == 1, 8)
+            js("document.querySelector('#pills [data-p=more]').click()")
+            check("the dots beside it: rename and delete", wait(lambda: t.menu() == "Rename\u2026|Delete\u2026", 4), t.menu())
+            t.pick("Rename")
+            wait(lambda: t.count(".dialog input") == 1, 4)
+            js("document.querySelector('.dialog input').value='Ours'")
+            t.click(".dialog .btns button", "Rename")
+            check("renamed", wait(lambda: "Ours" in t.text("#pills [data-p=coll]"), 6), t.text("#pills"))
+            wait(lambda: t.count(".veil") == 0, 4)
+            js("document.querySelector('#types [data-v=model]').click()")
+            check("filters that leave nothing say so", wait(lambda: t.text("#empty b") == "Nothing matches these filters." and t.text("#empty .btn") == "Clear filters", 8), t.text("#empty"))
+            js("document.querySelector('#empty .btn').click()")
+            check("and go with one click", wait(lambda: t.count("#rows>*") == 3 and t.count("#pills .pill.on") == 0, 8), t.count("#rows>*"))
+            js("document.querySelector('#types [data-v=other]').click()")
+            check("an empty type says which", wait(lambda: t.text("#empty b") == "No other files in your library.", 8), t.text("#empty"))
+            js("document.querySelector('#types [data-v=\"\"]').click()")
+            wait(lambda: t.count("#rows>*") == 18, 8)
+            t.right("Old door")
+            t.pick("Open this folder here")
+            check("the folder of a file, from its menu", wait(lambda: t.names() == ["Heavy slam", "Old door creak <img src=x onerror=window.pwned=1>"], 8), t.names())
+            t.click("#pills .pill", "Clear")
+            wait(lambda: t.count("#rows>*") == 18, 8)
+            keys = js("Suite.keyList().flatMap(([g,l])=>l.map(x=>x[1]))")
+            check("the list of keys names the search once, and Repeat", keys.count("Search") == 1 and "Repeat" in keys, keys)
+
+            # ---- small windows
+            t.row("loose")
+            t.row("loose", ",ctrlKey:true")
+            for w, h in ((1000, 760), (1400, 600), (800, 500)):
+                u.SetWindowPos(W.HWND(app.hwnd), None, 0, 0, w, h, 0x0016)
+                time.sleep(0.8)
+                one = js("(()=>{const l=[...document.querySelectorAll('#pills>*')].map(n=>n.getBoundingClientRect());return Math.max(...l.map(r=>r.top))-Math.min(...l.map(r=>r.top))})()")
+                check(f"{w} by {h}: the filters stand in one row", one < 8, one)
+                bar = js("(b=>[Math.round(b.height),b.width])(document.getElementById('many').getBoundingClientRect())")
+                check("the bar of chosen files is one row", bar[0] < 60, bar)
+                if w == 800:
+                    js("(p=>{p.scrollLeft=0;p.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true}))})(document.getElementById('pills'));1")
+                    check("filters with no room fade at the end, and the wheel moves them", wait(lambda: js("(p=>p.scrollLeft>50&&p.classList.contains('goleft')&&p.offsetHeight===p.clientHeight)(document.getElementById('pills'))") is True, 3), js("[document.getElementById('pills').className,document.getElementById('pills').scrollLeft]"))
+                check("and the bar of chosen files has its own place", js("document.getElementById('many').getBoundingClientRect().top>=document.getElementById('results').getBoundingClientRect().bottom-1&&[...document.querySelectorAll('#many>*')].every(n=>n.getBoundingClientRect().right<=document.querySelector('.left').getBoundingClientRect().right+1)") is True and fits_in(t, ".lib", "#scan", "#look") == [], fits_in(t, ".lib"))
+            check("no script errors", js("window.errs") == [], js("window.errs"))
+        except Exception as e:
+            check("the check itself", False, repr(e))
+        finally:
+            js("setTimeout(()=>document.getElementById('wclose').click(),100);1")
+    try:
+        now.append(fw.App(b.settings, b.data, hidden=True))
+        now[-1].run(drive)
+        log = b.data / "app.log"
+        check("nothing in the log", not log.exists(), log.read_text("utf-8")[-1500:] if log.exists() else "")
+    finally:
+        done.set()
+        b.clean()
+    return end()
+
+
 if __name__ == "__main__":
-    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving, "notes": notes, "long": long}[sys.argv[1]]() if len(sys.argv) > 1 else main())
+    sys.exit({"place": place, "closing": closing, "listening": listening, "leaving": leaving, "notes": notes, "long": long, "looking": looking, "wording": wording}[sys.argv[1]]() if len(sys.argv) > 1 else main())

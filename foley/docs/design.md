@@ -8,6 +8,7 @@ One window that finds every sound and asset on this PC, plays or shows it, says 
 2. **Details** (right side): preview (waveform and play, picture, animated flipbook, picture of a model or a plain placeholder), license with where that came from, credit line, where the file is, which projects have it, star, collections, "Send to project".
 3. **Send** (dialog): project, subfolder, then the exact list of what is copied where. Copy only after that list is on screen.
 4. **Scan** line: last scan, progress, Stop.
+5. **Look through this PC** (since 1.5.0, beside Scan, in the empty library and in Settings, Folders): what lies on each drive by kind, the folders that hold it with ticks, what was left out and why. "Add to library" puts the ticked folders on the list and starts a scan.
 
 ## Measured first (2026-12-24)
 
@@ -29,6 +30,14 @@ About 40,000 files worth finding, so SQLite with its own full-text search is eno
 - **License**, first match wins: manifest beside the file, info file beside it, license file in its pack, toolkit registry and sound scraper list, sound catalogue of Sample Game, `LICENSES.md` of content, license text of a Sonniss bundle. Where two disagree, both are shown. Nothing found: "Unknown". A file that names several licenses: "Several licenses", never the friendliest one.
 - **Used in**: same content (size and SHA-1) inside a project folder, or a game named in the toolkit registry. Never by name.
 - **Models** that come in several formats are one result; the details list every format.
+
+## Look through this PC (1.5.0)
+
+- One worker (`app/inventory.py`), three threads for each fixed drive, tied to the window like the scan. It lists folders and keeps only sums, so memory grows with the folders that hold something, not with the files. The type of a file comes from the same rules as in a scan (`scan.guess`).
+- Left out, and counted on the page: Windows, programs and games, what other apps keep for themselves, temporary files, hidden and system folders, links, whatever is only online, folders without access. USB sticks, network drives and discs are not looked through.
+- Summed up: a folder takes in what lies below it while that stays one thing; a folder that holds many unlike ones is split. At most 500 rows, folders with fewer than a handful of files are one line at the end.
+- Stopped or closed: what was found so far is kept and marked. A row that stands in the library already, lies in such a folder or holds one can't be ticked and says so.
+- An idea that waits for the owner, not built: installed programs and plug-ins in the same inventory.
 
 ## Safety
 

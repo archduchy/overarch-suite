@@ -17,6 +17,7 @@
   <h1>Library</h1><span class="count" id="count"></span>
   <div class="ctrls">
    <label class="search"><svg data-ic="search" class="ic"></svg><input id="q" type="search" placeholder="Search files" aria-label="Search names, tags and folders" autocomplete="off" spellcheck="false" maxlength="200"><kbd>Ctrl K</kbd></label>
+   <button class="btn" id="look" type="button" title="Look through this PC" aria-label="Look through this PC"></button>
    <button class="btn" id="scan" type="button">Scan</button>
   </div>
  </div>
@@ -27,12 +28,18 @@
   <div class="left">
    <section class="results" id="results" aria-label="Results">
     <div id="rows" role="listbox" aria-label="Files" aria-multiselectable="true" tabindex="0"></div>
-    <p class="empty" id="empty" hidden></p>
+    <div id="empty" hidden></div>
    </section>
    <div class="many" id="many" hidden role="toolbar" aria-label="Chosen files"></div>
   </div>
   <div class="card frame"><aside class="side" id="side" aria-label="Details"></aside></div>
  </div>
+</div>
+<div class="shell pc" id="pc" hidden>
+ <div class="titlerow"><h1>Look through this PC</h1><span class="count" id="pcwhen"></span><div class="ctrls"><button class="btn" id="pcgo" type="button"></button><button class="btn" id="pcclose" type="button">Close</button></div></div>
+ <div class="scanline" id="pcline" hidden><span id="pctext"></span><div class="meter"><i id="pcbar"></i></div></div>
+ <div id="pcbody"></div>
+ <div class="many" id="pcmany" hidden role="toolbar" aria-label="Chosen folders"></div>
 </div></main>
 <script>/*SUITE_ICONS*/</script>
 <script>/*SUITE_JS*/</script>

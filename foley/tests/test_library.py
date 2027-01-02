@@ -479,7 +479,8 @@ class CheckTest(unittest.TestCase):
         'Details left out.'
         from app.window import SAVES, App
         app = App.__new__(App)
-        self.assertEqual(SAVES, {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear"})
+        self.assertEqual(SAVES, {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear",
+                                 "look_add", "source_rename", "source_remove"})
         self.assertTrue(SAVES <= set(check.RULES) | check.NONE and all(app.in_order(n, []) for n in SAVES))
         self.assertFalse(any(app.in_order(n, []) for n in (set(check.RULES) | check.NONE) - SAVES))
 

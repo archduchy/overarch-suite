@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 import sqlite3
@@ -304,6 +305,43 @@ class ScanTest(unittest.TestCase):
             r = self.b.scan()
         self.assertTrue(any(p.startswith("Game One: 1 folder or file cannot be opened") for p in r["problems"]), r["problems"])
         self.assertTrue(any("assets: cannot be opened" in x for x in self.b.log), self.b.log)
+
+    def test_files_only_online_are_not_opened_and_stay_listed(self):
+        """The mark of a cloud drive on a file and on a folder: reading them would fetch them."""
+        attr = ctypes.windll.kernel32.SetFileAttributesW
+        self.b.scan()
+        for p in (self.b.sounds / "loose.wav", self.b.sounds / "music"):
+            self.assertTrue(attr(str(p), 0x1000))
+        new = self.b.sounds / "far.wav"
+        tone(new, 0.1)
+        self.assertTrue(attr(str(new), 0x1000))
+        r = self.b.scan()
+        self.assertEqual(r["problems"], ["Sounds: 3 files or folders are only online and not looked at."])
+        lib = self.b.lib()
+        self.addCleanup(lib.close)
+        self.assertEqual([self.by(lib, n) is not None for n in ("loose.wav", "theme.wav", "far.wav")], [True, True, False])
+
+    def test_a_name_windows_allows_and_nobody_can_write_down(self):
+        """Half of a two-part sign in a name: that file is left out, the scan goes on."""
+        tone(self.b.sounds / "odd\ud800.wav", 0.1)
+        tone(self.b.sounds / "\u97f3 \u00e9 \U0001f514.wav", 0.1)
+        r = self.b.scan()
+        self.assertEqual((r["end"], len(r["problems"])), ("done", 1), r)
+        lib = self.b.lib()
+        self.addCleanup(lib.close)
+        self.assertEqual(lib.db.execute("SELECT count(*) FROM files WHERE path LIKE '%odd%.wav'").fetchone()[0], 0)
+        self.assertIsNotNone(self.by(lib, "\u97f3 \u00e9 \U0001f514.wav"))
+
+    def test_the_folders_own_name_counts_last(self):
+        """A folder called Music that is on the list by itself holds music; a folder in it that says more wins."""
+        m = self.b.root / "Music"
+        tone(m / "one.wav", 0.1)
+        tone(m / "sfx" / "two.wav", 0.1)
+        self.b.write(sources=[{"id": "m", "name": "M", "folder": str(m)}])
+        self.b.scan()
+        lib = self.b.lib()
+        self.addCleanup(lib.close)
+        self.assertEqual([self.by(lib, n)["type"] for n in ("one.wav", "two.wav")], ["music", "sound"])
 
     def test_source_taken_out(self):
         self.b.scan()

@@ -50,7 +50,8 @@ FLUSH_LIMIT = 2.0  # seconds the page gets to hand over what is still on its way
 LONGEST = 9000     # characters of one message from the page: 500 files and two folder names
 # A second start waits this long for a copy that is just ending: longer than the kit gives that one at most
 REOPEN = shellwin.CALL_LIMIT + shellwin.END_LIMIT + shellwin.KILL_LIMIT + 4
-SAVES = {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear"}  # one after another, as the page sent them
+SAVES = {"star", "coll_new", "coll_rename", "coll_delete", "coll_put", "send", "listen", "heard", "heard_clear",
+         "look_add", "source_rename", "source_remove"}  # one after another, as the page sent them
 
 
 class App(suitewin.Window):
@@ -78,7 +79,7 @@ class App(suitewin.Window):
         self.unread: list[str] = []       # what of the projects folder cannot be read, as it stands in the log
         self.healing = threading.Lock()
         self.lib = self.media = self.sender = None  # opened in run(), once it is sure that no other Foley is open
-        self.scanner = Scanner(self)
+        self.scanner, self.looker = Scanner(self), Looker(self)
         self.opened: list[str] = []       # what Explorer or Notepad was asked to show (the self-test only notes it)
         self.dialog = None                # the self-test's answer for the folder dialog
         self.copied: list[list[str]] = [] # what went to the clipboard (the self-test only notes it, the real one is never touched)
@@ -140,10 +141,53 @@ class App(suitewin.Window):
         with self.lib.lock:
             problems = json.loads(meta(self.lib.db, "problems", "[]"))  # of the last finished scan
             limits = json.loads(meta(self.lib.db, "limits", "{}"))      # projects only partly checked for copies
-        return {"name": NAME, "error": " ".join(x for x in (self.cfg_error or self.note, self.log_trouble()) if x), "last": self.last_used(),
+        return {"name": NAME, "mistake": self.cfg_error, "error": " ".join(x for x in (self.cfg_error or self.note, self.log_trouble()) if x), "last": self.last_used(),
                 "listen": self.listening(), "problems": problems, "limits": limits,
                 "sources": [{"id": x["id"], "name": x["name"], "n": s["sources"].get(x["id"], 0), "folder": x["folder"],
                              "here": os.path.isdir(x["folder"])} for x in self.cfg["sources"]], **{k: v for k, v in s.items() if k != "sources"}}
+
+    # ---- the list of folders, and what "Look through this PC" found
+    def changed(self, go) -> dict:
+        """Changes the list in settings.json. Every mistake in there is said before anything is written."""
+        out = go()
+        self.reload()
+        return out
+
+    def source_add(self) -> dict:
+        self.reload()
+        if self.cfg_error:
+            raise Refused(self.cfg_error)
+        got = self.dialog if self.hidden else folderdialog.pick(self.hwnd)
+        if not got:
+            return {"ok": False}
+        new, out = self.changed(lambda: config.add(self.settings, [got]))
+        if out:
+            raise Refused(out[0][1])
+        return {"ok": True, "id": new[0]["id"], "name": new[0]["name"]}
+
+    def looked(self) -> dict:
+        """The last inventory, with what the library has of it by now."""
+        d = self._read("inventory.json")
+        if d.get("v") != 1:
+            return {"ok": True, "at": 0}
+        have = [(s["name"], config.norm(s["folder"]).rstrip("\\") + "\\") for s in self.cfg["sources"]]
+        for x in d["rows"]:
+            p = config.norm(x["path"]).rstrip("\\") + "\\"
+            x["have"] = next(("is" if p == f else "in" for _, f in have if p.startswith(f)), "")
+            x["holds"] = "" if x["have"] else next((n for n, f in have if f.startswith(p)), "")
+        return {"ok": True, **d}
+
+    def look_rows(self, at: float, rows: list[int]) -> list[str]:
+        """The page names rows of the inventory it shows, never a folder."""
+        d = self._read("inventory.json")
+        if d.get("v") != 1 or d["at"] != at or not all(i < len(d["rows"]) for i in rows):
+            raise Refused("That list is not the newest one any more. Open it again.")
+        return [d["rows"][i]["path"] for i in rows]
+
+    def look_add(self, at: float, rows: list[int]) -> dict:
+        paths = self.look_rows(at, rows)
+        new, out = self.changed(lambda: config.add(self.settings, paths))
+        return {"ok": True, "names": [s["name"] for s in new], "out": [{"folder": f, "why": why} for f, why in out]}
 
     def picked_folders(self) -> list[str]:
         p = self.own.get("picked") if self.own_read() else None
@@ -204,7 +248,9 @@ class App(suitewin.Window):
         return {"ok": True, "credit": len(need), "unknown": len(dark), "lines": list(dict.fromkeys(filter(None, map(credit_line, need))))}
 
     def finish(self) -> None:
+        self.looker.stop()
         self.scanner.end()
+        self.looker.end()
         if self.lib and self.sender:
             self.sender.halt.set()
             self.media.quiet()
@@ -370,6 +416,8 @@ class App(suitewin.Window):
         What it has sent is saved without its help: the kit waits for running calls. Nothing that goes wrong here keeps
         the window open."""
         try:
+            self.looker.stop()  # both are told now, so that they have ended when the window program has
+            self.scanner.stop()
             self.sender.halt.set()
             self.media.quiet()
             folderdialog.close(self.hwnd)
@@ -379,7 +427,6 @@ class App(suitewin.Window):
         return True
 
     def signing_out(self) -> None:
-        self.scanner.stop()
         self.on_close()
         end = time.time() + 0.5
         while self.sender.busy["on"] and time.time() < end:  # the file being copied is taken away again, not left half done
@@ -428,7 +475,7 @@ class Api(suitewin.WinApi):
         made = self._win.lib.made
         try:
             return fn(*a)
-        except Refused as e:
+        except (Refused, config.ConfigError) as e:
             return {"ok": False, "say": str(e)}
         except Exception as e:
             self._win.log(traceback.format_exc())
@@ -516,6 +563,51 @@ class Api(suitewin.WinApi):
 
     def settings_open(self):
         return self._do(lambda: self._win.show(["notepad.exe", str(self._win.settings)]) or {"ok": True})
+
+    def paper(self, fid):
+        """The file that states the license, shown in Explorer."""
+        def go():
+            r = self._win.lib.get(fid)
+            if not r or not os.path.isfile(r["lic_from"]):
+                raise Refused("That file is no longer there. Scan again to update the list.")
+            self._win.show(["explorer.exe", "/select,", r["lic_from"]])
+            return {"ok": True}
+        return self._do(go)
+
+    # ---- the folders of the library
+    def source_add(self):
+        return self._do(self._win.source_add)
+
+    def source_rename(self, sid, name):
+        return self._do(lambda: self._win.changed(lambda: config.rename(self._win.settings, sid, name)) and {"ok": True})
+
+    def source_remove(self, sid):
+        return self._do(lambda: self._win.changed(lambda: config.remove(self._win.settings, sid)) and {"ok": True})
+
+    # ---- look through this PC
+    def look_start(self):
+        return self._do(self._win.looker.start)
+
+    def look_stop(self):
+        return self._do(self._win.looker.stop)
+
+    def look_state(self):
+        return dict(self._win.looker.state)
+
+    def look_result(self):
+        return self._do(self._win.looked)
+
+    def look_add(self, at, rows):
+        return self._do(self._win.look_add, at, rows)
+
+    def look_reveal(self, at, row):
+        def go():
+            folder = self._win.look_rows(at, [row])[0]
+            if not os.path.isdir(folder):
+                raise Refused("That folder is no longer there.")
+            self._win.show(["explorer.exe", folder])
+            return {"ok": True}
+        return self._do(go)
 
     def sent_open(self):
         def go():
@@ -628,15 +720,23 @@ def build_page(look: str, info: dict, extra: str = "") -> str:
 
 
 def message_box(text: str) -> None:
+    if os.environ.get("TESTS_SILENT") == "1":  # Windows plays a sound with its own box; the kit has one without
+        return suitewin._soundless(NAME, text)
     ctypes.WinDLL("user32").MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p(NAME), 0x10010)
 
 
-class Scanner:
-    """Starts and stops the scan worker and keeps what it said last."""
+class Worker:
+    """Starts and stops a process of its own, and keeps what it said last. It ends when its input closes."""
+    MODULE = NAMED = ""
+    MORE: dict = {}      # what else it says while it works
+    LAST = 8.0           # seconds to stop by itself when Foley closes, before it is ended
 
     def __init__(self, app: App):
         self.app, self.proc, self.lock = app, None, threading.Lock()
-        self.state = {"on": False, "text": "", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": 0}
+        self.state = {"on": False, "text": "", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": 0, **self.MORE}
+
+    def arguments(self) -> list[str]:
+        return []
 
     def start(self) -> dict:
         with self.lock:
@@ -647,27 +747,27 @@ class Scanner:
                 raise Refused(self.app.cfg_error)
             exe = Path(sys.executable).with_name("python.exe")
             self.proc = subprocess.Popen(
-                [str(exe if exe.is_file() else sys.executable), "-m", "app.scan", "--settings", str(self.app.settings), "--data", str(self.app.data)],
+                [str(exe if exe.is_file() else sys.executable), "-m", self.MODULE, "--settings", str(self.app.settings), "--data", str(self.app.data), *self.arguments()],
                 cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000)  # it lowers its own priority once it runs: started low it can wait a minute for its first turn
             self.made = self.app.lib.made
-            self.state = {"on": True, "text": "Starting", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": self.state["n"] + 1}
-            threading.Thread(target=self._listen, args=(self.proc,), name="scan", daemon=True).start()
+            self.state = {"on": True, "text": "Starting", "done": 0, "total": 0, "end": "", "say": "", "changed": 0, "n": self.state["n"] + 1, **self.MORE}
+            threading.Thread(target=self._listen, args=(self.proc,), name=self.NAMED, daemon=True).start()
         return {"ok": True}
 
     def _listen(self, proc) -> None:
         end, wrote = {}, []
-        errors = threading.Thread(target=lambda: wrote.append(proc.stderr.read()), name="scan-errors", daemon=True)
+        errors = threading.Thread(target=lambda: wrote.append(proc.stderr.read()), name=self.NAMED + "-errors", daemon=True)
         errors.start()
         for line in proc.stdout:
             try:
                 d = json.loads(line)
             except ValueError:
-                self.app.log(f"the scan said something that cannot be read: {line[:300]!r}")
+                self.app.log(f"the {self.NAMED} said something that cannot be read: {line[:300]!r}")
                 continue
             if "end" in d:
                 end = d
             else:
-                self.state.update(text=d["text"], done=d["done"], total=d["total"])
+                self.state.update({k: d[k] for k in ("text", "done", "total", *self.MORE)})
         proc.wait()
         errors.join()
         proc.stdout.close()
@@ -675,9 +775,44 @@ class Scanner:
         try:
             proc.stdin.close()
         except OSError as e:
-            self.app.log(f"the scan had ended before it could be told to stop: {e}")
+            self.app.log(f"the {self.NAMED} had ended before it could be told to stop: {e}")
         if wrote and wrote[0].strip():
-            self.app.log("the scan wrote: " + wrote[0].decode("utf-8", "replace")[-3000:])
+            self.app.log(f"the {self.NAMED} wrote: " + wrote[0].decode("utf-8", "replace")[-3000:])
+        self.state.update(end=end.get("end", "failed"), say=self.ended(end), changed=end.get("changed", 0), on=False)
+
+    def ended(self, end: dict) -> str:
+        'Details left out.'
+        raise NotImplementedError
+
+    def stop(self) -> dict:
+        try:
+            if self.proc and self.proc.poll() is None:
+                self.proc.stdin.write(b"stop\n")
+                self.proc.stdin.flush()
+        except (OSError, ValueError) as e:  # ValueError: it ended just now and its pipe is closed
+            if self.proc.poll() is None:
+                self.app.log(f"the {self.NAMED} could not be told to stop: {e}")
+        return {"ok": True}
+
+    def end(self) -> None:
+        """With the window: a worker that does not stop by itself within a few seconds is ended (finished steps stay saved)."""
+        if self.proc and self.proc.poll() is None:
+            self.stop()
+            try:
+                self.proc.wait(self.LAST)
+            except subprocess.TimeoutExpired:
+                self.app.log(f"the {self.NAMED} did not stop by itself within {self.LAST:.0f} s and is ended")
+                self.proc.kill()
+                try:
+                    self.proc.wait(shellwin.KILL_LIMIT)
+                except subprocess.TimeoutExpired:
+                    self.app.log(f"the {self.NAMED} was stopped, but Windows has not cleared it away yet")
+
+
+class Scanner(Worker):
+    MODULE, NAMED = "app.scan", "scan"
+
+    def ended(self, end: dict) -> str:
         say = {"done": "", "stopped": "", "busy": "Another scan is still running."}.get(end.get("end", ""), end.get("say") or
                                                                                       "The scan ended by itself. What it found so far is kept.")
         if end.get("damaged"):
@@ -689,31 +824,23 @@ class Scanner:
                 say = str(e)
         elif end.get("end") == "done":
             self.app.note = ""
-        self.state.update(end=end.get("end", "failed"), say=say, changed=end.get("changed", 0), on=False)
+        return say
 
-    def stop(self) -> dict:
-        try:
-            if self.proc and self.proc.poll() is None:
-                self.proc.stdin.write(b"stop\n")
-                self.proc.stdin.flush()
-        except (OSError, ValueError) as e:  # ValueError: it ended just now and its pipe is closed
-            if self.proc.poll() is None:
-                self.app.log(f"the scan could not be told to stop: {e}")
-        return {"ok": True}
 
-    def end(self) -> None:
-        """With the window: a worker that does not stop by itself within a few seconds is ended (finished steps stay saved)."""
-        if self.proc and self.proc.poll() is None:
-            self.stop()
-            try:
-                self.proc.wait(8)
-            except subprocess.TimeoutExpired:
-                self.app.log("the scan did not stop by itself within 8 s and is ended")
-                self.proc.kill()
-                try:
-                    self.proc.wait(shellwin.KILL_LIMIT)
-                except subprocess.TimeoutExpired:
-                    self.app.log("the scan was stopped, but Windows has not cleared it away yet")
+class Looker(Worker):
+    """Look through this PC (inventory.py). It holds nothing but a small file, so it gets less time when Foley closes."""
+    MODULE, NAMED, LAST = "app.inventory", "inventory", 3.0
+    MORE = {"files": 0, "folders": 0, "found": []}
+    roots: list[str] = []  # the self-test's folders instead of the drives
+
+    def arguments(self) -> list[str]:
+        return [x for r in self.roots for x in ("--root", r)]
+
+    def ended(self, end: dict) -> str:
+        if end.get("end") == "stopped" and not end["kept"]:
+            return "Stopped before anything was found."
+        return {"done": "", "stopped": "", "busy": "Foley is already looking through this PC."}.get(end.get("end", ""), end.get("say") or
+                                                                                                    "Looking through this PC ended by itself. Try it again.")
 
 
 def main() -> int:

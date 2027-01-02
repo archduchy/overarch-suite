@@ -168,7 +168,7 @@ class Sender:
         top, to = target(cfg, project, sub)
         steps, say, taken = [], [], {}
         rows = [r for r in (self.lib.get(i) for i in dict.fromkeys(ids[:MAX_FILES])) if r]
-        lics = {"unknown": 0, "credit": 0, "limited": 0, "other": 0}
+        lics = {"unknown": 0, "credit": 0, "limited": 0, "other": 0, "nc": 0}  # nc: not for anything that earns money
         for r in rows:
             src = r["path"]
             try:
@@ -180,6 +180,7 @@ class Sender:
                 continue
             self._tell(src, "")
             lics[r["grp"]] = lics.get(r["grp"], 0) + 1
+            lics["nc"] += bool(re.match(r"CC BY[A-Z-]*-NC", r["lic"], re.I))
             unread: list[str] = []
             extra, missing = needs(src, unread) if r["type"] == "model" else ([], [])
             self._tell("in " + src, unread[0] if unread else "")

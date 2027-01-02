@@ -8,10 +8,10 @@
   const saving = new Set(), save = (p) => { saving.add(p); const done = () => saving.delete(p); p.then(done, done); return p; }; // stars, collections and how it plays, not saved yet
   // no time limit: a copy, a sound or the folder window may take a while. A refused message is said in words
   const REFUSED = 'That did not work: too much at once, or something Foley does not know.';
-  const BY_ITSELF = new Set(['scan_state', 'send_state', 'thumbs', 'plan']), mute = new Set(); // asked again and again without a click: said once, until they are answered again
+  const BY_ITSELF = new Set(['scan_state', 'send_state', 'thumbs', 'plan', 'look_state']), mute = new Set(); // asked again and again without a click: said once, until they are answered again
   // null: no answer, and that has been said here, so nobody says it again. Anything else that is nothing comes as undefined
   const call = async (name, ...a) => {
-    try { const f = window.pywebview && window.pywebview.api[name], r = f ? await (/^(star|coll_|listen|heard)/.test(name) ? save(f(...a)) : f(...a)) : undefined; mute.delete(name); return r === null ? undefined : r; }
+    try { const f = window.pywebview && window.pywebview.api[name], r = f ? await (/^(star|coll_|listen|heard|look_add|source_re)/.test(name) ? save(f(...a)) : f(...a)) : undefined; mute.delete(name); return r === null ? undefined : r; }
     catch (e) { if (/refused|too long/.test(e)) return { ok: false, say: REFUSED }; console.error(name, e); if (!mute.has(name)) toast('Foley did not answer.', 'error'); if (BY_ITSELF.has(name)) mute.add(name); return null; }
   };
   window.FOLEY_flush = () => { if (unsaved) unsaved(); return Promise.allSettled([...saving]).then(() => 1); }; // the window closes: window.py waits for them (on_close)
@@ -20,6 +20,17 @@
   const TYPES = [['', 'All'], ['sound', 'Sounds'], ['music', 'Music'], ['icon', 'Icons'], ['texture', 'Textures'], ['model', 'Models'], ['effect', 'Effects'], ['other', 'Other']];
   const ONE = { sound: 'Sound', music: 'Music', icon: 'Icon', texture: 'Texture', model: 'Model', effect: 'Effect', other: 'Other' };
   const LIC = { cc0: ['CC0', 'CC0, no credit needed', 'ok'], free: ['Free use', 'Royalty-free', 'ok'], own: ['Yours', 'Your own work', 'ok'], credit: ['Credit', 'Free, credit needed', 'info'], other: ['See terms', 'Other terms', 'warn'], limited: ['Limited', 'Limited use', 'warn'], unknown: ['Unknown', 'License unknown', ''] };
+  const NC = (x) => /^CC BY[A-Z-]*-NC/i.test(x.lic || ''), mark1 = (r) => NC(r) ? ['Not for sale', 'warn'] : [LIC[r.grp][0], LIC[r.grp][2]]; // the word at a file in the list
+  function allows(d) { // what its license lets you do, in plain sentences. Only what it says
+    const cc = (/^CC BY([A-Z-]*)/i.exec(d.lic || '') || [])[1], has = (x) => cc !== undefined && cc.toUpperCase().includes(x);
+    if (d.grp === 'cc0') return ['No credit needed.'];
+    if (d.grp === 'own') return ['Your own work.'];
+    if (d.grp === 'free') return [d.lic_from ? 'Free to use. Its terms are in the file named below.' : 'Free to use.'];
+    if (d.grp === 'credit' && !has('-SA')) return ['Free to use when you give credit.'];
+    const say = [has('-NC') && 'Not for anything that earns money. A game that sells something counts.', has('-ND') && 'Use it only as it is, without changes.', has('-SA') && 'What you make from it has to carry the same license.'].filter(Boolean);
+    if (say.length) return [...say, 'Give credit.'];
+    return [d.grp === 'limited' ? 'Its license limits what you may do. Read it first.' : 'It has its own terms. Read them before you publish.'];
+  }
   const LENGTH = [['1', 'Under 1 second'], ['5', '1 to 5 seconds'], ['30', '5 to 30 seconds'], ['120', '30 seconds to 2 minutes'], ['long', 'Over 2 minutes']];
   const SIZE = [['100k', 'Under 100 KB'], ['1m', '100 KB to 1 MB'], ['10m', '1 to 10 MB'], ['100m', '10 to 100 MB'], ['huge', 'Over 100 MB']];
   const SORT = [['', 'Best match'], ['name', 'Name'], ['new', 'Newest'], ['short', 'Shortest'], ['long', 'Longest'], ['small', 'Smallest'], ['big', 'Largest'], ['heard', 'Last played']];
@@ -31,7 +42,7 @@
 
   // ---- how things are written
   const n = (x) => (x || 0).toLocaleString('en-US');
-  const size = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' KB' : b + ' B');
+  const size = (b) => (b >= 999.95e9 ? (b / 1e12).toFixed(1) + ' TB' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' KB' : b + ' B');
   const len = (s) => { if (s == null) return ''; if (s < 10) return s.toFixed(1) + ' s'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
   const stem = (name) => name.replace(/\.[^.]+$/, '');
   const title = (r) => r.title || stem(r.name);
@@ -55,37 +66,48 @@
   function types(counts, all) {
     const host = $('types');
     if (!host.querySelector('button')) {
-      for (const [v, text] of TYPES) { const b = btn('', text, () => { if (v === (q.type || '')) return; Suite.pick(host, b); set({ type: v, ...(VISUAL.has(v) ? { length: '' } : {}) }); }); b.dataset.v = v; b.append(el('span')); host.append(b); }
+      for (const [v, text] of TYPES) { const b = btn('', text, () => { if (pcOn) openPc(false); if (v === (q.type || '')) return; Suite.pick(host, b); set({ type: v, ...(VISUAL.has(v) ? { length: '' } : {}) }); }); b.dataset.v = v; b.append(el('span')); host.append(b); }
       host.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d || e.altKey) return; e.preventDefault(); e.stopPropagation(); const l = [...host.querySelectorAll('button')], t = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; t.click(); t.focus(); };
     }
     for (const b of host.querySelectorAll('button')) b.lastChild.textContent = n(b.dataset.v ? counts[b.dataset.v] || 0 : all);
-    Suite.pick(host, host.querySelector('[data-v="' + (q.type || '') + '"]')); Suite.fit(host);
+    types1(); Suite.fit(host);
   }
 
   // ---- filters
   const label = (list, v) => (list.find((x) => x[0] === v) || ['', v])[1];
+  // a row of filters with no room for all: faded where it goes on, and the wheel moves it sideways
+  const ends = (x) => { x.classList.toggle('goleft', x.scrollLeft > 1); x.classList.toggle('goright', x.scrollWidth - x.clientWidth - x.scrollLeft > 1); };
+  function strip(x) {
+    x.addEventListener('scroll', () => ends(x), { passive: true }); new ResizeObserver(() => ends(x)).observe(x);
+    x.addEventListener('wheel', (e) => { if (e.ctrlKey || e.deltaX || x.scrollWidth <= x.clientWidth + 1) return; e.preventDefault(); x.scrollLeft += e.deltaY; }, { passive: false });
+  }
+  strip($('pills'));
   function pills() {
-    const host = $('pills'), sounds = !q.type || q.type === 'sound' || q.type === 'music', had = host.contains(document.activeElement) && document.activeElement.dataset.p; host.textContent = '';
-    const coll = q.coll && info.colls.find((c) => String(c.id) === q.coll);
+    const host = $('pills'), at = host.scrollLeft, sounds = !q.type || q.type === 'sound' || q.type === 'music', had = host.contains(document.activeElement) && document.activeElement.dataset.p; host.textContent = '';
+    const coll = q.coll && q.coll !== 'stars' && info.colls.find((c) => String(c.id) === q.coll);
     const add = (key, name, value, onpick) => {
       const b = btn('pill' + (value ? ' on' : ''), null, () => onpick(b)); b.dataset.p = key; b.append(el('span', '', value || name));
       if (value) { const x = icon('x'); x.onclick = (e) => { e.stopPropagation(); set({ [key]: '', ...(key === 'source' ? { folder: '' } : key === 'heard' && q.sort === 'heard' ? { sort: '' } : {}) }); }; b.append(x); b.title = name + ': ' + value; } else b.append(Suite.arrow());
       host.append(b); return b;
     };
     const simple = (key, list) => (b) => menu(b, [['Any', '', { on: !q[key] }], ...list.map(([v, l, c]) => [l, v, { on: q[key] === v, n: c }])], (v) => set({ [key]: v }));
+    const st = btn('pill' + (q.coll === 'stars' ? ' on' : ''), null, () => set({ coll: q.coll === 'stars' ? '' : 'stars' }), q.coll === 'stars' ? 'Show all files again' : 'Show only what you starred'); st.dataset.p = 'stars'; st.removeAttribute('aria-label'); st.setAttribute('aria-pressed', String(q.coll === 'stars')); st.append(icon('star', q.coll === 'stars'), el('span', '', 'Starred')); host.append(st);
     add('source', 'Source', q.source && sourceName(q.source), (b) => menu(b, [['All sources', '', { on: !q.source }], ...info.sources.map((s) => [s.name + (s.here ? '' : ' (not there)'), s.id, { on: q.source === s.id, n: s.n, tip: s.folder }])], (v) => set({ source: v, folder: '' })));
     if (q.source) add('folder', 'Folder', q.folder && q.folder.split('\\').pop(), (b) => folderMenu(b, q.folder || ''));
     add('lic', 'License', q.lic && LIC[q.lic][1], simple('lic', Object.keys(LIC).filter((g) => info.groups[g]).map((g) => [g, LIC[g][1], info.groups[g]])));
     if (sounds) add('length', 'Length', q.length && label(LENGTH, q.length), simple('length', LENGTH));
     add('size', 'Size', q.size && label(SIZE, q.size), simple('size', SIZE));
-    add('coll', 'Collection', q.coll && (coll ? coll.name : 'Collection'), collMenu);
+    add('coll', 'Collection', q.coll && q.coll !== 'stars' && (coll ? coll.name : 'Collection'), collMenu);
+    if (coll) { const b = btn('iconbtn', null, () => collMore(b, coll), 'Rename or delete ' + coll.name); b.dataset.p = 'more'; b.append(icon('more')); host.append(b); }
     add('used', 'Used in', q.used && (q.used === 'any' ? 'Any project' : q.used), (b) => menu(b, [['Anywhere or not at all', '', { on: !q.used }], ['Any project', 'any', { on: q.used === 'any' }], ...(info.used.length ? ['-'] : [{ head: 'No copies found in your projects yet.' }]), ...info.used.map((u) => [u, u, { on: q.used === u }])], (v) => set({ used: v })));
     if (sounds || q.heard) add('heard', 'Played', q.heard && 'Played lately', (b) => menu(b, [['Played or not', '', { on: !q.heard }], ['Played lately', 'yes', { on: !!q.heard }]], (v) => set({ heard: v, sort: '' })));
     const usual = q.heard ? 'heard' : q.text ? '' : 'name', s = btn('pill', null, () => menu(s, SORT.filter((x) => (x[0] || q.text && !q.heard) && (x[0] !== 'heard' || q.heard)).map(([v, l]) => [l, v, { on: (q.sort || usual) === v }]), (v) => set({ sort: v })));
     s.append(el('span', '', 'Sort: ' + label(SORT, q.sort || usual).toLowerCase()), Suite.arrow()); s.dataset.p = 'sort'; host.append(s);
-    if (['source', 'folder', 'lic', 'length', 'size', 'coll', 'used', 'heard'].some((k) => q[k])) host.append(btn('pill', 'Clear filters', () => set({ source: '', folder: '', lic: '', length: '', size: '', coll: '', used: '', heard: '', ...(q.sort === 'heard' ? { sort: '' } : {}) })));
+    if (['source', 'folder', 'lic', 'length', 'size', 'coll', 'used', 'heard'].some((k) => q[k])) host.append(btn('pill', 'Clear filters', clear));
+    host.scrollLeft = at; ends(host);
     if (had && !document.documentElement.classList.contains('bym')) { const b = host.querySelector('[data-p=' + had + ']'); if (b) b.focus({ preventScroll: true }); } // the keyboard stays where it was
   }
+  const clear = () => set({ source: '', folder: '', lic: '', length: '', size: '', coll: '', used: '', heard: '', ...(q.sort === 'heard' ? { sort: '' } : {}) });
   async function folderMenu(b, at) {
     const l = await call('folders', q.source, at); if (!l || !b.isConnected) return;
     const items = [[at ? 'All of ' + at.split('\\').pop() : 'All of ' + sourceName(q.source), ['here', at], { on: (q.folder || '') === at }]];
@@ -95,14 +117,12 @@
     menu(b, items, async ([what, path]) => { if (what === 'here') set({ folder: path }); else { before(); q.folder = path; if (!path) delete q.folder; pills(); await load(); const p = $('pills').querySelector('[data-p=folder]'); if (p && (q.folder || '') === path && !Suite.busy()) folderMenu(p, path); } }, l.length > 12 ? 'Find a folder' : '');
   }
   function collMenu(b) {
-    const items = [['All files', '', { on: !q.coll }], ...info.colls.map((c) => [c.name, String(c.id), { on: q.coll === String(c.id), n: c.here }]), '-', ['New collection', '+', { icon: 'plus' }]];
-    const mine = q.coll && q.coll !== 'stars' && info.colls.find((c) => String(c.id) === q.coll);
-    if (mine) items.push(['Rename ' + mine.name, 'r'], ['Delete ' + mine.name, 'd']);
-    menu(b, items, async (v) => {
-      if (v === '+') return newColl([]);
+    menu(b, [['All files', '', { on: !q.coll || q.coll === 'stars' }], ...info.colls.filter((c) => c.id !== 'stars').map((c) => [c.name, String(c.id), { on: q.coll === String(c.id), n: c.here }]), '-', ['New collection…', '+', { icon: 'plus' }]], (v) => v === '+' ? newColl([]) : set({ coll: v }));
+  }
+  function collMore(b, mine) {
+    menu(b, [['Rename…', 'r', { icon: 'edit' }], ['Delete…', 'd', { icon: 'minus' }]], async (v) => {
       if (v === 'r') { const name = await ask('Rename collection', mine.name, 'Rename'); if (name && told(await call('coll_rename', mine.id, name), 'Renamed')) { await refresh(); pills(); } return; }
-      if (v === 'd') { if (await Suite.confirm({ title: 'Delete collection', text: 'Delete ' + mine.name + '? Only the collection goes. Its ' + n(mine.n) + (mine.n === 1 ? ' file stays where it is.' : ' files stay where they are.'), ok: 'Delete', danger: true }) && told(await call('coll_delete', mine.id), 'Collection deleted')) { await refresh(); set({ coll: '' }); } return; }
-      set({ coll: v });
+      if (await Suite.confirm({ title: 'Delete collection', text: 'Delete ' + mine.name + '? Only the collection goes. Its ' + n(mine.n) + (mine.n === 1 ? ' file stays where it is.' : ' files stay where they are.'), ok: 'Delete', danger: true }) && told(await call('coll_delete', mine.id), 'Collection deleted')) { await refresh(); set({ coll: '' }); }
     });
   }
   async function newColl(ids) {
@@ -123,6 +143,7 @@
     steps.push({ q: { ...q }, cur, n: rows.length, top: $('results').scrollTop }); if (steps.length > 30) steps.shift();
   }
   async function back() {
+    if (pcOn) { openPc(false); return; }
     clearTimeout(typing); typedAt = -1e9; let s;
     do s = steps.pop(); while (s && (same(s.q, q) || s.q.coll && !info.colls.some((c) => String(c.id) === s.q.coll))); // the same once more, or a collection that is gone
     if (!s) return;
@@ -144,19 +165,30 @@
     types(c, all);
     if (!keep) { for (const id of [...chosen.keys()]) if (!rows.some((x) => x.id === id)) chosen.delete(id); }
     draw(); if (!keep) $('results').scrollTop = 0;
-    empty(q.type ? c[q.type] || 0 : all);
+    if (!keep) letGo(); empty(q.type ? c[q.type] || 0 : all);
     const typed = !!(q.text || q.type || Object.keys(q).length);
     $('count').textContent = typed ? n(q.type ? c[q.type] || 0 : all) + ' found' : info.total ? n(info.total) + ' files' : '';
   }
   async function empty(count) {
-    const e = $('empty'); e.hidden = !!count; e.textContent = ''; if (count) { if (q.coll) lost(); return; }
-    if (!info.total) { e.textContent = info.scanned ? 'Nothing was found in your folders. Check the list of folders in Settings, then scan again.' : scanning ? 'Files show up here as the scan finds them.' : 'Nothing is listed yet. Press Scan to look through your folders. The first scan takes a while; you can stop it, and the next one carries on.'; return; }
-    e.textContent = q.coll && Object.keys(q).length === 1 ? 'Nothing in here yet. Choose files and add them.' : q.heard && Object.keys(q).length === 1 ? 'Nothing played yet. Sounds you play show up here.' : 'Nothing matches. ' + (Object.keys(q).some((k) => !['text', 'sort'].includes(k)) ? 'Try with fewer filters.' : 'Try fewer or shorter words.');
+    const e = $('empty'), none = Object.keys(q).filter((k) => k !== 'sort'), only = (k) => none.length === 1 && none[0] === k; e.hidden = !!count; e.textContent = ''; if (count) { if (q.coll) lost(); return; }
+    const say = (title, text, ...buttons) => { const x = Suite.empty({ title, text }); if (buttons.length) { const b = el('div', 'emptybtns'); b.append(...buttons); x.append(b); } e.append(x); return x; };
+    const word = btn('btn', 'Clear search', () => { inp.value = ''; set({ text: '' }); inp.focus(); }), few = btn('btn', 'Clear filters', clear);
+    if (!info.total) {
+      const add = Suite.disable(btn('btn', 'Add folder…', addFolder), info.mistake), look = btn('btn', 'Look through this PC', () => openPc(true)), go = btn('btn primary', info.scanned ? 'Scan again' : 'Scan now', () => $('scan').click());
+      if (scanning) { say('Scanning', 'Files show up here as the scan finds them.'); return; }
+      if (!info.sources.length) { look.classList.add('primary'); say('No folders yet', 'Let Foley look through this PC and pick from what it finds, or add a folder yourself.', look, add); return; }
+      const x = say(info.scanned ? 'Nothing was found in these folders:' : 'Foley looks through these folders:', '', go, add, look), l = el('ul', 'names'); for (const f of info.sources) { const y = el('li', '', f.name + (f.here ? '' : ' (not there)')); y.title = f.folder; l.append(y); } x.querySelector('p')?.remove(); x.querySelector('b').after(l);
+      if (!info.scanned) l.after(el('p', '', 'The first scan takes a while. You can stop it, and the next one carries on.')); return;
+    }
+    if (only('coll')) say(q.coll === 'stars' ? 'No stars yet' : 'Nothing in here yet', q.coll === 'stars' ? 'Files you star show up here.' : 'Choose files and add them.'); else if (only('heard')) say('Nothing played yet', 'Sounds you play show up here.');
+    else if (only('type')) say('No ' + (q.type === 'other' ? 'other files' : label(TYPES, q.type).toLowerCase()) + ' in your library.');
+    else if (q.text) { const more = none.some((k) => k !== 'text' && k !== 'type'); say('Nothing found for \u2018' + q.text + '\u2019' + (q.type ? ' in ' + label(TYPES, q.type) : '') + (more ? ' with these filters.' : '.'), '', word, ...(more ? [few] : [])); }
+    else say('Nothing matches these filters.', '', few);
     if (q.coll) lost();
   }
   async function lost() {
     const l = await call('lost', q.coll); if (!l || !l.length || !q.coll) return;
-    const e = $('empty'); e.hidden = false; e.textContent = n(l.length) + (l.length === 1 ? ' file of this collection is' : ' files of this collection are') + ' no longer where they were: ' + l.slice(0, 5).join(', ') + (l.length > 5 ? ' and more.' : '');
+    const e = $('empty'); e.hidden = false; e.textContent = ''; const x = el('p', 'empty'); e.append(x); x.textContent = n(l.length) + (l.length === 1 ? ' file of this collection is' : ' files of this collection are') + ' no longer where they were: ' + l.slice(0, 5).join(', ') + (l.length > 5 ? ' and more.' : '');
   }
   let paging = null;
   const next = () => paging || (paging = nextPage().finally(() => { paging = null; }));
@@ -247,14 +279,14 @@
     const node = el('div', 'r'), [ck, st] = common(node, r); let lead;
     if (isSound(r)) { lead = btn('lead', null, (e) => { e.stopPropagation(); toggle(r.id); }, 'Play ' + title(r)); lead.tabIndex = -1; lead.append(icon(playing() && snd.id === r.id ? 'pause' : 'play', true)); } else { lead = el('span', 'lead'); lead.append(pic(r)); if (given.has(r.id)) lead.title = UNLOADED; }
     const nm = el('div', 'nm'); nm.append(el('b', '', title(r)), el('small', '', (r.title ? r.name + ' · ' : '') + where(r))); nm.title = r.name + '\n' + r.dir;
-    const lic = badge(LIC[r.grp][0], LIC[r.grp][2]); lic.classList.add('lic'); lic.title = r.lic || 'No license found for this file';
+    const lic = badge(...mark1(r)); lic.classList.add('lic'); lic.title = r.lic || 'No license found for this file';
     node.append(ck, lead, nm, el('span', 'cell len', isSound(r) ? len(r.seconds) : r.width ? r.width + '×' + r.height : r.ext.slice(1).toUpperCase()), el('span', 'cell size', size(r.size)), lic, st);
     return node;
   }
   function tile(r) {
     const node = el('div', 'tile'), [ck, st] = common(node, r), ph = isSound(r) ? btn('ph', null, (e) => { e.stopPropagation(); toggle(r.id); }, 'Play ' + title(r)) : el('span', 'ph');
     ph.tabIndex = -1; ph.append(isSound(r) ? icon(playing() && snd.id === r.id ? 'pause' : 'play', true) : pic(r)); if (given.has(r.id)) ph.title = UNLOADED;
-    const b = el('b', '', title(r)); node.title = r.name + '\n' + r.dir; node.append(ck, st, ph, b, el('small', '', (isSound(r) ? len(r.seconds) : r.sheet ? 'Flipbook' : r.width ? r.width + '×' + r.height : r.ext.slice(1).toUpperCase()) + ' · ' + LIC[r.grp][0])); return node;
+    const b = el('b', '', title(r)); node.title = r.name + '\n' + r.dir; node.append(ck, st, ph, b, el('small', '', (isSound(r) ? len(r.seconds) : r.sheet ? 'Flipbook' : r.width ? r.width + '×' + r.height : r.ext.slice(1).toUpperCase()) + ' · ' + mark1(r)[0])); return node;
   }
   // pictures are asked for in small groups, only for what is on screen
   const waiting = new Set(), failed = new Map(), given = new Set(); let asking = 0; // failed: id -> how often in a row it got no answer; given: given up after three tries, tried again in the next list
@@ -327,13 +359,13 @@
     if (one && r.id !== cur) { const s = $('side'); if (s.scrollTop) { s.scrollTop = 0; await new Promise((ok) => setTimeout(ok, 60)); } show(r.id); } // scrolling closes a menu, so the details go up first
     const items = one && isSound(r) ? [[on ? 'Pause' : 'Play', 'play', { icon: on ? 'pause' : 'play' }]] : [];
     items.push([(list.every((x) => x.star) ? 'Remove star' : 'Star') + (one ? '' : ', ' + many), 'star', { icon: 'star' }], ['Add to collection', 'add', { icon: 'plus' }], '-', ['Send ' + (one ? '' : many + ' ') + 'to project', 'send', { icon: 'right' }]);
-    if (one) items.push(['Show in Explorer', 'reveal', { icon: 'folder' }]);
+    if (one) items.push(['Show in Explorer', 'reveal', { icon: 'folder' }], ['Open this folder here', 'here', { icon: 'list' }]);
     items.push([one ? 'Copy file' : 'Copy ' + many, 'file', { icon: 'file' }]);
     items.push([one ? 'Copy path' : 'Copy ' + n(list.length) + ' paths', 'path', { icon: 'note' }]);
     menu(at, items, async (v) => {
       if (v === 'play') toggle(r.id); else if (v === 'star') starAll(list); else if (v === 'send') send(ids);
       else if (v === 'add') addMenu(at, ids, one && item && item.id === r.id ? item.colls : undefined);
-      else if (v === 'file') copyFiles(ids);
+      else if (v === 'file') copyFiles(ids); else if (v === 'here') openHere(r);
       else if (v === 'reveal') { const x = await call('reveal', r.id); if (!x || !x.ok) told(x); }
       else { const x = await call('paths', ids); if (x && x.ok && x.paths.length) copy(x.paths.join('\n')); else told(x && x.ok ? undefined : x); }
     });
@@ -345,7 +377,7 @@
   }
   function addMenu(from, ids, has) {
     const items = info.colls.filter((c) => c.id !== 'stars').map((c) => [c.name, c.id, { on: has && has.includes(c.id), n: c.here }]);
-    menu(from, [...(items.length ? items : [{ head: 'No collections yet.' }]), '-', ['New collection', '+', { icon: 'plus' }]], async (v) => {
+    menu(from, [...(items.length ? items : [{ head: 'No collections yet.' }]), '-', ['New collection…', '+', { icon: 'plus' }]], async (v) => {
       if (v === '+') return newColl(ids);
       const on = !(has && has.includes(v)), name = info.colls.find((c) => c.id === v).name;
       if (told(await call('coll_put', v, ids, on), (on ? 'Added to ' : 'Removed from ') + name)) { await refresh(); if (item && ids.includes(item.id)) show(item.id, true); if (q.coll === String(v)) load(true); }
@@ -357,7 +389,7 @@
   const playing = () => !!snd.id && !audio.paused;
   let soon = 0; audio.volume = ears.volume / 100; audio.loop = ears.loop;
   const start = (id) => { if (!(snd.id === id && playing())) toggle(id); };
-  function go(r) { // picked by a key or a click; "Play on select" waits a moment, so running down the list doesn't stutter
+  function go(r) { // picked by a key or a click; "Play as I go" waits a moment, so running down the list doesn't stutter
     typedAt = -1e9; show(r.id); if (ears.follow && isSound(r)) soon = setTimeout(() => { if (cur === r.id && !Suite.busy()) start(r.id); }, 120);
   }
   function volume(v) {
@@ -370,7 +402,10 @@
   }
   function again(on) {
     ears.loop = audio.loop = on; call('listen', { loop: on }); const b = $('side').querySelector('.again');
-    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } else toast(on ? 'Sounds play again and again' : 'Sounds play once');
+    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } else toast(on ? 'Repeat is on' : 'Repeat is off');
+  }
+  function follow(on) {
+    ears.follow = on; call('listen', { follow: on }); const b = $('side').querySelector('.asigo'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   }
   async function toggle(id) {
     clearTimeout(soon);
@@ -394,7 +429,7 @@
       node.classList.toggle('playing', on); const b = node.querySelector('button.lead,button.ph'); if (b) b.firstChild.replaceWith(icon(on ? 'pause' : 'play', true));
     }
   }
-  for (const e of ['play', 'pause', 'ended']) audio.addEventListener(e, () => { mark(); wave(); if (e === 'play') tick(); });
+  for (const e of ['play', 'pause', 'ended']) audio.addEventListener(e, () => { mark(); wave(); if (e === 'play') tick(); if (e === 'ended' && $('side').querySelector('.stray')) letGo(); });
   function tick() { wave(); if (playing()) requestAnimationFrame(tick); }
   function wave() { // draws the bars and the time of the sound in the side panel
     const c = $('side').querySelector('.wave'); if (!c || !item) return;
@@ -424,6 +459,14 @@
     if (!d || !d.id) { item = null; side(); return; }
     const top = same ? $('side').scrollTop : 0; item = d; side(); $('side').scrollTop = top;
   }
+  // after a new search the panel lets go of a file that isn't in the list any more. One that plays stays until it has ended
+  function letGo() {
+    const s = $('side'), old = s.querySelector('.stray'); if (old) old.remove();
+    if (!item || item.id !== cur || more || item.formats.concat(item).some((f) => rows.some((r) => r.id === f.id))) return;
+    if (playing() && snd.id === cur || snd.busy && snd.want === cur) { s.querySelector('.sub').after(el('p', 'stray', 'Not in the list now.')); return; }
+    halt(); clearTimeout(soon); cur = null; item = null; showNo++; side();
+  }
+  function openHere(d) { before(); $('q').value = ''; q = { source: d.source, folder: d.dir }; for (const k of Object.keys(q)) if (!q[k]) delete q[k]; pills(); left(); load(); }
   let film = null;
   function side() {
     const s = $('side'), d = item; if (film) { film.stop(); film = null; } s.textContent = '';
@@ -432,17 +475,21 @@
     if (isSound(d)) box.append(player(d)); else box.append(...stage(d));
     box.append(el('h2', '', title(d))); const sub = [ONE[d.type], d.ext.slice(1).toUpperCase(), isSound(d) ? len(d.seconds) : d.width ? d.width + ' × ' + d.height : '', size(d.size)].filter(Boolean).join(' · '); box.append(el('p', 'sub', sub));
     if (!d.here) box.append(el('p', 'notice', 'The file is no longer there. Scan again to update the list.'));
-    const acts = el('div', 'acts'), st = btn('iconbtn star' + (d.star ? ' on' : ''), null, () => star([d], !d.star), d.star ? 'Remove star' : 'Star'), co = btn('iconbtn', null, () => addMenu(co, [d.id], d.colls), 'Collections');
-    st.append(icon('star')); co.append(icon('plus')); acts.append(btn('btn primary', 'Send to project', () => send([d.id])), st, co); box.append(acts);
+    const acts = el('div', 'acts'), st = btn('iconbtn star' + (d.star ? ' on' : ''), null, () => star([d], !d.star), d.star ? 'Remove star' : 'Star'), co = btn('btn', null, () => addMenu(co, [d.id], d.colls)); co.title = 'Put it in a collection';
+    st.append(icon('star')); co.append(icon('plus'), el('span', '', 'Collection')); acts.append(btn('btn primary', 'Send to project', () => send([d.id])), st, co); box.append(acts);
     if (d.colls.length) box.append(el('p', 'sub', 'In ' + d.colls.map((c) => (info.colls.find((x) => x.id === c) || {}).name).filter(Boolean).join(', ')));
     const h = (t) => box.append(el('h3', '', t)), p = (t, cls) => { const x = el('p', cls || 't', t); box.append(x); return x; };
     h('License'); const ll = el('div', 'licline'), tag = badge(d.lic || 'Unknown', LIC[d.grp][2]); tag.classList.add('lic'); ll.append(tag); box.append(ll);
     if (d.grp === 'unknown') p('No source says what the license is. Find out before you publish this.');
-    else { if (d.grp === 'cc0') p('No credit needed.'); if (d.grp === 'credit') p('Free to use when you give credit.'); if (d.lic_note) p(d.lic_note); p('Stated in ' + d.lic_from).style.fontSize = '12px'; }
+    else {
+      for (const t of allows(d)) p(t); if (d.lic_note) p(d.lic_note);
+      if (d.lic_from) { const x = el('p', 'from', 'Stated in '); x.append(btn('textbtn', d.lic_from.split(/[\\/]/).pop(), async () => { const r = await call('paper', d.id); if (!r || !r.ok) told(r); }, d.lic_from)); x.lastChild.removeAttribute('aria-label'); box.append(x); }
+      p('As written in the files. Foley doesn\u2019t check it.', 'from');
+    }
     for (const o of d.others) p('Another source says: ' + o, 'notice');
     if (d.credit) { const c = el('div', 'credit'); c.append(el('p', 't', d.credit), btn('btn small', 'Copy', () => copy(d.credit), 'Copy the credit line')); box.append(c); }
     if (d.author || d.url) { h('Came from'); if (d.author) p(d.author); if (d.url) p(d.url); }
-    h('Where it is'); p(d.path); const w = el('div', 'tags'); w.append(btn('btn small', 'Show in Explorer', async () => { const r = await call('reveal', d.id); if (!r || !r.ok) told(r); }), btn('btn small', 'Copy path', () => copy(d.path)), btn('btn small', 'Open this folder here', () => { before(); $('q').value = ''; q = { source: d.source, folder: d.dir }; for (const k of Object.keys(q)) if (!q[k]) delete q[k]; pills(); left(); load(); })); box.append(w);
+    h('Where it is'); p(d.path); const w = el('div', 'tags'); w.append(btn('btn small', 'Show in Explorer', async () => { const r = await call('reveal', d.id); if (!r || !r.ok) told(r); }), btn('btn small', 'Copy path', () => copy(d.path)), btn('btn small', 'Open this folder here', () => openHere(d))); box.append(w);
     h('Used in'); const u = el('div', 'uses'); box.append(u);
     if (!d.uses.length) u.append(el('p', '', info.scanned ? 'No copy in your projects at the last scan.' : 'Not known yet. The scan looks for copies in your projects last.'));
     const by = new Map(); for (const x of d.uses) { if (!by.has(x.project)) by.set(x.project, []); by.get(x.project).push(x); }
@@ -460,9 +507,11 @@
     c.onpointerdown = (e) => { to(e); if (snd.id === d.id) { c.setPointerCapture(e.pointerId); c.onpointermove = to; } }; c.onpointerup = () => { c.onpointermove = null; };
     c.onkeydown = (e) => { const s = { ArrowRight: 0.05, ArrowLeft: -0.05 }[e.key]; if (s && !e.altKey && snd.id === d.id && isFinite(audio.duration)) { e.preventDefault(); e.stopPropagation(); audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + s * audio.duration)); wave(); } };
     p.append(pl, el('span', 'time'), el('small'));
-    const v = el('div', 'vol'), s = el('input'), lo = btn('iconbtn again' + (ears.loop ? ' on' : ''), null, (e) => { again(!ears.loop); if (e.detail) $('rows').focus({ preventScroll: true }); }, 'Play again and again (Ctrl+Shift+L)'); // after a mouse the keys belong to the list again
+    const v = el('div', 'vol'), s = el('input'), lo = btn('iconbtn again' + (ears.loop ? ' on' : ''), null, (e) => { again(!ears.loop); if (e.detail) $('rows').focus({ preventScroll: true }); }, 'Repeat (Ctrl + Shift + L)'); // after a mouse the keys belong to the list again
     s.type = 'range'; s.min = 0; s.max = 100; s.step = 5; s.setAttribute('aria-label', 'Volume'); s.oninput = () => volume(+s.value); s.onpointerup = () => $('rows').focus({ preventScroll: true });
-    lo.append(icon('refresh')); lo.setAttribute('aria-pressed', String(ears.loop)); const vi = icon('sound'); vi.dataset.is = 'sound'; v.append(vi, s, lo); b.append(c, p, v); return b;
+    lo.append(icon('repeat')); lo.setAttribute('aria-pressed', String(ears.loop)); const vi = icon('sound'); vi.dataset.is = 'sound';
+    const as = btn('btn small asigo' + (ears.follow ? ' on' : ''), 'Play as I go', (e) => { follow(!ears.follow); if (e.detail) $('rows').focus({ preventScroll: true }); }); as.title = 'A sound plays as soon as you pick it'; as.setAttribute('aria-pressed', String(ears.follow));
+    v.append(vi, s, lo, as); b.append(c, p, v); return b;
   }
   function stage(d) {
     const out = [], st = btn('stage', null, null), sign = icon(d.type === 'model' ? 'model' : 'file'); out.push(st); st.append(sign);
@@ -507,7 +556,7 @@
       say.textContent = 'Checking…'; const r = await call('plan', ids, project, sub.value.trim()); if (me !== no || busy) return; pl.textContent = ''; say.textContent = '';
       if (!r || !r.ok) { pl.append(el('p', 'notice', (r && r.say) || 'That did not work.')); return; }
       plan = r; pl.append(el('p', 'to', 'Into ' + r.folder + (r.makes ? ' (this folder will be made)' : '')));
-      if (r.lics.unknown) pl.append(el('p', 'notice', n(r.lics.unknown) + (r.lics.unknown === 1 ? ' file has' : ' files have') + ' no known license.')); if (r.lics.limited) pl.append(el('p', 'notice', n(r.lics.limited) + ' with a license that limits use. Read it first.'));
+      if (r.lics.unknown) pl.append(el('p', 'notice', n(r.lics.unknown) + (r.lics.unknown === 1 ? ' file has' : ' files have') + ' no known license.')); if (r.lics.nc) pl.append(el('p', 'notice', n(r.lics.nc) + (r.lics.nc === 1 ? ' file' : ' files') + ' may not be used in something that earns money.')); if (r.lics.limited) pl.append(el('p', 'notice', n(r.lics.limited) + ' with a license that limits use. Read it first.'));
       for (const t of r.say) pl.append(el('p', 'notice', t));
       for (const s of r.steps) { const x = el('div', 'pl' + (s.with ? ' w' : '')), t = el('div'), k = badge(...STATE[s.state]); t.append(el('b', '', s.name)); t.append(el('small', '', s.state === 'clash' ? 'A different ' + s.why + ' is already in that folder, and this model would show with it. Pick an empty subfolder.' : s.state === 'gone' ? 'No longer at ' + s.src : s.state === 'shut' ? 'Windows does not open it: ' + s.why + '. It is at ' + s.src : 'From ' + s.src)); if (s.to) t.append(el('small', '', 'To ' + s.to)); x.append(t, k); pl.append(x); }
       if (r.credits) { const x = el('div', 'pl'), t = el('div'), k = badge('New file', 'ok'); t.append(el('b', '', r.credits.split('\\').pop()), el('small', '', 'Licenses and credit lines of these files'), el('small', '', 'To ' + r.credits)); x.append(t, k); pl.append(x); }
@@ -537,6 +586,10 @@
     if (scanning) { stopping = true; $('scan').disabled = true; $('scan').textContent = 'Stopping…'; await call('scan_stop'); return; }
     const r = await call('scan_start'); if (told(r)) { stopping = false; begun = true; watch(); } // begun: its end is told even if no answer came while it ran
   };
+  async function scanNow() { // also right after a folder was added while a scan runs: that one doesn't know it
+    if (scanning) { toast('A scan is running. Scan once more when it is done.', 'warn'); return false; }
+    Suite.settings(false); if (pcOn) openPc(false); $('scan').click(); return true;
+  }
   async function watch() {
     const s = await call('scan_state'); if (!s || s.ok === false) { setTimeout(watch, 2000); return; }
     if (s.on) {
@@ -549,12 +602,102 @@
     }
   }
 
+  // ---- look through this PC: a view of its own. Python's worker reads names, sizes and dates only; what it found is one list,
+  // and the page names rows of that list, never folders
+  const KINDS = ['sound', 'music', 'icon', 'texture', 'effect', 'picture', 'model', 'other'], SHOWN = [0, 1, 2, 5, 3, 4, 6, 7]; // SHOWN: pictures stand beside the icons
+  const MANY = { sound: 'Sounds', music: 'Music', icon: 'Icons', texture: 'Textures', effect: 'Effects', picture: 'Pictures', model: 'Models', other: 'Other' }, sum = (l) => l.slice(0, 7).reduce((a, b) => a + b, 0);
+  const words = (l, all) => SHOWN.filter((k) => l[k] && (all || k < 7)).map((k) => n(l[k]) + ' ' + (k === 7 || KINDS[k] === 'music' ? KINDS[k] + (l[k] === 1 ? ' file' : ' files') : l[k] === 1 ? KINDS[k] : MANY[KINDS[k]].toLowerCase())).join(', ');
+  let pcOn = false, found = null, looking = false, lookStop = false, lookKind = '', lookNo = 0, foundNow = []; const ticked = new Set();
+  function openPc(on) {
+    if (on === pcOn) return; pcOn = on; const lib = document.querySelector('.lib'), pc = $('pc');
+    if (on) { halt(); drawPc(); }
+    Suite.page(() => { lib.hidden = on; pc.hidden = !on; document.querySelector('.scroller').scrollTop = 0; types1(); });
+    if (on) { if (!looking) resultPc(true); $('pcgo').focus({ preventScroll: true }); } else { const long = rows.length > WHOLE; if (long) near(); wave(); $('rows').focus({ preventScroll: true }); }
+  }
+  async function resultPc(first) { // first: with no list from before, the click on the button starts it
+    const me = ++lookNo, r = await call('look_result'); if (me !== lookNo) return; if (!r || !r.ok) { told(r); return; }
+    if (!found || found.at !== r.at) ticked.clear(); found = r.at ? r : null; if (first && !found && !looking) { startPc(); return; } if (pcOn) drawPc();
+  }
+  async function startPc() { const r = await call('look_start'); if (told(r)) { looking = true; lookStop = false; foundNow = []; if (pcOn) drawPc(); seek(); } }
+  async function seek() {
+    const s = await call('look_state'); if (!s || s.ok === false) { setTimeout(seek, 2000); return; }
+    if (s.on) {
+      $('pctext').textContent = lookStop ? 'Stopping…' : s.text + '. ' + n(s.files) + ' files seen.'; nowPc(s.found); $('pcbar').style.setProperty('--p', (s.total ? s.done / s.total * 100 : 0) + '%'); setTimeout(seek, 300); return;
+    }
+    looking = lookStop = false; await resultPc();
+    if (s.say) toast(s.say, s.end === 'stopped' || s.end === 'busy' ? 'warn' : 'error');
+    else if (!pcOn) Suite.toast(s.end === 'stopped' ? 'Stopped. What was found so far is kept.' : 'Foley has looked through this PC.', { kind: 'ok', ms: 9000, button: { text: 'Show', run: () => { Suite.settings(false); openPc(true); } } });
+    if (pcOn) drawPc();
+  }
+  const pick1 = () => found ? found.rows.filter((r) => ticked.has(r.id) && !ticked.has(up1(r))) : [], up1 = (r) => { const u = r.under && found.rows.find((x) => x.path === r.under); return u ? u.id : -1; };
+  function drawPc() {
+    const go = $('pcgo'); go.textContent = looking ? lookStop ? 'Stopping…' : 'Stop' : found ? 'Look again' : 'Look through this PC'; go.disabled = lookStop; go.classList.toggle('primary', !looking && !found);
+    $('pcwhen').textContent = looking || !found ? '' : when(found.at); $('pcline').hidden = !looking; if (looking && !$('pctext').textContent) $('pctext').textContent = 'Starting…'; if (!looking) $('pctext').textContent = '';
+    const host = $('pcbody'); host.textContent = '';
+    host.append(el('p', 'pcnote', 'Foley reads only names, sizes and dates. Nothing is opened, changed or sent, and nothing comes into your library until you add it.'));
+    if (looking) { const c = el('section', 'card pcnow'), l = el('div', 'pcnows'); c.append(el('h3', '', 'Found so far'), l); for (const k of SHOWN.slice(0, 7)) { const x = el('div'), b = el('b', 'none', '0'); b.dataset.k = k; x.append(b, el('small', '', MANY[KINDS[k]])); l.append(x); } host.append(c); nowPc(foundNow); manyPc(); return; }
+    if (!found) { host.append(Suite.empty({ title: 'Nothing looked through yet', text: 'Foley goes through the drives of this PC and shows which folders hold sounds, music, icons, pictures, textures and models.' })); manyPc(); return; }
+    const d = found, odd = d.drives.filter((x) => x.state === 'gone' || x.state === 'shut');
+    if (d.stopped) host.append(el('p', 'notice', 'This was stopped before the end, so some folders are missing or show fewer files than they hold.'));
+    for (const x of odd) host.append(el('p', 'notice', x.state === 'gone' ? x.name + ' was taken away while Foley looked. What was found on it until then is listed.' : x.name + ' could not be opened.'));
+    // by kind and by drive
+    const box = el('div', 'pctable'), t = el('table', 'sheet'), head = el('tr'), th = (x, cls) => { const c = el('th', cls, x); c.scope = 'col'; head.append(c); return c; }; box.tabIndex = 0; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'What is on each drive');
+    th('Drive'); for (const k of SHOWN) { const c = th(MANY[KINDS[k]], 'num'); if (k === 7) c.title = 'Videos, fonts, archives and sound banks'; } th('Size', 'num'); const top = el('thead'); top.append(head); t.append(top); const tb = el('tbody'); t.append(tb);
+    const row = (name, small, l, b) => { const tr = el('tr'), c = el('td'); c.append(el('b', '', name)); if (small) c.append(el('small', '', small)); tr.append(c); for (const k of SHOWN) tr.append(el('td', 'num' + (l[k] ? '' : ' none'), n(l[k]))); tr.append(el('td', 'num', size(b.reduce((x, y) => x + y, 0)))); tb.append(tr); };
+    for (const x of d.drives) row(x.name, x.total ? size(x.free) + ' free of ' + size(x.total) : '', x.n, x.b);
+    if (d.drives.length > 1) row('All drives', '', KINDS.map((_, k) => d.drives.reduce((a, x) => a + x.n[k], 0)), KINDS.map((_, k) => d.drives.reduce((a, x) => a + x.b[k], 0)));
+    box.append(t); host.append(box);
+    // the folders
+    const list = el('section', 'card pclist'), ch = el('div', 'chead'), bar = el('div', 'pills'); ch.append(el('h3', '', 'Folders')); if (d.rows.length) ch.append(el('span', 'count', 'Tick what you want in your library')); list.append(ch);
+    for (const k of [-1, ...SHOWN.slice(0, 7)]) { const key = k < 0 ? '' : KINDS[k], c = k < 0 ? d.rows.length : d.rows.filter((r) => r.n[k]).length; if (!c) continue; const b = btn('pill' + (lookKind === key ? ' on' : ''), null, () => { lookKind = key; const y = document.querySelector('.scroller').scrollTop; drawPc(); document.querySelector('.scroller').scrollTop = y; const m = document.querySelector('.pclist [data-k="' + key + '"]'); if (m) m.focus({ preventScroll: true }); }); b.dataset.k = key; b.setAttribute('aria-pressed', String(lookKind === key)); b.append(el('span', '', (k < 0 ? 'All' : MANY[key]) + ' ' + n(c))); bar.append(b); }
+    const at = KINDS.indexOf(lookKind); if (lookKind && !d.rows.some((r) => r.n[at])) { lookKind = ''; }
+    const shown = lookKind ? d.rows.filter((r) => r.n[at]).sort((a, b) => b.n[at] - a.n[at]) : d.rows; if (d.rows.length) { list.append(bar); strip(bar); }
+    for (const r of shown) list.append(rowPc(r));
+    if (!d.rows.length) list.append(Suite.empty({ title: d.stopped ? 'Nothing found before it was stopped.' : 'No folders with sounds, pictures or models were found.' }));
+    if (d.few.n > 0) list.append(el('p', 'count', n(d.few.n) + (d.few.n === 1 ? ' more file lies' : ' more files lie') + ' in folders with only a few of them' + (d.rows.length >= 500 ? ', or in smaller ones than these ' + n(d.rows.length) : '') + ', not listed here.'));
+    host.append(list, leftPc(d)); manyPc();
+  }
+  function nowPc(l) { foundNow = l; for (const b of document.querySelectorAll('.pcnows b')) { const c = l[b.dataset.k] || 0; b.textContent = n(c); b.classList.toggle('none', !c); } }
+  function rowPc(r) {
+    const u = up1(r), held = ticked.has(u), why = r.have ? 'In your library' : r.holds ? 'Holds ' + r.holds : '', x = el('div', 'pcr'), ck = btn('ck', null, null, 'Choose ' + r.path), nm = el('div', 'nm'), name = r.path.replace(/\\+$/, '').split('\\').pop() || r.path; x.dataset.id = r.id;
+    ck.append(icon('check')); ck.setAttribute('role', 'checkbox'); nm.append(el('b', '', name), el('small', '', r.path)); nm.title = r.path; nm.append(el('small', 'what', words(r.n)));
+    const ex = btn('iconbtn', null, async (e) => { e.stopPropagation(); const a = await call('look_reveal', found.at, r.id); if (!a || !a.ok) told(a); }, 'Show in Explorer'); ex.append(icon('folder'));
+    x.append(ck, nm, el('span', 'cell', r.new ? when(r.new) : ''), el('span', 'cell size', size(r.b.slice(0, 7).reduce((a, b) => a + b, 0)))); x.children[2].title = 'The newest file in it'; if (why) { const g = badge(why, r.have ? 'ok' : ''); if (r.holds) g.title = 'That folder is in your library already. Take it off the list first if you want this one instead.'; x.insertBefore(g, x.children[2]); } else if (r.part) { const g = badge('Not all seen', 'warn'); g.title = 'Foley could not look through all of it'; x.insertBefore(g, x.children[2]); } x.append(ex);
+    ck.disabled = !!why || held; if (held) ck.title = 'It comes along with the folder it lies in';
+    const on = held || ticked.has(r.id); x.classList.toggle('on', on && !why); x.classList.toggle('off', !!why); ck.setAttribute('aria-checked', String(on && !why));
+    if (!why && !held) x.onclick = () => { if (ticked.has(r.id)) ticked.delete(r.id); else ticked.add(r.id); for (const y of document.querySelectorAll('.pcr')) { const o = found.rows.find((z) => z.id === +y.dataset.id); if (o === r || o.under === r.path) { const was = y.contains(document.activeElement) && document.activeElement.className, z = rowPc(o); y.replaceWith(z); if (was && o === r) z.querySelector('.ck').focus({ preventScroll: true }); } } manyPc(); };
+    return x;
+  }
+  const LEFT = { program: ['Windows, programs and games', 'folder'], private: ['What other apps keep for themselves', 'folder'], cache: ['Temporary files', 'folder'], hidden: ['Hidden and system folders', 'folder'], 'hidden file': ['Hidden files', 'file'], link: ['Links to other places', 'link'], online: ['Folders that are only online', 'folder'], 'online file': ['Files that are only online', 'file'] };
+  function leftPc(d) {
+    const some = (c, one, l) => { const s = el('span', 'count', n(c) + ' ' + one + (c === 1 ? '' : 's')); return [s, l.slice(0, 3).join('\n') + (c > 3 ? '\nand more' : '')]; }, rows = [];
+    for (const [k, [name, one]] of Object.entries(LEFT)) if (d.left_out[k]) { const [s, l] = some(d.left_out[k][0], one, d.left_out[k][1]); rows.push(Suite.row(name, s, l)); }
+    if (d.shut[0]) { const [s, l] = some(d.shut[0], 'folder', d.shut[1]); rows.push(Suite.row('Folders Windows doesn\u2019t let Foley open', s, l)); }
+    rows.push(el('p', 'count', 'USB sticks, memory cards, discs and network drives are not looked through. You can add a folder on one of them yourself in Settings.'));
+    const c = Suite.card('What was left out', rows); c.classList.add('pcleft'); return c;
+  }
+  function manyPc() {
+    const m = $('pcmany'), l = looking ? [] : pick1(); if (!l.length) { Suite.show(m, false); return; }
+    m.textContent = ''; m.append(el('span', '', n(l.length) + (l.length === 1 ? ' folder, ' : ' folders, ') + n(l.reduce((a, r) => a + sum(r.n), 0)) + ' files'), btn('btn', 'Clear', () => { ticked.clear(); drawPc(); }), Suite.disable(btn('btn primary', 'Add to library', addPc), info.mistake)); Suite.show(m, true);
+  }
+  async function addPc() {
+    const ids = pick1().map((r) => r.id), r = await call('look_add', found.at, ids); if (!told(r)) return;
+    ticked.clear(); await refresh(); pills(); const c = r.names.length, no = r.out.map((x) => x.folder + ': ' + x.why).join(' ');
+    if (no) toast(no, c ? 'warn' : 'error'); if (!c) { resultPc(); return; }
+    const what = 'Added ' + (c === 1 ? r.names[0] : n(c) + ' folders') + '. '; if (await scanNow()) toast(what + 'The scan has started.'); else resultPc();
+  }
+  const types1 = () => { const h = $('types'); Suite.pick(h, pcOn ? null : h.querySelector('[data-v="' + (q.type || '') + '"]')); };
+  $('look').append(icon('monitor'), el('span', '', 'Look through this PC')); $('look').onclick = () => openPc(true); $('pcclose').onclick = () => openPc(false);
+  $('pcgo').onclick = () => { if (!looking) return startPc(); lookStop = true; drawPc(); call('look_stop'); };
+
   // ---- keys
   const inp = $('q'); let typing = 0;
   inp.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { const t = inp.value.replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 200); if (t !== (q.text || '')) set({ text: t }, true); }, 90); });
   const visible = (id) => { reach(rows.findIndex((r) => r.id === id)); const node = $('rows').querySelector('[data-id="' + id + '"]'); if (node) node.scrollIntoView({ block: 'nearest' }); };
   document.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.defaultPrevented || Suite.busy()) return; const at = document.activeElement, inQ = at === inp, onBtn = at && /^(BUTTON|INPUT)$/.test(at.tagName), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (e.isComposing || e.defaultPrevented || Suite.busy()) return;
+    if (pcOn) { const k = e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k'; if (e.key === 'Escape' || k) { e.preventDefault(); openPc(false); if (k) { inp.focus(); inp.select(); } } return; }
+    const at = document.activeElement, inQ = at === inp, onBtn = at && /^(BUTTON|INPUT)$/.test(at.tagName), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
     if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); inp.focus(); inp.select(); return; }
     if (ctrl && e.key.toLowerCase() === 'a' && !inQ) { e.preventDefault(); for (const r of rows) { if (chosen.size >= 500) { toast('500 files at a time is the limit.', 'warn'); break; } chosen.set(r.id, r); } many(); return; }
     const field = inQ || at && at.tagName === 'INPUT' && at.type !== 'range';
@@ -578,25 +721,44 @@
   });
 
   // ---- Settings, and what else follows the window
-  const folders = () => Suite.card('Folders', [
-    Suite.row('Folders to look through', btn('btn', 'Edit', async () => { const r = await call('settings_open'); if (!r || !r.ok) told(r); }), 'Opens the list (settings.json) in Notepad. Foley reads it again when you come back.'),
-    Suite.row('Last scan', el('span', 'count', info.scanned ? when(info.scanned) : 'Never')),
-    ...Object.entries(info.limits || {}).map(([name, k]) => Suite.row(name, el('span', 'count', 'Partly checked'), 'Holds too many files. Only the first ' + n(k) + ' were checked for copies, so "Used in" may miss some there.')),
-  ]);
+  let foldersCard = null;
+  function folders() {
+    const no = info.mistake, rows = [], edit = btn('textbtn', 'Edit the list as a file', async () => { const r = await call('settings_open'); if (!r || !r.ok) told(r); });
+    for (const f of info.sources) {
+      const name = btn('iconbtn', null, async () => { const v = await ask('Name of the folder', f.name, 'Save'); if (v && v !== f.name && told(await call('source_rename', f.id, v), 'Renamed')) await foldersNew(); }, 'Change the name of ' + f.name); name.append(icon('edit'));
+      const off = btn('btn', 'Remove', async () => {
+        if (!await Suite.confirm({ title: 'Remove folder', text: 'Take ' + f.name + ' off the list? The folder and its files stay where they are. They leave the library with the next scan.', ok: 'Remove' }) || !told(await call('source_remove', f.id))) return;
+        await foldersNew(); Suite.toast('Removed ' + f.name + '. Scan now?', { kind: 'ok', ms: 9000, button: { text: 'Scan', run: scanNow } });
+      });
+      const x = Suite.row(f.name, [Suite.disable(name, no), Suite.disable(off, no)], f.folder + (f.here ? '' : ' (not there right now)') + '\n' + n(f.n) + (f.n === 1 ? ' file' : ' files')); x.classList.add('folder'); rows.push(x);
+    }
+    if (!rows.length) rows.push(el('p', 'count', 'No folders yet.'));
+    const add = Suite.disable(btn('btn', 'Add folder…', addFolder), no), look = btn('btn', 'Look through this PC', () => { Suite.settings(false); openPc(true); }), b = el('div', 'foldbtns'); b.append(add, look, edit);
+    const c = Suite.card('Folders', [...(no ? [el('p', 'notice', no + ' Until that is put right, the list can\u2019t be changed here.')] : []), ...rows, b,
+      Suite.row('Last scan', el('span', 'count', info.scanned ? when(info.scanned) : 'Never')),
+      ...Object.entries(info.limits || {}).map(([name, k]) => Suite.row(name, el('span', 'count', 'Partly checked'), 'Holds too many files. Only the first ' + n(k) + ' were checked for copies, so "Used in" may miss some there.')),
+    ]);
+    c.classList.add('folders'); return foldersCard = c;
+  }
+  async function foldersNew() { await refresh(); pills(); if (foldersCard && foldersCard.isConnected) { const old = foldersCard; old.replaceWith(folders()); } if (!info.total) empty(0); }
+  async function addFolder() {
+    const r = await call('source_add'); if (!r || !r.ok) { if (r && r.say) told(r); return; }
+    await foldersNew(); Suite.toast('Added ' + r.name + '. Scan now?', { kind: 'ok', ms: 9000, button: { text: 'Scan', run: scanNow } });
+  }
   const listening = () => Suite.card('Listening', [
-    Suite.row('Play on select', Suite.toggle(ears.follow, (on) => { ears.follow = on; call('listen', { follow: on }); }, 'Play on select'), 'A sound plays as soon as you pick it with a click, the arrow keys or Enter.'),
+    Suite.row('Play as I go', Suite.toggle(ears.follow, follow, 'Play as I go'), 'A sound plays as soon as you pick it with a click, the arrow keys or Enter.'),
     Suite.row('Played lately', btn('btn', 'Clear', async () => {
       if (!await Suite.confirm({ title: 'Clear what was played', text: 'Foley forgets which sounds you played. Files, stars and collections stay as they are.', ok: 'Clear' }) || !told(await call('heard_clear'), 'Cleared')) return;
       for (const r of rows) r.heard = 0; for (const x of $('rows').querySelectorAll('.heard')) x.classList.remove('heard'); if (q.heard) load();
     }), 'Sounds you played today look a little quieter in the list, and the filter "Played" finds them.'),
   ]);
   const keys = [
-    ['Search', [['Ctrl K', 'Search. Typing anywhere does the same.'], ['door\u00a0-creak', 'Leave a word out'], ['Esc', 'Clear the search, or what is chosen']]],
-    ['Listen', [['Space', 'Play or pause'], ['Ctrl \u2191', 'Louder'], ['Ctrl \u2193', 'Quieter'], ['Ctrl Shift L', 'Play again and again']]],
+    ['Search', [['Any letter', 'Starts a search'], ['door\u00a0-creak', 'Leave a word out'], ['Esc', 'Clear the search, or what is chosen']]],
+    ['Listen', [['Space', 'Play or pause'], ['Ctrl \u2191', 'Louder'], ['Ctrl \u2193', 'Quieter'], ['Ctrl Shift L', 'Repeat']]],
     ['Files', [['\u2191 \u2193', 'Next or previous file'], ['Ctrl C', 'Copy the file, to paste it in another program'], ['Drag', 'Take it into another program'], ['Ctrl D', 'Star, or take the star away'], ['Ctrl A', 'Choose all that are listed'], ['Shift F10', 'Menu of the file. A right click does the same.']]],
   ];
   const help = () => Suite.card('Keys', Suite.row('All keys', btn('btn', 'Show', () => Suite.keys()), 'Or press ? in the library.'));
-  addEventListener('focus', async () => { const was = info.error; await refresh(); if (was !== info.error) pills(); });
+  addEventListener('focus', async () => { const as = () => JSON.stringify([info.error, info.sources]), was = as(); await refresh(); if (was !== as()) { pills(); if (foldersCard && foldersCard.isConnected && !document.querySelector('.veil')) foldersNew(); } });
   let rs = 0; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(wave, 120); });
   new MutationObserver(wave).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); // the theme: the waveform is drawn in its colours
   $('rows').addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !Suite.busy()) keyMenu(); }); // the menu key, where the page got no key press for it
@@ -604,7 +766,7 @@
   document.addEventListener('drop', (e) => e.preventDefault());
 
   document.title = info.name || '';
-  Suite.init({ cards: [folders, listening, help], onSettings: (on) => { if (!on) wave(); }, keys, back, search: '#q', settingsKey: true, slash: false }); // / is a sign people search for
+  Suite.init({ cards: [folders, listening, help], onSettings: (on) => { if (!on) wave(); }, keys, back, search: () => { if (pcOn) openPc(false); return inp; }, searchKeys: 'Ctrl K', settingsKey: true, slash: false }); // / is a sign people search for
   head(); pills(); side(); drawn = true;
   Suite.ready(async () => { // as it was left: list or tiles, the type, the order
     const [v, k, o] = [await Suite.kept('view'), await Suite.kept('kind'), await Suite.kept('sort')]; if (v) view = v;
