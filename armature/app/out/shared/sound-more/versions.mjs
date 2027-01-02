@@ -37,7 +37,7 @@ export function checkSet(raw) {
 		const n = (k) => typeof l[k] === "number" && l[k] >= 0 && l[k] <= AMOUNTS[k][0] ? l[k] + 0 : bad(`${k} of ${at} is not from 0 to ${AMOUNTS[k][0]}`), pool = list(l.pool, POOL, `the other sounds of ${at}`); if (!pool.every(isId) || new Set(pool).size < pool.length) bad(`the other sounds of ${at} are not each a sound`);
 		return { clip: l.clip, lock: l.lock, link: l.link, ...Object.fromEntries(Object.keys(AMOUNTS).map((k) => [k, n(k)])), pool: [...pool] };
 	}); if (!layers.length) bad("they have no layers");
-	const takes = list(raw.takes, MOST, "versions").map((t, i) => { if (!isObj(t) || !["open", "keep", "out"].includes(t.state)) bad(`version ${i + 1} is neither open, kept nor thrown away`); return { key: whole(t.key, 0, 1e9, `the key of version ${i + 1}`), state: t.state }; }); if (!takes.length) bad("there is no version in them");
+	const takes = list(raw.takes, MOST, "versions").map((t, i) => { if (!isObj(t) || !["open", "keep", "out"].includes(t.state)) bad(`version ${i + 1} is neither open, kept nor removed`); return { key: whole(t.key, 0, 1e9, `the key of version ${i + 1}`), state: t.state }; }); if (!takes.length) bad("there is no version in them");
 	return { version: 1, seed: whole(raw.seed, 0, 0xffffffff, "the seed"), layers, takes };
 }
 

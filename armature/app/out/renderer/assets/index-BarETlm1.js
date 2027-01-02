@@ -45298,9 +45298,9 @@ function openCompSettings(store) {
 		const nm = past.markers.length;
 		if (nk + nm > 0) {
 			asking = true;
-			const pick = await showMessage("Composition Settings", `${nk} ${nk === 1 ? "key" : "keys"} and ${nm} ${nm === 1 ? "marker" : "markers"} lie past the new end. Remove them?`, ["Remove", "Cancel"]);
+			const pick = await showMessage("Composition Settings", `${nk} ${nk === 1 ? "key" : "keys"} and ${nm} ${nm === 1 ? "marker" : "markers"} lie past the new end. Delete them?`, ["Delete", "Cancel"]);
 			asking = false;
-			if (pick !== "Remove" || store.doc !== now) {
+			if (pick !== "Delete" || store.doc !== now) {
 				length.focus();
 				return;
 			}
@@ -52523,6 +52523,18 @@ function createMenubar(host, ctx, keys) {
 			list.append(it);
 		}
 	}
+	/** Licence is the first line of Help, where the mouse's lines can't push it out of sight, on a program that has one (studio/licence.js). */
+	function licenceRow(list) {
+		if (!hooks.beside?.licence.there() || list.querySelector("[data-command=\"licence\"]")) return;
+		const it = el$1("div", "menu-item");
+		it.dataset["command"] = "licence";
+		it.setAttribute("role", "menuitem");
+		it.title = "How you may use Armature, and the notices for the parts made by others. Opens as text files";
+		it.append(el$1("span", "menu-label", "Licence")); // nothing in Help is switched on or off: no room for a tick, so it stands in line with the rest
+		it.addEventListener("pointermove", () => overItem(it));
+		it.addEventListener("click", () => runItem("licence"));
+		list.prepend(it);
+	}
 	function setActive(it) {
 		active?.classList.remove("active");
 		active = it;
@@ -52534,6 +52546,7 @@ function createMenubar(host, ctx, keys) {
 		refresh();
 		if (name === "File") hooks.beside?.recentFresh(freshSub);
 		if (name === "Window") panelRows(lists.get(name));
+		if (name === "Help") licenceRow(lists.get(name));
 		for (const [n, list] of lists) {
 			list.hidden = n !== name;
 			titles.get(n)?.classList.toggle("open", n === name);
@@ -52559,7 +52572,8 @@ function createMenubar(host, ctx, keys) {
 		if (id.startsWith("panel:")) {
 			ctx.timeline.notice(null);
 			layoutDock("toggle", id.slice(6));
-		} else runCommand(id, ctx);
+		} else if (id === "licence") void hooks.beside?.licence.open();
+		else runCommand(id, ctx);
 	}
 	/** The open menu's items that can run now, in order. */
 	const runnable = () => openName === null ? [] : [...lists.get(openName).querySelectorAll("[data-command]")].filter(enabled);
@@ -54111,6 +54125,14 @@ function createFilePanel(host, files, api = window.files) {
 	pick.dataset["file"] = "recent";
 	recentRow.appendChild(pick);
 	panel.appendChild(recentRow);
+	const out = el$2("button", "btn primary", "Export…");
+	out.dataset["file"] = "export";
+	out.title = "Video, GIF, pictures, or an animation for Roblox Studio (Ctrl+E)";
+	out.addEventListener("click", () => {
+		out.blur();
+		hooks.beside?.exportResult();
+	});
+	recentRow.appendChild(out); // beside the list where the window is wide, on a line of its own where it isn't (look/app.css)
 	let shown = [];
 	const fill = (list) => {
 		shown = list;

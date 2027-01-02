@@ -63,7 +63,7 @@ const DULL = .139, NEAR = .5 + DULL;
 class Bend {
 	constructor() { this.a = new Double(); this.b = new Fourfold(); this.two = new Float64Array(2 * BLOCK); this.four = new Float64Array(4 * BLOCK); this.x = this.y1 = this.y2 = this.y3 = 0; this.fresh = true; }
 	/** x is bent in place; k: for each sample of x, what the curve is given besides. Every curve has its own loop: this is the dearest place of all effects, and a curve that is called for each small sample costs twice as much. */
-	run(x, curve, k = null) {
+	run(x, curve, k) {
 		const { a, b, two, four } = this; a.up(x, two); b.up(two, four); if (curve === SOFT) this.soft(four); else if (curve === WARM) this.warm(four); else if (curve === HARD) this.hard(four); else this.knee(four, k); b.down(four, two); a.down(two, x);
 	}
 	soft(four) {
@@ -99,6 +99,7 @@ class Bend {
 		}
 		this.x = x0; this.y1 = y1; this.y2 = y2; this.y3 = y3;
 	}
+	from(o) { this.a.from(o.a); this.b.from(o.b); this.x = o.x; this.y1 = o.y1; this.y2 = o.y2; this.y3 = o.y3; }
 	reset() { this.a.reset(); this.b.reset(); this.x = this.y1 = this.y2 = this.y3 = 0; }
 }
 /** 31 for the first filters, there and back, 5.5 for the second, half of one for the curve. */
@@ -106,15 +107,18 @@ export const LATE = 37;
 /** What bends a wave: keeps the plain sound as late as the bent one (`late`). A kind of it has wet(l, r, L, R): l, r is what came in and becomes the effect; L, R is the plain sound, late. `adds`: the effect is added to the plain sound, not put in its place. */
 const WARM_UP = 2;
 class Late {
-	constructor(adds, late = LATE) { this.adds = adds; this.late = late; this.mix = new Glide(); this.gain = new Glide(); this.gain.set(1, true); this.keep = [0, 1].map(() => new Float64Array(late + BLOCK)); this.w = [array(), array()]; this.bend = [new Bend(), new Bend()]; this.off = true; this.cold = 0; }
+	constructor(adds, late = LATE) { this.adds = adds; this.late = late; this.mix = new Glide(); this.gain = new Glide(); this.gain.set(1, true); this.keep = [0, 1].map(() => new Float64Array(late + BLOCK)); this.w = [array(), array()]; this.bend = [new Bend(), new Bend()]; this.off = this.one = true; this.cold = 0; }
+	/** Both sides through the curve. As long as they are the same, one is worked out for both: bending is most of what these effects cost. */
+	both(l, r, curve, k) { this.bend[0].run(l, curve, k); if (this.one) r.set(l); else this.bend[1].run(r, curve, k); }
 	run(L, R) {
 		const { mix, gain, late, w: [l, r], keep: [p, q] } = this, idle = mix.left === 0 && mix.v === 0; if (!idle) { l.set(L); r.set(R); }
 		p.copyWithin(0, BLOCK); q.copyWithin(0, BLOCK); for (let i = 0; i < BLOCK; i++) { p[late + i] = L[i]; q[late + i] = R[i]; }
-		if (idle) { if (!this.off) { this.clear(); this.off = true; } this.cold = WARM_UP; gain.end(); for (let i = 0; i < BLOCK; i++) { L[i] = p[i]; R[i] = q[i]; } return; }
+		if (idle) { if (!this.off) { this.clear(); this.off = this.one = true; } this.cold = WARM_UP; gain.end(); for (let i = 0; i < BLOCK; i++) { L[i] = p[i]; R[i] = q[i]; } return; }
+		if (this.one) { let i = 0; while (i < BLOCK && L[i] === R[i]) i++; if (i < BLOCK) { this.one = false; this.bend[1].from(this.bend[0]); } }
 		this.off = false; this.wet(l, r, p, q); if (this.cold > 0) { this.cold--; gain.end(); for (let i = 0; i < BLOCK; i++) { L[i] = p[i]; R[i] = q[i]; } return; } // its filters begin from nothing in the middle of a sound: that is over before any of it is heard
 		for (let i = 0; i < BLOCK; i++) { const m = mix.next(), g = m * gain.next(), d = this.adds ? 1 : 1 - m; L[i] = d * p[i] + g * l[i]; R[i] = d * q[i] + g * r[i]; }
 	}
-	reset() { for (const k of this.keep) k.fill(0); this.cold = 0; this.clear(); this.mix.end(); this.gain.end(); }
+	reset() { for (const k of this.keep) k.fill(0); this.cold = 0; this.one = true; this.clear(); this.mix.end(); this.gain.end(); }
 }
 
 // --- only the loudness ------------------------------------------------------------------------------------------------------------------------------
@@ -276,7 +280,7 @@ class Saturation extends Late {
 	set(p, jump) { this.drive.set(p.drive / DB, jump); this.mix.set(p.mix / 100, jump); this.gain.set(amp(p.gain), jump); this.level.set(1 - p.level, jump); this.tone.aim(p.cut >= 20000 ? 23900 : p.cut, jump); }
 	wet(l, r, L, R) {
 		const { d, e, drive, level, tilt, shape } = this; drive.powers(d); for (let i = 0; i < BLOCK; i++) { const g = d[i]; l[i] *= g; r[i] *= g; }
-		if (shape === 0) { tilt[0].before(l); tilt[1].before(r); } this.bend[0].run(l, this.curve); this.bend[1].run(r, this.curve); if (shape === 0) { tilt[0].after(l); tilt[1].after(r); } this.tone.run(l, r); if (shape === 1) { this.still[0].run(l); this.still[1].run(r); }
+		if (shape === 0) { tilt[0].before(l); tilt[1].before(r); } this.both(l, r, this.curve); if (shape === 0) { tilt[0].after(l); tilt[1].after(r); } this.tone.run(l, r); if (shape === 1) { this.still[0].run(l); this.still[1].run(r); }
 		// as loud as it came in: first by what the drive is likely to do, the rest by what it did
 		let { was, is } = this, [e0, e1, e2, e3] = e, g = 0, s = 1, q = QUIET;
 		for (let i = 0; i < BLOCK; i++) {
@@ -293,7 +297,7 @@ class Exciter extends Late {
 	set(p, jump) { this.before.aim(p.freq, jump); this.after.aim(p.freq, jump); this.drive.set(p.drive / DB, jump); this.mix.set(p.mix / 100, jump); }
 	wet(l, r) {
 		const { d, drive } = this; this.before.run(l, r); if (drive.left > 0) for (let i = 0; i < BLOCK; i++) { const u = drive.next(), g = exp(u); d[i] = exp(-.6 * u); l[i] *= g; r[i] *= g; } else { const g = exp(drive.v); d.fill(exp(-.6 * drive.v)); for (let i = 0; i < BLOCK; i++) { l[i] *= g; r[i] *= g; } }
-		this.bend[0].run(l, WARM); this.bend[1].run(r, WARM); this.after.run(l, r); for (let i = 0; i < BLOCK; i++) { l[i] *= d[i]; r[i] *= d[i]; }
+		this.both(l, r, WARM); this.after.run(l, r); for (let i = 0; i < BLOCK; i++) { l[i] *= d[i]; r[i] *= d[i]; }
 	}
 	clear() { for (const x of [...this.bend, this.before, this.after]) x.reset(); this.drive.end(); }
 }
@@ -324,7 +328,7 @@ class Clipper extends Late {
 	set(p, jump) { this.in.set(p.drive / DB, jump); this.top.set(p.ceiling / DB, jump); this.soft.set(p.soft / 100, jump); this.mix.set(p.mix / 100, jump); }
 	wet(l, r) {
 		const { k, c } = this; let most = 1; this.top.powers(c); this.in.powers(this.g); for (let i = 0; i < BLOCK; i++) { k[i] = max(1e-6, this.soft.next()); const g = this.g[i] / c[i]; l[i] *= g; r[i] *= g; const x = max(abs(l[i]), abs(r[i])); if (x > most) most = x; }
-		if (most > 1) this.less = min(this.less, -dB(most)); this.bend[0].run(l, KNEE, k); this.bend[1].run(r, KNEE, k); this.tips.run(l, r); for (let i = 0; i < BLOCK; i++) { const t = c[i] * (1 - 1e-7); l[i] = within(l[i] * t, -t, t); r[i] = within(r[i] * t, -t, t); }
+		if (most > 1) this.less = min(this.less, -dB(most)); this.both(l, r, KNEE, k); this.tips.run(l, r); for (let i = 0; i < BLOCK; i++) { const t = c[i] * (1 - 1e-7); l[i] = within(l[i] * t, -t, t); r[i] = within(r[i] * t, -t, t); }
 	}
 	clear() { this.bend[0].reset(); this.bend[1].reset(); this.tips.reset(); this.in.end(); this.top.end(); this.soft.end(); }
 }

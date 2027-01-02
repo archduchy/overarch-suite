@@ -33,7 +33,7 @@ export async function prepare(doc, o, step) {
 	if (!result) return { why: `This would take more than ${LIMITS.keys.toLocaleString("en-US")} keys. Pick a shorter work area${hits.length ? ", or leave out the sounds" : ""}.` };
 	const { worst } = result, near = worst.place < .0005 && worst.turn < .005, n = result.times.length;
 	const says = [
-		`${say(n, "key")}, ${tidy(result.length)} s, ${comp.loop ? "looping" : "not looping"} (as in the Composition Settings)`,
+		`${say(n, "key")}, ${tidy(result.length)} s`,
 		result.added ? `${say(result.added, "key")} put in between, because Roblox goes straight from one to the next.` : "",
 		!moved.length ? "" : near ? "In Roblox it moves exactly as here." : `In Roblox no part is ever more than ${tidy(Math.max(worst.place, .001), 3)} studs or ${tidy(Math.max(worst.turn, .01))}° away from where it is here.`,
 		marks.length ? `${say(marks.length, "marker")} ${marks.length === 1 ? "becomes an animation event" : "become animation events"}.` : "",

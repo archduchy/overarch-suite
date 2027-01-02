@@ -2356,14 +2356,60 @@ var extName = (ext) => ext === DRAW_EXT ? "a 2D project" : ext === SCENE_EXT ? "
 /** The biggest file read as an animation. */
 var MAX_FILE = 52428800;
 var MAX_RECENT = 10;
+/** The first folder of all, from before there was one for everybody. Only who has files in it still works there. */
+var FIRST_ROOT = "E:\\RPG test\\Animations";
+/** Makes a folder with what is missing on the way to it, one after the other. Gives those that this call made, the outermost first, each with the number the disk knows it by. */
+function makeFolders(dir) {
+	const missing = [], made = [];
+	for (let d = dir; !node_fs.default.existsSync(d); d = node_path.default.dirname(d)) {
+		missing.unshift(d);
+		if (node_path.default.dirname(d) === d) break;
+	}
+	try {
+		for (const d of missing) {
+			node_fs.default.mkdirSync(d);
+			made.push({ dir: d, id: node_fs.default.statSync(d, { bigint: true }).ino });
+		}
+	} catch (e) {
+		console.warn(`${dir} could not be made:`, e.message);
+	}
+	return made;
+}
 /**
-* Where animations live: R6ANIM_DIR when set; else E:\RPG test\Animations (the project's folder); else, on a PC
-* without E:\RPG test, <Documents>\R6 Animator\Animations.
+* Takes back what makeFolders made, the innermost first. One that isn't the same folder any more stays, and so does
+* one with something in it (Windows refuses to remove it), and then all above it. Nothing else is ever removed.
 */
-function animationsRoot(env, documents, exists = node_fs.default.existsSync) {
+function dropFolders(made) {
+	try {
+		for (const { dir, id } of made.slice().reverse()) {
+			if (id === 0n || node_fs.default.statSync(dir, { bigint: true }).ino !== id) return;
+			node_fs.default.rmdirSync(dir);
+		}
+	} catch (e) {
+		if (e.code !== "ENOTEMPTY") console.warn("an empty folder stays:", e.message);
+	}
+}
+/**
+* Whether somebody's files are in a folder, in it or up to `deep` folders down. It goes by names alone and opens nothing.
+* A folder that is there but can't be read counts as in use, so that a fault of the drive doesn't put an empty one in its place.
+*/
+function holdsFiles(dir, deep = 2) {
+	let list;
+	try {
+		list = node_fs.default.readdirSync(dir, { withFileTypes: true });
+	} catch (e) {
+		return e.code !== "ENOENT" && e.code !== "ENOTDIR";
+	}
+	return list.some((d) => d.isDirectory() ? deep > 0 && holdsFiles(node_path.default.join(dir, d.name), deep - 1) : [EXT, SCENE_EXT, DRAW_EXT].includes(node_path.default.extname(d.name).toLowerCase()));
+}
+/**
+* Where animations live: R6ANIM_DIR when set; else the first folder of all while it has files; else
+* <Documents>\R6 Animator\Animations. Nothing is made or looked at in Documents here: the first save makes the folder.
+*/
+function animationsRoot(env, documents, first = FIRST_ROOT) {
 	const own = env["R6ANIM_DIR"];
 	if (own && own.trim() !== "") return node_path.default.resolve(own);
-	if (exists("E:\\RPG test")) return "E:\\RPG test\\Animations";
+	if (node_fs.default.existsSync(node_path.default.dirname(first)) && holdsFiles(first)) return first;
 	return node_path.default.join(documents, "R6 Animator", "Animations");
 }
 /** The dev server's page (electron-vite's ELECTRON_RENDERER_URL), never in a packaged build; null: load the built file. */
@@ -4680,8 +4726,9 @@ function weaponForMode(mode) {
 	return weaponWord(mode.split(/[-+:]/)[0]);
 }
 // src/main/lune.ts
-function gameRoot(env = process.env) {
-	return env.R6ANIM_GAME || "E:\\RPG test";
+/** The folder of the game whose moves Claude can bring in: R6ANIM_GAME, or the one beside the first animations; null on a PC without one. */
+function gameRoot(env = process.env, first = node_path.default.dirname(FIRST_ROOT)) {
+	return env.R6ANIM_GAME || (node_fs.default.existsSync(first) ? first : null);
 }
 function luneExe(env = process.env) {
 	return env.R6ANIM_LUNE || node_path.default.join(node_os.default.homedir(), ".rokit", "bin", "lune.exe");
@@ -30686,7 +30733,7 @@ async function createOrStop(deps, name, doc, warnings = []) {
 	warnings.push(...r.sounds ?? []);
 	return r.path;
 }
-var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} (a new key is linear on both sides unless in and out say otherwise, an existing one keeps its eases; {interp:\"bezier\"} alone is an Easy Ease: speed 0, influence 33.33) | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?,keep?} (keep \"frames\" with a new fps: every key keeps its frame number and all plays faster or slower, but animations inside a scene keep their own speed, and sounds go along by their hit but keep their length and speed; else keys keep their times) | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there (an arm raised sideways sinks into the torso: describe_rig, arms, says how far its slide.out has to go); in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"pin\",layer,from,to,at?:[x,y,z],by?,bones?} (keeps that end, a planted foot or a hand on something, on one place in the world from time from to time to, also while the body moves: as few straight keys as hold it, the ones in between are replaced; at: the place, else where the end is at from; an R6 limb is one stiff piece: by \"limb\" only turns it towards the place, \"both\" also moves the body so that the end is exactly there, \"body\" only moves the body; the answer says how near it stays, and in which direction it is off) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, and shakes loop) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100). In an animation of a character: {op:\"link\",layer,on?,t?,after?,own?} unlinks the torso from the rest of the body, so that it moves alone while the others stay where they are: layer \"Root\" is the switch of all parts, or one part (\"Neck\", \"RightShoulder\", \"LeftShoulder\", \"RightHip\", \"LeftHip\"), which then has a switch of its own; on false unlinks and true links again, from t on (a Hold key), or for the whole animation without t; after: how many frames a part takes back to its joint once it is linked again (10 unless given; 0: it stays where it is); own true: a switch of its own as the torso's is now, own false: it follows the torso's again. The rows are the props Root.linked, Neck.linked, ... (1 linked, 0 unlinked). A part stays where the torso had it at that moment, so give the torso keys at that t too before you move it later on. In a scene and in 2D: {op:\"anchor\",layer,to,keep?} moves the point a model, an object (no light), a null or a 2D layer turns and scales around, and the thing stays exactly where it is: to is [x,y,z] (2D: [x,y]) in its own measure before its scale, \"center\", \"bottom\" or \"reset\". Where its turn or scale has keys, its Position gets the keys that takes; keep true adds none, and it stays put at the keys Position has. Effects (any number on top of each other on a part, first one first, the keyframes stay as they are; layer as for shake, or layers with a list; read_animation shows each with its id, and \"shake\" is the id of a part's first shake): {op:\"addEffect\",layer|layers,effect,at?,on?,name?,...} with the effect's own numbers, all optional: shake {amount,speed,position,rotation,seed,loop}, sway {amount,speed,position,rotation,phase,loop} (even, to and fro), overshoot {amount,speed,damping,held} and bounce {amount,speed,bounciness} (after each movement), delay {time} in seconds, steps {rate} pictures a second, smooth {amount,time}, loop {mode:\"again\"|\"back\"|\"on\",after,before} (the part's keyframes go on), these from overshoot on also position and rotation true or false; only on pictures and drawings of a 2D project blur {radius}, glow {amount,radius,own,color}, dropShadow {opacity,direction,distance,softness,color,only}, outline {width,opacity,color}, tint {amount,color,shading}, brightnessContrast {brightness,contrast}, hueSaturation {hue,saturation}. amount, brightness, contrast and saturation are plain numbers, 1 is normal; opacity is 0 to 100; position and rotation of shake and sway are lists for X, Y, Z as in the op shake | {op:\"setEffect\",layer,id,...} (the same numbers; a number set this way loses its keyframes) | {op:\"moveEffect\",layer,id,to} (0 is first) | {op:\"removeEffect\",layer,id|all:true} | {op:\"copyEffects\",from,ids?,to:[layer..],sameMovement?,shift?} (added after those that are there; each shake moves in its own way unless sameMovement is true; shift moves their keyframes, in seconds) | {op:\"applyPreset\",preset,layer|layers,t?} (by name: \"Hand Tremble\", \"Camera Hit\", \"Explosion\", \"Handheld Camera\" or one of the owner's; its keyframes begin at t; a name that isn't there lists them all; sizes change between studs and pixels by themselves) | {op:\"effectsToKeys\",layer|layers} (movement effects become ordinary keyframes). Keyframes on an effect's number: the op key with the prop <layer>.<id> and the name with a capital, such as RightShoulder.fx1Amount, a plain number; for the id shake it is <layer>.shakeAmplitude in percent." + require("./keys-op.cjs").HELP + " " + require("./camera-op.cjs").HELP + " " + require("./sound-op.cjs").describe);
+var opsSchema = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing. Times t are seconds (snapped to frames), angles degrees, distances studs. {op:\"key\",prop,t,v,in?,out?,continuous?} (a new key is linear on both sides unless in and out say otherwise, an existing one keeps its eases; {interp:\"bezier\"} alone is an Easy Ease: speed 0, influence 33.33) | {op:\"removeKey\",prop,t} | {op:\"static\",prop,v} | {op:\"hand\",t,hand} | {op:\"handStatic\",hand} | {op:\"comp\",fps?,length?,loop?,workArea?,keep?} (keep \"frames\" with a new fps: every key keeps its frame number and all plays faster or slower, but animations inside a scene keep their own speed, and sounds go along by their hit but keep their length and speed; else keys keep their times) | {op:\"weapon\",id} | {op:\"marker\",t,name,note?,length?} | {op:\"removeMarker\",t} | {op:\"note\",text} | {op:\"pull\",layer,t,to:[x,y,z],bones?,bend?:[x,y,z]} (the easy way to pose a limb: brings its end to a place in the world and sets rotation keys at t; in an animation layer is RightShoulder, LeftShoulder, RightHip or LeftHip, and the stiff arm or leg points there (an arm raised sideways sinks into the torso: describe_rig, arms, says how far its slide.out has to go); in a scene it is a model's bone such as \"m1_b3\", whose far end goes there while the bones above bend: bones says how many, else it is guessed, and the middle joint, an elbow or knee, bends towards the place bend) | {op:\"pin\",layer,from,to,at?:[x,y,z],by?,bones?} (keeps that end, a planted foot or a hand on something, on one place in the world from time from to time to, also while the body moves: as few straight keys as hold it, the ones in between are replaced; at: the place, else where the end is at from; an R6 limb is one stiff piece: by \"limb\" only turns it towards the place, \"both\" also moves the body so that the end is exactly there, \"body\" only moves the body; the answer says how near it stays, and in which direction it is off) | {op:\"shake\",layer,amp?,frequency?,seed?,loop?,on?,position?,rotation?} (random movement on top of a part's keyframes, which stay as they are; adds it or changes the one there. layer is any part that can move or turn: in an animation a Joint or Weapon (Root shakes the whole body), in a scene or 2D project a layer or a bone. amp is how strong the whole shake is, a plain number, 0 to 100, first 1 (0.5 is half as strong); amplitude is its older name, the same in percent, 0 to 10000, never both; frequency its shakes a second, 0 to 60, first 6; seed a whole number 0 to 999999; loop true makes it begin again cleanly after the work area; position and rotation are lists for X, Y, Z, each an amplitude (studs, pixels or degrees), [amplitude, frequency] with the frequency multiplying the whole one, or null to leave it; on an R6 part X, Y, Z are out, up, forward and pitch, yaw, roll. For a shake that dies away use key on the props <layer>.shakeAmplitude, whose values are in percent (100 is amp 1), and <layer>.shakeFrequency) | {op:\"removeShake\",layer} | {op:\"insertFrames\",t,n?} | {op:\"removeFrames\",t,n?} (n empty frames, 1 when left out, after t: everything later moves, the end too; refused when a key is in the frames taken out) | {op:\"reverseKeys\",props:[prop..],from?,to?} (those rows' keys run backwards) | {op:\"closeLoop\"} (every row with keys ends the work area as it begins it, shakes loop, and the comp's loop is turned on) | {op:\"mirrorLater\",props:[prop..],from?,to?,by?,replace?} (an arm's or leg's keys for the other side, by frames later, else half the work area, going round its end; replace false keeps the keys that are there; when every key of a part is taken, its shake goes along). in/out: {interp?:\"linear\"|\"bezier\"|\"hold\",speed?,influence?}. prop ids: <Joint>.rotation.<pitch|yaw|roll>, <Joint>.slide.<forward|up|out> (Joint: Neck, Root, RightShoulder, LeftShoulder, RightHip, LeftHip; Root has no slide), Body.<Lift|Forward|Side|Air>, Weapon.rotation.<pitch|yaw|roll>, Weapon.offset.<x|y|z>. On a scene (no hand/handStatic/weapon): {op:\"addLayer\",kind:\"null\"|\"camera\"|\"precomp\"|\"object\"|\"model\",name?,src?,start?,look?,shape?,color?,asset?} (src: \"<Name>/<file>.r6anim\" below the animations folder; look \"player\"|\"victim\"; an object needs shape \"box\"|\"ball\"|\"plane\"|\"light\" and takes color \"#rrggbb\"; a model needs asset, the fingerprint read_animation shows for a model in another scene) | {op:\"color\",layer,color} | {op:\"removeLayer\",layer} | {op:\"renameLayer\",layer,name} | {op:\"parent\",layer,to:{layer,part?}|null} (keeps the layer in place at t0; part: a precomp's body part, or a model's bone \"b0\", \"b1\"..) | {op:\"twoNode\",layer,on} | {op:\"start\",layer,t} | {op:\"look\",layer,look}; layer ids p1.., n1.., m1.., o1.., cam; scene prop ids: m<N>.<position|rotation|scale>.<x|y|z>, a model's bone m<N>_b<K>.<rotation|position>.<x|y|z> (added to its rest pose), o<N>.<position|rotation|scale>.<x|y|z> (a light: o<N>.position.<x|y|z> and o<N>.brightness only), p<N>.position.<x|y|z>, p<N>.facing, n<N>.<position|rotation>.<x|y|z>, cam.<poi|position|orientation|rotation>.<x|y|z>, cam.zoom. On a 2D project (pixels, y down, 0, 0 is the stage's top left; the first layer is on top): {op:\"addLayer\",kind:\"drawing\"|\"picture\",name?,asset?} (a new drawing has one empty frame from 0 on; a picture needs asset, the fingerprint read_animation shows for one in another 2D project) | {op:\"stroke\",layer,t,tool?:\"brush\"|\"eraser\",color,size,points:[[x,y]..]} (one line on the frame shown at t, in the drawing's own pixels: the stage's, as long as the layer was not moved; [x,y,pressure 0..1] makes it thinner or thicker) | {op:\"shape\",layer,t,color,points:[[x,y]..]} (a filled area on top) | {op:\"pixels\",layer,t,at?:[x,y],rows:[\"..aa..\",..],key:{\"a\":\"#rrggbb\"}} (pixel mode only: one letter for each pixel, \".\" leaves what is there; at is where the first one goes) | {op:\"clearFrame\",layer,t} | {op:\"frame\",layer,t,copy?,asset?} (a new frame begins at t, empty, a copy of the one shown there, or a picture by its asset in the middle of the stage; the one before is held until then) | {op:\"removeFrame\",layer,t} | {op:\"moveFrame\",layer,t,to} | {op:\"holdFrame\",layer,t,pictures} (how many pictures long; later frames move along) | {op:\"order\",layer,to} (0 is on top) | {op:\"show\",layer,visible?,locked?} | {op:\"stage\",width?,height?,background?:\"#rrggbb\"|null,pixel?,colors?:[\"#rrggbb\"..]} (pixel true: pixel art, at most 1024 x 1024, every pixel one of colors, at most 255, or see-through; strokes in another colour show in the nearest; a brush size of 1 is one pixel), and removeLayer, renameLayer, parent, comp, marker, note, key, removeKey, static, shake, removeShake; layer ids p1.. (pictures), d1.. (drawings); prop ids <layer>.<position|scale|anchor>.<x|y>, <layer>.rotation, <layer>.opacity (0 to 100). In an animation of a character: {op:\"link\",layer,on?,t?,after?,own?} unlinks the torso from the rest of the body, so that it moves alone while the others stay where they are: layer \"Root\" is the switch of all parts, or one part (\"Neck\", \"RightShoulder\", \"LeftShoulder\", \"RightHip\", \"LeftHip\"), which then has a switch of its own; on false unlinks and true links again, from t on (a Hold key), or for the whole animation without t; after: how many frames a part takes back to its joint once it is linked again (10 unless given; 0: it stays where it is); own true: a switch of its own as the torso's is now, own false: it follows the torso's again. The rows are the props Root.linked, Neck.linked, ... (1 linked, 0 unlinked). A part stays where the torso had it at that moment, so give the torso keys at that t too before you move it later on. In a scene and in 2D: {op:\"anchor\",layer,to,keep?} moves the point a model, an object (no light), a null or a 2D layer turns and scales around, and the thing stays exactly where it is: to is [x,y,z] (2D: [x,y]) in its own measure before its scale, \"center\", \"bottom\" or \"reset\". Where its turn or scale has keys, its Position gets the keys that takes; keep true adds none, and it stays put at the keys Position has. Effects (any number on top of each other on a part, first one first, the keyframes stay as they are; layer as for shake, or layers with a list; read_animation shows each with its id, and \"shake\" is the id of a part's first shake): {op:\"addEffect\",layer|layers,effect,at?,on?,name?,...} with the effect's own numbers, all optional: shake {amount,speed,position,rotation,seed,loop}, sway {amount,speed,position,rotation,phase,loop} (even, to and fro), overshoot {amount,speed,damping,held} and bounce {amount,speed,bounciness} (after each movement), delay {time} in seconds, steps {rate} pictures a second, smooth {amount,time}, loop {mode:\"again\"|\"back\"|\"on\",after,before} (the part's keyframes go on), these from overshoot on also position and rotation true or false; only on pictures and drawings of a 2D project blur {radius}, glow {amount,radius,own,color}, dropShadow {opacity,direction,distance,softness,color,only}, outline {width,opacity,color}, tint {amount,color,shading}, brightnessContrast {brightness,contrast}, hueSaturation {hue,saturation}. amount, brightness, contrast and saturation are plain numbers, 1 is normal; opacity is 0 to 100; position and rotation of shake and sway are lists for X, Y, Z as in the op shake | {op:\"setEffect\",layer,id,...} (the same numbers; a number set this way loses its keyframes) | {op:\"moveEffect\",layer,id,to} (0 is first) | {op:\"removeEffect\",layer,id|all:true} | {op:\"copyEffects\",from,ids?,to:[layer..],sameMovement?,shift?} (added after those that are there; each shake moves in its own way unless sameMovement is true; shift moves their keyframes, in seconds) | {op:\"applyPreset\",preset,layer|layers,t?} (by name: \"Hand Tremble\", \"Camera Hit\", \"Explosion\", \"Handheld Camera\" or one of the owner's; its keyframes begin at t; a name that isn't there lists them all; sizes change between studs and pixels by themselves) | {op:\"effectsToKeys\",layer|layers} (movement effects become ordinary keyframes). Keyframes on an effect's number: the op key with the prop <layer>.<id> and the name with a capital, such as RightShoulder.fx1Amount, a plain number; for the id shake it is <layer>.shakeAmplitude in percent." + require("./keys-op.cjs").HELP + " " + require("./camera-op.cjs").HELP + " " + require("./sound-op.cjs").describe);
 /** The same ops where they are only one of several inputs: explained once, or the list of tools is twice as long (each explanation is 16,000 characters). */
 var opsToo = array(record(string(), unknown())).max(MAX_OPS).describe("Edit operations, applied in order, all or nothing: the same as in edit_animation, whose ops explains every one of them.");
 var pathSchema = string().min(1).describe("Full path of a .r6anim, .r6scene or .r6draw file in the animations folder, as list_animations gives it");
@@ -31174,13 +31221,15 @@ function buildServer(deps, port) {
 			report
 		});
 	});
-	tool("list_game_moves", "The modes the game's tools/export_blender.luau can export (modes, numbered families, prefix patterns).", {}, () => ok(listGameModes(deps.gameRoot())));
+	const noGame = "this PC has no game folder to take moves from";
+	tool("list_game_moves", "The modes the game's tools/export_blender.luau can export (modes, numbered families, prefix patterns).", {}, () => ok(listGameModes(deps.gameRoot() ?? stop(noGame))));
 	tool("import_game_move", "Sample a game move with the game's own code (Lune runs tools/export_blender.luau <mode> into a temp folder), then import it as a new animation of Claude's. weapon defaults to the mode's weapon.", {
 		mode: string().min(1).max(64),
 		name: nameSchema,
 		weapon: weaponSchema.optional()
 	}, async (a) => {
 		const name = nameFor(a.name);
+		const root = deps.gameRoot() ?? stop(noGame);
 		const exe = deps.luneExe();
 		let found = false;
 		try {
@@ -31193,7 +31242,7 @@ function buildServer(deps, port) {
 		try {
 			const r = await (deps.exportMove ?? exportGameMove)({
 				exe,
-				root: deps.gameRoot(),
+				root,
 				mode: a.mode,
 				outDir
 			});
@@ -31704,10 +31753,13 @@ var text = (x, what) => {
 	if (typeof x !== "string") throw new Error(`${what} must be text`);
 	return x;
 };
-function ensureRoot() {
-	try {
-		node_fs.default.mkdirSync(rootDir, { recursive: true });
-	} catch {}
+/** Makes the animations folder for a save. Gives what had to be made for it, for dropFolders. */
+var ensureRoot = () => makeFolders(rootDir);
+/** Where a dialog for opening starts: the animations folder, or what there is of the way to it. */
+function rootThere() {
+	let d = rootDir;
+	while (!node_fs.default.existsSync(d) && node_path.default.dirname(d) !== d) d = node_path.default.dirname(d);
+	return d;
 }
 /**
 * Write a checked doc and put the file on the recent list. The write takes the library lock, so it never interleaves
@@ -31768,7 +31820,7 @@ function savedText(body, file, fresh) {
 async function askPlace(suggested, t, from, others) {
 	const n = checkAnimName(typeof suggested === "string" ? suggested : "");
 	const name = n.ok ? n.name : "Untitled";
-	ensureRoot();
+	const made = ensureRoot();
 	const folder = node_path.default.join(rootDir, name);
 	const ext = extOfText(t);
 	const opts = {
@@ -31780,7 +31832,10 @@ async function askPlace(suggested, t, from, others) {
 		}]
 	};
 	const r = win ? await electron.dialog.showSaveDialog(win, opts) : await electron.dialog.showSaveDialog(opts);
-	if (r.canceled || !r.filePath) return null;
+	if (r.canceled || !r.filePath) {
+		dropFolders(made);
+		return null;
+	}
 	let file = r.filePath;
 	if (node_path.default.extname(file).toLowerCase() !== ext) {
 		file += ext;
@@ -31928,10 +31983,9 @@ function registerFiles() {
 	rootDir = animationsRoot(process.env, electron.app.getPath("documents"));
 	handle("files:root", async () => rootDir);
 	handle("files:open", async () => {
-		ensureRoot();
 		const opts = {
 			title: "Open Animation, Scene or 2D Project",
-			defaultPath: rootDir,
+			defaultPath: rootThere(),
 			properties: ["openFile"],
 			filters: [{
 				name: "Armature files",
@@ -32050,6 +32104,10 @@ function registerFiles() {
 		showOpen: soundOpen
 	});
 	require("./sound-roblox.cjs").registerSoundRoblox({ handle });
+	require("./licence.cjs").registerLicence({
+		handle,
+		open: (p) => electron.shell.openPath(p)
+	});
 	studioLink = require("./studio-link.cjs").registerStudioLink({
 		handle,
 		...!electron.app.isPackaged && process.env["R6ANIM_TEST_HOOKS"] === "1" ? { stand: process.env["R6ANIM_STUDIO"] || null } : {}
@@ -32156,10 +32214,9 @@ function registerFiles() {
 	* and answers null; otherwise the pick's path below the folder.
 	*/
 	handle("files:pickAnimation", async () => {
-		ensureRoot();
 		const opts = {
 			title: "Precomp from Animation",
-			defaultPath: rootDir,
+			defaultPath: rootThere(),
 			properties: ["openFile"],
 			filters: [{
 				name: "R6 animations",

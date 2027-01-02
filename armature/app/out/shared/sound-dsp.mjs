@@ -346,6 +346,8 @@ class Line {
 	read(w, o) {
 		if (this.slide && this.fade === 0) { this.along(w, o); return; } const { b } = this, n = b.length - 1; if (this.fade === 0 && this.next !== this.d) { this.old = this.d; this.d = this.next; this.fade = TAP; } let a = w - this.d & n; if (a + BLOCK <= n + 1) for (let i = 0; i < BLOCK; i++) o[i] = b[a + i]; else for (let i = 0; i < BLOCK; i++) o[i] = b[a + i & n]; if (this.fade > 0) { a = w - this.old; for (let i = 0; i < BLOCK; i++) { const u = max(0, this.fade - i) / TAP; o[i] += (b[a + i & n] - o[i]) * u; } this.fade = max(0, this.fade - BLOCK); }
 	}
+	/** Whether it stays where it is: then whoever reads it may do so himself, from `w - d` on. */
+	get still() { return this.fade === 0 && !this.slide && this.next === this.d; }
 	along(w, o) {
 		const { b, at } = this, n = b.length - 1, to = this.moving ? this.goal : this.next, last = this.least === 0 ? w + BLOCK - 1 : w - 1; this.moving = false; this.at = to;
 		if (to === at && at === floor(at)) { for (let i = 0; i < BLOCK; i++) o[i] = b[w - at + i & n]; return; }
@@ -375,8 +377,8 @@ class Room {
 			const x = c ? r : l; this.before[c].write(w, x); this.before[c].read(w, x);
 			for (const a of this.spread[c]) { a.read(w, t); for (let i = 0; i < BLOCK; i++) { const y = t[i] - .62 * x[i]; t[i] = x[i] + .62 * y; x[i] = y; } a.write(w, t); }
 		}
-		for (let k = 0; k < LINES; k++) this.lines[k].read(w, o[k]);
 		for (let k = 0; k < LINES; k++) {
+			if (!(k & 1)) { const a = this.lines[k], b = this.lines[k + 1]; if (a.still && b.still && this.g[k] === this.gTo[k] && this.p[k] === this.pTo[k] && this.g[k + 1] === this.gTo[k + 1] && this.p[k + 1] === this.pTo[k + 1]) { this.straight(k, a, b, w); k++; continue; } a.read(w, o[k]); b.read(w, o[k + 1]); }
 			if (!(k & 1) && abs(this.gTo[k] - this.g[k]) + abs(this.pTo[k] - this.p[k]) < 8e-9 && abs(this.gTo[k + 1] - this.g[k + 1]) + abs(this.pTo[k + 1] - this.p[k + 1]) < 8e-9) { this.pair(k); k++; continue; }
 			const b = o[k]; let g = this.g[k], p = this.p[k], s = this.s[k]; const dg = (this.gTo[k] - g) / 8, dp = (this.pTo[k] - p) / 8; if (abs(dg) + abs(dp) < 1e-9) { g = this.gTo[k]; p = this.pTo[k]; const q = g * (1 - p); for (let i = 0; i < BLOCK; i++) b[i] = s = q * b[i] + p * s; } else { for (let i = 0; i < BLOCK; i++) { const u = i / BLOCK, P = p + dp * u; b[i] = s = (g + dg * u) * (1 - P) * b[i] + P * s; } g += dg; p += dp; } this.g[k] = g; this.p[k] = p; this.s[k] = s;
 		}
@@ -392,6 +394,11 @@ class Room {
 	pair(k) {
 		const a = this.o[k], b = this.o[k + 1], g = this.g[k] = this.gTo[k], p = this.p[k] = this.pTo[k], h = this.g[k + 1] = this.gTo[k + 1], r = this.p[k + 1] = this.pTo[k + 1], q = g * (1 - p), v = h * (1 - r); let s = this.s[k], t = this.s[k + 1];
 		for (let i = 0; i < BLOCK; i++) { a[i] = s = q * a[i] + p * s; b[i] = t = v * b[i] + r * t; } this.s[k] = s; this.s[k + 1] = t;
+	}
+	/** The same right out of the two lines, where they stay as they are too: so nothing is fetched twice. */
+	straight(k, { b: A, d: c }, { b: B, d: e }, w) {
+		const a = this.o[k], b = this.o[k + 1], p = this.p[k], r = this.p[k + 1], q = this.g[k] * (1 - p), v = this.g[k + 1] * (1 - r), m = A.length - 1, n = B.length - 1, x = w - c, y = w - e; let s = this.s[k], t = this.s[k + 1];
+		for (let i = 0; i < BLOCK; i++) { a[i] = s = q * A[x + i & m] + p * s; b[i] = t = v * B[y + i & n] + r * t; } this.s[k] = s; this.s[k + 1] = t;
 	}
 	reset() { for (const l of [...this.before, ...this.spread.flat(), ...this.lines]) l.reset(); this.s.fill(0); this.g.set(this.gTo); this.p.set(this.pTo); this.low.reset(); this.high.reset(); for (const g of [this.dry, this.wet, this.width, this.level]) g.end(); }
 }

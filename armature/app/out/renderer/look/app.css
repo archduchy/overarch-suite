@@ -225,10 +225,15 @@ body.flat-dragging,body.flat-dragging *{cursor:grabbing!important}
 :is(#side,.side-host) .tools [data-file=newSceneFrom]{order:1;grid-column:1/3;padding:0 2px;letter-spacing:-.03em}
 :is(#side,.side-host) .tools [data-file=newDraw]{order:1}
 :is(#side,.side-host) .tools [data-file=importRoblox]{grid-column:1/-1}
+/* the way out of the app, and the one blue button of the section */
+.row:has(>[data-file=export]){flex-wrap:wrap;row-gap:4px}
+:is(#side,.side-host) .row>[data-file=export]{flex:1 0 100%}
 /* in a wide window three rows are enough, so nothing under them is pushed out: four short ones, three short ones, the two long ones; where a column is too narrow for that they wrap, each of them whole */
 @media (min-width:1400px){.tools:has([data-file]){display:flex}
 :is(#side,.side-host) .tools [data-file]{flex:1 1 calc(25% - 4px);order:0;padding:0 4px}
-:is(#side,.side-host) .tools :is([data-file=newSceneFrom],[data-file=importRoblox]){flex:1 1 auto;order:1}}
+:is(#side,.side-host) .tools :is([data-file=newSceneFrom],[data-file=importRoblox]){flex:1 1 auto;order:1}
+/* and here it costs no line: it ends the one of Recent */
+:is(#side,.side-host) .row>[data-file=export]{flex:none;padding:0 16px}}
 /* one of several: the suite's segmented control, small */
 :is(#side,.side-host,#bottom,.bottom-host,.vp-toolbar) .seg button{height:calc(var(--dense) - 4px);padding:0 10px;font-size:12px;line-height:1}
 .seg.wide{display:flex;flex:1;min-width:0}
@@ -454,7 +459,7 @@ body.snap .toasts{visibility:hidden}
 .modal,.modal-ghost{position:fixed;inset:0;z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:9vh 20px 20px;overflow:auto}
 :is(.modal,.modal-ghost)::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
 :is(.modal,.modal-ghost)>.dialog{position:relative;display:block;width:min(560px,100%);max-height:82vh;overflow:auto;padding:22px 24px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow)}
-.dialog h2{margin:0 80px 14px 0;font-size:17px;font-weight:600;line-height:1.45;letter-spacing:-.015em}
+.dialog h2{margin:0 80px 14px 0;overflow-wrap:anywhere;font-size:17px;font-weight:600;line-height:1.45;letter-spacing:-.015em}
 :is(.dialog .hint,.dialog .msg,.preset-name-error):empty{display:none}
 .dialog .msg:empty+.buttons{margin-top:4px}
 .dialog h3{margin:14px 0 4px;font-size:13px;font-weight:600;color:var(--ink2)}
@@ -501,6 +506,11 @@ body.snap .toasts{visibility:hidden}
 .dialog .export-steps{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .dialog .export-steps p{margin:3px 0 0;padding-left:16px;text-indent:-16px}
 .dialog .export-steps p:first-child{margin:0;padding:0;text-indent:0;color:var(--ink)}
+/* the export window is higher than a small window of the app: what is set scrolls, its two buttons stay */
+:is(.modal,.modal-ghost)>.dialog[data-dialog=export]{max-height:calc(91vh - 20px);scroll-padding-bottom:74px}
+.dialog[data-dialog=export]>.buttons{position:sticky;bottom:-22px;z-index:1;margin:16px -24px -22px;padding:8px 24px 22px;background:var(--card)}
+/* what scrolls away behind them fades; at the end of the list this lies over the empty space above the buttons */
+.dialog[data-dialog=export]>.buttons::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:16px;background:linear-gradient(transparent,var(--card));pointer-events:none}
 .export-tick{display:inline-flex;align-items:center;gap:7px;margin-right:14px;font-size:13px;cursor:pointer}
 .dialog .row[hidden],.dialog .colour[hidden]{display:none}
 .dialog .meter{margin-top:6px}
@@ -523,4 +533,6 @@ body.snap .toasts{visibility:hidden}
 .left-row .seg{flex:none}
 .modal>[data-dialog=recovery]{width:min(620px,100%);display:flex;flex-direction:column}
 [data-dialog=recovery]>*{flex:none}
+/* what will be deleted: its line is always there, so nothing moves when it is filled */
+[data-recovery=gone]{min-height:1lh;overflow-wrap:anywhere}
 [data-dialog=recovery]>.left-list{flex:0 1 auto;min-height:64px}

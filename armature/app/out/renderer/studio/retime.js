@@ -36,11 +36,11 @@ export function reverseKeys() {
 
 export function closeLoop() {
 	const { store } = app, { doc } = store, r = closed(doc, helpers(doc)), [from, to] = doc.comp.workArea.map((t) => frameOf(doc, t)); if (r.refuse) return say(r.refuse);
-	if (r.doc === doc) return say(`The loop is closed already: frame ${to} is the same as frame ${from} in every row with keys.`);
-	store.apply(() => r.doc, "close the loop");
+	const same = `frame ${to} is the same as frame ${from} in every row with keys.`, on = !r.on ? "" : app.isScene(doc) ? " Loop is on." : " Loop is on, so it also loops in Roblox."; if (r.doc === doc) return say(`The loop is closed already: ${same}`);
+	store.apply(() => r.doc, "close the loop"); if (r.already) return say(`The keys were closed already: ${same}${on}`, LONG);
 	const shakes = r.shakes ? ` ${r.shakes === 1 ? "One shake loops" : `${r.shakes} shakes loop`} from now on, so ${r.shakes === 1 ? "it moves" : "they move"} a little differently.` : "";
-	const gap = loopGap(r.doc); if (!r.rows) return say(`Loop closed:${shakes}`, LONG);
-	say(`Loop closed: ${many(r.rows, "row")} with keys now ${r.rows === 1 ? "ends" : "end"} on frame ${to} as on frame ${from}.${shakes}${r.replaced ? ` ${many(r.replaced, "key")} there ${r.replaced === 1 ? "was" : "were"} replaced.` : ""}${r.spun ? ` Full turns stay: ${r.spun === 1 ? "one row ends" : `${r.spun} rows end`} whole turns further on.` : ""}${gap.length ? ` ${gapText(gap)}` : ""}`, LONG);
+	const gap = loopGap(r.doc); if (!r.rows) return say(`Loop closed:${shakes}${on}`, LONG);
+	say(`Loop closed: ${many(r.rows, "row")} with keys now ${r.rows === 1 ? "ends" : "end"} on frame ${to} as on frame ${from}.${shakes}${r.replaced ? ` ${many(r.replaced, "key")} there ${r.replaced === 1 ? "was" : "were"} replaced.` : ""}${r.spun ? ` Full turns stay: ${r.spun === 1 ? "one row ends" : `${r.spun} rows end`} whole turns further on.` : ""}${gap.length ? ` ${gapText(gap)}` : ""}${on}`, LONG);
 }
 
 /** What was left out or doesn't fit, in the notice after mirroring. */

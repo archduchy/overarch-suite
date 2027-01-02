@@ -237,19 +237,24 @@
 	const box = S.el("div", "toasts"); box.setAttribute("role", "status"); body.append(box);
 	const moved = []; // each notice's own record of where it stands
 	const place = () => { settle(); moved.forEach((f) => f()); };
+	// a dialog grows and shrinks with what is picked in it: what stood under it moves along
+	let beside = null; const grows = new ResizeObserver(() => place());
+	const besides = (dialog) => { if (dialog === beside) return; grows.disconnect(); beside = dialog; if (dialog) grows.observe(dialog); };
 	function settle() {
 		const v = seenRect($("#viewport")), bar = v && seenRect($(".vp-toolbar")), under = $(".chrome").getBoundingClientRect().bottom + 12;
 		const put = (top, right) => { box.style.top = top + "px"; box.style.right = right + "px"; return box.getBoundingClientRect(); };
 		box.style.setProperty("--room", (v ? Math.max(200, v.width - 24) : innerWidth - 32) + "px"); box.style.marginTop = "0";
 		const w = put(under, v ? innerWidth - v.right + 12 : 16);
+		besides(w.height ? $(".modal:not([inert])>.dialog") : null);
 		if (!w.height) return;
 		if (inSettings()) { put(innerHeight - w.height - 16, 16); return; } // the page's switches are at its right edge
 		if (bar && w.left < bar.right + 8 && w.top < bar.bottom) box.style.marginTop = bar.bottom + 8 - w.top + "px";
 		// never over a dialog: beside it, else under it, else above it
-		const d = seenRect($(".modal:not([inert])>.dialog")), over = (r) => r.left < d.right + 8 && r.right > d.left - 8 && r.top < d.bottom + 8 && r.bottom > d.top - 8;
+		const dialog = $(".modal:not([inert])>.dialog"), d = seenRect(dialog), over = (r) => r.left < d.right + 8 && r.right > d.left - 8 && r.top < d.bottom + 8 && r.bottom > d.top - 8;
 		if (!d || !over(box.getBoundingClientRect())) return;
 		box.style.marginTop = "0";
-		if (over(put(under, 16)) && over(put(Math.max(d.bottom + 12, innerHeight - w.height - 16), 16))) put(4, Math.max(16, (innerWidth - w.width) / 2));
+		const low = Math.max(d.bottom + 12, innerHeight - w.height - 16), fits = low + w.height <= innerHeight - 4;
+		if (over(put(under, 16)) && (!fits || over(put(low, 16)))) put(4, Math.max(16, (innerWidth - w.width) / 2));
 	}
 	addEventListener("resize", place); addEventListener("laid", place); // the panels stand elsewhere (studio/dock.js)
 	Look.holdNotice = (el) => {

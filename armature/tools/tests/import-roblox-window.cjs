@@ -37,6 +37,11 @@ module.exports = async (h) => {
 		await way("id"); await way("file"); f = await fit(); h.check("2: and after going through the ways", f.go <= f.view && f.box <= 0, f);
 		await size(1280, 800);
 	});
+	await step("what may come in", async () => {
+		const min = h.win.getMinimumSize(), line = () => h.js(`(()=>{const d=${D},n=[...d.querySelectorAll(".hint")].find(e=>e.textContent==="Import only animations you made or have permission to use.");if(!n)return null;const r=n.getBoundingClientRect(),o=d.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(n);return{lines:g.getClientRects().length,seen:r.height>0&&r.top>=o.top&&r.bottom<=Math.min(o.bottom,innerHeight)}})()`), ok = (l) => l?.lines === 1 && l.seen;
+		for (const [w, t] of [[1280, 800], [800, 600], min]) { await size(w, t); await open(); for (const v of ["file", "place", "id"]) { await way(v); const l = await line(); h.check(`what may be imported is said in one line, ${w}x${t}, ${v}`, ok(l), l); if (t !== min[1]) for (const x of ["dark", "light"]) { await h.js(`Look.theme("${x}")`); await nap(300); await h.shot(`right-${w}-${v}-${x}`); } } await way("file"); await choose(big); const l = await line(); h.check(`and with a long list, ${w}x${t}`, ok(l), l); if (t === 600) await h.shot("right-800-list"); }
+		await h.js(`Look.theme("dark")`); await size(1280, 800);
+	});
 	await step("bad file", async () => {
 		await open(); await choose(pack); await choose(bad); let s = await seen(); h.check("3: a bad file after a good one: the list is gone and Import is off", s.rows === 0 && !s.go, { rows: s.rows, importOn: s.go });
 		h.check("3: and the error names the file chosen in Windows' dialog", s.says.includes("Broken.rbxmx"), s.says);

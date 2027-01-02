@@ -1,165 +1,114 @@
-// Folders of sounds in the library of the Sound tab (docs/150-sounds-dragged.md). Only their places are remembered, in sound.json; what is in them is looked up again at each start. Nothing on the disk is ever
-// changed, and no link or junction is followed. The page gets names and numbers, and asks for a sound by its number.
-const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), { execFile } = require("node:child_process");
-const { wait, rootOf, allowed: said } = require("./dropped.cjs");
+// Folders of sounds in the library of the Sound tab (docs/150-sounds-dragged.md). Their places are remembered in sound.json; what was in them last is kept in a file of its own beside it, so that a start shows it at once and only what changed
+// is looked up. Nothing on the disk is ever changed, and no link or junction is followed. The page gets names and numbers, and asks for a sound by its number.
+const fs = require("node:fs"), path = require("node:path");
+const { wait, rootOf, allowed: said } = require("./dropped.cjs"), { ready, walk, marks, sift, ask, check, scan, kindAt, isDeleted, MOST, WAIT, HASH } = require("./sound-folder-look.cjs"), { wavWave, waves, keeper, isWave, isLong } = require("./sound-folder-waves.cjs");
 
-const MB = 1048576, MOST = { folders: 50, depth: 8, sounds: 5000, together: 8192 * MB, looked: 100000, file: 500 * MB, head: 131072, named: 6 };
-const ENDS = new Set([".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus"]), SYSTEM = new Set(["$recycle.bin", "system volume information"]);
-const WAIT = 4000, ATTRIBUTES = 20000; // ms for a drive to answer, and for Windows to list what is hidden
-const count = (n, one, more = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
-const named = (list, most) => list.length > most ? `${list.slice(0, most).join(", ")} and ${list.length - most} more` : list.join(", ");
+const DRAWN = 40 * 1048576, SHOWN = 250, AGAIN = 700; // a file the page reads for its waveform is at most this large; ms until names are shown though Windows is still asked what is hidden, and between two lists while something is found out
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), small = (p) => p.toLowerCase(), titleOf = (p) => path.basename(p) || p;
 
-/** The places that `dir` lists with these marks in these folders, `all`: and in all below them; null when Windows didn't tell in time. `job.kill` ends the asking. */
-function marked(mark, dirs, all, job) {
-	// the places go in as variables, which cmd puts in once and doesn't read again, whatever signs are in the names
-	const env = { ...process.env }; dirs.forEach((d, i) => { env[`ARMATURE_FOLDER${i}`] = d; });
-	return new Promise((done) => {
-		const child = execFile(process.env.ComSpec || "cmd.exe", ["/d", "/u", "/c", `dir /a:${mark} ${all ? "/s " : ""}/b ${dirs.map((_, i) => `"%ARMATURE_FOLDER${i}%"`).join(" ")}`], { env, windowsVerbatimArguments: true, windowsHide: true, encoding: "buffer", timeout: ATTRIBUTES, maxBuffer: 64 * MB }, (e, out) => {
-			job.kills.delete(child); done(e && e.code !== 1 ? null : out.toString("utf16le").split("\r\n").filter(Boolean)); // 1: nothing with that mark
-		});
-		job.kills.add(child);
-	});
-}
-/**
- * The folders under `root` that `dir` may go through by itself (`whole`), and those it is asked about one by one (`single`): it follows links, into other drives or round in a circle, so a folder with a link somewhere below it is never
- * left to it, nor one that wasn't looked through to its end.
- */
-async function withoutLinks(root, most) {
-	const whole = [], single = []; let looked = 0;
-	const clean = async (dir, depth) => {
-		let entries; try { entries = await wait(rootOf(root), fs.promises.readdir(dir, { withFileTypes: true }), WAIT); } catch (e) { if (e.code === "SLOW") throw e; return null; } // `scan` says it; and `dir` would look for one that is gone everywhere beside it
-		looked += entries.length; const below = entries.filter((e) => e.isDirectory()), ok = []; let all = !entries.some((e) => e.isSymbolicLink());
-		if (below.length && (depth >= most.depth || looked > most.looked)) all = false; else for (const e of below) { const sub = path.join(dir, e.name); const is = await clean(sub, depth + 1); if (is) ok.push(sub); else all = false; }
-		if (!all) { single.push(dir); whole.push(...ok); } return all;
-	};
-	if (await clean(root, 0)) whole.push(root); return { whole, single };
-}
-/** The places under `root` that are hidden or belong to Windows (Node can't read these marks; `dir` can), in lower case; null when Windows didn't tell in time. */
-async function hiddenIn(root, job, most) {
-	let parts; try { parts = await withoutLinks(root, most); } catch (e) { if (e.code === "SLOW") return null; throw e; }
-	const asks = [], LINE = 7000, MANY = 6; // a line of cmd holds 8191 signs
-	for (let i = 0; i < parts.whole.length;) { const some = []; let n = 0; do { n += parts.whole[i].length + 3; some.push(parts.whole[i++]); } while (i < parts.whole.length && n + parts.whole[i].length < LINE); for (const mark of ["h", "s"]) asks.push(() => marked(mark, some, true, job)); }
-	for (const dir of parts.single) for (const mark of ["h", "s"]) asks.push(async () => (await marked(mark, [dir], false, job))?.map((name) => path.join(dir, name)) ?? null);
-	const found = new Set(); let untold = false; const worker = async () => { for (let ask; !job.cancelled && !untold && (ask = asks.shift());) { const list = await ask(); if (list) for (const p of list) found.add(p.toLowerCase()); else untold = true; } };
-	await Promise.all(Array.from({ length: MANY }, worker)); return untold ? null : found;
-}
-
-/** What kind of sound a file is, by its first piece (after an ID3 tag, by the piece behind the tag); null when it is none. */
-async function kindAt(file, kindOf, size) {
-	const h = await fs.promises.open(file, "r");
-	try {
-		const piece = async (from) => { const b = Buffer.alloc(Math.min(size - from, MOST.head)), { bytesRead } = await h.read(b, 0, b.length, from); return b.subarray(0, bytesRead); };
-		const head = await piece(0);
-		if (head.length >= 10 && head.toString("latin1", 0, 3) === "ID3") {
-			const after = 10 + ((head[6] & 127) << 21 | (head[7] & 127) << 14 | (head[8] & 127) << 7 | head[9] & 127) + (head[5] & 16 ? 10 : 0);
-			if (after + 16 > head.length) return after < size ? kindOf(await piece(after)) : null;
-		}
-		return kindOf(head);
-	} finally { await h.close(); }
-}
-const print = (file) => new Promise((done, fail) => { const hash = crypto.createHash("sha256"); fs.createReadStream(file).on("data", (b) => hash.update(b)).on("error", fail).on("end", () => done(hash.digest("hex"))); });
-
-/**
- * All sounds in these folders, subfolders too: { sounds: [{ root (number in `roots`), file, name, sub, size }], said: sentences of what was left out and why, by: the same for each root alone, gone: numbers of roots that are not there }.
- * `job`: { cancelled, kills, looked, found }; null when it was cancelled.
- */
-async function scan(roots, kindOf, job = { cancelled: false, kills: new Set(), looked: 0, found: 0 }, most = MOST) {
-	const sounds = [], gone = [], bySize = new Map(), slow = new Set(); let total = 0, full = false;
-	const each = roots.map(() => ({ empty: [], left: { other: 0, hidden: 0, link: 0, twice: 0, deep: 0, big: 0, more: 0 }, bad: [], unread: [], untold: [], slow: null, full: false }));
-	const same = async (a, size) => {
-		const all = bySize.get(size); if (!all) { bySize.set(size, [{ file: a }]); return false; }
-		const mine = await print(a); for (const x of all) { x.print ??= await print(x.file); if (x.print === mine) return true; }
-		all.push({ file: a, print: mine }); return false;
-	};
-	for (const [n, root] of roots.entries()) {
-		const drive = rootOf(root), { empty, left, bad, unread, untold } = each[n]; if (slow.has(drive)) { gone.push(n); each[n].slow = drive; continue; } if (full) { each[n].full = true; continue; }
-		const hidden = await hiddenIn(root, job, most); if (job.cancelled) return null; if (!hidden) untold.push(path.basename(root) || root);
-		const folders = [{ dir: root, depth: 0 }], name = path.basename(root) || root; let items = 0, meant = 0;
-		while (folders.length && !full && !slow.has(drive)) {
-			const { dir, depth } = folders.shift(); let entries;
-			try { entries = await wait(drive, fs.promises.readdir(dir, { withFileTypes: true }), WAIT); } catch (e) {
-				if (e.code === "SLOW") slow.add(drive); else if (depth === 0 && e.code === "ENOENT") gone.push(n); else unread.push(`${path.basename(dir) || dir} (${said(e)})`);
-				continue;
-			}
-			entries.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
-			for (const entry of entries) {
-				if (job.cancelled) return null;
-				if (++job.looked > most.looked) { full = true; break; }
-				const file = path.join(dir, entry.name); items++;
-				if (entry.isSymbolicLink()) { left.link++; continue; }
-				if (entry.name.startsWith(".") || SYSTEM.has(entry.name.toLowerCase()) || hidden?.has(file.toLowerCase())) { left.hidden++; continue; }
-				if (entry.isDirectory()) { if (depth + 1 > most.depth) left.deep++; else folders.push({ dir: file, depth: depth + 1 }); continue; }
-				if (!entry.isFile() || !ENDS.has(path.extname(entry.name).toLowerCase())) { left.other++; continue; }
-				meant++;
-				try {
-					const size = (await wait(drive, fs.promises.lstat(file), WAIT)).size;
-					if (size > most.file) { left.big++; continue; }
-					if (sounds.length >= most.sounds || total + size > most.together) { left.more++; continue; }
-					if (!await wait(drive, kindAt(file, kindOf, size), WAIT)) { bad.push(entry.name); continue; }
-					if (await wait(drive, same(file, size), 60000)) { left.twice++; continue; }
-					total += size; job.found = sounds.push({ root: n, file, name: path.basename(entry.name, path.extname(entry.name)).slice(0, 200) || "Sound", sub: path.relative(root, dir), size });
-				} catch (e) { if (e.code === "SLOW") { slow.add(drive); break; } unread.push(`${entry.name} (${said(e)})`); }
-			}
-		}
-		each[n].full = full; if (slow.has(drive)) each[n].slow = drive;
-		if (!meant && !full && !slow.has(drive) && !gone.includes(n)) empty.push(items ? `"${name}" has no sounds in it.` : `"${name}" is empty.`);
-		if (gone.includes(n)) empty.push(`"${name}" is not there at the moment.`);
-	}
-	return { sounds, said: tell(each, most), by: each.map((x) => tell([x], most)), gone };
-}
-/** Whether a folder was deleted or moved: the place it was in is there, and it isn't. Of a drive that is not plugged in, doesn't answer or keeps one out, nothing is known. */
-async function isDeleted(dir) {
-	const up = path.dirname(dir), there = async (p) => { try { return (await wait(rootOf(p), fs.promises.stat(p), WAIT)).isDirectory(); } catch (e) { return e.code === "ENOENT" ? false : null; } };
-	return up !== dir && await there(dir) === false && await there(up) === true;
-}
-/** What was left out of these folders and why, in sentences. */
-function tell(each, most) {
-	const all = (name) => each.flatMap((x) => x[name]), empty = all("empty"), bad = all("bad"), unread = all("unread"), untold = all("untold"), slow = new Set(each.map((x) => x.slow).filter(Boolean)), full = each.some((x) => x.full);
-	const left = {}; for (const x of each) for (const [k, n] of Object.entries(x.left)) left[k] = (left[k] ?? 0) + n;
-	const parts = [
-		left.other && count(left.other, "file that is not a sound file", "files that are not sound files"), left.twice && count(left.twice, "copy of a sound that is listed already", "copies of sounds that are listed already"),
-		left.hidden && count(left.hidden, "hidden or system item"), left.link && count(left.link, "link (links are not followed)", "links (links are not followed)"), left.deep && `${count(left.deep, "folder")} more than ${most.depth} levels deep`,
-		left.big && `${count(left.big, "file")} over ${Math.round(most.file / MB)} MB`, left.more && `${count(left.more, "sound")} over the limit of ${count(most.sounds, "sound")} or ${Math.round(most.together / MB / 1024)} GB together`
-	].filter(Boolean);
-	return [
-		...empty, parts.length && `Not in the list: ${parts.join(", ")}.`, bad.length && `Not in the list, because there is no sound in ${bad.length === 1 ? "it" : "them"}: ${named(bad, most.named)}.`, unread.length && `Could not be read: ${named(unread, most.named)}.`,
-		full && `It stopped after ${count(most.looked, "item")}: choose a smaller folder.`, slow.size && `${[...slow].join(", ")} doesn't answer, so not all was looked at.`, untold.length && `Windows did not tell in time which items in ${named(untold, 3)} are hidden, so they may be among them.`
-	].filter(Boolean);
-}
-
-/** `notes`: sound.json (get, put). `takeNamed(file, name)`: one sound as `pick` gives it. `kindOf(bytes)`. */
-function registerFolders({ handle, showOpen, notes, takeNamed, kindOf }) {
-	let listed = null, job = null, line = Promise.resolve(), last = 0;
-	const ids = new Map(), files = new Map(), idOf = (key) => { let id = ids.get(key); if (!id) ids.set(key, id = ++last); return id; };
-	const kept = () => notes.get().folders;
+/** `notes`: sound.json (get, put); `dir()`: the settings folder. `takeNamed(file, name)`: one sound as `pick` gives it, `readNamed(file)`: its bytes, `kindOf(bytes)`; `noSound`: what is said of a file that is none. */
+function registerFolders({ handle, showOpen, notes, dir, takeNamed, readNamed, kindOf, noSound }) {
+	const ids = new Map(), files = new Map(), facts = new Map(), parts = new Map(), pictures = waves(() => path.join(dir(), "sound-waves.json")); let last = 0, rev = 0, line = Promise.resolve();
+	/** `listed`: the library as it was looked through last; `part`: what is found so far while it is looked through. `job`: that look, `later`: what is found out in the background after it. `dropped`: names to be told once; `bad`: files that are no sounds. `begun`: it was looked through since the start; `stops`: how often Cancel was pressed; `soon`: looks that wait for their turn. */
+	let listed = null, part = null, job = null, later = null, dropped = [], bad = [], begun = false, stops = 0, soon = 0;
+	const idOf = (key) => { let id = ids.get(key); if (!id) ids.set(key, id = ++last); return id; }, folderId = (p) => idOf(`folder ${small(p)}`), kept = () => notes.get().folders;
 	const inTurn = (fn) => { const p = line.then(fn); line = p.catch(() => { }); return p; };
-	/** Looks through `roots`; { folders (each with what there is to say about it), sounds, said } for the page, or null when it was cancelled. */
-	const look = async (roots) => {
-		job = { cancelled: false, kills: new Set(), looked: 0, found: 0 };
+
+	// ---- what the page gets
+	/** A list for the page, its sounds by number; `got`: as `sift` gives it, for these places. */
+	const viewOf = (roots, got) => {
+		for (const s of got.sounds) s.top = roots[s.root]; const numbers = new Map(), idIn = (s) => { let id = numbers.get(s); if (!id) { numbers.set(s, id = idOf(`${small(roots[s.root])}>${s.key}`)); files.set(id, s); } return id; };
+		const sounds = got.sounds.map((s) => ({ id: idIn(s), folder: folderId(roots[s.root]), name: s.name, sub: s.sub, ...s.online ? { online: true } : {}, ...s.twin ? { twin: idIn(s.twin) } : {} }));
+		return { folders: roots.map((p, n) => ({ id: folderId(p), name: titleOf(p), path: p, gone: got.gone.includes(n), said: got.by[n] })), sounds, said: got.said, bad: got.bad.map((b) => ({ ...b, top: roots[b.root] })) };
+	};
+	const show = ({ bad: none = [], ...view }) => { listed = view; bad = none; part = null; rev++; const there = new Set(view.sounds.map((s) => s.id)); for (const id of files.keys()) if (!there.has(id)) files.delete(id); return view; };
+	/** What is known now. `more`: it goes on changing; `progress` tells when. */
+	const now = () => { const view = part ?? listed ?? unread(), names = dropped; dropped = []; return { ...view, rev, more: Boolean(job || later || soon), ...names.length ? { dropped: names } : {} }; };
+	const unread = () => ({ folders: kept().map((p) => ({ id: folderId(p), name: titleOf(p), path: p, gone: false, said: [] })), sounds: [], said: [] });
+
+	// ---- remembered from the last time
+	const memory = keeper(() => path.join(dir(), "sound-folders.json"), { from: recall, now: remember });
+	/** Each folder with its files: [name, size, time, kind ("" unknown, 0 no sound), short print, print, only online]. */
+	function remember() {
+		const roots = kept(), out = new Map(roots.map((p) => [small(p), { path: p, said: listed?.folders.find((f) => f.id === folderId(p))?.said ?? [], dirs: new Map() }]));
+		for (const s of [...(listed?.sounds ?? []).map((x) => files.get(x.id)), ...bad]) { const at = out.get(small(s.top)), k = facts.get(s.key) ?? {}; if (!at) continue; if (!at.dirs.has(s.sub)) at.dirs.set(s.sub, []); at.dirs.get(s.sub).push([path.basename(s.file), k.size ?? 0, k.mtime ?? 0, k.kind === null ? 0 : k.kind ?? "", k.quick ?? "", k.print ?? "", s.online ? 1 : 0]); }
+		return { v: 1, roots: [...out.values()].map((r) => ({ path: r.path, said: r.said, dirs: [...r.dirs] })) };
+	}
+	/** Only names in the folders that are in the library count, and no name leads out of them: this file is text like any other. */
+	function recall(j) {
+		if (j?.v !== 1 || !Array.isArray(j.roots)) throw new Error("not a list of folders"); const roots = kept(), sounds = [], none = [], by = roots.map(() => []), first = new Map(), plain = (n) => typeof n === "string" && n !== "" && n !== "." && n !== ".." && !/[\\/:\0]/.test(n); let any = false;
+		for (const r of j.roots) {
+			const n = roots.findIndex((p) => small(p) === small(String(r?.path))); if (n < 0 || !Array.isArray(r.dirs)) continue; any = true; by[n] = (Array.isArray(r.said) ? r.said : []).filter((t) => typeof t === "string");
+			for (const [sub, list] of r.dirs) {
+				if (typeof sub !== "string" || sub !== "" && !sub.split("\\").every(plain) || !Array.isArray(list)) continue;
+				for (const [name, size, mtime, kind, quick, print, online] of list) {
+					if (!plain(name) || !Number.isFinite(size) || !Number.isFinite(mtime) || sounds.length >= MOST.sounds) continue; const file = path.join(roots[n], sub, name), key = small(file), ext = path.extname(name);
+					if (mtime) facts.set(key, { size, mtime, ...kind === 0 ? { kind: null } : kind ? { kind: String(kind) } : {}, ...quick ? { quick: String(quick) } : {}, ...print ? { print: String(print) } : {} }); const s = { root: n, top: roots[n], file, key, name: path.basename(name, ext).slice(0, 200) || "Sound", ext, sub, size, away: true, online: online === 1, twin: null };
+					if (kind === 0) { none.push(s); continue; } s.twin = first.get(key) ?? (print ? first.get(print) : undefined) ?? null; if (!s.twin) { first.set(key, s); if (print) first.set(print, s); } sounds.push(s);
+				}
+			}
+		}
+		if (any) show(viewOf(roots, { sounds, by, said: by.flat(), gone: [], bad: none })); // not one of them is opened by itself before Windows was asked again which are only online
+	}
+
+	// ---- looking
+	/** The list of what is known of these places, for the page. */
+	const list = async (roots) => viewOf(roots, await sift(roots.map((p) => parts.get(small(p))), facts)), allSeen = () => kept().every((p) => parts.has(small(p)));
+	const stopLater = () => { if (later) later.cancelled = true; later = null; };
+	/** Looks through the places in `again` for the names in them; the others stay as they are. Gives the list of `roots`, or null when it was cancelled. Names found so far can be had meanwhile, so that they show and play while a slow drive goes on. */
+	const look = async (roots, again) => {
+		stopLater(); const mine = job = { cancelled: false, kills: new Set(), looked: 0, found: 0 }, slow = new Set(), had = new Map(parts), places = new Set(again.map(small)); let done = false; if (roots.length) ready();
+		/** One that was listed before stays as it was until all of it was seen. */
+		const partly = async () => {
+			const was = listed ?? unread(), old = new Set(was.folders.map((f) => f.id)), there = roots.filter((p) => { const at = parts.get(small(p)); return at && (at.whole || !old.has(folderId(p))); }); if (!there.length) return;
+			const { bad: _, ...view } = await list(there); if (done || mine.cancelled) return; const ready = new Map(view.folders.map((f) => [f.id, { ...f, said: [] }])), rest = was.folders.filter((f) => !ready.has(f.id)), ids = new Set(rest.map((f) => f.id));
+			part = { folders: [...was.folders.map((f) => ready.get(f.id) ?? f), ...[...ready.values()].filter((f) => !old.has(f.id))], sounds: [...was.sounds.filter((s) => ids.has(s.folder)), ...view.sounds], said: [] }; rev++;
+		};
+		const showing = (async () => { for (await sleep(SHOWN); !done && !mine.cancelled; await sleep(AGAIN)) await partly(); })();
 		try {
-			const got = await scan(roots, kindOf, job); if (!got) return null;
-			files.clear();
-			const sounds = got.sounds.map((s) => { const id = idOf(s.file.toLowerCase()); files.set(id, s); return { id, folder: idOf(`folder ${roots[s.root].toLowerCase()}`), name: s.name, sub: s.sub }; });
-			const folders = roots.map((p, n) => ({ id: idOf(`folder ${p.toLowerCase()}`), name: path.basename(p) || p, path: p, gone: got.gone.includes(n), said: got.by[n] }));
-			return { folders, sounds, said: got.said };
-		} finally { job = null; }
+			for (const p of roots) {
+				const key = small(p), seen = parts.has(key); if (seen && !places.has(key)) continue; // one that was seen before keeps its old list until the new one is whole
+				const at = { walked: null, marks: undefined }; at.walked = await walk(p, mine, MOST, slow, (walked) => { at.walked = walked; if (!seen) parts.set(key, at); }); if (mine.cancelled) break;
+				if (at.walked.dirs.length) at.marks = await marks(at.walked, mine); if (mine.cancelled) break; at.whole = true; parts.set(key, at);
+			}
+			if (mine.cancelled) { parts.clear(); for (const [k, v] of had) parts.set(k, v); return null; }
+			return await list(roots);
+		} finally { done = true; job = null; if (part) { part = null; rev++; } showing.catch((e) => console.warn(`The sounds found so far could not be shown: ${e.message}`)); }
 	};
-	/** The library without the folders that were deleted from the disk, which are forgotten; `dropped`: their names, in this one answer. */
-	const current = async (view) => {
-		const lost = []; for (const f of view.folders) if (await isDeleted(f.path)) lost.push(f); if (!lost.length) return view;
-		const ids = new Set(lost.map((f) => f.id)), places = new Set(lost.map((f) => f.path)); await notes.put({ folders: kept().filter((p) => !places.has(p)) });
-		for (const s of view.sounds) if (ids.has(s.folder)) files.delete(s.id);
-		/* as it is by now: one may have been taken out meanwhile */ listed = { ...listed, folders: listed.folders.filter((f) => !ids.has(f.id)), sounds: listed.sounds.filter((s) => !ids.has(s.folder)), said: [] }; return { ...listed, dropped: lost.map((f) => f.name) };
+	/** After the names: what each file is, in the background. The list changes with it, not more often than the page can follow. `sizes`: only files of these sizes are looked at. */
+	const findOut = (sizes) => {
+		stopLater(); if (!listed || !allSeen()) return; const mine = later = { cancelled: false, used: new Set() }, roots = kept(), sounds = listed.sounds.map((s) => files.get(s.id)).filter((s) => !sizes || sizes.has(facts.get(s.key)?.size)); let at = performance.now();
+		const tellAll = async () => { const view = await list(roots); if (!mine.cancelled) show(view); at = performance.now(); };
+		void (async () => {
+			let wish = null; const changed = () => { if (performance.now() - at > AGAIN) wish ??= tellAll().finally(() => { wish = null; }); };
+			mine.changed = changed; await check(sounds, facts, kindOf, mine, changed); await wish; if (mine.cancelled) return; await tellAll(); const there = new Set([...files.values(), ...bad].map((s) => s.key)); for (const key of facts.keys()) if (!there.has(key)) facts.delete(key); memory.changed();
+		})().catch((e) => console.warn(`What the sounds of the folders are could not be found out: ${e.message}`)).finally(() => { if (later !== mine) return; later = null; rev++; if (mine.used.size) again(mine.used); });
 	};
+	/** Something was found out about one file while it was used: those of the same size may be copies of it. */
+	const learned = (k) => { if (later) { later.used.add(k.size); later.changed?.(); } else again(new Set([k.size])); };
+	const again = (sizes) => behind(async () => { if (later) for (const n of sizes) later.used.add(n); else findOut(sizes); });
+	const behind = (fn) => { soon++; inTurn(fn).catch((e) => console.warn(`The folders of sounds could not be looked at: ${e.message}`)).finally(() => { soon--; }); };
+	/** The folders that were deleted from the disk are forgotten, and their names told once. */
+	const forget = async () => {
+		const lost = [], slow = new Set(); for (const f of listed?.folders ?? []) if (await isDeleted(f.path, slow)) lost.push(f); if (!lost.length) return;
+		const gone = new Set(lost.map((f) => f.id)), places = new Set(lost.map((f) => small(f.path))); await notes.put({ folders: kept().filter((p) => !places.has(small(p))) }); for (const p of places) parts.delete(p);
+		/* as it is by now: one may have been taken out meanwhile */ dropped.push(...lost.map((f) => f.name)); without(gone); if (later) findOut(); memory.changed();
+	};
+	const without = (gone) => show({ folders: listed.folders.filter((f) => !gone.has(f.id)), sounds: listed.sounds.filter((s) => !gone.has(s.folder)), said: [] });
+	/** Whether one of these sounds is one, as far as that can be told without fetching it. */
+	const anyReal = async (sounds) => { for (const s of sounds.slice(0, 50)) try { const { k, here } = await ask(s, facts); if (!here) return true; k.kind ??= await wait(rootOf(s.file), kindAt(s.file, kindOf, k.size), WAIT); if (k.kind) return true; } catch { return true; } /* what can't be looked at now is added, and the list says why it can't be read */ return sounds.length > 50; };
+
+	// ---- what the page asks for
 	/** `only`: a folder without a sound is not added; `without` tells of it. */
-	const add = (paths, only = false) => inTurn(async () => {
-		const had = kept(), fresh = [];
-		for (const p of paths) if (![...had, ...fresh].some((x) => x.toLowerCase() === p.toLowerCase())) fresh.push(p);
+	const add = (paths, only = false, asked = stops) => inTurn(async () => {
+		await memory.read(); const had = kept(), fresh = [];
+		for (const p of paths) if (![...had, ...fresh].some((x) => small(x) === small(p))) fresh.push(p);
 		if (had.length + fresh.length > MOST.folders) return { refused: `The library holds at most ${MOST.folders} folders. Remove one first.` };
-		const next = await look([...had, ...fresh]); if (!next) return { cancelled: true, names: fresh.map((p) => path.basename(p) || p) };
-		const idAt = (p) => idOf(`folder ${p.toLowerCase()}`), bare = only ? fresh.filter((p) => !next.sounds.some((s) => s.folder === idAt(p))) : [], gone = new Set(bare.map(idAt)), without = next.folders.filter((f) => gone.has(f.id)).map(({ name, said }) => ({ name, said })); next.folders = next.folders.filter((f) => !gone.has(f.id));
-		await notes.put({ folders: [...had, ...fresh.filter((p) => !bare.includes(p))] }); listed = next;
-		return { ...await current(next), added: [...new Set(paths.map(idAt))].filter((id) => !gone.has(id)), without };
+		let next = asked === stops ? await look([...had, ...fresh], paths) : null; /* Cancel was pressed while it waited for its turn */ if (!next) { findOut(); return { cancelled: true, names: fresh.map(titleOf) }; } begun = true; const bare = [];
+		if (only) for (const p of fresh) { const mine = new Set([folderId(p)]); if (!await anyReal(next.sounds.filter((s) => mine.has(s.folder)).map((s) => files.get(s.id)))) bare.push(p); }
+		if (bare.length) next = await list([...had, ...fresh]); const gone = new Set(bare.map(folderId)), left = next.folders.filter((f) => gone.has(f.id)).map(({ name, said }) => ({ name, said }));
+		await notes.put({ folders: [...had, ...fresh.filter((p) => !bare.includes(p))] }); for (const p of bare) parts.delete(small(p)); show(bare.length ? await list(kept()) : next); await forget(); findOut(); memory.changed();
+		return { ...now(), added: [...new Set(paths.map(folderId))].filter((id) => !gone.has(id)), without: left };
 	});
 	/** Whether each of these dropped places is a folder (a link to one is not: it goes the way of files, which refuses links). */
 	const which = (paths) => Promise.all(paths.map(async (p) => {
@@ -170,26 +119,60 @@ function registerFolders({ handle, showOpen, notes, takeNamed, kindOf }) {
 	handle("folders:which", async (paths) => (await foldersOf(paths)).is);
 	handle("folders:add", async (paths, only) => { const { folders } = await foldersOf(paths); return folders.length ? add(folders, only === true) : null; });
 	handle("folders:pick", async () => { const chosen = await showOpen({ title: "Add Folder of Sounds", properties: ["openDirectory", "multiSelections"] }); return chosen?.length ? add(chosen.map((p) => path.resolve(p))) : null; });
-	const unread = () => ({ folders: kept().map((p) => ({ id: idOf(`folder ${p.toLowerCase()}`), name: path.basename(p) || p, path: p, gone: false, said: [] })), sounds: [], said: [] });
-	/** What is in the library; `again`: looked through anew. Stopped then, all stays as it was; stopped the first time, the folders are there and their sounds are not. */
+	/** One look through everything, in its turn. Stopped then, all stays as it was. */
+	const renew = async () => { const next = await look(kept(), kept()); if (!next) { if (listed) findOut(); return false; } show(next); await forget(); findOut(); memory.changed(); return true; };
+	/**
+	 * What is in the library; `again`: looked through anew. At a start the list of the last time is given at once and looked through behind it; when there is none, it is looked through now, and stopped then, the folders are there and their sounds
+	 * are not.
+	 */
 	handle("folders:list", (again) => inTurn(async () => {
-		if (!listed || again === true) { const next = await look(kept()); if (!next) return listed ? { cancelled: true } : { ...unread(), stopped: true, said: ["Looking through the folders was stopped, so their sounds are not in the list. Rescan looks again."] }; listed = next; }
-		return current(listed);
+		await memory.read(); if (again === true) { begun = true; return await renew() ? now() : listed ? { cancelled: true } : stopped(); }
+		if (!listed) { begun = true; return await renew() ? now() : stopped(); }
+		const going = forget(); if (begun) { await going; return now(); }
+		begun = true; await Promise.race([going, sleep(SHOWN)]); behind(async () => { await going; await renew(); }); return { ...now(), more: true }; // a drive that is slow to answer doesn't hold up the list
 	}));
+	const stopped = () => ({ ...unread(), rev, stopped: true, said: ["Looking through the folders was stopped, so their sounds are not in the list. Refresh, in the … menu beside the search, looks again."] });
+	/** The list as it is at this moment, also while folders are looked through. */
+	handle("folders:view", async () => now());
 	/** Out of the library; the files on the disk stay as they are. */
 	handle("folders:remove", (id) => inTurn(async () => {
-		const rest = kept().filter((p) => idOf(`folder ${p.toLowerCase()}`) !== id); await notes.put({ folders: rest });
-		if (listed) {
-			for (const s of listed.sounds) if (s.folder === id) files.delete(s.id);
-			listed = { folders: listed.folders.filter((f) => f.id !== id), sounds: listed.sounds.filter((s) => s.folder !== id), said: [] };
-		}
-		return listed ?? unread();
+		const gone = kept().filter((p) => folderId(p) === id); stopLater(); await notes.put({ folders: kept().filter((p) => folderId(p) !== id) }); for (const p of gone) parts.delete(small(p));
+		if (!listed) return { ...unread(), rev }; if (allSeen()) { show(await list(kept())); findOut(); } else without(new Set([id])); memory.changed(); return now();
 	}));
-	handle("folders:progress", async () => job ? { looked: job.looked, found: job.found } : null);
-	handle("folders:cancel", async () => { if (!job) return; job.cancelled = true; for (const child of job.kills) child.kill(); });
+	/** How far looking is (`busy`), or that something is still found out behind the list; null when all is known. `rev` changes with the list. */
+	handle("folders:progress", async () => job ? { busy: true, looked: job.looked, found: job.found, rev } : later || soon ? { busy: false, looked: 0, found: 0, rev } : null);
+	handle("folders:cancel", async () => { stops++; if (!job) return; job.cancelled = true; for (const child of job.kills) child.kill(); });
+
+	/** Why a sound may not be opened: since the folder was looked through, a folder above it may have become a link that leads out of it. */
+	const leadsOut = async (s) => {
+		const real = (p) => wait(rootOf(p), fs.promises.realpath(p), WAIT); try { const top = small(await real(s.top)), at = small(await real(s.file)); return at === path.join(top, path.relative(small(s.top), s.key)) ? "" : "It lies behind a link now. Links are not followed."; } catch (e) { if (e.code === "ENOENT") return "It is no longer there."; if (e.code === "SLOW") return `${rootOf(s.file)} doesn't answer.`; return `It could not be read: ${said(e)}.`; }
+	};
 	handle("folders:take", async (id) => {
-		const s = files.get(id); if (!s) return { name: "Sound", refused: "That sound is no longer in the list. Press Rescan." };
-		return takeNamed(s.file, s.name);
+		const s = files.get(id); if (!s) return { name: "Sound", refused: "That sound is no longer in the list. Choose Refresh in the … menu beside the search." }; const why = await leadsOut(s); if (why) return { name: s.name, refused: why };
+		const r = await takeNamed(s.file, s.name); if (r.id || r.refused === noSound) await note(s, r); else if (s.online && !r.gone) r.refused = "It is only online, and could not be fetched."; return r;
 	});
+	/** A file that was read whole is known, without reading it again: what it is, and its print. */
+	const note = async (s, r) => { const far = s.online; s.away = s.online = false; const at = parts.get(small(s.top))?.marks; at?.away.delete(s.key); const { k } = await ask(s, facts), was = J(k); if (r.id) { if (k.size === r.bytes.length) { k.kind = r.ext; k.print = r.id; } } else k.kind = null; if (far || J(k) !== was) learned(k); };
+	const J = JSON.stringify;
+	/**
+	 * The waveform of a sound: { columns, seconds } when it is known or can be read here; { bytes, ext } when the page has to decode it, which then gives it back (`folders:keepWave`); { wait: true } while it isn't known yet whether the file lies on
+	 * this PC; null for one that gets none before it is played: it is only online, very large, or no sound. Never fetches a file.
+	 */
+	handle("folders:wave", async (id) => {
+		await pictures.read(); const s = files.get(id); if (!s) return null; try { return await waveOf(s); } catch (e) { if (e.code !== "ENOENT") console.warn(`The waveform of a sound could not be drawn: ${said(e)}`); return null; } // playing it says why
+	});
+	const waveOf = async (s) => {
+		let k = facts.get(s.key); const had = k && pictures.get(s.key, k); if (had) return had.columns.length ? had : null;
+		const at = parts.get(small(s.top)); if (!at || at.marks === undefined) return { wait: true }; if (s.away || await leadsOut(s)) return null;
+		const drive = rootOf(s.file), now = await ask(s, facts); k = now.k; if (!now.here || k.kind === null || k.size > MOST.file) return null; if (k.kind === undefined) { k.kind = await wait(drive, kindAt(s.file, kindOf, k.size), WAIT); if (k.kind === null) { learned(k); return null; } }
+		const mine = k.kind === "wav" ? await wait(drive, wavWave(s.file, k.size), HASH) : null; if (mine) return pictures.put(s.key, k, mine); if (k.size > DRAWN) return null;
+		const got = await readNamed(s.file); return got.bytes ? { bytes: got.bytes, ext: k.kind } : null;
+	};
+	/** The page read a sound for its waveform, or the owner heard it. `columns` null: nothing can be drawn of it. */
+	handle("folders:keepWave", async (id, columns, seconds) => {
+		if (columns !== null && !isWave(columns) || !isLong(seconds)) throw new Error("not a waveform"); await pictures.read(); const s = files.get(id), k = s && facts.get(s.key); if (k) pictures.put(s.key, k, { columns: columns ?? new Uint8Array(0), seconds });
+	});
+	/** Writes at once what is still to be written. */
+	return { flush: () => Promise.all([memory.flush(), pictures.flush()]) };
 }
 module.exports = { registerFolders, scan, kindAt, MOST };

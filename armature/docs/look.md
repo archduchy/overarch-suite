@@ -28,7 +28,7 @@ typed sign; glass only for bars, menus and dialogs, flat inside the timeline, gr
 | K16, K17 | The menus (File, Edit, …) stand where the other apps have their tabs; the gear is at their right. The open files are a pill at the left end of the title bar; its light patch glides from file to file. |
 | K21 to K24, K37 | Buttons, fields, lists. 31 high in dialogs and Settings, 24 in the panels, timeline and over the 3D view. |
 | K25 | In Settings. |
-| K26 | In Settings, and everywhere one of several is chosen: Rotate / Move, the camera's tool, the kind of graph (`Look.choose`; grey or white pill, never blue). A blue tint (`.btn.on`) is only for what is on or off by itself. |
+| K26 | In Settings, and everywhere one of several is chosen: Rotate / Move, the camera's tool, the kind of graph (`Look.choose`; grey or white pill, never blue). What is on or off by itself is a switch in the Sound tab (see **Switches** below); elsewhere it is still a blue tint (`.btn.on`). |
 | K27, K28 | Every list, the menus, the right-click menu of a key. |
 | K29 | The 3D view, the right column, the timeline: three cards, 6 apart. |
 | K32, K33, K39 | Every dialog (a press beside it closes it, and asks first when something was typed or chosen), also the questions about unsaved work and Claude's requests, which were Windows' boxes before. |
@@ -64,14 +64,15 @@ typed sign; glass only for bars, menus and dialogs, flat inside the timeline, gr
 - **Importing (0.5.1)**: the window while Blender works is the export's own (bar, one line, Stop; Escape asks first). Choosing an animation is a dialog with the suite's list. No new colours or icons.
 - **Export (0.5.0)**: the picture on top of the dialog is drawn by the export itself, on the ground picked; see-through shows as the usual small squares (`--fill`), whose edge is `--rim`. While
   it runs, a second dialog has the kit's `.meter` and one button, Stop. The 3D view behind rests meanwhile.
-- **Export to Roblox (0.8.0)** is one more Format of that dialog. The steps for Studio are a `.hint.export-steps` block under a line in `--line`, one paragraph a step, the first line in `--text`. A row that means nothing for the format isn't shown; in a scene only Format is.
+- **Export to Roblox (0.8.0)** is one more Format of that dialog. The steps for Studio are a `.hint.export-steps` block under a line in `--line`, one paragraph a step, the first line in `--text`. A row that means nothing for the format isn't shown; in a scene only Format is. Since 1.8.0 it is the first Format of an animation, and **Loop** is a tick there as in the Composition Settings; Cancel leaves the animation alone.
+- **Export… in the File section (1.8.0)**: a row of its own at the end, the section's one `.btn.primary`.
 - **The 2D stage (0.6.0)** lies over the 3D view on the same ground. Its colours are `--v3-check-a/-b` (squares under see-through), `--v3-flat-edge`, `-sel`, `-handle`, `-lost`, `-lost-ink`, in both themes. The eye and the lock in a layer's row are Lucide's,
   as two-colour pictures like the row's other icons (no masks). "New 2D" stands beside "New Scene from This Animation" (its letters a little closer), so the File panel has no extra row. The zoom list on the stage is the suite's list at the height of the view's other controls.
 - **Shake panel (0.11.0)**: made only of what is there: the panels' switch, number fields, stopwatch, 24 high buttons and the timeline's twirl for "Single Axes". Without a shake it is one line, so the right column loses next to nothing. Pictures: `tools/look/pictures-shake.cjs`.
 - **Drawing (0.6.1)**: the four tools, size and colour stand over the stage at the height of the zoom list; their icons are Lucide's from the kit. Frames are boxes in the drawing's row, the frame buttons come first in its panel. Ghosts: orange before, blue after.
 - **Auto Key (0.7.0)** is the kit's switch with its word, in the timeline's bar for every kind of project: the knob's side tells the state, not only the green. To fit it in the old 380 (340 in a narrow window) the clock is 17 px, the speed list 46 wide,
   and "Graph Editor" is "Graph" there, with the full name in its tip. `auto-key.cjs` measures that everything fits.
-- **What was not saved (0.7.0)**: a dialog with one row for each file, name in bold, kind, time and place as hints, and a two-part choice Restore or Throw Away; the main button counts what comes back.
+- **What was not saved (0.7.0)**: a dialog with one row for each file, name in bold, kind, time and place as hints, and a two-part choice Restore or Delete; the main button counts what comes back, and a line above it names what is deleted.
 - **Dots at limbs (0.9.0)**: pink (`--v3-pull`, `-on`, `-edge`), a colour nothing else in the 3D view has, with an edge in the ground's own shade so they show on a part of any colour; 11 px, 14 under the pointer, where they turn white with a pink ring in both themes. The bend's handle is a diamond on a dotted stem.
 - **Graphs (0.10.0)**: one colour for each chosen part (`--gr-part-1` to `-8`), the same in all three graphs, in the bar at the left of its row in the timeline and beside its name. The eight were
   searched by computer so that they stay apart for red-, green- and blue-blind eyes on both grounds; the six R6 parts have the six furthest apart. From the ninth part on the colours come again with another
@@ -92,4 +93,5 @@ In a low graph with many curves only the part clicked last keeps dashes and holl
 `tools/tests/look-fixes.cjs`, `look-fixes-2.cjs` and `look-fixes-3.cjs` hold what the review and the picture comparison of 0.3.0 found. `tools/look/room.cjs` = how much a window shows,
 `morph.cjs` = the numbers under K43, `ending.cjs` = two copies at once, signing out and a crash with the finished program.
 `look.cjs` also presses at both ends and in the middle of every control in four window sizes: the timeline's canvas lies over whatever sticks out of its left column.
+- **Switches (1.8.0)**: on or off in the Sound tab is the name with the kit's switch beside it, 22 x 13, as one control without a pill round it (`.flip` in `sound.css`). On is the app's blue, the accent colour, not the kit's green; the off track is a quarter of `--ink`, because the kit's `--fill` was hardly seen at that size. Menus keep the kit's tick.
 - **Sound (1.3.0)**: a panel like the others (`studio/dock.js`), a tab beside Timeline from the start; no button of its own in the timeline's bar. So the timeline always has the strip of tabs (24 high) over it.

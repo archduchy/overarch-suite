@@ -185,7 +185,7 @@ export function createHand(canvas, hub, S, see) {
 				see.tip([words(hit), many.length > 1 ? `${many.length} times` : ""].filter(Boolean).join("  ·  "), p.x, p.y);
 			} });
 		},
-		erase(e, at) { const s = steps("remove sounds"), gone = new Set(), add = (p) => { const c = under(p.x, p.y).clip; if (c) gone.add(c.id); }; gone.add(at.clip.id); follow(e, { alive: s.alive, back: s.back, least: 0, move: (p) => { add(p); s.do((d) => edits.removeClips(d, [...gone])); } }); }
+		erase(e, at) { const s = steps("delete sounds"), gone = new Set(), add = (p) => { const c = under(p.x, p.y).clip; if (c) gone.add(c.id); }; gone.add(at.clip.id); follow(e, { alive: s.alive, back: s.back, least: 0, move: (p) => { add(p); s.do((d) => edits.removeClips(d, [...gone])); } }); }
 	};
 
 	const pan = (e) => { let last = spot(e); follow(e, { least: 0, edges: false, move: (p) => { see.scroll(last.x - p.x, last.y - p.y); last = p; } }); };

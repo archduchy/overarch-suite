@@ -54,7 +54,7 @@ export function wordsFor(key, n) {
 	const moves = n.moved ? `A line or modulator moves the ${key}, from ${p.text(n.moved[0])} to ${p.text(n.moved[1])}${p.unit}` : "";
 	if (n.why) return { all, slim, said, moves, tip: { none: `${p.name}: this track has no clips yet`, pattern: "Speed: a pattern has a tempo of its own, in the Pattern panel", locked: `${p.name}: the track is locked, so its clips can't be changed` }[n.why] };
 	const of = key === "volume" ? "this track" : n.chosen ? count > 1 ? `the ${count} chosen clips` : "the chosen clip" : count > 1 ? "all clips on this track" : "the clip on this track";
-	return { all, slim, said, moves, tip: `${p.name} of ${of}${!n.differ && slim !== all ? ` (${all}${p.unit})` : ""}${n.differ ? `. They differ, from ${p.text(n.lo)} to ${p.text(n.hi)}${p.unit}: a drag moves each by the same amount, a typed number goes to all` : ""}. Double click for ${p.back}, hold Shift for fine steps, click the number to type${moves && `. ${moves}`}` }; // also here: a low row has no room for the mark
+	return { all, slim, said, moves, tip: `${p.name} of ${of}${!n.differ && slim !== all ? ` (${all}${p.unit})` : ""}${n.differ ? `. They differ, from ${p.text(n.lo)} to ${p.text(n.hi)}${p.unit}: a drag moves each by the same amount, a typed number goes to all` : ""}. Double click for ${p.back}, hold Shift for fine steps, click the number to type${moves && `. ${moves}`}` }; // also here: in a narrow head the mark is only a dot
 }
 
 // --- the sliders ----------------------------------------------------------------------------------------------------------------------------------
@@ -74,8 +74,8 @@ function part(hub, track, key) {
 		onScrubStart: () => { held = begin(); }, onScrubEnd: () => { held = null; }, onScrubCancel: () => held?.back(), onChange: (v) => (held ?? begin()).to(v, { by: 10 ** -p.decimals }), onEditStart: () => { const m = begin(); return (v) => m.to(v, { exact: true }); }
 	}), number = field.el;
 	quickRest(number, () => rest());
-	/** What it says, in our own short words; the field writes its own again after each use. While several differ the box to type in starts empty, and any number typed goes to all. */
-	const say = () => { const i = number.querySelector("input"); if (!i) { if (number.firstChild !== face) number.replaceChildren(face); } else if (n.differ && i.defaultValue !== "") i.defaultValue = i.value = ""; }; new MutationObserver(say).observe(number, { childList: true });
+	/** What it says, in our own short words; the field writes its own again after each use. While several differ the box to type in starts empty but for that word, in a narrow head with the name before it, as the box takes the name's place there; any number typed goes to all. */
+	const say = () => { const i = number.querySelector("input"); if (!i) { if (number.firstChild !== face) number.replaceChildren(face); } else if (n.differ && i.defaultValue !== "") { i.defaultValue = i.value = ""; i.placeholder = name.getClientRects().length ? words.slim : `${p.slim} ${words.slim}`; } }; new MutationObserver(say).observe(number, { childList: true });
 	// the slider
 	const at = () => within(p.share(n.mid), 0, 1); let last = null;
 	slide.addEventListener("mousedown", (e) => e.preventDefault()); // the browser's own drag knows no fine steps and no way back

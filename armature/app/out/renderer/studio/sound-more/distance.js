@@ -1,7 +1,7 @@
 // The page "Distance" (docs/180-versions.md): the mix as it is heard from some studs away in Roblox. Only the listening changes: the player gets another document (heardFrom), while the one that is edited, saved and exported never knows.
 import { app } from "../app.js";
 import { MODES, WALLS, FIRST, RANGE, hearAt, heardFrom, realAir, tidy } from "../../../shared/sound-more/versions-distance.mjs";
-import { el, button, press, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
+import { el, makeSwitch, showSwitch, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 
 const REAL = Math.round(realAir() * 1000) / 10, AIRS = [["0", "No Air", 0], ["real", "Real Air", REAL], ["thick", "Thick Air", 12]], FLOOR = -48, POINTS = 600;
 const INK = { line: "", grid: "", zero: "", here: "", bg: "", text: "" }; let coloured = false;
@@ -38,7 +38,7 @@ function create(host, hub) {
 	const set = (x) => { o = tidy({ ...o, ...x }); renew(); };
 
 	// ---- what is seen
-	const turn = button("btn sp-small", "Listen From There", "Hear the mix as from that distance, as long as this page is open. Exports never change", () => { on = !on; renew(); }), says = el("span", "sp-title vd-says"), head = el("div", "sp-head"); head.append(turn, says);
+	const turn = makeSwitch("Listen From There", "On: you hear the mix as from that distance, as long as this page is open. Exports never change", () => { on = !on; renew(); }), says = el("span", "sp-title vd-says"), head = el("div", "sp-head"); head.append(turn, says);
 	const plot = el("canvas", "vd-plot"); plot.setAttribute("role", "img"); plot.title = "How loud it is at each distance. Click or drag to go there";
 	const number = (label, k, suffix, step, decimals, tip) => { const n = app.numberField({ value: o[k], step, decimals, suffix, min: RANGE[k][0], max: RANGE[k][1], rest: () => FIRST[k], onChange: (v) => set({ [k]: v }) }); n.el.title = tip; n.el.setAttribute("aria-label", label); return n; }, field = (label, tip, ...kids) => { const b = el("div", "sp-field"); b.title = tip; b.append(el("span", "sp-label", label), ...kids); return b; };
 	const from = choice("Where you hear it from", [["slider", "Slider", "Set the distance yourself"], ["camera", "Camera", "From the camera, all along the animation: the scene's camera, or the view when there is none"]], (v) => { by = v; stood = null; renew(); });
@@ -58,7 +58,7 @@ function create(host, hub) {
 		c.strokeStyle = INK.line; c.lineWidth = 2; c.beginPath(); for (let i = 0; i <= w; i++) c.lineTo(i, y(Math.max(FLOOR, hearAt(o, i / w * most()).db))); c.stroke(); const at = Math.min(w - 5, Math.max(5, x(d))); c.fillStyle = INK.here; c.beginPath(); c.arc(at, y(Math.max(FLOOR, hearAt(o, d).db)), 5, 0, 2 * Math.PI); c.fill();
 	}
 	function draw() {
-		if (!shown) return; const doc = hub.doc(), all = sources(doc); if (all.length && !all.some((l) => l.id === source)) source = all[0].id; fill(who, all.map((l) => [l.id, l.name])); who.value = source; whoBox.hidden = by === "slider" || all.length < 2; distance.hidden = by !== "slider"; press(turn, on); from.set(by); air.set(o.air); wall.set(o.wall); mode.value = o.mode;
+		if (!shown) return; const doc = hub.doc(), all = sources(doc); if (all.length && !all.some((l) => l.id === source)) source = all[0].id; fill(who, all.map((l) => [l.id, l.name])); who.value = source; whoBox.hidden = by === "slider" || all.length < 2; distance.hidden = by !== "slider"; showSwitch(turn, on); from.set(by); air.set(o.air); wall.set(o.wall); mode.value = o.mode;
 		const d = here(), h = hearAt(o, d), [, , text] = MODES.find((m) => m[0] === o.mode); about.textContent = `${text}.`; studs.set(o.studs); near.set(o.near); end.set(o.far); range.value = String(Math.round(toPos(Math.min(o.studs, most()), 0, most()) * 1000)); window.Look.range(range); says.textContent = `${whole(d)} studs: ${h.db <= -96 ? "silent" : `${rounded(h.db, 1)} dB`}${h.cut < 19999 ? ", duller" : ""}`; plot.setAttribute("aria-label", `Volume over distance. ${says.textContent}`); paint(d);
 	}
 	hub.on("time", () => { if (shown && by === "camera") draw(); }); for (const ev of ["doc", "tab"]) hub.on(ev, () => { memo = null; stood = null; draw(); }); new ResizeObserver(() => draw()).observe(plot); window.Look.onTheme(() => draw(), false);

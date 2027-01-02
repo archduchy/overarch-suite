@@ -10,7 +10,7 @@ import * as base from "../../shared/base.mjs";
 import * as shake from "../../shared/shake.mjs";
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const AXES = ["X", "Y", "Z"], shown = (v) => Number(v.toFixed(2)), LATER = "Set a keyframe here, so that it can change over time", GONE = "Remove its keyframes and keep the value it has now";
+const AXES = ["X", "Y", "Z"], shown = (v) => Number(v.toFixed(2)), LATER = "Set a keyframe here, so that it can change over time", GONE = "Delete its keyframes and keep the value it has now";
 /** The names the fields of a shake have for the tests and for whoever looks for them. */
 const SHAKE = { amount: "amplitude", speed: "frequency" };
 const SHAKE_TIPS = { amount: "How strong the whole shake is. 1 is what the single axes say, 0.5 is half of it, 100 is the most", speed: "How many shakes there are in a second", seed: "Another number is another movement. The same number always moves the same", loop: "The end of the work area runs into its beginning without a jump" };

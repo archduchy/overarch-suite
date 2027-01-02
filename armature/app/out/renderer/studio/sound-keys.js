@@ -101,7 +101,7 @@ export function createActions(hub, S, see) {
 			{ text: "Paste Here", ...key_("Ctrl+V"), disabled: held === null, run: () => act.paste(sample, at.row?.track.kind === "sound" ? at.row.track.id : null) }, { text: "Import Sounds Here…", run: () => void hub.pick({ at: sample, track: at.row?.track.kind === "sound" ? at.row.track.id : null, hit: true }) }, "-",
 			...at.row ? [{ text: "Close This Gap", run: () => hub.edit((d) => edits.closeGap(d, at.row.track.id, sample), "close gap") }, { text: "Choose All on This Track", run: () => hub.select(clips().filter((c) => c.track === at.row.track.id).map((c) => c.id)) }] : [], { text: "Add Track", run: () => act.addTrack(at.row ? hub.sound().tracks.findIndex((t) => t.id === at.row.track.id) + 1 : undefined) }, { text: "Add Bus", run: () => act.addTrack(undefined, "bus") }, ...laneLines(hub)
 		], "Track"),
-		ruler: (place) => open(place, [{ text: "Show Everything", count: "\\", run: () => see.fit() }, { text: "Guide Lines from Keys and Markers", on: S.guides, run: () => see.setGuides(!S.guides) }], "Ruler"),
+		ruler: (place) => open(place, [{ text: "Show Everything", count: "\\", run: () => see.fit() }, { text: "Guide Lines", title: "Thin lines through all tracks where the animation has keys and markers", on: S.guides, run: () => see.setGuides(!S.guides) }], "Ruler"),
 		track(t, place) {
 			const s = hub.sound(), i = s.tracks.findIndex((x) => x.id === t.id), mine = s.clips.filter((c) => c.track === t.id), set = (fields, label, o) => hub.edit((d) => edits.setTrack(d, t.id, fields, o), label), linesOn = hub.prefs.soundKeys, lane = linesOn ? S.lanes.get(t.id) ?? null : null, line = (key) => { if (key === null) S.lanes.delete(t.id); else { S.lanes.set(t.id, key); if (!hub.prefs.soundKeys) hub.setPref("soundKeys", true); } see.draw(); };
 			return open(place, [
@@ -117,7 +117,7 @@ export function createActions(hub, S, see) {
 	const fadeItems = (side, head, c) => [...head ? [{ head }] : [], ...CURVES.map((v) => ({ text: CURVE[v], on: c[side] === v, run: () => act.curve(side, v) }))];
 	/** The right click: on a point of a line it takes the point away, elsewhere it opens the menu that fits. */
 	const menu = (at, place, sample) => {
-		if (at.zone === "point" || at.zone === "lane-point") { hub.edit((d) => edits.removePoint(d, at.clip ? { clip: at.clip.id } : { track: at.row.track.id }, at.key, at.point), "remove point"); see.draw(); return; }
+		if (at.zone === "point" || at.zone === "lane-point") { hub.edit((d) => edits.removePoint(d, at.clip ? { clip: at.clip.id } : { track: at.row.track.id }, at.key, at.point), "delete point"); see.draw(); return; }
 		if (at.zone === "fadeIn" || at.zone === "fadeOut") menus.fade(at, place); else if (at.clip) menus.clip(at, place, sample); else if (at.row || at.zone === "free") menus.lane(at, place, sample); else menus.ruler(place);
 	};
 	/** A double click on a point: straight, soft, or held until the next one. */

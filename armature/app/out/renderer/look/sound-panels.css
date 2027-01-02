@@ -32,6 +32,7 @@
 .sp-row{position:absolute;left:0;right:0;height:30px;display:flex;align-items:center;gap:6px;padding:0 6px;box-sizing:border-box;cursor:default;user-select:none}
 .sp-row:hover{background:var(--fill)}
 .sp-row.on{background:var(--on)}
+.sp-row.on :is(.sp-under,.sp-long,.sp-lic,.sp-uses){color:var(--ink2)} /* grey is too weak on the blue */
 .sp-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-wave{width:48px;height:16px;flex:none;color:var(--mute)}
 .sp-long,.sp-lic,.sp-uses,.sp-rbx{flex:none;color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -39,9 +40,10 @@
 .sp-lic{width:44px;overflow:hidden;text-overflow:ellipsis}
 .sp-rbx.has{color:var(--infofg)}
 .sp-gone .sp-title{color:var(--badfg)}
-.sp-title:has(+.sp-under){flex:1 1 auto} /* the name first, the subfolder in what is left */
-.sp-under{flex:0 999 auto;min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:11px}
-.sp-chip.sp-lost{color:var(--badfg)}
+/* what was searched for: its folder stands under its name */
+.sp-names{flex:1;min-width:0;display:flex;flex-direction:column;line-height:13px}
+.sp-names>.sp-title{flex:none}
+.sp-under{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:11px;line-height:12px;direction:rtl;text-align:left} /* cut at its start: the folder the sound lies in is at the end */
 .sp-progress .sp-hint{flex:1;min-width:0}
 .sp-detail{display:flex;flex-direction:column;gap:4px;max-height:45%;overflow:auto;flex:none}
 .sp-source{margin:0;color:var(--mute);font-size:11px;white-space:pre-line;overflow-wrap:anywhere}
@@ -52,12 +54,31 @@
 .sp-chip.on{color:var(--ink);background:var(--on)}
 .sp-chip svg{width:10px;height:10px}
 
-/* many folders in a low panel: the names are two rows, the list keeps its height, and what has no room is reached by scrolling */
-[data-pane=folders]{overflow:hidden auto}
+/* the folders: a low panel keeps the list's height, and what has no room is reached by scrolling */
+[data-pane=folders]{gap:2px;overflow:hidden auto}
 [data-pane=folders]>*{flex:none}
-[data-pane=folders]>.sp-list{flex:1 0 96px}
-[data-pane=folders]>.sp-chips{max-height:46px;overflow:hidden auto}
+[data-pane=folders]>.sp-list{flex:1 0 84px;box-sizing:border-box;border:2px solid transparent;box-shadow:none;outline:1px solid var(--line);outline-offset:-1px} /* the frame has a place of its own: no row paints over it */
+[data-pane=folders]>.sp-list:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+[data-pane=folders]:has(>.sp-acts:not([hidden]))>.sp-list{flex-basis:56px} /* the buttons for the chosen sound stay in sight */
+[data-pane=folders] .sp-row{gap:5px}
+[data-pane=folders] .sp-row .btn.sp-play{width:20px;min-width:20px;height:19px;min-height:19px}
+[data-pane=folders].sp-nolength .sp-long{display:none}
+.sp-find{display:flex;align-items:center;gap:4px}
+.sp-find>.sp-search{flex:1;width:auto}
 [data-pane=folders]>.sp-source{max-height:46px;overflow:hidden auto}
+.sp-where{display:flex;align-items:center;gap:8px;min-width:0;min-height:18px;padding-right:8px}
+.sp-path{flex:1;display:flex;align-items:center;gap:2px;min-width:0;color:var(--mute)}
+.sp-path:not([hidden])~.sp-count{white-space:nowrap}
+.sp-root .sp-path>.btn.sp-up{width:20px;min-width:20px;height:18px;min-height:18px;margin-right:2px}
+.sp-crumb{flex:0 1000 auto;min-width:24px;border:0;border-radius:6px;padding:0 4px;background:none;color:var(--ink2);font:inherit;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.sp-crumb:hover{color:var(--ink);background:var(--fill)}
+.sp-crumb:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sp-crumb[aria-current]{flex-shrink:1;color:var(--ink);font-weight:600}
+.sp-crumb.sp-between{flex-shrink:0}
+.sp-step-in{flex:none}
+.sp-folder{flex:none;width:20px;display:flex;justify-content:center;color:var(--ink2)}
+.sp-folder svg{width:16px;height:16px}
+.sp-tag{flex:none;padding:0 5px;border-radius:5px;background:var(--fill);color:var(--ink2);font-size:11px;line-height:16px}
 
 /* the chosen clip */
 .sp-field{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:6px}
@@ -178,7 +199,7 @@
 @container (max-width:420px){
 	.sp-field{grid-template-columns:minmax(0,1fr)}
 	.sp-rowhead{width:150px}
-	.sp-lic,.sp-wave{display:none}
+	.sp-lic,[data-pane=find] .sp-wave{display:none}
 }
 @container (max-width:340px){
 	.sp-rowhead{width:130px;flex-wrap:wrap;align-content:center}

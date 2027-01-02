@@ -1,7 +1,7 @@
 // The page "Grains" (docs/180-grains.md): a sound of the document, its waveform with the path drawn on it, the sliders, and what becomes of it. The sounds are made in grains-worker.js, so the window is never held.
 import { app } from "../app.js";
 import { sizeOf, turnOf } from "../turns.js";
-import { el, button, press, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
+import { el, button, makeSwitch, press, showSwitch, choice, select, fill, toPos, fromPos, rounded } from "../sound-fx-panel.js";
 import { RATE, spanOf } from "../../../shared/sound.mjs";
 import { VERSION, MOST, PARAMS, SWITCHES, WINDOWS, SCALES, MIXES, PATHS, READY, SEEDS, newRecipe, newSource, checkRecipe } from "../../../shared/sound-more/grains-recipe.mjs";
 import { cutPart, nameFor } from "../../../shared/sound-more/grains.mjs";
@@ -78,15 +78,15 @@ function create(host, hub) {
 	const take = button("btn sp-small", "Use Chosen Clip", "Makes grains of the clip that is chosen in the tracks. A sound that was made here opens with its settings", () => { const c = chosen(); if (c) openClip(c); });
 	const from = select("Sound", [], (id) => { const f = files().find((x) => x.id === id); if (f) openFile(f, null); }), head = el("div", "sp-acts gr-head"); head.append(from, take);
 	const paths = el("div", "sp-acts"); for (const [k, [text, tip, points]] of Object.entries(PATHS)) { const b = button("btn sp-small", text, tip, () => set({ path: points.map((p) => [...p]), freeze: false })); b.dataset.path = k; paths.append(b); } paths.setAttribute("role", "group"); paths.setAttribute("aria-label", "Ready-made paths");
-	const switches = Object.fromEntries(SWITCHES.map(([k, text, tip]) => { const b = button("btn sp-small", text, tip, () => set({ [k]: !recipe[k] })); b.dataset.switch = k; paths.append(b); return [k, b]; }));
+	const switches = Object.fromEntries(SWITCHES.map(([k, text, tip]) => { const b = makeSwitch(text, tip, () => set({ [k]: !recipe[k] })); b.dataset.switch = k; paths.append(b); return [k, b]; }));
 	const readies = el("div", "sp-acts gr-ready"); readies.setAttribute("role", "group"); readies.setAttribute("aria-label", "Ready-made settings"); const readyButtons = Object.entries(READY).map(([id, [text, tip]]) => { const b = button("btn sp-small", text, tip, () => { ready = id; wish(true, id); }); b.dataset.ready = id; readies.append(b); return [id, b]; });
 	const sliders = new Map(PARAMS.filter(([k]) => !k.startsWith("morph")).concat([BY.get("morphFrom"), BY.get("morphTo")]).map((p) => [p[0], slider(p, (k, v) => set({ [k]: v }, k))])), main = el("div", "gr-main"); main.append(sliders.get("still").el, ...MAIN.map((k) => sliders.get(k).el));
 	const field = (text, tip, what) => { const f = el("div", "sp-field"), t = el("span", undefined, text); t.title = tip; f.append(t, what); return f; };
 	const shape = select("Shape of each piece", Object.entries(WINDOWS).map(([v, [text]]) => [v, text]), (v) => set({ window: v })), scale = select("Scale: pitches are brought to its notes", Object.entries(SCALES).map(([v, [text]]) => [v, text]), (v) => set({ scale: v })), seed = button("btn sp-small", "Another Take", "The same settings with other chance", () => set({ seed: (recipe.seed + 1) % (SEEDS + 1) }));
 	main.append(field("Scale", "Pitches are brought to the notes of this scale, counted from the sound's own pitch", scale), field("Shape", "How each piece comes and goes", shape));
 	const folds = MORE.map(([text, tip, keys], i) => { const box = el("div", "gr-main"), b = button("sp-fold", text, tip, () => { const on = box.hidden; box.hidden = !on; b.setAttribute("aria-expanded", String(on)); }); b.prepend(window.Suite.icon("right")); b.setAttribute("aria-expanded", "false"); box.hidden = true; box.append(...keys.map((k) => sliders.get(k).el)); const all = el("div", "gr-more"); all.dataset.more = String(i); all.append(b, box); return all; });
-	const play = button("btn primary sp-small", "Play", "Plays the new sound; again stops it", () => { if (stopAt) return silence(); if (made) sound(); else { hear1 = true; wish(false); } }), auto = button("btn sp-small", "Play at Once", "Plays the new sound after every change", () => { hear = !hear; press(auto, hear); if (!hear) silence(); });
-	const add = button("btn sp-small", "Add at Playhead", "Puts the new sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), acts = el("div", "sp-acts gr-acts"), state = el("p", "sp-hint gr-state"); acts.append(play, auto, seed, add, swap); state.setAttribute("role", "status"); press(auto, hear);
+	const play = button("btn primary sp-small", "Play", "Plays the new sound; again stops it", () => { if (stopAt) return silence(); if (made) sound(); else { hear1 = true; wish(false); } }), auto = makeSwitch("Play at Once", "On: plays the new sound after every change", () => { hear = !hear; showSwitch(auto, hear); if (!hear) silence(); });
+	const add = button("btn sp-small", "Add at Playhead", "Puts the new sound into the tracks, its start at the playhead", () => use("add")), swap = button("btn sp-small", "Replace", "", () => use("replace")), acts = el("div", "sp-acts gr-acts"), state = el("p", "sp-hint gr-state"); acts.append(play, auto, seed, add, swap); state.setAttribute("role", "status"); showSwitch(auto, hear);
 	let hear1 = false;
 	body.append(readies, picture.el, acts, state, paths, sources, main, ...folds); host.classList.add("gr-page"); host.append(head, hint, body);
 
@@ -155,7 +155,7 @@ function create(host, hub) {
 	function show(key = null) {
 		const l = files(), f = recipe && (editing ? l.find((x) => x.id === editing) : fileOf(recipe.sources[0].sha)); fill(from, l.length ? [...(f ? [] : [["", "Choose a sound"]]), ...l.map((x) => [x.id, x.name])] : [["", "No sounds yet"]]); from.value = f?.id ?? ""; from.disabled = !l.length;
 		body.hidden = !recipe; hint.hidden = !!recipe; hint.textContent = l.length ? "Choose a sound. It is cut into tiny pieces, and many of them make a new one: a charge, a hum that loops, a shatter." : "This document has no sounds yet. Import one, or drop it on the tracks; then make a new one of its pieces here."; buttons(); others(); if (!recipe) return;
-		for (const [k, s] of sliders) if (k !== key) s.set(recipe[k]); for (const [k, b] of Object.entries(switches)) press(b, recipe[k]); for (const [id, b] of readyButtons) press(b, id === ready); shape.value = recipe.window; shape.title = WINDOWS[recipe.window][1]; scale.value = recipe.scale;
+		for (const [k, s] of sliders) if (k !== key) s.set(recipe[k]); for (const [k, b] of Object.entries(switches)) showSwitch(b, recipe[k]); for (const [id, b] of readyButtons) press(b, id === ready); shape.value = recipe.window; shape.title = WINDOWS[recipe.window][1]; scale.value = recipe.scale;
 		sliders.get("still").el.hidden = !recipe.freeze; sliders.get("speed").el.hidden = recipe.freeze; for (const k of ["fadeIn", "fadeOut"]) sliders.get(k).el.hidden = recipe.loop; picture.set({ path: recipe.path, still: recipe.freeze ? recipe.still / 100 : null });
 	}
 	const nothing = () => { silence(); picture.drop(); asked.close(); recipe = ready = editing = made = held = null; busy = false; drawn = ""; stopped(""); };

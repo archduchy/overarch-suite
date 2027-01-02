@@ -68,14 +68,14 @@ function create(host, hub) {
 		const box = el("div", "sl-row"), head = el("div", "sl-head"), plot = el("div", "sl-plot"), c = el("canvas"), r0 = rec(), k = keyIn(r0, key), name = el("span", "sp-title", fullName(k)), says = el("span", "sl-says"), own = OWN[key], t = target; box.dataset.line = key; c.tabIndex = 0; name.title = fullName(k);
 		c.setAttribute("aria-label", `Line of ${fullName(k)}. Ctrl+Left and Ctrl+Right choose a point, the arrows move it, Delete removes it`);
 		const [, , least, most, , unit] = k.param, n = Array.isArray(k.param[6]) ? null : numberBox(hub, { label: fullName(k), tip: "What it is at the playhead. Changing it puts a point there", edit: (d, v) => pointHere(hub, d, t, key, own ? v - recordAt(hub.sound(), t)[key] : v), min: least, max: most, rest: settingOf(r0, key), suffix: unit && unit !== ": 1" ? ` ${unit}` : "", ...key === "volume" ? { step: .2, decimals: 1 } : key === "pan" ? { step: .5, decimals: 0 } : key === "pitch" ? { step: .05, decimals: 2 } : fineOf(k.param) });
-		const more = iconButton("more", `What else moves ${k.name}`, () => moveMenu(hub, t, key, more, {}), "sp-moves"), x = iconButton("x", `Remove the line of ${fullName(k)}`, () => hub.edit((d) => hub.edits.setLine(d, t, key, null), "remove line"), "sp-tiny"), top = el("div", "sl-top"), low = el("div", "sl-top"); top.append(name, more, x); says.classList.toggle("sl-value", !n); low.append(n ? n.el : says); if (n) low.append(says); head.append(top, low); plot.append(c, el("i", "sl-now")); box.append(head, plot);
+		const more = iconButton("more", `What else moves ${k.name}`, () => moveMenu(hub, t, key, more, {}), "sp-moves"), x = iconButton("x", `Delete the line of ${fullName(k)}`, () => hub.edit((d) => hub.edits.setLine(d, t, key, null), "delete line"), "sp-tiny"), top = el("div", "sl-top"), low = el("div", "sl-top"); top.append(name, more, x); says.classList.toggle("sl-value", !n); low.append(n ? n.el : says); if (n) low.append(says); head.append(top, low); plot.append(c, el("i", "sl-now")); box.append(head, plot);
 		const under = (p, r) => pointUnder(r.lines[key], scaleOf(r, key), g, high, from(r), p.x, p.y);
 		c.addEventListener("pointermove", (e) => { if (drag) return; const p = spot(c, e), r = rec(), i = under(p, r); c.style.cursor = i >= 0 ? "move" : "crosshair"; c.title = i >= 0 ? pointText(r, key, i) : "Click to add a point. Right-click a point for its shape"; });
 		c.addEventListener("pointerdown", (e) => { if (e.button === 0) { e.preventDefault(); c.focus({ preventScroll: true }); hold(e, key, c, under(spot(c, e), rec())); } });
 		c.addEventListener("dblclick", (e) => { const r = rec(), i = under(spot(c, e), r); if (i < 0 || fresh) return; nextShape(key, i); });
 		c.addEventListener("contextmenu", (e) => {
 			e.preventDefault(); e.stopPropagation(); if (drag) return; const r = rec(), i = under(spot(c, e), r), at = { x: e.clientX, y: e.clientY }; if (i < 0) { moveMenu(hub, t, key, at, {}); return; } chosen = { key, i }; draw(); const now = r.lines[key][i][2];
-			window.Suite.menu(at, [{ head: pointText(r, key, i) }, ...SHAPES.map((s) => ({ text: WORDS[s], title: TOLD[s], on: s === now, run: () => shapeTo(key, i, s) })), "-", { text: "Remove Point", icon: "x", run: () => remove(key, i) }], { label: "This point" });
+			window.Suite.menu(at, [{ head: pointText(r, key, i) }, ...SHAPES.map((s) => ({ text: WORDS[s], title: TOLD[s], on: s === now, run: () => shapeTo(key, i, s) })), "-", { text: "Delete Point", icon: "x", run: () => remove(key, i) }], { label: "This point" });
 		});
 		return { box, c, set(r) { const here = placeIn(hub, r, target), v = heardAt(r, key, here), s = scaleOf(r, key), count = r.lines[key].length; n?.set(v); says.textContent = n ? `${count} ${count === 1 ? "point" : "points"}` : s.text(v); } };
 	}
@@ -83,7 +83,7 @@ function create(host, hub) {
 	const pointText = (r, key, i) => { const p = r.lines[key][i], s = scaleOf(r, key); return `${s.text(s.base + p[1])}, ${whenText(from(r) + p[0], fps(), timecode())}`; };
 	const shapeTo = (key, i, s) => { const was = hub.doc(); hub.edit((d) => hub.edits.movePoint(d, target, key, i, { shape: s }), "shape of a line"); if (hub.doc() !== was) hub.notice(TOLD[s]); };
 	const nextShape = (key, i) => { const now = rec().lines[key][i][2]; shapeTo(key, i, SHAPES[(SHAPES.indexOf(now) + 1) % SHAPES.length]); };
-	function remove(key, i) { chosen = null; hub.edit((d) => hub.edits.removePoint(d, target, key, i), "remove point"); draw(); }
+	function remove(key, i) { chosen = null; hub.edit((d) => hub.edits.removePoint(d, target, key, i), "delete point"); draw(); }
 
 	// ---- a point in the hand: one drag is one step to undo, Escape puts it back
 	let fresh = false; // the last press made a point: the second half of a double click leaves it as it is

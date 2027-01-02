@@ -11,7 +11,7 @@ It needs 64-bit Windows 10 or 11.
 
 YOUR FILES
 Animations are saved in Documents\R6 Animator\Animations (the old name, so your files stay where they are).
-(On a PC that has a folder E:\RPG test, they go to E:\RPG test\Animations instead.)
+The folder is made when you save for the first time.
 To open an animation someone sends you, press Ctrl+O and pick its .r6anim file.
 File > Open Recent has the last files you used. File > Open Save... (Ctrl+Shift+O) lists everything in the save folder, takes and automatic backups too (new in 1.1.0).
 
@@ -45,8 +45,8 @@ IF ARMATURE CRASHES (the question is new in 1.6.0)
 
 GETTING WORK AND RECORDINGS BACK
 - After a power cut or Task Manager nothing can be asked. The next start shows "Unsaved work was found".
-- Choose Restore or Throw Away for each one and press the button below. Later asks again at the next start.
-- A copy you leave for later is kept at least 30 days. Recordings stay until you restore or throw them away.
+- Choose Restore or Delete for each one and press the button below. The window names what will be deleted. Later asks again at the next start.
+- A copy you leave for later is kept at least 30 days. Recordings stay until you restore or delete them.
 - Restored recordings are on the page Record (Make, in the Sound tab). Put in places them in the timeline.
 - A recording that was still running can lose its last second or so.
 
@@ -119,8 +119,11 @@ SOUND: THE BASICS (new in 1.6.0 unless said otherwise)
 - The sound file itself is never changed. Ctrl+Z takes a step back.
 
 FOLDERS, AND WHAT YOU SEE
-- Drop a folder on the Sound tab or the timeline, or use Add Folder... (library) or Import... > Folder of Sounds.... Its sounds, subfolders too, are listed under Folders in the library. The files stay where they are. Rescan looks again. Remove from Library deletes nothing on your disk.
-- Keyframes, beside Waveforms in the Sound tab's bar, hides the row of the animation's keyframes there. Sound Keys hides the volume and pan lines of the sounds, which you still hear. Nothing is deleted, and keys and menus leave what is hidden as it is. Waveforms shows or hides the drawings of the sounds.
+- Drop a folder on the Sound tab or the timeline, or use Add Folder... (library) or Import... > Folder of Sounds.... They are in the library under Folders, at once, and the next start shows them right away. The files stay where they are. Refresh (the "..." button beside the search) looks again. Remove from Library, in the same menu, deletes nothing on your disk.
+- Click a folder to go in; the line above the list, or Backspace, goes back. Each sound has its waveform. Point at a sound for its whole name, its place and its length. Search looks in all folders and says where each sound lies.
+- "copy" means the same sound is there twice; point at it to see where. "online" means the file is only in OneDrive: it is downloaded when you play or use it, never before.
+- Snap, Scrub Sound, Guide Lines, Waveforms, Keyframes and Sound Keys in the Sound tab's bar are switches: knob right and blue = on. Click the name or the switch. In a narrow window some of them are in the list behind the button with three dots.
+- On means you see it: Waveforms = the drawings of the sounds, Keyframes = the row of the animation's keyframes there, Sound Keys = the volume and pan lines. Off only hides them: you still hear what the lines do, nothing is deleted, and keys and menus leave what is hidden as it is.
 
 MAKING A SOUND (Make, in the Sound tab's bar)
 - Synth: pick a kind (Punch / Body Hit, Footstep, Explosion, Magic and more) and a style. Move Size, Weight, Hardness, Brightness, Length, Grit, Air and Randomness. Dice gives another one, Mutate changes the one you have a little. Nothing is in your file until you press Add at Playhead, Replace or Make 8 Variations. A sound put in is named after what it is, such as Footstep or Impact, and goes on a track for that kind.

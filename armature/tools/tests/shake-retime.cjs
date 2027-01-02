@@ -51,6 +51,7 @@ module.exports = async (h) => {
 		r = await edit({ op: "reverseKeys", props: [A], from: .5, to: 50 / 60 }); check("reverseKeys on its strength", !r.err && J(read(q).tracks[A].slice(0, 3).map((x) => Math.round(x.t * 60))) === "[30,46,50]" && alike(read(q).tracks[A], [...back(was.tracks[A].slice(0, 3)), ...was.tracks[A].slice(3)]) && alike(read(q).tracks[P], was.tracks[P]), r.err ?? read(q).tracks[A]);
 		r = await edit({ op: "mirrorLater", props: [P, A] }); check("mirrorLater: the shake goes along, and the answer says so", !r.err && read(q).shakes.LeftShoulder?.seed === 21 && /went along/.test(r.text), r.err ?? r.text);
 		r = await edit({ op: "static", prop: LA, v: 100 }, { op: "closeLoop" }); check("closeLoop", !r.err, r.err);
+		check("closeLoop: Loop is on too", read(q).comp.loop === true, read(q).comp); await edit({ op: "comp", loop: false });
 		r = await edit({ op: "shake", layer: "Neck" }, { op: "closeLoop" }); check("closeLoop: the new shake loops, and the answer says so", !r.err && read(q).shakes.Neck.loop && /made to loop/.test(r.text), r.err ?? r.text);
 		h.queue.open.push(q); await key("Ctrl+o"); await h.until(`__animator.file.path()===${J(q)}`, 8000); check("the shake of the neck is there", await h.until("!!__animator.store.doc.shakes?.Neck", 4000)); check("the page opens what Claude wrote", J((await h.doc()).shakes.LeftShoulder) === J(read(q).shakes.LeftShoulder));
 	});

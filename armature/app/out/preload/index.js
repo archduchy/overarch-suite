@@ -109,6 +109,11 @@ electron.contextBridge.exposeInMainWorld("drawings", {
 	read: (project, id) => call("pictures:read", project, id),
 	keep: (project, ids) => call("pictures:keep", project, ids)
 });
+/** Help > Licence (main/licence.cjs): whether the program has its licence beside it, and opening it. */
+electron.contextBridge.exposeInMainWorld("licence", {
+	there: () => call("licence:there"),
+	open: () => call("licence:open")
+});
 /** Import from Roblox… (main/roblox-import.cjs): animations out of a file, an open place or by id, as a list; `make` turns one of the newest list into a new animation's text. */
 electron.contextBridge.exposeInMainWorld("robloxImport", {
 	file: () => call("roblox:file"),
@@ -160,6 +165,10 @@ electron.contextBridge.exposeInMainWorld("sounds", {
 		add: (files, only) => call("folders:add", Array.from(files, placeOf), only),
 		pick: () => call("folders:pick"),
 		list: (again) => call("folders:list", again),
+		/** The list as it is at this moment, and the small waveform of one sound (main/sound-folders.cjs says what comes). */
+		view: () => call("folders:view"),
+		wave: (id) => call("folders:wave", id),
+		keepWave: (id, columns, seconds) => call("folders:keepWave", id, columns, seconds),
 		remove: (id) => call("folders:remove", id),
 		progress: () => call("folders:progress"),
 		cancel: () => call("folders:cancel"),

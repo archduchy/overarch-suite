@@ -2,7 +2,7 @@
 import { soundOf } from "../../../shared/sound.mjs";
 import { BANDS, HIGH, LOW, POINTS, SMOOTH, averageOf, balanceOf, compare, curveOf, hzAt, placeOf, sayHz } from "../../../shared/sound-more/spectrum.mjs";
 import { sayLevel } from "../../../shared/sound-more/loudness-words.mjs";
-import { button, choice, el, fill, iconButton, press, select } from "../sound-fx-panel.js";
+import { button, choice, el, fill, iconButton, makeSwitch, select, showSwitch } from "../sound-fx-panel.js";
 import { INK, colour, createHead, createPlot, deskOf, measureButton, perFile } from "./loudness-desk.js";
 
 const FALL = 26, DEEP = 84, HZ = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000], NONE = -180, short = (hz) => hz < 1000 ? String(hz) : `${hz / 1000}k`;
@@ -29,7 +29,7 @@ function createPage(host, hub) {
 	const redraw = () => { const { mine, other } = file(); if (mine) mineCurve = curveOf(mine.spec.power, { octaves: own.octaves || 24, tilt: own.tilt }); else mineCurve = null; diff = mine && other ? compare(mine.spec.power, other.power) : null; if (diff) { const by = loudness(mine.spec.power) - loudness(other.power); otherCurve = curveOf(other.power, { octaves: own.octaves || 24, tilt: own.tilt }).map((v) => v + by); } else otherCurve = null; };
 	const loudness = (p) => { let a = 0; for (const v of p) a += v; return a > 0 ? 10 * Math.log10(a) : 0; }, clear = () => { now.fill(NONE); most.fill(NONE); live = null; };
 	const smooth = select("How much the curve is evened out", Object.entries(SMOOTH).sort((a, b) => a[0] === "0" ? -1 : b[0] === "0" ? 1 : b[0] - a[0]), (v) => { own.octaves = Number(v); clear(); redraw(); wants(); show(); }), tilt = select("Lifts the highs by so much an octave, because most sounds have less there: what sounds even then looks level", [[0, "No Tilt"], [3, "Tilt 3 dB"], [4.5, "Tilt 4.5 dB"]], (v) => { own.tilt = Number(v); clear(); redraw(); wants(); show(); });
-	const hold = button("btn sp-small", "Hold", "Keeps the highest of each frequency in sight", () => { own.hold = !own.hold; most.set(now); show(); }), freeze = button("btn sp-small", "Freeze", "Stops the picture, not the sound", () => { still = !still; show(); }), reset = iconButton("refresh", "Start over", () => { clear(); file().mine = null; redraw(); says(""); show(); }), tools = el("div", "sp-acts ms-tools"); tools.append(smooth, tilt); const acts = el("div", "sp-acts ms-acts"); acts.append(hold, freeze, reset);
+	const hold = makeSwitch("Hold", "On: keeps the highest of each frequency in sight", () => { own.hold = !own.hold; most.set(now); show(); }), freeze = makeSwitch("Freeze", "On: stops the picture, not the sound", () => { still = !still; show(); }), reset = iconButton("refresh", "Start over", () => { clear(); file().mine = null; redraw(); says(""); show(); }), tools = el("div", "sp-acts ms-tools"); tools.append(smooth, tilt); const acts = el("div", "sp-acts ms-acts"); acts.append(hold, freeze, reset);
 
 	// ---- the bands, and both sides
 	const bands = el("div", "ms-bands"), bars = new Map(); for (const [id, text, a, b] of BANDS) { const r = el("div", "ms-band"), i = el("i"), v = el("b", undefined, "–"); r.title = `${a.toLocaleString("en-US")} to ${b.toLocaleString("en-US")} Hz`; r.append(el("span", undefined, text), i, v); r.dataset.band = id; bands.append(r); bars.set(id, [i, v]); }
@@ -54,7 +54,7 @@ function createPage(host, hub) {
 		needle.style.setProperty("--at", String(((s?.together ?? 0) + 1) / 2)); needle.hidden = !s; rail.classList.toggle("ms-against", !!s && s.together < -.2); write(together, s ? s.together.toFixed(2).replace("-", "−") : "–"); write(lost, s ? `${Math.max(0, Math.min(60, -s.mono)).toFixed(1)} dB` : "–");
 	}
 	function show() {
-		if (!seen) return; const f = file(); told(); head.show(); smooth.value = String(own.octaves); tilt.value = String(own.tilt); press(hold, own.hold); press(freeze, still); part.set(own.part); if (f.mine && f.mine.track !== desk.track) { f.mine = null; redraw(); } if (f.mine && f.mine.doc.sound !== hub.doc().sound && !f.hint) says("The sound was changed since this was measured.");
+		if (!seen) return; const f = file(); told(); head.show(); smooth.value = String(own.octaves); tilt.value = String(own.tilt); showSwitch(hold, own.hold); showSwitch(freeze, still); part.set(own.part); if (f.mine && f.mine.track !== desk.track) { f.mine = null; redraw(); } if (f.mine && f.mine.doc.sound !== hub.doc().sound && !f.hint) says("The sound was changed since this was measured.");
 		const files = hub.sound().files; if (f.against && f.against !== "chosen" && !files.some((x) => x.id === f.against)) { f.against = ""; f.other = null; redraw(); } fill(versus, [["", "Nothing"], ["chosen", "Average of the Chosen Clips"], ...files.map((x) => [x.id, x.name])]); versus.value = f.against; doCompare.hidden = !f.against; keyHold.hidden = !own.hold; keyMine.hidden = !f.mine; keyOther.hidden = !f.other; write(keyOther, f.other?.name ?? ""); figures(); plot.paint();
 	}
 	hub.player.onLive((l) => {

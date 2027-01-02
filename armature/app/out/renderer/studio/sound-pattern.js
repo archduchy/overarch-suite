@@ -46,9 +46,9 @@ export function createPattern(host, hub) {
 	const which = select("Pattern", [], show), name = nameField("Name of the pattern", (v) => setPattern({ name: v }, "rename pattern"));
 	const patternMenu = iconButton("more", "More for patterns", (e, b) => {
 		const sel = [...hub.selection].filter((id) => hub.sound().clips.some((c) => c.id === id && c.file !== null));
-		window.Suite.menu(b, [{ text: "New From Chosen Clips", value: "from", disabled: !sel.length }, { text: "Remove This Pattern and Its Clips", value: "remove", danger: true }]).then((v) => {
+		window.Suite.menu(b, [{ text: "New From Chosen Clips", value: "from", disabled: !sel.length }, { text: "Delete This Pattern and Its Clips", value: "remove", danger: true }]).then((v) => {
 			if (v === "from") { const r = hub.edit((d) => edits().patternFromClips(d, sel, {}), "pattern from clips"); if (r.pattern) show(r.pattern.id ?? r.pattern); }
-			else if (v === "remove") hub.edit((d) => edits().removePattern(d, pid), "remove pattern");
+			else if (v === "remove") hub.edit((d) => edits().removePattern(d, pid), "delete pattern");
 		});
 	});
 	const top = el("div", "sp-head"); top.append(which, name.el, iconButton("plus", "New pattern", newPattern), patternMenu);
@@ -95,7 +95,7 @@ export function createPattern(host, hub) {
 		const pan = field("Pan", "Left (-100) to right (100)", "pan", { step: .5, decimals: 0, min: -100, max: 100 });
 		const pitch = field("Pitch", "Higher or lower, in half tones", "pitch", { step: .05, decimals: 1, min: -48, max: 48 });
 		const cut = button("btn sp-small sp-cut", "Cut", "Cut itself: the next step of this row stops the one before", () => setRow(id(), { choke: !rowOf(id())?.choke }, "cut itself"));
-		const more = iconButton("more", "Fill, rotate, clear, random, remove", (e, b) => rowMenu(b, id()));
+		const more = iconButton("more", "Fill, rotate, clear, random, delete", (e, b) => rowMenu(b, id()));
 		box.append(cut, more);
 		return { el: box, set(r) { volume.set(r.volume); pan.set(r.pan); pitch.set(r.pitch); press(cut, r.choke); } };
 	}
@@ -112,7 +112,7 @@ export function createPattern(host, hub) {
 			{ text: "Random Volume and Pan", value: "v", run: act((e, d) => e.randomSteps(d, pid, id, { seed: seed(), keep: true, volume: 6, pan: 30 }), "random volume") },
 			{ text: "Random Pitch", value: "p", run: act((e, d) => e.randomSteps(d, pid, id, { seed: seed(), keep: true, pitch: 3 }), "random pitch") }, "-",
 			{ text: "Move Up", value: "u", disabled: i <= 0, run: act((e, d) => e.moveRow(d, pid, id, i - 1), "move row") }, { text: "Move Down", value: "d", disabled: i >= p.rows.length - 1, run: act((e, d) => e.moveRow(d, pid, id, i + 1), "move row") },
-			{ text: "Remove Row", value: "x", danger: true, run: act((e, d) => e.removeRow(d, pid, id), "remove row") }
+			{ text: "Delete Row", value: "x", danger: true, run: act((e, d) => e.removeRow(d, pid, id), "delete row") }
 		]);
 	}
 

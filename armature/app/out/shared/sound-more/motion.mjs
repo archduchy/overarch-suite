@@ -83,11 +83,11 @@ const half = (f) => f < .5 ? f + .5 : f - .5, sawAt = (f, by) => 2 * f - 1 - cor
 
 // --- the past, read between its samples -----------------------------------------------------------------------------------------------------------------
 const power2 = (n) => 2 ** ceil(log2(n));
-/** Both sides of what came in, as long as `most` samples. `w`: the number of the sample that is written next. */
+/** Both sides of what came in, as long as `most` samples. `w`: the number of the sample that is written next; `odd`: of the last one that was not the same on both sides, so behind it one side is read for both. */
 class Past {
-	constructor(most) { const n = power2(most + 2 * BLOCK + 64); this.l = new Float64Array(n); this.r = new Float64Array(n); this.mask = n - 1; this.w = 0; }
-	block(L, R) { const { l, r, mask, w } = this; for (let i = 0; i < BLOCK; i++) { l[w + i & mask] = L[i]; r[w + i & mask] = R[i]; } }
-	reset() { this.l.fill(0); this.r.fill(0); this.w = 0; }
+	constructor(most) { const n = power2(most + 2 * BLOCK + 64); this.l = new Float64Array(n); this.r = new Float64Array(n); this.mask = n - 1; this.w = 0; this.odd = -Infinity; }
+	block(L, R) { const { l, r, mask, w } = this; let odd = -1; for (let i = 0; i < BLOCK; i++) { const x = L[i], y = R[i]; l[w + i & mask] = x; r[w + i & mask] = y; if (x !== y) odd = i; } if (odd >= 0) this.odd = w + odd; }
+	reset() { this.l.fill(0); this.r.fill(0); this.w = 0; this.odd = -Infinity; }
 }
 /** Four points, for what goes round in a loop (it never gets louder by being read) and for the many voices of a chorus. Needs two samples after p. */
 const SIXTH = 1 / 6;
@@ -101,10 +101,12 @@ function kernel(k) {
 	return kernels[k] = { h, size, t };
 }
 const KERNELS = 9, kernelOf = (rate) => rate <= 1.03 ? 0 : min(KERNELS - 1, ceil(4 * log2(rate) - .02)), readAll = () => { for (let k = 0; k < KERNELS; k++) kernel(k); };
-/** Both sides at the place p, into o[0] and o[1]. Needs `h` samples after p. */
-function sinc({ h, size, t }, l, r, mask, p, o) {
-	const i = floor(p), f = (p - i) * PHASES, j = floor(f), u = f - j, v = 1 - u, a = j * size, b = a + size, s = i - h + 1; let x = 0, y = 0;
-	for (let k = 0; k < size; k++) { const c = v * t[a + k] + u * t[b + k], q = s + k & mask; x += c * l[q]; y += c * r[q]; } o[0] = x; o[1] = y;
+/** Both sides at the place p, into o[0] and o[1]; `odd`: see Past. Needs `h` samples after p. */
+function sinc(way, l, r, mask, p, o, odd) {
+	const { h, size, t } = way, i = floor(p); if (i - h >= odd) { sinc1(way, l, mask, p, o); o[1] = o[0]; return; }
+	const f = (p - i) * PHASES, j = floor(f), u = f - j, v = 1 - u, a = j * size, b = a + size, s = i - h + 1 & mask; let x = 0, y = 0, x2 = 0, y2 = 0;
+	if (s + size <= mask + 1) for (let k = 0; k < size; k += 2) { const c = v * t[a + k] + u * t[b + k], d = v * t[a + k + 1] + u * t[b + k + 1]; x += c * l[s + k]; y += c * r[s + k]; x2 += d * l[s + k + 1]; y2 += d * r[s + k + 1]; }
+	else for (let k = 0; k < size; k++) { const c = v * t[a + k] + u * t[b + k], q = s + k & mask; x += c * l[q]; y += c * r[q]; } o[0] = x + x2; o[1] = y + y2;
 }
 /** One side only, into o[0]. */
 function sinc1({ h, size, t }, l, mask, p, o) {
@@ -223,7 +225,7 @@ class Vibrato extends Fx {
 			L[i] = (1 - m) * x + m * b; R[i] = (1 - m) * y + m * c;
 		}
 	}
-	read(k, l, r, mask, here, a, u, side) { const { o } = this, p = here - a * sine(u); if (side === 0) { sinc(k, l, r, mask, p, o); return; } sinc1(k, r, mask, here - a * sine(u + side), o); o[1] = o[0]; sinc1(k, l, mask, p, o); }
+	read(k, l, r, mask, here, a, u, side) { const { o } = this, p = here - a * sine(u); if (side === 0) { sinc(k, l, r, mask, p, o, this.past.odd); return; } sinc1(k, r, mask, here - a * sine(u + side), o); o[1] = o[0]; sinc1(k, l, mask, p, o); }
 	reset() { this.end(); this.past.reset(); this.across.reset(); this.at(0, NONE); }
 	at(n, sumOf) { const u = sumOf((p) => this.get(p, "rate")); if (!this.first) this.across.at(this.turns.now - u); this.turns.at(u); }
 }
@@ -298,25 +300,28 @@ class Ring extends Fx {
 const QUARTER = allpasses(14, .0006), Q1 = QUARTER.filter((_, i) => i % 2 === 0), Q2 = QUARTER.filter((_, i) => i % 2), RING_OUT = ceil(2 * FLOOR / log(max(...QUARTER))), SWITCH = 2048;
 /** One chain of allpasses of two samples each: what came and went one and two samples ago. */
 function chain2(c, s, x) { for (let i = 0; i < c.length; i++) { const j = 4 * i, y = c[i] * (x + s[j + 3]) - s[j + 1]; s[j + 1] = s[j]; s[j] = x; s[j + 3] = s[j + 2]; s[j + 2] = y; x = y; } return x; }
-/** Two copies a quarter of a turn apart at every frequency, turned together by the shift: every frequency moves by the same number of Hz. With feedback each echo is moved once more. Another time between the echoes is faded to at every 2048th sample of the timeline. */
+/** Two copies a quarter of a turn apart at every frequency, turned together by the shift: every frequency moves by the same number of Hz. With feedback each echo is moved once more. As long as both sides are the same (`one`), the left is worked out for both. Another time between the echoes is faded to at every 2048th sample of the timeline. */
 class Shift extends Fx {
-	constructor() { super("freqshift"); this.by = this.glide(); this.by2 = this.glide(); this.fb = this.glide(); this.mix = this.glide(); this.s = [0, 1].map(() => [new Float64Array(28), new Float64Array(28), new Float64Array(1)]); this.turns = [new Sway(), new Sway()]; this.past = new Past(RATE); this.d = this.next = this.old = 1; this.fade = 0; this.place = 0; }
+	constructor() { super("freqshift"); this.by = this.glide(); this.by2 = this.glide(); this.fb = this.glide(); this.mix = this.glide(); this.s = [0, 1].map(() => [new Float64Array(28), new Float64Array(28), new Float64Array(1)]); this.turns = [new Sway(), new Sway()]; this.past = new Past(RATE); this.d = this.next = this.old = 1; this.fade = 0; this.place = 0; this.one = true; }
 	hz(p) { return this.get(p, "shift") + this.get(p, "fine"); }
 	hz2(p) { return this.hz(p) * (this.get(p, "side") ? -1 : 1); }
 	set(p, jump) { this.by.set(this.hz(p) / RATE, jump); this.by2.set(this.hz2(p) / RATE, jump); this.fb.set(this.get(p, "feedback") / 100, jump); this.mix.set(this.get(p, "mix") / 100, jump); this.next = max(1, round(this.get(p, "time") * 48)); if (jump) { this.d = this.next; this.fade = 0; } }
+	/** From now on each side for itself. */
+	split() { this.one = false; const [a, b] = this.s, [u, v] = this.turns; b.forEach((x, i) => x.set(a[i])); this.past.r.set(this.past.l); v.base = u.base; v.n = u.n; v.by = u.by; v.off = u.off; v.left = u.left; }
 	run(L, R) {
-		const t = this.past, { mask } = t; this.first = false;
+		const t = this.past, { mask } = t, { by: p, by2: z } = this; this.first = false; if (this.one) { let i = p.v === z.v && p.to === z.to && p.left === z.left ? 0 : BLOCK + 1; while (i < BLOCK && L[i] === R[i]) i++; if (i !== BLOCK) this.split(); } const sides = this.one ? 1 : 2;
 		for (let i = 0; i < BLOCK; i++) {
 			if (this.place++ % SWITCH === 0 && this.fade === 0 && this.next !== this.d) { this.old = this.d; this.d = this.next; this.fade = SWITCH; } const by = this.by.next(), by2 = this.by2.next(), fb = this.fb.next(), m = this.mix.next(), w = t.w++, k = this.fade > 0 ? this.fade-- / SWITCH : 0;
-			for (let c = 0; c < 2; c++) {
+			for (let c = 0; c < sides; c++) {
 				const b = c ? t.r : t.l, X = c ? R : L, x = X[i], s = this.s[c], last = s[2]; let e = b[w - this.d & mask]; if (k > 0) e += k * (b[w - this.old & mask] - e); const u = x + fb * e, q = chain2(Q2, s[1], last[0]), o = chain2(Q1, s[0], u); last[0] = u;
-				let a = this.turns[c].next(c ? by2 : by); a -= floor(a); const y = o * cos(TWO * a) - q * sin(TWO * a); b[w & mask] = calm(y); X[i] = m === 0 ? x : (1 - m) * x + m * y;
+				let a = this.turns[c].next(c ? by2 : by); a -= floor(a); const y = o * sine(a + .25) - q * sine(a); b[w & mask] = calm(y); X[i] = m === 0 ? x : (1 - m) * x + m * y;
 			}
+			if (sides === 1) R[i] = L[i];
 		}
 		for (const s of this.s) for (const a of s) calmAll(a);
 	}
-	reset() { this.end(); for (const s of this.s) for (const a of s) a.fill(0); this.past.reset(); this.d = this.next; this.fade = 0; this.at(0, NONE); }
-	at(n, sumOf) { this.turns[0].at(sumOf((p) => this.hz(p)), this.first); this.turns[1].at(sumOf((p) => this.hz2(p)), this.first); this.place = n; }
+	reset() { this.end(); for (const s of this.s) for (const a of s) a.fill(0); this.past.reset(); this.d = this.next; this.fade = 0; this.one = true; this.at(0, NONE); }
+	at(n, sumOf) { const u = sumOf((p) => this.hz(p)), v = sumOf((p) => this.hz2(p)); if (this.one && u !== v) this.split(); this.turns[0].at(u, this.first); this.turns[1].at(v, this.first); this.place = n; }
 }
 
 // --- pitch shifter -------------------------------------------------------------------------------------------------------------------------------------
@@ -365,8 +370,8 @@ class Pitch extends Fx {
 		for (let i = 0; i < BLOCK; i++) {
 			if (this.by.left > 0) rate = 2 ** (this.by.next() / 12); const w = t.w + i, here = w - PITCH_LATE, m = this.mix.next(); if (w % LOOKS === 0) this.look(w); if (w % STEP === 0) this.plan(w, rate); const x = l[here & mask], y = r[here & mask];
 			if (m > 0) {
-				if (this.fade === 0 && this.p === here && rate === 1) { o[0] = x; o[1] = y; } else sinc(this.k, l, r, mask, this.p, o);
-				if (this.fade > 0) { sinc(this.wasK, l, r, mask, this.was, q); const u = (1 - cos(PI * (1 - (this.fade - .5) / this.span))) / 2, v = 1 - u, z = 1 / sqrt(u * u + v * v + 2 * this.rho * u * v); o[0] = z * (u * o[0] + v * q[0]); o[1] = z * (u * o[1] + v * q[1]); }
+				if (this.fade === 0 && this.p === here && rate === 1) { o[0] = x; o[1] = y; } else sinc(this.k, l, r, mask, this.p, o, t.odd);
+				if (this.fade > 0) { sinc(this.wasK, l, r, mask, this.was, q, t.odd); const u = (1 - cos(PI * (1 - (this.fade - .5) / this.span))) / 2, v = 1 - u, z = 1 / sqrt(u * u + v * v + 2 * this.rho * u * v); o[0] = z * (u * o[0] + v * q[0]); o[1] = z * (u * o[1] + v * q[1]); }
 				L[i] = (1 - m) * x + m * o[0]; R[i] = (1 - m) * y + m * o[1];
 			} else { L[i] = x; R[i] = y; }
 			if (this.fade > 0) this.fade--; this.p += rate; this.was += rate;
@@ -504,11 +509,11 @@ class Doppler extends Fx {
 	}
 	/** What of one flight is heard at the sample n of the timeline, into f.o. `here`: the sample that is heard without any distance. */
 	fly(f, n, i, here, wet, v, near, when, dist, loss, air, side) {
-		const { l, r, mask } = this.past, { o, low } = f, { q } = this; let far = dist, pan = 0;
+		const { l, r, mask, odd } = this.past, { o, low } = f, { q } = this; let far = dist, pan = 0;
 		// what is heard now left it e seconds after it was nearest (before: below zero)
 		if (!this.by) { const T = n / RATE - when + near / SOUND, c2 = SOUND * SOUND, e = (c2 * T - sqrt(v * v * c2 * T * T + (c2 - v * v) * near * near)) / (c2 - v * v), r0 = sqrt(near * near + v * e * (v * e)); far = min(near + FARTHEST, r0); pan = v * e / r0; }
 		const late = (this.by ? far : far - near) / SOUND * RATE; if (f.fresh) { f.d = f.begin = late; f.fresh = false; } else if (abs(late - f.d) < 1e-7) f.d = late; else f.d += max(-RUSH, min(RUSH, this.by ? (late - f.d) * .01 : late - f.d)); if (this.by) far = f.d / RATE * SOUND; if (!wet) return;
-		const p = here - f.d; sinc(kernel(f.k), l, r, mask, p, o); if (f.k !== f.was) { sinc(kernel(f.was), l, r, mask, p, q); const u = (BLOCK - i) / BLOCK; o[0] += u * (q[0] - o[0]); o[1] += u * (q[1] - o[1]); }
+		const p = here - f.d; sinc(kernel(f.k), l, r, mask, p, o, odd); if (f.k !== f.was) { sinc(kernel(f.was), l, r, mask, p, q, odd); const u = (BLOCK - i) / BLOCK; o[0] += u * (q[0] - o[0]); o[1] += u * (q[1] - o[1]); }
 		const beyond = max(0, far - near), g = (near / (near + beyond)) ** loss, a = exp(-TWO * 600000 / (RATE * max(1e-9, air * beyond))), turn = (1 + side * pan) / 8; low[0] = o[0] + a * (low[0] - o[0]); low[1] = o[1] + a * (low[1] - o[1]); o[0] = g * Math.SQRT2 * sine(.25 - turn) * low[0]; o[1] = g * Math.SQRT2 * sine(turn) * low[1];
 	}
 	reset() { this.end(); this.past.reset(); this.across.reset(); for (const f of [this.new, this.old]) { f.low.fill(0); f.k = 0; f.rate = 1; f.fresh = true; } this.at(0); }

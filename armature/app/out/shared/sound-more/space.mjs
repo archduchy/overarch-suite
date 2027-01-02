@@ -90,53 +90,133 @@ class Out {
 
 // --- convolution -------------------------------------------------------------------------------------------------------------------------------------
 /**
- * The start of the response (4096 samples) is worked out in pieces of one block, so nothing is late. The rest is in pieces of 2048: what came in is transformed once every 16 blocks, and that work, with the sums for every piece, is cut into small units
- * which are spread over the 16 blocks until it is needed. Both channels go through one transform, left as the real and right as the imaginary part.
+ * The start of the response (1024 samples) is worked out in pieces of one block, so nothing is late; from there to 4096 in pieces of 512, each worked out in the 4 blocks before it is heard: that is a quarter of the sums.
+ * The rest is in pieces of 2048: what came in is transformed once every 16 blocks, and that work, with the sums for every piece, is cut into small units which are spread over the 16 blocks until it is needed. Both channels go through one transform, left as the real and right as the imaginary part.
+ * In long spaces what comes after 16384 is in pieces of 8192 (class Far), spread over 64 blocks: again a quarter of the sums. Another space that is made while one sounds begins without them and goes over to them at the next multiple of 8192: both ways give the same sound.
  */
-const PIECE = 2048, TURNS = PIECE / BLOCK, HEADS = 2 * PIECE / BLOCK, WIDTH = 4 * (PIECE + 1);
-let SMALL = null, LARGE = null;
+const PIECE = 2048, TURNS = PIECE / BLOCK, MID = 512, BEATS = MID / BLOCK, HEADS = 2 * MID / BLOCK, MIDS = 2 * PIECE / MID - 2, WIDTH = 4 * (PIECE + 1);
+const BIG = 8192, ROUND = BIG / BLOCK, FOUR = BIG / PIECE, NEAR = 2 * FOUR - 2, ENOUGH = NEAR + 20, WIDER = 4 * (BIG + 1), farsOf = (tails) => tails < ENOUGH ? 0 : ceil((tails - NEAR) / FOUR); // below ENOUGH the two large transforms cost more than they save
+let SMALL = null, MIDDLE = null, LARGE = null, HUGE = null; const re2 = new Float64Array(2 * MID), im2 = new Float64Array(2 * MID);
 /** The two spectra inside one transform: for each frequency left (re, im), right (re, im). */
-function split(re, im, n, out, by) { for (let k = 0, o = 0; k <= n / 2; k++, o += 4) { const q = n - k & n - 1, a = re[k], b = im[k], c = re[q], d = im[q]; out[o] = (a + c) * by; out[o + 1] = (b - d) * by; out[o + 2] = (b + d) * by; out[o + 3] = (c - a) * by; } }
-/** And back into one, in the order the transform begins with. To go backwards, the caller hands it the two parts the other way round. */
-function join(y, n, turn, re, im) { for (let k = 0, o = 0; k <= n / 2; k++, o += 4) { const a = y[o], b = y[o + 1], c = y[o + 2], d = y[o + 3], p = turn[k], q = turn[n - k & n - 1]; re[q] = a + d; im[q] = c - b; re[p] = a - d; im[p] = b + c; } }
-function times(y, x, h) { for (let i = 0, n = y.length; i < n; i += 4) { const a = x[i], b = x[i + 1], c = h[i], d = h[i + 1], e = x[i + 2], f = x[i + 3], g = h[i + 2], k = h[i + 3]; y[i] += a * c - b * d; y[i + 1] += a * d + b * c; y[i + 2] += e * g - f * k; y[i + 3] += e * k + f * g; } }
+function split(re, im, n, out, by, from = 0, to = n / 2 + 1) { for (let k = from, o = 4 * from; k < to; k++, o += 4) { const q = n - k & n - 1, a = re[k], b = im[k], c = re[q], d = im[q]; out[o] = (a + c) * by; out[o + 1] = (b - d) * by; out[o + 2] = (b + d) * by; out[o + 3] = (c - a) * by; } }
+/** And back into one, in the order the transform begins with; `y` holds those from `from` on. To go backwards, the caller hands it the two parts the other way round. */
+function join(y, n, turn, re, im, from = 0, to = n / 2 + 1) { for (let k = from, o = 0; k < to; k++, o += 4) { const a = y[o], b = y[o + 1], c = y[o + 2], d = y[o + 3], p = turn[k], q = turn[n - k & n - 1]; re[q] = a + d; im[q] = c - b; re[p] = a - d; im[p] = b + c; } }
+function times(y, x, h, from = 0, to = y.length) { for (let i = from, o = 0; i < to; i += 4, o += 4) { const a = x[i], b = x[i + 1], c = h[i], d = h[i + 1], e = x[i + 2], f = x[i + 3], g = h[i + 2], k = h[i + 3]; y[o] += a * c - b * d; y[o + 1] += a * d + b * c; y[o + 2] += e * g - f * k; y[o + 3] += e * k + f * g; } }
+/** The same with two pieces at once, added in the same order: `y` is fetched and put away half as often. */
+function twice(y, x, h, x2, h2, from, to) {
+	for (let i = from, o = 0; i < to; i += 4, o += 4) {
+		const a = x[i], b = x[i + 1], c = h[i], d = h[i + 1], e = x[i + 2], f = x[i + 3], g = h[i + 2], k = h[i + 3], a2 = x2[i], b2 = x2[i + 1], c2 = h2[i], d2 = h2[i + 1], e2 = x2[i + 2], f2 = x2[i + 3], g2 = h2[i + 2], k2 = h2[i + 3];
+		y[o] = y[o] + (a * c - b * d) + (a2 * c2 - b2 * d2); y[o + 1] = y[o + 1] + (a * d + b * c) + (a2 * d2 + b2 * c2); y[o + 2] = y[o + 2] + (e * g - f * k) + (e2 * g2 - f2 * k2); y[o + 3] = y[o + 3] + (e * k + f * g) + (e2 * k2 + f2 * g2);
+	}
+}
+const STRIP = 1024, GROUP = 2, strip = () => new Float64Array(4 * (STRIP + 1)), unitsOf = (n, size) => (ceil(n / GROUP) + 1) * size / 2 / STRIP;
+/** Unit u of the sums for a transform of F: a strip of the spectrum with up to 2 of the n pieces in `list` (from `at` on), and when all are in it goes into re and im. Strip by strip, for then all of it stays near in memory. Gives what it costs. */
+function sums(u, n, list, at, past, top, of, y, F, re, im, { sum, join: joined }) {
+	const groups = ceil(n / GROUP), g = u % (groups + 1), m = past.length, from = (u - g) / (groups + 1) * STRIP, to = from + STRIP === F.n / 2 ? from + STRIP + 1 : from + STRIP, end = min(n, (g + 1) * GROUP); if (g === groups) { join(y, F.n, F.turn, re, im, from, to); return joined; } if (g === 0) y.fill(0);
+	let i = g * GROUP; for (; i + 1 < end; i += 2) { const p = list[at + i], q = list[at + i + 1]; twice(y, past[(top - p + m) % m], of[p], past[(top - q + m) % m], of[q], 4 * from, 4 * to); } if (i < end) { const p = list[at + i]; times(y, past[(top - p + m) % m], of[p], 4 * from, 4 * to); } return (end - g * GROUP) * sum;
+}
 /** An impulse response ready to be used: its pieces as spectra. */
-class Space { constructor() { this.head = Array.from({ length: HEADS }, () => new Float32Array(4 * (BLOCK + 1))); this.tail = []; this.nh = this.nt = 0; this.gain = 0; this.keep = 0; } grow(n) { while (this.tail.length < n) this.tail.push(new Float32Array(WIDTH)); return this; } }
+class Space { constructor() { this.head = Array.from({ length: HEADS }, () => new Float32Array(4 * (BLOCK + 1))); this.mid = Array.from({ length: MIDS }, () => new Float32Array(4 * (MID + 1))); this.tail = []; this.far = []; this.nm = this.nt = this.nf = this.made = 0; this.gain = 0; this.keep = 0; } grow(n) { while (this.tail.length < n) this.tail.push(new Float32Array(WIDTH)); while (this.far.length < farsOf(n)) this.far.push(new Float32Array(WIDER)); return this; } }
 /** So often, in samples of the timeline, another space may begin to be made while a line or a modulator moves it: a power of two times PIECE in which it is made and has gone over. So which space is heard goes by the place, not by when the last was ready. */
 const turnOf = (v) => PIECE * power2(blocksOf(v[0], v[1], v[2]) / TURNS + 4);
 const tailsOf = (v) => max(0, ceil(framesOf(v[0], v[1], v[2]) / PIECE) - 2);
 /** Makes one, a little of it with every `step`. */
 class Maker {
-	constructor() { const A = (n) => new Float64Array(n); this.imp = new Impulse(); this.l = A(PIECE); this.r = A(PIECE); this.x = A(2 * PIECE); this.y = A(2 * PIECE); this.re = A(2 * PIECE); this.im = A(2 * PIECE); this.sl = [0, 1, 2, 3].map((i) => this.l.subarray(512 * i)); this.sr = [0, 1, 2, 3].map((i) => this.r.subarray(512 * i)); }
-	begin(to, v) { this.to = to; this.imp.start(v[0], v[1], v[2], v[3]); this.pieces = ceil(this.imp.frames / PIECE); this.k = 0; this.have = 0; to.grow(max(0, this.pieces - 2)); to.nh = min(2, this.pieces) * TURNS; to.nt = max(0, this.pieces - 2); to.keep = this.imp.keep; }
-	/** True when it is ready. */
+	constructor() { const A = (n) => new Float64Array(n); this.imp = new Impulse(); this.l = A(PIECE); this.r = A(PIECE); this.x = A(2 * PIECE); this.y = A(2 * PIECE); this.re = A(2 * PIECE); this.im = A(2 * PIECE); this.sl = [0, 1, 2, 3].map((i) => this.l.subarray(512 * i)); this.sr = [0, 1, 2, 3].map((i) => this.r.subarray(512 * i)); this.big = null; this.job = -1; }
+	begin(to, v) { this.to = to; this.imp.start(v[0], v[1], v[2], v[3]); this.pieces = ceil(this.imp.frames / PIECE); this.k = 0; this.have = 0; to.grow(max(0, this.pieces - 2)); to.nm = min(2, this.pieces) * PIECE / MID - 2; to.nt = max(0, this.pieces - 2); to.nf = farsOf(to.nt); to.made = 0; this.job = -1; if (to.nf > 0) { HUGE ??= new Fourier(2 * BIG); this.big ??= Array.from({ length: 4 }, () => new Float64Array(2 * BIG)); } to.keep = this.imp.keep; }
+	/** True when it is ready; only its pieces of 8192 may still need some `more`. */
 	step() {
-		const { imp, l, r, x, y, re, im, to, k } = this; imp.fill(this.sl[this.have / 512], this.sr[this.have / 512], imp.work); this.have += imp.work; if (this.have < PIECE) return false; this.have = 0; x.fill(0); y.fill(0);
-		if (k < 2) for (let j = 0; j < TURNS; j++) { for (let i = 0; i < BLOCK; i++) { x[i] = l[j * BLOCK + i]; y[i] = r[j * BLOCK + i]; } SMALL.load(x, y, re, im); SMALL.all(re, im); split(re, im, 2 * BLOCK, to.head[k * TURNS + j], .5 / (2 * BLOCK)); }
-		else { x.set(l); y.set(r); LARGE.load(x, y, re, im); LARGE.all(re, im); split(re, im, 2 * PIECE, to.tail[k - 2], .5 / (2 * PIECE)); }
+		const { imp, l, r, x, y, re, im, to, k } = this; if (this.job >= 0) this.more(); imp.fill(this.sl[this.have / 512], this.sr[this.have / 512], imp.work); this.have += imp.work; if (this.have < PIECE) return false; this.have = 0; x.fill(0); y.fill(0);
+		if (k < 2) {
+			if (k === 0) for (let j = 0; j < HEADS; j++) { for (let i = 0; i < BLOCK; i++) { x[i] = l[j * BLOCK + i]; y[i] = r[j * BLOCK + i]; } SMALL.load(x, y, re, im); SMALL.all(re, im); split(re, im, 2 * BLOCK, to.head[j], .5 / (2 * BLOCK)); }
+			for (let j = k === 0 ? 2 : 0; j < PIECE / MID; j++) { for (let i = 0; i < MID; i++) { x[i] = l[j * MID + i]; y[i] = r[j * MID + i]; } MIDDLE.load(x, y, re, im); MIDDLE.all(re, im); split(re, im, 2 * MID, to.mid[k * PIECE / MID + j - 2], .5 / (2 * MID)); }
+		}
+		else { x.set(l); y.set(r); LARGE.load(x, y, re, im); LARGE.all(re, im); split(re, im, 2 * PIECE, to.tail[k - 2], .5 / (2 * PIECE)); if (to.nf > 0 && k - 2 >= NEAR) this.collect(k - 2 - NEAR); }
 		if (++this.k < this.pieces) return false; to.gain = imp.gain; return true;
 	}
+	/** Four pieces of 2048 are one of 8192. */
+	collect(n) {
+		const { l, r, big } = this, [x, y, re, im] = big, at = n % FOUR; x.set(l, at * PIECE); y.set(r, at * PIECE); if (at < FOUR - 1 && this.k < this.pieces - 1) return; x.fill(0, (at + 1) * PIECE); y.fill(0, (at + 1) * PIECE);
+		while (this.job >= 0) this.more(); HUGE.load(x, y, re, im); this.job = 0;
+	}
+	/** A quarter of the transform of such a piece. */
+	more() { const [, , re, im] = this.big, { to } = this; for (let i = 0; i < 7; i++) { if (this.job < HUGE.steps) { HUGE.step(this.job++, re, im); continue; } split(re, im, 2 * BIG, to.far[to.made++], .5 / (2 * BIG)); this.job = -1; return; } }
 }
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3], copy = (a, b) => { for (let i = 0; i < 4; i++) a[i] = b[i]; }, kept = new Map();
 let maker = null;
 /** The space for these settings at once; the last few are kept, for all who use them. */
-function spaceFor(v) { const key = v.join(); let s = kept.get(key); if (s) { kept.delete(key); kept.set(key, s); return s; } maker ??= new Maker(); s = new Space(); maker.begin(s, v); while (!maker.step()); kept.set(key, s); if (kept.size > 6) kept.delete(kept.keys().next().value); return s; }
+function spaceFor(v) { const key = v.join(); let s = kept.get(key); if (s) { kept.delete(key); kept.set(key, s); return s; } maker ??= new Maker(); s = new Space(); s.grow(tailsOf(v)); maker.begin(s, v); while (!maker.step()); while (maker.job >= 0) maker.more(); kept.set(key, s); if (kept.size > 6) kept.delete(kept.keys().next().value); return s; }
+
+/**
+ * Three pieces of what came in, for a transform F of two of them while the third is filled. Each piece lies in 16 rows, sample i in row i % 16: a 16th of the transform begins with one row of each, so it finds all of them together.
+ * In one long line they would be 16 samples apart, each in another corner of the memory: with many tracks fetching them cost more than the sums.
+ */
+class Rows {
+	constructor(F) { this.F = F; this.row = F.n / 32; this.x = [0, 1].map(() => new Float32Array(3 * F.n / 2)); this.at = 0; }
+	/** The next piece begins; what is loaded from now on are the two before it. */
+	next() { this.at = (this.at + 1) % 3; }
+	/** A block that begins at sample i of its piece. */
+	put(i, l, r) { const { row } = this, [x, y] = this.x, from = this.at * 16 * row + i / 16; for (let k = 0; k < BLOCK; k++) { const at = from + (k & 15) * row + (k >> 4); x[at] = l[k]; y[at] = r[k]; } }
+	/** The 16th u of the transform's beginning. */
+	load(u, re, im) { const { row, F: { turn } } = this, [x, y] = this.x, i = 2 * row * u, from = (turn[i] & 15) * row, a = (this.at + 1) % 3 * 16 * row + from, b = (this.at + 2) % 3 * 16 * row + from - row; for (let k = i, to = i + 2 * row; k < to; k++) { const c = turn[k] >> 4, at = c < row ? a + c : b + c; re[k] = x[at]; im[k] = y[at]; } }
+	clear() { for (const x of this.x) x.fill(0); this.at = 0; }
+}
+/** What the parts of the work cost, in microseconds as measured: so each block gets about the same. For the pieces of 2048 (`BEAT`: the middle in each of its 4 blocks, which is done beside them) and for those of 8192; `split`: one of SPLITS parts, `sum`: one piece in one strip. */
+const SPLITS = 4, COST = { step: 1.4, split: 1, sum: 2.7, join: 4.5 }, WIDE = { step: 6.5, split: 4.5, sum: 3.3, join: 8 }, BEAT = [6.1, 3.9, 3.7, 5.1], BEFORE = Array.from({ length: TURNS + 1 }, (_, k) => BEAT.reduce((n, c, i) => n + c * floor((k + BEATS - 1 - i) / BEATS), 0)), dearOf = (F, c) => F.steps * c.step + SPLITS * c.split, backOf = (F, n, c) => F.steps * c.step + F.n / 2 / STRIP * (n * c.sum + c.join);
+/** One of the parts in which a transform that is done goes into its two spectra. */
+const splitPart = (u, re, im, n, out) => split(re, im, n, out, .5, u * n / 2 / SPLITS, u === SPLITS - 1 ? n / 2 + 1 : (u + 1) * n / 2 / SPLITS);
+/** The far end of a long space, in pieces of 8192: what came in up to one multiple of 8192 of the timeline is worked out in the 64 blocks after it and heard in the 64 after those. `heard` and `soon`: the space whose far end is in these and in the next 64 blocks, or null. */
+class Far {
+	constructor() { HUGE ??= new Fourier(2 * BIG); const B = () => new Float64Array(2 * BIG); this.rows = new Rows(HUGE); this.w = [[B(), B()], [B(), B()]]; this.y = strip(); this.past = []; this.loud = []; this.list = new Uint16Array(256); this.n = 0; this.clear(); }
+	clear() { this.rows.clear(); this.loud.fill(0); this.now = this.wait = this.units = this.did = this.first = this.sums = this.cost = this.spent = 0; this.some = this.was = this.any = this.sounds = false; this.heard = this.soon = null; this.sure = Infinity; }
+	/** Room for n more of the past, in the order it came. What is older than the last `had` pieces of 2048 was forgotten there, so it must not be heard here either: a space longer than that (`sure`) waits until all of the past is new. */
+	grow(n, had, fresh) {
+		const old = this.past.length, more = max(0, n - old), m = old + more, at = (i) => (this.n + 1 + i) % old; if (more > 0) { this.past = Array.from({ length: m }, (_, i) => i < more ? new Float32Array(WIDER) : this.past[at(i - more)]); this.loud = Array.from({ length: m }, (_, i) => i < more ? 0 : this.loud[at(i - more)]); this.n = m - 1; }
+		if (!fresh) { this.sure = min(this.sure, had); this.wait = m + 2; }
+	}
+	/** Only this space is heard from now on. */
+	only(s) { if (this.heard !== s) this.heard = null; if (this.soon !== s) { this.soon = null; if (this.did >= this.first) this.did = this.units; else this.units = this.first; } }
+	/** At each multiple of 8192: what has to be worked out in the next 64 blocks, for the space s. */
+	begin(s) {
+		const { list, loud } = this, m = this.past.length, heard = this.some || this.was; this.was = this.some; this.some = false; this.heard = this.soon; this.sounds = this.any; this.now ^= 1; this.soon = null; this.any = false; this.rows.next(); this.n = (this.n + 1) % m; loud[this.n] = heard ? 1 : 0;
+		this.did = this.sums = 0; this.spent = 0; this.first = heard ? HUGE.steps + SPLITS : 0; this.cost = heard ? dearOf(HUGE, WIDE) : 0; this.units = this.first; if (this.wait > 0 && --this.wait === 0) this.sure = Infinity;
+		if (s.nf > 0 && s.made === s.nf && s.nt <= this.sure) { this.soon = s; for (let p = 0; p < s.nf; p++) if (loud[(this.n - p + m) % m]) list[this.sums++] = p; if (this.sums > 0) { this.any = true; this.units += unitsOf(this.sums, HUGE.n) + HUGE.steps; this.cost += backOf(HUGE, this.sums, WIDE); } }
+	}
+	/** The next unit of it; gives what it costs. */
+	unit() {
+		const [re, im] = this.w[this.now], N = 2 * BIG; let u = this.did++;
+		if (u < this.first) {
+			if (u < 16) this.rows.load(u, re, im); if (u < HUGE.steps) { HUGE.step(u, re, im); return WIDE.step; } splitPart(u - HUGE.steps, re, im, N, this.past[this.n]); return WIDE.split;
+		}
+		u -= this.first; const all = unitsOf(this.sums, N); if (u < all) return sums(u, this.sums, this.list, 0, this.past, this.n, this.soon.far, this.y, HUGE, re, im, WIDE); HUGE.step(u - all, im, re); return WIDE.step;
+	}
+	/** What comes in with block g of 64 is kept. */
+	take(l, r, g, heard) {
+		if (heard) this.some = true; this.rows.put(g * BLOCK, l, r);
+	}
+	/** A 64th of the work. Its units are large: gives how much more than that is done now, so that the pieces of 2048 can do less in this block. */
+	work(g) { const until = this.cost * (g + 1) / ROUND - 1e-9; while (this.did < this.units && (this.spent < until || g === ROUND - 1)) this.spent += this.unit(); return this.spent - until; }
+	/** The far end of the space s in block g, at this loudness. */
+	add(s, l, r, g, by, step) { if (this.heard !== s || !this.sounds) return; const [a, b] = this.w[this.now ^ 1], at = BIG + g * BLOCK; for (let i = 0; i < BLOCK; i++) { const v = by + step * i; l[i] += v * a[at + i]; r[i] += v * b[at + i]; } }
+}
 
 const STILL = 0, MAKING = 1, READY = 2, BOTH = 3, OVER = 4;
 /** Two channels through a space (left through left, right through right), in place, nothing late. Another space is made while the old one sounds, then goes over within 43 ms. */
 export class Convolver {
 	constructor() {
-		SMALL ??= new Fourier(2 * BLOCK); LARGE ??= new Fourier(2 * PIECE); const B = () => new Float64Array(2 * PIECE), S = () => new Float64Array(2 * BLOCK); this.x = [B(), B()]; this.h = [S(), S()]; this.re = B(); this.im = B();
+		SMALL ??= new Fourier(2 * BLOCK); MIDDLE ??= new Fourier(2 * MID); LARGE ??= new Fourier(2 * PIECE); const B = () => new Float64Array(2 * PIECE), S = () => new Float64Array(2 * BLOCK); this.rows = new Rows(LARGE); this.h = [S(), S()]; this.re = B(); this.im = B();
 		this.past = Array.from({ length: HEADS }, () => new Float32Array(4 * (BLOCK + 1))); this.loud = new Uint8Array(HEADS); this.hw = 0; this.sr = S(); this.si = S(); this.sy = new Float64Array(4 * (BLOCK + 1));
-		this.far = []; this.farLoud = []; this.fw = 0; this.y = new Float64Array(WIDTH); this.ready = [[B(), B()], [B(), B()]]; this.next = [[B(), B()], [B(), B()]]; this.full = [false, false]; this.fill = [false, false];
+		// the middle: what came in by pieces of 512, and for up to two spaces what they make of it, heard now (`outs`) and in the next 4 blocks (`soon`); `of`: which space it is from
+		const M = () => ({ of: null, y: new Float64Array(4 * (MID + 1)), l: new Float64Array(2 * MID), r: new Float64Array(2 * MID) }); this.m = [0, 1].map(() => new Float64Array(2 * MID)); this.near = Array.from({ length: MIDS }, () => new Float32Array(4 * (MID + 1))); this.nearLoud = new Uint8Array(MIDS); this.nw = 0; this.outs = [M(), M()]; this.soon = [M(), M()];
+		this.end = null; this.far = []; this.farLoud = []; this.fw = 0; this.y = strip(); this.ready = [[B(), B()], [B(), B()]]; this.next = [[B(), B()], [B(), B()]]; this.full = [false, false]; this.fill = [false, false];
 		this.list = new Uint16Array(1024); this.count = [0, 0]; this.which = [null, null]; this.now = this.then = this.own = this.maker = null; this.count = new Count(); this.waits = false; this.v = [-1, 0, 0, 0]; this.to = [-1, 0, 0, 0]; this.made = [-1, 0, 0, 0]; this.clear();
 	}
-	clear() { this.units = this.did = this.k = this.sets = this.first = this.slot = 0; this.some = this.someOld = this.was = false; this.state = STILL; this.then = null; this.count.reset(); this.fresh = true; }
-	/** The large pieces lie between multiples of PIECE of the timeline. */
-	at(n) { this.count.n = n; if (this.fresh) this.k = floor((n % PIECE + PIECE) % PIECE / BLOCK); }
+	clear() { this.end?.clear(); this.units = this.did = this.cost = this.spent = this.g = this.sets = this.first = this.slot = 0; this.some = this.someOld = this.was = this.tone = this.toneOld = false; this.nearLoud.fill(0); for (const o of [...this.outs, ...this.soon]) o.of = null; this.state = STILL; this.then = null; this.count.reset(); this.fresh = true; }
+	/** The large pieces lie between multiples of PIECE of the timeline, the largest between those of BIG. `g`: which of the 64 blocks of BIG comes next. */
+	at(n) { this.count.n = n; if (this.fresh) this.g = floor((n % BIG + BIG) % BIG / BLOCK); }
 	/** space, size, decay, variation. */
 	set(a, b, c, d, jump) {
-		const t = this.to; this.waits = moved(); if (!jump && t[0] === a && t[1] === b && t[2] === c && t[3] === d) return; t[0] = a; t[1] = b; t[2] = c; t[3] = d; const n = tailsOf(t); if (n > this.far.length) this.grow(n);
+		const t = this.to; this.waits = moved(); if (!jump && t[0] === a && t[1] === b && t[2] === c && t[3] === d) return; t[0] = a; t[1] = b; t[2] = c; t[3] = d; const n = tailsOf(t); if (n > this.far.length) { const had = this.end === null ? 0 : this.far.length; this.grow(n); if (farsOf(n) > 0) { this.end ??= new Far(); this.end.grow(farsOf(n), had, this.fresh); } }
 		if (jump) { this.now = spaceFor(t); copy(this.v, t); this.state = STILL; return; } if (this.state === STILL && same(t, this.v)) return; this.maker ??= new Maker(); this.own ??= [new Space(), new Space()]; for (const s of this.own) s.grow(n);
 	}
 	/** Room for more of the past, in the order it came. */
@@ -144,35 +224,54 @@ export class Convolver {
 	get keep() { return (this.state === OVER ? this.then : this.now).keep; }
 	/** What has to be worked out in the next 16 blocks. */
 	plan() {
-		const { ready, next, full, fill, list, which, count } = this; for (let c = 0; c < 2; c++) { const t = ready[c]; ready[c] = next[c]; next[c] = t; full[c] = fill[c]; fill[c] = false; }
-		if (this.state === READY) this.state = BOTH; else if (this.state === BOTH) this.state = OVER; else if (this.state === OVER) { this.state = STILL; this.now = this.then; this.then = null; copy(this.v, this.made); const t = ready[0]; ready[0] = ready[1]; ready[1] = t; full[0] = full[1]; full[1] = false; }
-		const heard = this.some || this.someOld, { far, farLoud } = this, m = far.length; this.someOld = this.some; this.some = false; this.first = this.did = this.sets = 0;
-		if (m) { this.fw = (this.fw + 1) % m; farLoud[this.fw] = heard ? 1 : 0; if (heard) { LARGE.load(this.x[0], this.x[1], this.re, this.im); this.first = LARGE.steps + 1; } }
-		this.units = this.first; let at = 0; for (let c = 0; c < 2; c++) { const s = c ? this.state === BOTH || this.state === OVER ? this.then : null : this.state === OVER ? null : this.now; let n = 0; if (s) for (let p = 0; p < s.nt && p < m; p++) if (farLoud[(this.fw - p + m) % m]) { list[at++] = p; n++; } if (n) { which[this.sets] = s; count[this.sets] = n; if (this.sets++ === 0) this.slot = c; this.units += n + 1 + LARGE.steps; fill[c] = true; } }
-		for (let c = 0; c < 2; c++) this.x[c].copyWithin(0, PIECE);
+		const { end, g } = this, { ready, next, full, fill, list, which, count } = this; for (let c = 0; c < 2; c++) { const t = ready[c]; ready[c] = next[c]; next[c] = t; full[c] = fill[c]; fill[c] = false; }
+		if (this.state === READY) this.state = BOTH; else if (this.state === BOTH) this.state = OVER; else if (this.state === OVER) { this.state = STILL; this.now = this.then; this.then = null; this.end?.only(this.now); copy(this.v, this.made); const t = ready[0]; ready[0] = ready[1]; ready[1] = t; full[0] = full[1]; full[1] = false; }
+		// what the far end works out for the time these pieces are heard in is not worked out here too
+		if (end !== null && g === 0) end.begin(this.then !== null && this.state >= BOTH ? this.then : this.now); const long = end === null ? null : g === ROUND - TURNS ? end.soon : end.heard;
+		const heard = this.some || this.someOld, { far, farLoud } = this, m = far.length; this.someOld = this.some; this.some = false; this.first = this.did = this.sets = this.cost = this.spent = 0;
+		if (m) { this.fw = (this.fw + 1) % m; farLoud[this.fw] = heard ? 1 : 0; if (heard) { this.first = LARGE.steps + SPLITS; this.cost = dearOf(LARGE, COST); } }
+		this.units = this.first; let at = 0; for (let c = 0; c < 2; c++) { const s = c ? this.state === BOTH || this.state === OVER ? this.then : null : this.state === OVER ? null : this.now; let n = 0; if (s) for (let p = 0, most = min(m, s === long ? NEAR : s.nt); p < most; p++) if (farLoud[(this.fw - p + m) % m]) { list[at++] = p; n++; } if (n) { which[this.sets] = s; count[this.sets] = n; if (this.sets++ === 0) this.slot = c; this.units += unitsOf(n, 2 * PIECE) + LARGE.steps; this.cost += backOf(LARGE, n, COST); fill[c] = true; } }
+		this.rows.next();
 	}
-	/** One unit of that work. */
+	/** One unit of that work; gives what it costs. */
 	unit(u) {
-		if (u < this.first) { if (u < LARGE.steps) LARGE.step(u, this.re, this.im); else split(this.re, this.im, 2 * PIECE, this.far[this.fw], .5); return; } u -= this.first; let c = 0, at = 0; if (u >= this.count[0] + 1 + LARGE.steps) { u -= this.count[0] + 1 + LARGE.steps; at = this.count[0]; c = 1; }
-		const n = this.count[c], { y } = this, to = this.next[this.slot + c]; if (u > n) { LARGE.step(u - n - 1, to[1], to[0]); return; } if (u === n) { join(y, 2 * PIECE, LARGE.turn, to[0], to[1]); return; }
-		if (u === 0) y.fill(0); const p = this.list[at + u], m = this.far.length; times(y, this.far[(this.fw - p + m) % m], this.which[c].tail[p]);
+		if (u < this.first) {
+			const { re, im } = this; if (u < 16) this.rows.load(u, re, im); if (u < LARGE.steps) { LARGE.step(u, re, im); return COST.step; } splitPart(u - LARGE.steps, re, im, 2 * PIECE, this.far[this.fw]); return COST.split;
+		}
+		u -= this.first; let c = 0, at = 0, all = unitsOf(this.count[0], 2 * PIECE); if (u >= all + LARGE.steps) { u -= all + LARGE.steps; at = this.count[0]; c = 1; all = unitsOf(this.count[1], 2 * PIECE); }
+		const to = this.next[this.slot + c]; if (u < all) return sums(u, this.count[c], this.list, at, this.far, this.fw, this.which[c].tail, this.y, LARGE, to[0], to[1], COST); LARGE.step(u - all, to[1], to[0]); return COST.step;
 	}
-	/** The start of the response, for this block. */
-	start(s, l, r, by, step) {
-		const { sy, sr, si } = this; sy.fill(0); let any = false; for (let p = 0; p < s.nh; p++) { const k = this.hw - p & HEADS - 1; if (this.loud[k]) { times(sy, this.past[k], s.head[p]); any = true; } } if (!any) return; join(sy, 2 * BLOCK, SMALL.turn, sr, si); SMALL.all(si, sr);
+	/** The middle, a part of its work in each of 4 blocks: what came in is transformed, then the sums in two halves, then back. */
+	middle(k) {
+		const beat = k % BEATS, { near, nearLoud } = this;
+		if (beat === 0) {
+			const t = this.outs; this.outs = this.soon; this.soon = t; const q = k / BEATS, last = q === PIECE / MID - 1, { state } = this, [a, b] = this.soon, heard = this.tone || this.toneOld; this.toneOld = this.tone; this.tone = false;
+			// which spaces are heard in the next 4 blocks: as now, but where the next piece of 2048 begins, they go over from one to the other or have done so
+			a.of = state === OVER && last ? this.then : this.now; b.of = state === OVER && !last || state === BOTH && last ? this.then : null;
+			this.nw = (this.nw + 1) % MIDS; nearLoud[this.nw] = heard ? 1 : 0; if (heard) { MIDDLE.load(this.m[0], this.m[1], re2, im2); MIDDLE.all(re2, im2); split(re2, im2, 2 * MID, near[this.nw], .5); } for (const x of this.m) x.copyWithin(0, MID); return;
+		}
+		for (const o of this.soon) {
+			const s = o.of; if (s === null) continue; if (beat === BEATS - 1) { if (o.any) { join(o.y, 2 * MID, MIDDLE.turn, o.l, o.r); MIDDLE.all(o.r, o.l); } else o.of = null; continue; }
+			if (beat === 1) { o.y.fill(0); o.any = false; } for (let p = beat === 1 ? 0 : MIDS / 2; p < min(s.nm, beat === 1 ? MIDS / 2 : MIDS); p++) { const i = (this.nw - p + MIDS) % MIDS; if (nearLoud[i]) { times(o.y, near[i], s.mid[p]); o.any = true; } }
+		}
+	}
+	/** The start of the response and its middle, for this block. */
+	start(s, k, l, r, by, step) {
+		const { sy, sr, si } = this; if (this.end !== null) this.end.add(s, l, r, this.g, s.gain * by, s.gain * step); for (const o of this.outs) if (o.of === s) { const { l: a, r: b } = o, at = MID + k % BEATS * BLOCK; for (let i = 0; i < BLOCK; i++) { const g = s.gain * (by + step * i); l[i] += g * a[at + i]; r[i] += g * b[at + i]; } }
+		sy.fill(0); let any = false; for (let p = 0; p < HEADS; p++) { const k = this.hw - p & HEADS - 1; if (this.loud[k]) { times(sy, this.past[k], s.head[p]); any = true; } } if (!any) return; join(sy, 2 * BLOCK, SMALL.turn, sr, si); SMALL.all(si, sr);
 		for (let i = 0; i < BLOCK; i++) { const g = s.gain * (by + step * i); l[i] += g * sr[BLOCK + i]; r[i] += g * si[BLOCK + i]; }
 	}
 	run(l, r) {
-		const { x, h, k } = this; this.fresh = false; if (k === 0) this.plan(); let heard = false; for (let i = 0; i < BLOCK; i++) if (l[i] !== 0 || r[i] !== 0) { heard = true; break; }
-		const at = PIECE + k * BLOCK; for (let c = 0; c < 2; c++) { const s = c ? r : l, X = x[c], H = h[c]; for (let i = 0; i < BLOCK; i++) { H[i] = H[BLOCK + i]; H[BLOCK + i] = X[at + i] = s[i]; } }
-		this.hw = this.hw + 1 & HEADS - 1; const loud = heard || this.was; this.was = heard; this.loud[this.hw] = loud ? 1 : 0; if (heard) this.some = true; if (loud) { SMALL.load(h[0], h[1], this.sr, this.si); SMALL.all(this.sr, this.si); split(this.sr, this.si, 2 * BLOCK, this.past[this.hw], .5); }
-		for (let i = 0; i < BLOCK; i++) l[i] = r[i] = 0; const over = this.state === OVER, u = k / TURNS, step = 1 / PIECE;
-		if (over) { this.start(this.now, l, r, 1 - u, -step); this.start(this.then, l, r, u, step); } else this.start(this.now, l, r, 1, 0);
-		for (let c = 0; c < 2; c++) if (this.full[c] && (c === 0 || over)) { const [a, b] = this.ready[c], g = (c ? this.then : this.now).gain, p = over ? c ? u : 1 - u : 1, q = over ? c ? step : -step : 0; for (let i = 0; i < BLOCK; i++) { const v = g * (p + q * i); l[i] += v * a[at + i]; r[i] += v * b[at + i]; } }
-		const until = ceil((k + 1) / TURNS * this.units); while (this.did < until) this.unit(this.did++); this.k = (k + 1) % TURNS;
-		if (this.state === STILL && !same(this.to, this.v) && (!this.waits || this.count.on(turnOf(this.to)))) { this.then = this.own[0] === this.now ? this.own[1] : this.own[0]; copy(this.made, this.to); this.maker.begin(this.then, this.made); this.state = MAKING; } else if (this.state === MAKING && this.maker.step()) this.state = READY; this.count.n += BLOCK;
+		const { h, g, end } = this, k = g % TURNS; this.fresh = false; if (k === 0) this.plan(); this.middle(k); let heard = false; for (let i = 0; i < BLOCK; i++) if (l[i] !== 0 || r[i] !== 0) { heard = true; break; }
+		const at = PIECE + k * BLOCK, half = MID + k % BEATS * BLOCK; this.rows.put(k * BLOCK, l, r); for (let c = 0; c < 2; c++) { const s = c ? r : l, M = this.m[c], H = h[c]; for (let i = 0; i < BLOCK; i++) { H[i] = H[BLOCK + i]; H[BLOCK + i] = M[half + i] = s[i]; } }
+		this.hw = this.hw + 1 & HEADS - 1; const loud = heard || this.was; this.was = heard; this.loud[this.hw] = loud ? 1 : 0; if (heard) this.some = this.tone = true; if (loud) { SMALL.load(h[0], h[1], this.sr, this.si); SMALL.all(this.sr, this.si); split(this.sr, this.si, 2 * BLOCK, this.past[this.hw], .5); }
+		if (end !== null) end.take(l, r, g, heard); for (let i = 0; i < BLOCK; i++) l[i] = r[i] = 0; const over = this.state === OVER, u = k / TURNS, step = 1 / PIECE;
+		if (over) { this.start(this.now, k, l, r, 1 - u, -step); this.start(this.then, k, l, r, u, step); } else this.start(this.now, k, l, r, 1, 0);
+		for (let c = 0; c < 2; c++) if (this.full[c] && (c === 0 || over)) { const [a, b] = this.ready[c], loud = (c ? this.then : this.now).gain, p = over ? c ? u : 1 - u : 1, q = over ? c ? step : -step : 0; for (let i = 0; i < BLOCK; i++) { const v = loud * (p + q * i); l[i] += v * a[at + i]; r[i] += v * b[at + i]; } }
+		const until = (k + 1) / TURNS * (this.cost + BEFORE[TURNS]) - BEFORE[k + 1] - (end === null ? 0 : end.work(g)); while (this.did < this.units && (this.spent < until || k === TURNS - 1)) this.spent += this.unit(this.did++); this.g = (g + 1) % ROUND;
+		if (this.state === STILL && !same(this.to, this.v) && (!this.waits || this.count.on(turnOf(this.to)))) { this.then = this.own[0] === this.now ? this.own[1] : this.own[0]; copy(this.made, this.to); this.maker.begin(this.then, this.made); this.state = MAKING; } else if (this.state === MAKING && this.maker.step()) this.state = READY; else if (this.maker !== null && this.maker.job >= 0) this.maker.more(); this.count.n += BLOCK;
 	}
-	reset() { for (const a of [...this.x, ...this.h]) a.fill(0); this.loud.fill(0); this.farLoud.fill(0); this.full.fill(false); this.fill.fill(false); this.clear(); if (!same(this.to, this.v)) { this.now = spaceFor(this.to); copy(this.v, this.to); } }
+	reset() { this.rows.clear(); for (const a of [...this.m, ...this.h]) a.fill(0); this.loud.fill(0); this.farLoud.fill(0); this.full.fill(false); this.fill.fill(false); this.clear(); if (!same(this.to, this.v)) { this.now = spaceFor(this.to); copy(this.v, this.to); } }
 }
 class Conv {
 	constructor() { this.q = {}; this.read = safe("conv"); this.entry = new Entry(); this.count = new Count(); this.c = new Convolver(); this.before = new Before(); this.low = new Pass(true); this.dark = new Glide(); this.bright = new Glide(); this.keep = new Glide(FADE); this.out = new Out(); this.l = block(); this.r = block(); this.a = this.b = 0; }
@@ -202,8 +301,9 @@ class Net {
 	}
 	read(on) {
 		const { o, w, g, p, s, h } = this, q0 = this.low, dq = (this.lowTo - q0) / BLOCK; let still = dq === 0;
-		for (let k = 0; k < LINES; k++) { const at = this.at[k]; at.begin(on); at.read(this.b[k], w, o[k]); at.done(); if (g[k] !== this.gTo[k] || p[k] !== this.pTo[k]) still = false; }
-		if (still) { for (let k = 0; k < LINES; k += 2) this.pair(k, q0); return; } // nothing glides: two lines at a time, for each waits on its own last sample
+		for (let k = 0; k < LINES; k++) { const at = this.at[k]; at.begin(on); if (at.fade > 0 || g[k] !== this.gTo[k] || p[k] !== this.pTo[k]) still = false; }
+		if (still) { for (let k = 0; k < LINES; k += 2) this.pair(k, q0); return; } // nothing glides: two lines at a time, for each waits on its own last sample, and right out of the past
+		for (let k = 0; k < LINES; k++) { const at = this.at[k]; at.read(this.b[k], w, o[k]); at.done(); }
 		for (let k = 0; k < LINES; k++) {
 			const b = o[k]; let G = g[k], P = p[k], x = s[k], y = h[k], q = q0; const dg = (this.gTo[k] - G) / BLOCK, dp = (this.pTo[k] - P) / BLOCK; if (G === 1 && P === 0 && q === 0 && dg === 0 && dp === 0 && dq === 0) { s[k] = b[BLOCK - 1]; h[k] = 0; continue; }
 			for (let i = 0; i < BLOCK; i++) { G += dg; P += dp; q += dq; x = G * (1 - P) * b[i] + P * x; y += q * (x - y); b[i] = q > 0 ? x - y : x; } g[k] = this.gTo[k]; p[k] = this.pTo[k]; s[k] = tiny(x); h[k] = tiny(y);
@@ -211,10 +311,10 @@ class Net {
 		this.low = this.lowTo;
 	}
 	pair(k, q) {
-		const { o, g, p, s, h } = this, a = o[k], b = o[k + 1], P = p[k], Q = p[k + 1], G = g[k] * (1 - P), H = g[k + 1] * (1 - Q); let x = s[k], y = h[k], z = s[k + 1], v = h[k + 1];
-		if (q > 0) for (let i = 0; i < BLOCK; i++) { x = G * a[i] + P * x; z = H * b[i] + Q * z; y += q * (x - y); v += q * (z - v); a[i] = x - y; b[i] = z - v; }
-		else if (G === 1 && P === 0 && H === 1 && Q === 0) { x = a[BLOCK - 1]; z = b[BLOCK - 1]; y = v = 0; }
-		else for (let i = 0; i < BLOCK; i++) { a[i] = x = G * a[i] + P * x; b[i] = z = H * b[i] + Q * z; }
+		const { o, g, p, s, h, w } = this, a = o[k], b = o[k + 1], A = this.b[k], B = this.b[k + 1], c = w - this.at[k].d, e = w - this.at[k + 1].d, P = p[k], Q = p[k + 1], G = g[k] * (1 - P), H = g[k + 1] * (1 - Q); let x = s[k], y = h[k], z = s[k + 1], v = h[k + 1];
+		if (q > 0) for (let i = 0; i < BLOCK; i++) { x = G * A[c + i & 16383] + P * x; z = H * B[e + i & 16383] + Q * z; y += q * (x - y); v += q * (z - v); a[i] = x - y; b[i] = z - v; }
+		else if (G === 1 && P === 0 && H === 1 && Q === 0) { for (let i = 0; i < BLOCK; i++) { a[i] = A[c + i & 16383]; b[i] = B[e + i & 16383]; } x = a[BLOCK - 1]; z = b[BLOCK - 1]; y = v = 0; }
+		else for (let i = 0; i < BLOCK; i++) { a[i] = x = G * A[c + i & 16383] + P * x; b[i] = z = H * B[e + i & 16383] + Q * z; }
 		s[k] = tiny(x); h[k] = tiny(y); s[k + 1] = tiny(z); h[k + 1] = tiny(v);
 	}
 	/** Both sides of what the lines hold. */

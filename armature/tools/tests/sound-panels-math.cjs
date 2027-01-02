@@ -7,7 +7,7 @@ async function load(root) {
 	fs.writeFileSync(path.join(tmp, "app.mjs"), "export const app = {};\n"); fs.writeFileSync(path.join(tmp, "audio.mjs"), "export const addBytes = () => null;\n");
 	const out = {};
 	try {
-		const names = ["sound-fx-panel", "sound-library", "sound-clip", "sound-mixer", "sound-pattern"];
+		const names = ["sound-fx-panel", "sound-folders", "sound-library", "sound-clip", "sound-mixer", "sound-pattern"];
 		for (const n of names) fs.writeFileSync(path.join(tmp, `${n}.mjs`), fs.readFileSync(path.join(studio, `${n}.js`), "utf8").replace(/from "([^"]+)"/g, (_, from) => `from "${
 			from === "./app.js" ? "./app.mjs" : from === "./sound-audio.js" ? "./audio.mjs" : names.includes(from.slice(2, -3)) ? `${from.slice(0, -3)}.mjs` : url(path.join(studio, from))}"`));
 		for (const n of names) out[n.slice(6)] = await import(url(path.join(tmp, `${n}.mjs`)));
@@ -16,7 +16,13 @@ async function load(root) {
 }
 
 async function run(check, root) {
-	const { "fx-panel": F, library: L, clip: C, mixer: M, pattern: P } = await load(root), near = (a, b, by = 1e-6) => Math.abs(a - b) <= by, is = (what, got, want) => check(what, J(got) === J(want), got);
+	const { "fx-panel": F, folders: D, library: L, clip: C, mixer: M, pattern: P } = await load(root), near = (a, b, by = 1e-6) => Math.abs(a - b) <= by, is = (what, got, want) => check(what, J(got) === J(want), got);
+
+	// folders of sounds: each sound in its own, nothing twice, and folders without a sound only when they were added themselves
+	const view = { folders: [{ id: 7, name: "Hits", gone: false }, { id: 9, name: "Away", gone: true }], sounds: [{ id: 1, folder: 7, name: "a", sub: "" }, { id: 2, folder: 7, name: "b", sub: "soft\\low 10" }, { id: 3, folder: 7, name: "c", sub: "Soft\\low 9", twin: 1 }, { id: 4, folder: 7, name: "d", sub: "metal", online: true }] }, T = D.treeOf(view), [hits, away] = T.top, soft = hits.dirs[1];
+	is("folders: in each other, in Explorer's order", [hits.sounds.map((s) => s.id), hits.dirs.map((d) => d.name), soft.sounds.length, soft.dirs.map((d) => [d.name, d.sounds.map((s) => s.id)])], [[1], ["metal", "soft"], 0, [["low 9", [3]], ["low 10", [2]]]]);
+	is("folders: counted with those below, online ones too", [hits, soft, away].map((d) => [d.all, d.online, d.gone]), [[4, 1, false], [2, 0, false], [0, 0, true]]);
+	is("a waveform: the loudest of each column, on either side", [...D.loudest([Float32Array.of(0, .5, 0, 0), Float32Array.of(0, 0, -1, .2)], 2)], [128, 255]); is("of fewer samples than columns", [...D.loudest([Float32Array.of(1, 0)], 4)], [255, 255, 0, 0]);
 
 	// the long list draws only what is seen
 	is("list: the top", L.listWindow(0, 300, 30, 5951), { first: 0, end: 14 }); is("list: the middle", L.listWindow(3000, 300, 30, 5951), { first: 96, end: 114 }); is("list: the end", L.listWindow(30 * 5951 - 300, 300, 30, 5951), { first: 5937, end: 5951 });

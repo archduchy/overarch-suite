@@ -94,9 +94,16 @@ export const el = (tag, cls, text) => { const e = document.createElement(tag); i
 export function button(cls, text, tip, run) {
 	const b = el("button", cls, text); b.type = "button"; b.title = tip; b.addEventListener("click", (e) => { if (e.detail) b.blur(); run(e, b); }); return b;
 }
+/** The question before something goes that Ctrl+Z can't bring back. Cancel has the focus, so an Enter held down deletes nothing. */
+export const sureToDelete = async (hub, name, says) => await hub.message(`Delete "${name}"?`, says, ["Delete", "Cancel"], 1) === "Delete";
 export const iconButton = (icon, tip, run, cls = "") => { const b = button(`btn sp-icon ${cls}`, undefined, tip, run); b.append(window.Suite.icon(icon)); b.setAttribute("aria-label", tip); return b; };
 export function setIcon(b, icon, tip) { if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.replaceChildren(window.Suite.icon(icon)); } b.title = tip; b.setAttribute("aria-label", tip); }
 export const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
+/** Something that is on or off by itself: its name, which never changes, and the kit's switch beside it, small. Both are one control. `tip` says what on does (look/sound.css). */
+const tips = new WeakMap();
+export function makeSwitch(name, tip, run, cls = "") { const b = button(`btn flip ${cls}`, undefined, "", run), knob = el("span", "switch"); knob.setAttribute("aria-hidden", "true"); b.setAttribute("role", "switch"); b.append(el("span", "flip-name", name), knob); tips.set(b, tip); showSwitch(b, false); b.addEventListener("keydown", (e) => { if (e.key === " " && !e.ctrlKey && !e.shiftKey && !e.altKey) e.stopPropagation(); }); return b; } // Space turns the switch the keyboard is on, and doesn't play too
+/** Shows it on or off. `keys`: its shortcut, where it has one. */
+export function showSwitch(b, on, keys = "") { b.setAttribute("aria-checked", String(on)); b.title = `${b.textContent} is ${on ? "on" : "off"}${keys ? ` (${keys})` : ""}\n${tips.get(b)}`; }
 /** A choice of a few: a pill. `set(v)` shows which; null shows none (several differ). */
 export function choice(label, list, run) {
 	const g = el("div", "seg sp-seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
@@ -227,7 +234,7 @@ export const openLines = (hub, target, key) => hub.design("lines", { ...target.c
 export function automate(hub, target, key) {
 	const rec = recordAt(hub.sound(), target); if (!rec) return; if (!rec.lines[key]) hub.edit((d) => pointHere(hub, d, target, key), `automate ${keyIn(rec, key).name}`); if (recordAt(hub.sound(), target)?.lines[key]) openLines(hub, target, key);
 }
-const unline = (hub, target, key) => hub.edit((d) => eachOf(d, target, key, (doc, t) => hub.edits.setLine(doc, t, key, null)), "remove line");
+const unline = (hub, target, key) => hub.edit((d) => eachOf(d, target, key, (doc, t) => hub.edits.setLine(doc, t, key, null)), "delete line");
 const setAmount = (hub, d, target, mod, key, amount) => eachOf(d, target, key, (doc, t) => recordAt(soundOf(doc), t).mods.some((m) => m.id === mod) ? hub.edits.setTarget(doc, t, mod, key, amount) : { doc });
 /** Where a sound and a modulator have got to has to be the same after every start, so how loud something is may not move a pitch or a rate. */
 const steady = (key) => key === "pitch" || /^m\d+\.rate$/.test(key);
@@ -243,7 +250,7 @@ function addMover(hub, target, key, kind) {
 export function moveMenu(hub, target, key, at, { number = null, added = () => {} } = {}) {
 	const rec = recordAt(hub.sound(), target), k = rec && keyIn(rec, key); if (!k) return; const own = key.split(".")[0], by = moversOf(rec, key), free = rec.mods.filter((m) => m.id !== own && !(m.kind === "follow" && steady(key)) && !by.some((b) => b.mod === m) && m.to.length < TARGETS_MOST), line = rec.lines[key];
 	window.Suite.menu(at, [
-		{ head: fullName(k) }, { text: line ? "Edit Line" : "Automate", title: line ? "Open its line" : "Draw how it changes over time", icon: "trend", run: () => automate(hub, target, key) }, ...line ? [{ text: "Remove Line", run: () => unline(hub, target, key) }] : [], "-",
+		{ head: fullName(k) }, { text: line ? "Edit Line" : "Automate", title: line ? "Open its line" : "Draw how it changes over time", icon: "trend", run: () => automate(hub, target, key) }, ...line ? [{ text: "Delete Line", run: () => unline(hub, target, key) }] : [], "-",
 		...Object.entries(MODS).map(([kind, m]) => ({ text: `Add ${m.name}`, title: TELLS[kind], disabled: rec.mods.length >= MODS_MOST || kind === "follow" && steady(key), run: () => { const id = addMover(hub, target, key, kind); if (id) added(id); } })),
 		...free.length ? ["-", { head: "Move it with" }, ...free.map((m) => ({ text: nameIn(rec.mods, m), run: () => hub.edit((d) => setAmount(hub, d, target, m.id, key, FIRST[m.kind]), "connect modulator") }))] : [],
 		...by.length ? ["-", { head: "No longer move it with" }, ...by.map(({ mod }) => ({ text: nameIn(rec.mods, mod), run: () => hub.edit((d) => setAmount(hub, d, target, mod.id, key, null), "disconnect modulator") }))] : [],
@@ -308,7 +315,7 @@ export function createFxList(hub, target, { title = "Effects" } = {}) {
 		const menu = (at) => { const t = target(); if (t) moveMenu(hub, t, full, at, { number, added: shown }); }, more = iconButton("more", `What moves ${label}`, () => menu(more), "sp-moves"); more.dataset.moves = full; box.append(more); menuOn(box, menu);
 		const r0 = rec(), by = moversOf(r0, full), under = el("div", "sp-movers");
 		if (r0.lines[full]) {
-			const b = button("sp-link", "", "Open its line", () => openLines(hub, target(), full)), line = el("div", "sp-mover"); line.append(b, iconButton("x", `Remove the line of ${label}`, () => unline(hub, target(), full), "sp-tiny")); under.append(line); sets.push((x, r) => { const n = r.lines[full]?.length ?? 0; b.textContent = `Line, ${n} ${n === 1 ? "point" : "points"}`; });
+			const b = button("sp-link", "", "Open its line", () => openLines(hub, target(), full)), line = el("div", "sp-mover"); line.append(b, iconButton("x", `Delete the line of ${label}`, () => unline(hub, target(), full), "sp-tiny")); under.append(line); sets.push((x, r) => { const n = r.lines[full]?.length ?? 0; b.textContent = `Line, ${n} ${n === 1 ? "point" : "points"}`; });
 		}
 		for (const { mod } of by) {
 			const n = amount(mod.id, full, `Amount of ${nameIn(r0.mods, mod)} on ${label}`), line = el("div", "sp-mover"); line.dataset.by = mod.id; line.append(button("sp-link", nameIn(r0.mods, mod), "Show its settings", () => shown(mod.id)), n.el, iconButton("x", `${nameIn(r0.mods, mod)} no longer moves ${label}`, () => hub.edit((d) => setAmount(hub, d, target(), mod.id, full, null), "disconnect modulator"), "sp-tiny")); under.append(line);

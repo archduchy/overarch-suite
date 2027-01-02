@@ -160,7 +160,7 @@ function registerSounds({ handle, showOpen, root, granted, notes }) {
 
 	/** One sound at a place named by Claude, by Foley's index or in a folder of the library: as `pick` gives it, or { refused }. */
 	const takeNamed = async (file, name) => { const got = await readNamed(file); if (got.why) return { name, refused: got.why, gone: got.gone }; const r = handOver(got.path, got.bytes); return name ? { ...r, name: name.slice(0, 200) } : r; };
-	require("./sound-folders.cjs").registerFolders({ handle, showOpen, notes: kept, takeNamed, kindOf });
+	const folders = require("./sound-folders.cjs").registerFolders({ handle, showOpen, notes: kept, dir: () => path.dirname(notes()), takeNamed, readNamed, kindOf, noSound: NO_SOUND });
 
 	let mic = null;
 	/** The page's Record was pressed: the microphone may be asked for now. */
@@ -169,7 +169,7 @@ function registerSounds({ handle, showOpen, root, granted, notes }) {
 	return {
 		/** Once for the app's window (main/index.js): who may use the microphone. */
 		microphone(contents, isOurs) { mic = guardMicrophone(contents, isOurs); },
-		shelf: sounds, take: takeSounds, read: readSound, made, notes: kept, handOver, takeNamed,
+		folders, shelf: sounds, take: takeSounds, read: readSound, made, notes: kept, handOver, takeNamed,
 		/** After Claude wrote a document: its sounds are put beside it. Sentences for what is missing. */
 		async keepFor(doc, sound) {
 			const all = (sound?.files ?? []).filter((f) => f.path === null); if (!all.length) return [];

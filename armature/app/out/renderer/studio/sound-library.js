@@ -2,7 +2,9 @@
 import { app } from "./app.js";
 import { addBytes } from "./sound-audio.js";
 import { RATE, soundOf } from "../../shared/sound.mjs";
-import { button, choice, el, iconButton, nameField, select, setIcon } from "./sound-fx-panel.js";
+import { button, choice, el, iconButton, nameField, select, setIcon, sureToDelete } from "./sound-fx-panel.js";
+import { createFolders, importMenu, takeFromFolder } from "./sound-folders.js";
+export { importMenu, pickFolder, takeFolders } from "./sound-folders.js";
 
 /** What a row of the library is dragged as. The page can't read it before the drop; `hub.dragging` says what it is. */
 export const DRAG = "application/x-armature-sound";
@@ -48,74 +50,29 @@ export async function savePreset(hub, id, name) {
 	try { const lost = await keepPresets([...await presets(), { ...made, held }]); hub.notice(lost.length ? `Saved as the preset "${name}", but its sound file is missing: only its settings can be used.` : `Saved as the preset "${name}".`); } catch (e) { hub.notice(`The preset could not be saved: ${e.message}`); }
 }
 
-// --- folders of sounds -----------------------------------------------------------------------------------------------------------------------------
-/** What the folders hold, and how far looking through them is. `said`: what there is to say about the folders that came last. `wanted`: the library shows its Folders tab next; `came`: with the sounds of all folders. */
-const folders = { view: null, busy: null, said: "", wanted: false, came: false }, folderWatch = new Set(), tellFolders = () => { for (const fn of folderWatch) fn(); };
-const soundsOf = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "sound" : "sounds"}`, quoted = (names) => `${names.slice(0, 3).map((n) => `"${n}"`).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
-/** What was left out of a folder and why. Beside others it begins with the folder's name. */
-const aboutFolder = ({ name, said = [] }, others) => said.length && others && !said[0].startsWith(`"${name}"`) ? `"${name}": ${said.join(" ")}` : said.join(" ");
-const aboutThese = (view, ids) => view.folders.filter((f) => !ids || ids.includes(f.id)).map((f) => aboutFolder(f, view.folders.length > 1)).filter(Boolean).join(" ");
-const droppedSays = (names) => names?.length ? `${quoted(names)} ${names.length === 1 ? "was deleted or moved, so it is" : "were deleted or moved, so they are"} no longer in the library.` : "";
-let runs = 0, asking = 0;
-/** Runs one call that may look through folders, with a progress line meanwhile. Gives what it gave, or null. */
-async function lookThrough(hub, call) {
-	runs++; folders.busy ??= { looked: 0, found: 0 }; tellFolders();
-	asking ||= setInterval(async () => { const p = await window.sounds.folders.progress(); if (p && runs) { folders.busy = p; tellFolders(); } }, 150);
-	try {
-		const got = await call(); if (got?.refused) { hub.notice(got.refused); return null; }
-		if (got?.sounds) { folders.view = got; folders.said = got.stopped ? got.said.join(" ") : aboutThese(got, got.added); folders.came ||= Boolean(got.added?.length); if (got.dropped) hub.notice(droppedSays(got.dropped), 12000); }
-		return got;
-	} catch (e) { hub.notice(`The folder could not be looked through: ${e.message}`); return null; } finally { if (!--runs) { clearInterval(asking); asking = 0; folders.busy = null; } tellFolders(); }
-}
-/** A folder that was deleted from the disk meanwhile leaves the library; nothing is looked through for that. */
-async function checkFolders(hub) {
-	if (!folders.view?.folders.length || folders.view.stopped || folders.busy) return;
-	try { const got = await window.sounds.folders.list(false); if (!got.dropped) return; folders.view = got; folders.said = ""; hub.notice(droppedSays(got.dropped), 12000); tellFolders(); } catch (e) { hub.notice(`The folders could not be looked at: ${e.message}`); }
-}
-/** Folders that were added, said in one go: how many sounds they brought, and what was left out. */
-async function adding(hub, call) {
-	const got = await lookThrough(hub, call); if (got?.cancelled) { hub.notice(`Stopped. ${got.names.length ? `${quoted(got.names)} ${got.names.length === 1 ? "was" : "were"} not added, and the library` : "The library"} is as it was.`, 9000); return got; } if (!got?.added?.length) return got;
-	const mine = got.folders.filter((f) => got.added.includes(f.id)), n = got.sounds.filter((s) => got.added.includes(s.folder)).length;
-	hub.notice([droppedSays(got.dropped), `${quoted(mine.map((f) => f.name))}: ${soundsOf(n)} in the library of the Sound tab.`, mine.map((f) => aboutFolder(f, mine.length > 1)).filter(Boolean).join(" ")].filter(Boolean).join(" "), 12000); return got;
-}
-/** The Windows dialog for a folder; the library shows what comes. */
-export function pickFolder(hub) { folders.wanted = true; hub.panel("library"); tellFolders(); void adding(hub, () => window.sounds.folders.pick()); }
-/** Sounds are brought in as files or as a folder. */
-export const importMenu = (anchor, hub, files) => window.Suite.menu(anchor, [{ text: "Sound Files…", title: "At the playhead", run: files }, { text: "Folder of Sounds…", title: "Its sounds go into the library, under Folders", run: () => pickFolder(hub) }], { label: "Import" });
-/**
- * Of dropped files and folders, the folders go into the library; gives the files, which go on as before. `elsewhere`: they were not dropped on the sound part, so a folder that has no sounds is not added, and `elsewhere(list)` gets
- * [name, why] of each.
- */
-export async function takeFolders(hub, dropped, elsewhere = null) {
-	const files = [...dropped]; if (!files.length) return files;
-	const is = await window.sounds.folders.which(files), dirs = files.filter((_, i) => is[i]);
-	const toLibrary = () => { folders.wanted = true; hub.panel("library"); tellFolders(); };
-	if (dirs.length) { if (!elsewhere) toLibrary(); if (!hub.active()) hub.notice(`Looking for sounds in ${quoted(dirs.map((f) => f.name))}…`, 30000); void adding(hub, () => window.sounds.folders.add(dirs, elsewhere !== null)).then((got) => { if (!elsewhere || !got?.added) return; if (got.added.length) toLibrary(); else hub.notice(null); if (got.without.length) elsewhere(got.without.map(({ name, said }) => [name, said.join(" ")])); }); }
-	return files.filter((_, i) => !is[i]);
-}
 /** A sound of the library that has yet to be fetched (`from`: "foley" or "folder"), as a list like `pick` gives. */
-export const fetchFar = (what) => (what.from === "folder" ? window.sounds.folders : window.sounds.foley).take(what.id);
+export const fetchFar = (what) => what.from === "folder" ? takeFromFolder(what.id) : window.sounds.foley.take(what.id);
 
 // --- a list that draws only what is seen -----------------------------------------------------------------------------------------------------------
-/** `draw(row, i)` fills a row; `count()` says how many there are. `keys`: more keys than the arrows, key -> fn(i). */
-function longList(label, { count, draw, choose, activate, keys = {} }) {
+/** `draw(row, i)` fills a row; `count()` says how many there are. `activate(i, twice)`: Enter, or a double click (`twice`). `keys`: more keys than the arrows, key -> fn(i). `seen(first, end)`: these rows are drawn now. `tall()`: how high a row is. */
+function longList(label, { count, draw, choose, activate, keys = {}, seen, tall = () => ROW }) {
 	const box = el("div", "sp-list"), space = el("div", "sp-space"), rows = new Map(); box.tabIndex = 0; box.setAttribute("role", "listbox"); box.setAttribute("aria-label", label); box.append(space);
 	let at = -1, frame = 0; const id = `sp-${label.replaceAll(" ", "-").toLowerCase()}`;
 	function render(again = false) {
-		const n = count(); space.style.height = `${n * ROW}px`; if (at >= n) at = n - 1;
-		const { first, end } = listWindow(box.scrollTop, box.clientHeight, ROW, n);
+		const n = count(); space.style.height = `${n * tall()}px`; if (at >= n) at = n - 1;
+		const { first, end } = listWindow(box.scrollTop, box.clientHeight, tall(), n);
 		for (const [i, r] of rows) if (i < first || i >= end || again) { r.remove(); rows.delete(i); }
 		for (let i = first; i < end; i++) {
-			let r = rows.get(i); if (!r) { r = el("div", "sp-row"); r.style.top = `${i * ROW}px`; r.id = `${id}-${i}`; r.setAttribute("role", "option"); r.dataset.i = i; rows.set(i, r); space.append(r); draw(r, i); }
+			let r = rows.get(i); if (!r) { r = el("div", "sp-row"); r.style.top = `${i * tall()}px`; r.style.height = `${tall()}px`; r.id = `${id}-${i}`; r.setAttribute("role", "option"); r.dataset.i = i; rows.set(i, r); space.append(r); draw(r, i); }
 			r.classList.toggle("on", i === at); r.setAttribute("aria-selected", String(i === at));
 		}
-		if (at >= 0) box.setAttribute("aria-activedescendant", `${id}-${at}`); else box.removeAttribute("aria-activedescendant");
+		if (at >= 0) box.setAttribute("aria-activedescendant", `${id}-${at}`); else box.removeAttribute("aria-activedescendant"); seen?.(first, end);
 	}
-	const go = (i) => { const n = count(); if (!n) return; at = Math.max(0, Math.min(n - 1, i)); box.scrollTop = scrollFor(box.scrollTop, box.clientHeight, ROW, at); render(); };
+	const go = (i) => { const n = count(); if (!n) return; at = Math.max(0, Math.min(n - 1, i)); box.scrollTop = scrollFor(box.scrollTop, box.clientHeight, tall(), at); render(); };
 	box.addEventListener("scroll", () => { frame ||= requestAnimationFrame(() => { frame = 0; render(); }); }, { passive: true });
 	new ResizeObserver(() => render()).observe(box);
 	box.addEventListener("pointerdown", (e) => { const r = e.target.closest(".sp-row"); if (r) { at = Number(r.dataset.i); render(); choose(at, false); } });
-	box.addEventListener("dblclick", (e) => { const r = e.target.closest(".sp-row"); if (r && !e.target.closest("button")) activate(Number(r.dataset.i)); });
+	box.addEventListener("dblclick", (e) => { const r = e.target.closest(".sp-row"); if (r && !e.target.closest("button")) activate(Number(r.dataset.i), true); });
 	return {
 		el: box, render, go, get at() { return at; }, set at(i) { at = i; render(); },
 		key(e) {
@@ -137,10 +94,12 @@ export function waveColumns(audio, n) {
 	for (let i = 0; i < n; i++) for (const { lo, hi } of level) for (let k = first(i), b = Math.max(k + 1, i === n - 1 ? count : first(i + 1)); k < b; k++) out[i] = Math.max(out[i], -lo[k], hi[k]);
 	return out;
 }
-function paintWave(canvas, columns) {
-	const k = window.devicePixelRatio || 1, w = 48, h = 16; canvas.width = w * k; canvas.height = h * k; const x = canvas.getContext("2d"); x.scale(k, k); x.fillStyle = getComputedStyle(canvas).color;
-	columns.forEach((v, i) => { const y = Math.max(.5, Math.min(1, v) * h / 2); x.fillRect(i * w / columns.length, h / 2 - y, Math.max(1, w / columns.length - .5), y * 2); });
+/** Draws columns (0 to 1 each) into a canvas of `w` x `h`, in `ink`. */
+function drawWave(canvas, columns, w, h, ink) {
+	const k = window.devicePixelRatio || 1, n = Math.min(columns.length, Math.floor(w / 2)), x = canvas.getContext("2d"); canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); x.scale(k, k); x.fillStyle = ink;
+	for (let i = 0; i < n; i++) { let v = 0; for (let c = Math.floor(i * columns.length / n), end = Math.max(c + 1, Math.floor((i + 1) * columns.length / n)); c < end; c++) v = Math.max(v, columns[c]); const y = Math.max(.5, Math.min(1, v) * h / 2); x.fillRect(i * w / n, h / 2 - y, Math.max(1, w / n - .5), y * 2); }
 }
+const paintWave = (canvas, columns) => drawWave(canvas, columns, 48, 16, getComputedStyle(canvas).color);
 
 /** One sound of the library or of a folder: their numbers are counted apart. */
 const keyOf = (s) => `${s.from} ${s.id}`;
@@ -163,6 +122,8 @@ export function createLibrary(host, hub) {
 			hub.preview(audio); timer = setTimeout(() => { if (playing === key) { playing = null; marks(); } }, audio.frames / RATE * 1000 + 100);
 		} catch (e) { if (playing === key) playing = null; marks(); hub.notice(`That sound can't be played: ${e.message}`); }
 	}
+
+	const playButton = (key, run) => { const on = playing === key, b = iconButton(on ? "pause" : "play", "Play", run, "sp-play"); b.dataset.play = key; b.dataset.icon = on ? "pause" : "play"; b.tabIndex = -1; return b; };
 
 	/** A row dragged out. The timeline can't read the data before the drop, so it sees what is coming in `hub.dragging`. A row that scrolled away still gets its dragend. */
 	function dragOut(row, what) {
@@ -200,7 +161,7 @@ export function createLibrary(host, hub) {
 	const audioOf = async (s) => {
 		const id = keyOf(s), had = heard.get(id); if (had?.audio) return had.audio;
 		if (!taken.has(id)) taken.set(id, take(s).then(async ([f]) => ({ audio: await addBytes(f.id, f.bytes, f.ext), sha: f.id })).finally(() => taken.delete(id)));
-		const { audio, sha } = await taken.get(id); heard.set(id, { audio, sha, columns: had?.columns ?? waveColumns(audio, 24) });
+		const { audio, sha } = await taken.get(id); heard.set(id, { audio, sha, columns: had?.columns ?? waveColumns(audio, 24) }); if (s.from === "folder") inFolders.heard(s.id, audio);
 		loud.push(id); if (loud.length > 40) { const old = heard.get(loud.shift()); if (old) { old.audio = null; hub.letGo(old.sha); } } return audio;
 	};
 	const listen = (s, list = found) => play(keyOf(s), async () => { const a = await audioOf(s); list.render(true); return a; });
@@ -211,7 +172,7 @@ export function createLibrary(host, hub) {
 		activate: (i) => { const s = at(i); if (s) void put({ ...s, from: "foley" }); },
 		draw(row, i) {
 			const s = at(i); if (!s) { row.textContent = "…"; void load(Math.floor(i / PAGE)); return; }
-			const mine = { ...s, from: "foley" }, key = keyOf(mine), b = iconButton(playing === key ? "pause" : "play", "Play", () => listen(mine), "sp-play"); b.dataset.play = key; b.dataset.icon = playing === key ? "pause" : "play"; b.tabIndex = -1;
+			const mine = { ...s, from: "foley" }, key = keyOf(mine), b = playButton(key, () => listen(mine));
 			const wave = el("canvas", "sp-wave"), had = heard.get(key), lic = el("span", "sp-lic", shortLicense(s.license)); lic.title = s.license ?? "";
 			row.append(b, el("span", "sp-title", s.name), wave, el("span", "sp-long", lengthText(s.seconds)), lic);
 			if (had) paintWave(wave, had.columns);
@@ -246,59 +207,8 @@ export function createLibrary(host, hub) {
 	}
 
 	// ---- the sounds of folders
-	let shownSounds = [], only = 0, mine = -1;
-	const ofName = el("input", "txt sp-search"); ofName.type = "search"; ofName.placeholder = "Search your folders"; ofName.spellcheck = false; ofName.maxLength = 200; ofName.setAttribute("aria-label", "Search your folders");
-	const folderSays = el("p", "sp-hint"), leftOut = el("p", "sp-source"), folderChips = el("div", "sp-chips"), folderMore = el("div", "sp-detail");
-	const progress = el("div", "sp-head sp-progress"), progressSays = el("span", "sp-hint"), cancel = button("btn sp-small", "Cancel", "Stop looking through the folders", () => window.sounds.folders.cancel()); progress.append(progressSays, cancel);
-	const addFolder = button("btn sp-small", "Add Folder…", "Add the sounds of a folder, subfolders too. The files stay where they are", () => void adding(hub, () => window.sounds.folders.pick()));
-	const rescan = button("btn sp-small", "Rescan", "Look through the folders again", async () => { const got = await lookThrough(hub, () => window.sounds.folders.list(true)); if (got?.cancelled) hub.notice("Stopped. The list still shows what was found before.", 9000); });
-	const remove = button("btn sp-small", "Remove from Library", "Take this folder out of the library. Its files stay where they are", async () => {
-		const id = chosenFolder()?.id; if (!id) return;
-		try { folders.view = await window.sounds.folders.remove(id); folders.said = ""; only = 0; stop(); tellFolders(); } catch (e) { hub.notice(e.message); }
-	});
-	/** The folder whose chip is pressed, or the only one there is. */
-	const chosenFolder = () => { const all = folders.view?.folders ?? []; return all.find((f) => f.id === only) ?? (all.length === 1 ? all[0] : null); };
+	const inFolders = createFolders(panes.folders, hub, { longList, lengthText, drawWave, waveColumns, play: playButton, listen: (s) => listen(farOf(s), inFolders.list), put: (s) => put(farOf(s)), dragOut: (row, s) => dragOut(row, { from: "folder", id: s.id, name: s.name, seconds: inFolders.seconds(s.id) }), stop, shown: () => shown && tab === "folders", refresh });
 	const farOf = (s) => ({ ...s, from: "folder" });
-	const inFolders = longList("Sounds of your folders", {
-		count: () => shownSounds.length,
-		choose: (i, keyed) => { mine = shownSounds[i]?.id ?? -1; if (shownSounds[i] && keyed) void listen(farOf(shownSounds[i]), inFolders); folderDetail(); },
-		activate: (i) => { if (shownSounds[i]) void put(farOf(shownSounds[i])); },
-		draw(row, i) {
-			const s = farOf(shownSounds[i]), key = keyOf(s), b = iconButton(playing === key ? "pause" : "play", "Play", () => listen(s, inFolders), "sp-play"); b.dataset.play = key; b.dataset.icon = playing === key ? "pause" : "play"; b.tabIndex = -1;
-			const wave = el("canvas", "sp-wave"), had = heard.get(key), under = el("span", "sp-under", (folders.view.folders.length > 1 && !only ? [folders.view.folders.find((f) => f.id === s.folder)?.name, s.sub] : [s.sub]).filter(Boolean).join("\\"));
-			row.append(b, el("span", "sp-title", s.name), under, wave, el("span", "sp-long", lengthText(had?.audio ? had.audio.frames / RATE : NaN)));
-			if (had) paintWave(wave, had.columns);
-			row.title = [s.name, under.textContent].filter(Boolean).join("\n"); row.draggable = true;
-			row.addEventListener("click", (e) => { if (!e.target.closest("button")) void listen(s, inFolders); });
-			dragOut(row, { from: "folder", id: s.id, name: s.name });
-		}
-	});
-	function folderDetail() {
-		const s = shownSounds[inFolders.at]; folderMore.hidden = !s; if (!s) return;
-		const f = folders.view.folders.find((x) => x.id === s.folder), where = el("p", "sp-source", [f?.path, s.sub].filter(Boolean).join(" · ")); where.title = where.textContent;
-		folderMore.replaceChildren(where, button("btn sp-small", "Put at Playhead", "Put it on a track with its hit on the playhead (Enter)", () => put(farOf(s))));
-	}
-	function foldersNow() {
-		const view = folders.view, all = view?.folders ?? [], words = ofName.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		if (folders.came || !all.some((f) => f.id === only)) only = 0; folders.came = false;
-		shownSounds = (view?.sounds ?? []).filter((s) => { if (only && s.folder !== only) return false; const t = `${s.name} ${s.sub}`.toLowerCase(); return words.every((w) => t.includes(w)); });
-		progress.hidden = !folders.busy; if (folders.busy) progressSays.textContent = `Looking through the folders… ${soundsOf(folders.busy.found)} found`;
-		addFolder.disabled = rescan.disabled = Boolean(folders.busy); rescan.hidden = !all.length; remove.hidden = !chosenFolder();
-		folderChips.hidden = !all.length; folderChips.replaceChildren(...all.map((f) => { const c = button(`sp-chip${f.id === only ? " on" : ""}${f.gone ? " sp-lost" : ""}`, f.name, f.gone ? `${f.path}\nIt is not there at the moment` : f.path, () => { only = only === f.id ? 0 : f.id; inFolders.el.scrollTop = 0; foldersNow(); }); return c; }));
-		ofName.hidden = inFolders.el.hidden = !view?.sounds.length;
-		folderSays.textContent = !view ? "" : !all.length ? "No folders yet. Drop one here, or add it." : soundsOf(shownSounds.length);
-		const f = chosenFolder(), about = f?.said?.length ? aboutFolder(f, false) : only ? "" : folders.said; leftOut.textContent = leftOut.title = about; leftOut.hidden = !about;
-		inFolders.at = shownSounds.findIndex((s) => s.id === mine); inFolders.render(true); folderDetail();
-	}
-	ofName.addEventListener("input", () => { inFolders.el.scrollTop = 0; foldersNow(); });
-	ofName.addEventListener("keydown", (e) => {
-		if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); inFolders.el.focus(); inFolders.go(Math.max(0, inFolders.at)); const s = shownSounds[inFolders.at]; if (s) { mine = s.id; void listen(farOf(s), inFolders); } folderDetail(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ofName.blur(); }
-	});
-	const folderHead = el("div", "sp-head"); folderHead.append(addFolder, rescan, remove);
-	progress.hidden = folderMore.hidden = leftOut.hidden = remove.hidden = rescan.hidden = true;
-	panes.folders.append(folderHead, progress, ofName, folderChips, folderSays, leftOut, inFolders.el, folderMore);
-	folderWatch.add(() => { if (!shown) return; if (folders.wanted) refresh(); else if (tab === "folders") foldersNow(); });
-	window.addEventListener("focus", () => { if (shown && tab === "folders") void checkFolders(hub); }); // back from Explorer
 
 	// ---- the sounds of this file
 	let files = [], uses = new Map(), chosen = null, shape = "";
@@ -314,7 +224,7 @@ export function createLibrary(host, hub) {
 		activate: (i) => { if (files[i]) putFile(files[i]); },
 		keys: { F2: () => inMore.querySelector(".sp-name")?.focus() },
 		draw(row, i) {
-			const f = files[i], key = `file ${f.id}`, a = hub.audioFor(f), b = iconButton(playing === key ? "pause" : "play", "Play", () => listenFile(f), "sp-play"); b.dataset.play = key; b.dataset.icon = playing === key ? "pause" : "play"; b.tabIndex = -1;
+			const f = files[i], key = `file ${f.id}`, a = hub.audioFor(f), b = playButton(key, () => listenFile(f));
 			const id = el("span", `sp-rbx ${f.roblox ? "has" : ""}`, f.roblox ? "Roblox id" : "no id"); id.title = f.roblox ? `On Roblox as ${f.roblox}` : "It has no Roblox id yet";
 			const n = uses.get(f.id) ?? 0, count = el("span", "sp-uses", `×${n}`); count.title = n === 1 ? "Used once" : `Used ${n} times`;
 			row.append(b, el("span", "sp-title", f.name), count, id, el("span", "sp-long", lengthText(f.frames / RATE)));
@@ -382,6 +292,11 @@ export function createLibrary(host, hub) {
 		keys: { F2: () => preMore.querySelector(".sp-name")?.focus() },
 		draw(row, i) { const p = saves[i]; row.append(el("span", "sp-title", String(p.name ?? "Preset"))); row.title = `${p.name ?? "Preset"}. Double-click: a new clip at the playhead`; }
 	});
+	/** `byKey`: from the keyboard, so Cancel goes back to the button; else to the list, as after deleting. */
+	const deleteSave = async (b, byKey) => {
+		const p = saves[pick]; if (!p) return; const sure = await sureToDelete(hub, String(p.name ?? "Preset"), "This preset can't be brought back. Clips made with it stay.");
+		if (sure) { pick = -1; await changeSaves(saves.filter((x) => x !== p)); } (byKey && !sure ? b : saveList.el).focus({ preventScroll: true });
+	};
 	const preName = nameField("Name of the preset", (v) => changeSaves(saves.map((p, i) => i === pick ? { ...p, name: v } : p)));
 	const applyB = button("btn sp-small", "Apply to Chosen", "", () => saves[pick] && applySave(saves[pick])), preActs = el("div", "sp-acts");
 	/** What pressing it changes, which depends on what the preset was saved with. */
@@ -392,7 +307,7 @@ export function createLibrary(host, hub) {
 	preActs.append(
 		button("btn sp-small", "Put at Playhead", "A new clip as this one was saved, its hit on the playhead (Enter)", () => saves[pick] && placeSave(saves[pick])),
 		applyB,
-		button("btn sp-small", "Delete", "Throw this preset away", () => { const i = pick; pick = -1; void changeSaves(saves.filter((_, k) => k !== i)); }));
+		button("btn sp-small", "Delete", "Delete this preset. Asks first", (e, b) => void deleteSave(b, e.detail === 0)));
 	preMore.append(preName.el, preActs); panes.presets.append(preSays, saveList.el, preMore);
 	function preDetail() { const p = saves[pick]; preMore.hidden = !p; if (p) { preName.set(String(p.name ?? "Preset")); applyB.title = applyTip(p); } }
 	async function presetsNow() {
@@ -403,25 +318,25 @@ export function createLibrary(host, hub) {
 
 	function refresh() {
 		if (!shown) return;
-		if (folders.wanted) { folders.wanted = false; tab = "folders"; }
+		if (inFolders.wanted()) tab = "folders";
 		tabs.set(tab); for (const [k, p] of Object.entries(panes)) p.hidden = k !== tab;
-		if (tab === "find") { if (state === null) void lookFor(); else found.render(); } else if (tab === "project") projectNow(true); else if (tab === "presets") void presetsNow(); else { if (!folders.view && !folders.busy) void lookThrough(hub, () => window.sounds.folders.list(false)); else void checkFolders(hub); foldersNow(); }
+		if (tab === "find") { if (state === null) void lookFor(); else found.render(); } else if (tab === "project") projectNow(true); else if (tab === "presets") void presetsNow(); else inFolders.open();
 	}
 	hub.on("doc", () => { if (shown && tab === "project") projectNow(); });
 	hub.on("tab", () => { chosen = null; shape = ""; stop(); });
 	hub.on("audio", () => { if (shown && tab === "project") projectNow(true); });
 
-	const list = () => tab === "find" ? found : tab === "folders" ? inFolders : tab === "project" ? project : saveList;
+	const list = () => tab === "find" ? found : tab === "folders" ? inFolders.list : tab === "project" ? project : saveList;
 	/** What the Draw tool and Put paint with: the sound chosen here, while this panel is open. */
 	function picked() {
 		if (!shown) return null;
 		if (tab === "project") { const f = chosenFile(); return f ? { from: "file", id: f.id, name: f.name } : null; }
-		if (tab === "folders") { const x = shownSounds[inFolders.at]; return x ? { from: "folder", id: x.id, name: x.name } : null; }
+		if (tab === "folders") { const x = inFolders.chosen(); return x ? { from: "folder", id: x.id, name: x.name } : null; }
 		const s = tab === "find" && found.at >= 0 ? at(found.at) : null; return s ? { from: "foley", id: s.id, name: s.name } : null;
 	}
 	function key(e) {
 		if (!root.contains(e.target) || e.target.closest("input,select")) return false;
-		if (e.target === list().el) return list().key(e);
+		if (e.target === list().el) return (tab === "folders" && inFolders.key(e)) || list().key(e);
 		return false;
 	}
 	root.addEventListener("keydown", (e) => {

@@ -198,8 +198,9 @@ function opened(track, from, to, fps) {
 }
 /**
  * Every row that has keys gets one at the end of the work area with the value it has at its start, arriving at the speed it leaves the start with. An angle goes to the
- * nearest such turn: after a full spin that is 360, not back to 0. A shake that is seen there loops from now on. Gives { doc, rows, replaced, spun, shakes }: how many rows, keys that
- * were there already, angles with whole turns, shakes that had to be changed.
+ * nearest such turn: after a full spin that is 360, not back to 0. A shake that is seen there loops from now on. Loop of the Composition Settings is turned on with it, as else the closed
+ * loop would play once in Roblox. Gives { doc, rows, replaced, spun, shakes, already, on }: how many rows, keys that were there already, angles with whole turns, shakes that had to be
+ * changed, whether the keys were closed before, and whether Loop was off until now.
  */
 export function closeLoop(doc, o = {}) {
 	const { workArea: [from, to] } = doc.comp, tracks = { ...doc.tracks }; let rows = 0, replaced = 0, spun = 0;
@@ -219,7 +220,8 @@ export function closeLoop(doc, o = {}) {
 	let { handTrack } = doc;
 	if (!isScene(doc) && handTrack.length) { rows++; const was = handTrack.find((k) => same(k.t, to)); if (was) replaced++; handTrack = [...handTrack.filter((k) => k !== was), { ...was, t: was?.t ?? to, hand: handAt(handTrack, from) }].sort(byTime); }
 	const { doc: next, rows: shakes } = looped(isScene(doc) ? { ...doc, tracks } : { ...doc, tracks, handTrack }), is = (d) => JSON.stringify([d.tracks, d.handTrack ?? 0]);
-	if (!rows && !shakes) return refuse("There are no keys yet, so there is no loop to close."); return { doc: !shakes && is(next) === is(doc) ? doc : next, rows, replaced, spun, shakes };
+	if (!rows && !shakes) return refuse("There are no keys yet, so there is no loop to close."); 
+	const already = !shakes && is(next) === is(doc), on = doc.comp.loop !== true, made = already ? doc : next; return { doc: on ? { ...made, comp: { ...made.comp, loop: true } } : made, rows, replaced, spun, shakes, already, on };
 }
 
 // --- 11. the other side, half a cycle later ---

@@ -116,7 +116,7 @@ export function createLink(notice) {
 		if (!still) { list = here(); gap = able(doc) && doc.comp.loop ? loopGap(doc) : []; } const none = !able(doc); panel.style.display = none ? "none" : ""; if (none) return;
 		body.hidden = !list.length; write(name, !list.length ? "No part chosen" : torso(list) ? "Torso and body" : list.length > 1 ? `${list.length} parts` : nameOf(list[0])); if (body.hidden) return;
 		const mineAll = list.filter((r) => own(doc, r)), at = linked(list), keyed = mineAll.length === list.length && list.every((r) => app.stopwatchOn(doc, idOf(r))), parts = torso(list) ? LIMBS : list, text = tell(doc, parts, time);
-		on.setAttribute("aria-checked", String(at)); watch.classList.toggle("on", keyed); watch.title = keyed ? "Remove its keyframes. It stays as it is at the playhead" : "Set a keyframe here, so that it can change over time";
+		on.setAttribute("aria-checked", String(at)); watch.classList.toggle("on", keyed); watch.title = keyed ? "Delete its keyframes. It stays as it is at the playhead" : "Set a keyframe here, so that it can change over time";
 		after.hidden = !mineAll.length; if (mineAll.length) { const n = doc.links[mineAll[0]].after; if (document.activeElement !== how) how.value = n ? "joint" : "stay"; frames.el.hidden = n === 0; if (n) frames.set(n); }
 		const follows = !torso(list) && !mineAll.length && leads(doc, list[0]) !== null, cuts = doc.links === undefined ? [] : cutAt(doc, time).filter((r) => parts.includes(r));
 		write(said, [text && `${text}.`, follows && "Follows the torso's switch.", cuts.length && time > SAME && upTo(cuts)].filter(Boolean).join(" ")); said.hidden = !said.textContent; write(warn, gap.length ? gapText(gap) : ""); warn.hidden = !gap.length;

@@ -1,0 +1,54 @@
+// Export… on the screen: the blue button at the end of the File section. And the Format the export window opens with: the one picked last for that kind of file, or the first of its list, which is Roblox for an animation.
+const J = JSON.stringify;
+module.exports = async (h) => {
+	const X = require("./lib-export.cjs")(h), D = require("./lib-draw.cjs")(h), { attempt, K, P } = X, { fs, path } = h;
+	const anim = () => X.fresh({ [P]: [K(0, 0), K(.2, 40)] }, { fps: 30, length: .2, workArea: [0, .2] }), close = async () => { for (let i = 0; i < 4 && (await h.modal()).length; i++) { await h.key("Escape"); await h.nap(120); } }, kinds = () => h.js(`[...document.querySelector('[data-export="kind"]').options].map(o=>o.value)`), starts = async () => { await X.open(); const k = await X.get("kind"); await close(); return k; };
+	const restart = async () => { await h.js("window.__old=1"); h.win.webContents.reload(); await h.nap(300); await h.until("window.__old===undefined&&window.__animator?.ready&&!!__animator.studio", 40000); await h.nap(400); };
+	const B = `[data-panel="file"] [data-file="export"]`;
+	await attempt("the button", async () => {
+		const was = h.win.getContentSize(); h.win.setContentSize(1280, 800); await h.nap(400); // where the column is narrow it has a line of its own
+		await anim(); const b = await h.js(`(()=>{const b=document.querySelector(${J(B)}),all=[...document.querySelectorAll('[data-panel="file"] button,[data-panel="file"] select')],r=b?.getBoundingClientRect(),low=Math.max(...all.filter(x=>x!==b).map(x=>x.getBoundingClientRect().bottom));return b&&{text:b.textContent,tip:b.title,last:all.at(-1)===b,under:r.top>=low,blue:[...document.querySelectorAll('[data-panel="file"] .primary')].length===1&&b.classList.contains("primary"),whole:b.scrollWidth<=b.clientWidth}})()`);
+		h.check("the last one of the File section, the only blue one, with what it makes and its keys", b?.text === "Export…" && b.last && b.under && b.blue && b.whole && b.tip === "Video, GIF, pictures, or an animation for Roblox Studio (Ctrl+E)", b);
+		await h.press(B); h.check("it opens the export window", await h.until(`!!document.querySelector('[data-dialog="export"] canvas')`, 20000), await h.modal()); await close(); h.check("and Enter afterwards doesn't press it again", await h.js(`document.activeElement?.dataset?.file!=="export"`)); h.win.setContentSize(...was); await h.nap(400);
+	});
+	await attempt("the button in a wide window", async () => {
+		await h.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }); await h.nap(400);
+		const at = await h.js(`(()=>{const b=document.querySelector(${J(B)}),r=b.getBoundingClientRect(),s=document.querySelector('[data-file="recent"]').getBoundingClientRect(),p=document.querySelector("#side").getBoundingClientRect();return{middle:Math.abs((r.top+r.bottom)/2-(s.top+s.bottom)/2),after:r.left-s.right,list:Math.round(s.width),whole:b.scrollWidth<=b.clientWidth&&r.right<=p.right,low:[...document.querySelectorAll('[data-panel="file"] button')].every(x=>x.getBoundingClientRect().bottom<=r.bottom+1)}})()`);
+		h.check("1600 wide: at the end of Recent's line, which costs no line of its own, and the list keeps its room", at.middle <= 1 && at.after >= 4 && at.list >= 120 && at.whole && at.low, at); await h.send("Emulation.clearDeviceMetricsOverride"); await h.nap(400);
+	});
+	await attempt("the first format, and the last", async () => {
+		await anim(); await X.open(); let l = await kinds(); h.check("an animation: Roblox comes first and is picked", l[0] === "roblox" && await X.get("kind") === "roblox" && l.filter((k) => k === "roblox").length === 1 && l.length > 4, l); await X.set({ kind: "webm" }); await close(); h.check("what was picked is picked again", await starts() === "webm");
+		await X.newScene("Stage"); await X.open(); l = await kinds(); h.check("a scene has its own: a video first, not what the animation had", l[0] === "mp4" && await X.get("kind") === "mp4", l); await X.set({ kind: "series" }); await close();
+		await D.project("Flat"); await h.nap(300); h.check("a 2D project too", await starts() === "mp4"); await X.open(); await X.set({ kind: "sheet" }); await close();
+		await anim(); h.check("back in an animation: its own again", await starts() === "webm"); await X.newScene("Stage 2"); h.check("and in a scene", await starts() === "series");
+		await X.open(); await X.set({ kind: "roblox" }); await close(); h.check("Roblox, which a scene can't be: the first of the list next time", await starts() === "mp4");
+		await restart(); await close(); await anim(); h.check("also after a restart", await starts() === "webm"); await D.project("Flat 2"); await h.nap(300); h.check("for each of them", await starts() === "sheet");
+	});
+	await attempt("one that doesn't fit", async () => {
+		const tell = async (o) => { await h.js(`window.results.keep(${J(o)})`); await restart(); await close(); }, k = await h.js("window.results.settings()"); await tell({ ...k, kinds: { space: "wav", scene: "exe", flat: "sheet" } });
+		await anim(); h.check("a sound file, and nothing is heard here: the first of the list", await starts() === "roblox"); h.check("it isn't forgotten by that", (await h.js("window.results.settings()")).kinds.space === "wav", (await h.js("window.results.settings()")).kinds); await X.newScene("Stage 3"); h.check("a format that doesn't exist: the first of the list", await starts() === "mp4");
+		const { kinds: _, ...old } = k; await tell({ ...old, all: { ...old.all, kind: "webm" } }); await anim(); h.check("settings kept by 1.7.0 had one format for all: it still counts", await starts() === "webm");
+		await anim(); await X.open(); await X.set({ kind: "mp4" }); await close(); await D.project("Dots", 32, 32); await h.store(`s.apply(d=>({...d,stage:{...d.stage,pixel:true,colors:["#ff0000","#00ff00"]}}),"pixel")`); await X.open(); await X.set({ kind: "easel" }); await close(); h.check("pixel art keeps Easel", await starts() === "easel");
+		await D.project("Flat 3"); await h.nap(300); h.check("a 2D project doesn't get it", await starts() !== "easel");
+	});
+	await attempt("Export Again", async () => {
+		await anim(); const to = path.join(X.out, "Once.webm"); await X.make({ kind: "webm", size: "own", w: "64", h: "64" }, to); await X.open(); await X.set({ kind: "roblox" }); await close(); fs.rmSync(to); await h.key("Ctrl+Shift+e"); await h.until(`!document.querySelector(".modal")&&/again/.test([...document.querySelectorAll(".tl-notice")].map(e=>e.textContent).join())`, 60000); h.check("it repeats the video", fs.existsSync(to)); h.check("and the window goes on with what was picked in it", await starts() === "roblox");
+	});
+	await attempt("Cancel and Export… stay in view", async () => {
+		// what is under the middle of each button, and whether the last line above them can still be scrolled out from behind them
+		const look = () => h.js(`(()=>{const box=document.querySelector('[data-dialog="export"]'),d=box.getBoundingClientRect(),of=(k)=>{const b=box.querySelector('[data-export="'+k+'"]'),r=b.getBoundingClientRect(),x=r.left+r.width/2;return{inside:r.top>=d.top&&r.bottom<=d.bottom-8&&r.bottom<=innerHeight,hit:[r.top+2,r.top+r.height/2,r.bottom-2].every(y=>b.contains(document.elementFromPoint(x,y)))}},bar=box.querySelector(".buttons"),was=box.scrollTop,at={go:of("go"),cancel:of("cancel"),scrolls:box.scrollHeight-box.clientHeight,side:box.scrollWidth-box.clientWidth,foot:Math.round(d.bottom-bar.getBoundingClientRect().bottom)};box.scrollTop=1e5;const last=[...box.children].filter(e=>e!==bar&&getComputedStyle(e).position!=="absolute"&&e.getBoundingClientRect().height).at(-1).getBoundingClientRect();at.end=Math.round(bar.getBoundingClientRect().top-last.bottom);box.scrollTop=was;return at})()`);
+		const was = h.win.getContentSize();
+		for (const [w, t] of [[1280, 800], [800, 600]]) { h.win.setContentSize(w, t); await h.nap(400); await anim(); await X.open();
+			for (const kind of ["roblox", "mp4"]) { await X.set({ kind }); await h.nap(200); const at = await look(), ok = (b) => b.inside && b.hit; h.check(`${kind}, ${w} x ${t}: both whole without scrolling, and nothing stays hidden behind them`, ok(at.go) && ok(at.cancel) && at.side <= 0 && at.foot === 0 && at.end >= 0, at); } await close(); }
+		// a notice of two lines that is still there when the export window opens: whole, and not over its title or its buttons
+		for (const [w, t] of [[1280, 800], [800, 600]]) { h.win.setContentSize(w, t); await h.nap(400); await anim(); await X.open(); await h.js(`document.querySelector("[data-notice]").textContent="A line of news that comes while the export window is open, long enough that it takes two lines of its box and no more"`); await h.nap(600);
+			const at = await h.js(`(()=>{const n=document.querySelector("[data-notice]").getBoundingClientRect(),box=document.querySelector('[data-dialog="export"]'),off=(e)=>{const r=e.getBoundingClientRect();return n.right<=r.left||n.left>=r.right||n.bottom<=r.top||n.top>=r.bottom};return{left:n.left,top:n.top,right:n.right,bottom:n.bottom,tall:innerHeight,wide:innerWidth,title:off(box.querySelector("h2")),buttons:off(box.querySelector('[data-export="go"]'))&&off(box.querySelector('[data-export="cancel"]'))}})()`);
+			h.check(`a notice beside the open window, ${w} x ${t}: whole, its title and buttons free`, at.bottom - at.top > 40 && at.left >= 0 && at.top >= 0 && at.right <= at.wide && at.bottom <= at.tall && at.title && at.buttons, at); await h.js(`document.querySelector("[data-notice]").textContent=""`); await close(); }
+		// it stood under a small window of a video, then Roblox is picked and the window grows over that place
+		h.win.setContentSize(1280, 800); await h.nap(400); await anim(); await X.open(); await X.set({ kind: "mp4" }); await h.nap(300);
+		const place = () => h.js(`(()=>{const R=(e)=>{const r=e.getBoundingClientRect();return[r.left,r.top,r.right,r.bottom].map(Math.round)},box=document.querySelector('[data-dialog="export"]');return{n:R(document.querySelector("[data-notice]")),box:R(box),go:R(box.querySelector('[data-export="go"]')),tall:innerHeight}})()`), apart = (a, b) => a[2] <= b[0] || a[0] >= b[2] || a[3] <= b[1] || a[1] >= b[3];
+		await h.js(`document.querySelector("[data-notice]").textContent="A line of news that comes while the export window is open, long enough that it takes two lines of its box and no more"`); await h.nap(600); const low = await place(); await X.set({ kind: "roblox" }); await h.nap(400); const high = await place();
+		h.check("the window grows over the place of a notice: it moves away", low.box[3] + 20 < high.box[3] && apart(low.n, low.box) && apart(high.n, high.go) && high.n[1] >= 0 && high.n[3] <= high.tall, { low, high }); await h.js(`document.querySelector("[data-notice]").textContent=""`); await close();
+		h.win.setContentSize(...was); await h.nap(400);
+	});
+};

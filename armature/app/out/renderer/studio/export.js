@@ -19,7 +19,7 @@ const MOST = 8192; // pixels on a side
 const isVideo = (kind) => kind === "mp4" || kind === "webm";
 const say = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, tidy = (n) => String(+n.toFixed(2));
 
-/** What was picked last, for as long as the app is open: once for each kind of file, the rest for all. */
+/** What was picked last: once for each kind of file that is made, the rest for all. */
 const first = (kind) => ({ size: kind === "sheet" ? "256x256" : "1920x1080", w: kind === "sheet" ? "256" : "1920", h: kind === "sheet" ? "256" : "1080", rate: kind === "sheet" ? "12" : "own", back: isVideo(kind) ? "app" : "none" });
 /** The same for a 2D project: the size of its stage and its own background, until something else is picked. */
 const flatFirst = () => ({ size: null, w: "", h: "", rate: "own", back: "app" });
@@ -27,6 +27,9 @@ const inSpace = Object.fromEntries(Object.keys(KINDS).map((k) => [k, first(k)]))
 /** In pixel mode the sizes are whole multiples of the stage: "x4" is four times as large. */
 const inPixels = Object.fromEntries(Object.keys(KINDS).map((k) => [k, flatFirst()])), TIMES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32];
 const all = { kind: "mp4", view: null, part: "work", colour: "#ffffff", grid: false, shadow: true, columns: "", priority: "Action", parts: "used", sound: true, events: true, bits: "24", tail: true };
+
+/** The format picked last for each kind of file that is open: an animation made for Roblox and a scene's video don't get in each other's way. */
+const kinds = {}, SORTS = ["space", "scene", "flat", "pixels"], sortOf = (doc) => isPixel(doc) ? "pixels" : app.isFlat(doc) ? "flat" : scene(doc) ? "scene" : "space";
 
 const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const options = (select, list, value) => { select.replaceChildren(...list.map(([v, text]) => { const o = make("option", "", text); o.value = v; return o; })); select.value = list.some(([v]) => v === value) ? value : list[0][0]; return select.value; };
@@ -73,6 +76,10 @@ const eyesOf = (doc) => [...app.camScene(doc) ? ["camera"] : [], "now", ...scene
 const shapeSays = (v, { w, h }) => { const off = w / h - 16 / 9; return !(v === "camera" || v === "now" && app.camera.source() === "layer") || Math.abs(off) < .02 ? null : off < 0 ? "This size is narrower than the camera's 16:9 frame, so the left and right sides of its picture are cut off." : "This size is wider than the camera's 16:9 frame, so it shows more at the left and right sides."; };
 const eyeOf = (doc) => { const eyes = eyesOf(doc), want = all.view ?? eyes[0]; return eyes.includes(want) ? want : eyes[0]; };
 const fits = (doc, kind) => isSound(kind) ? hasSound(doc) : kind === "easel" ? isPixel(doc) : kind !== "roblox" || !scene(doc);
+/** The formats offered for this file, in order: an animation is mostly made for Roblox, so that comes first. A scene has it too, to say why it can't be. */
+const formats = (doc) => { const list = Object.keys(KINDS).filter((k) => k === "roblox" ? !app.isFlat(doc) : fits(doc, k)); return scene(doc) ? list : ["roblox", ...list.filter((k) => k !== "roblox")]; };
+/** The one the window opens with. One that doesn't fit this file isn't forgotten by that. */
+const formatOf = (doc) => { const k = kinds[sortOf(doc)]; return k !== undefined && fits(doc, k) ? k : formats(doc)[0]; };
 
 // --- what is kept: the window's settings over a restart, and each file's last export (the main process keeps both; where it went never comes here) ---
 const TEXT = { size: /^(own|stage|x\d{1,2}|\d{2,4}x\d{2,4})$/, w: /^.{0,8}$/, h: /^.{0,8}$/, rate: /^(own|60|30|24|12)$/, back: /^(app|own|none)$/ };
@@ -80,8 +87,9 @@ const OURS = { kind: (v) => Object.hasOwn(KINDS, v), view: (v) => v === null || 
 /** Takes over what is a setting and in its form; whatever else is in there is left alone. */
 const putOurs = (o) => { for (const [k, ok] of Object.entries(OURS)) if (o && Object.hasOwn(o, k) && (typeof o[k] === "string" || typeof o[k] === "boolean" || k === "view" && o[k] === null) && ok(o[k])) all[k] = o[k]; };
 const putKind = (me, o) => { for (const [k, form] of Object.entries(TEXT)) if (o && (typeof o[k] === "string" && form.test(o[k]) || k === "size" && o[k] === null && "size" in o)) me[k] = o[k]; };
-const STORES = { space: inSpace, flat: inFlat, pixels: inPixels }, whole = () => structuredClone({ all, ...STORES });
-const putWhole = (o) => { putOurs(o?.all); for (const [n, s] of Object.entries(STORES)) for (const k of Object.keys(KINDS)) putKind(s[k], o?.[n]?.[k]); if (inSpace[all.kind].size === null) inSpace[all.kind].size = first(all.kind).size; };
+const STORES = { space: inSpace, flat: inFlat, pixels: inPixels }, whole = () => structuredClone({ all, kinds, ...STORES });
+/** Up to 1.7.0 there was one format for all kinds of file: then that one counts for each. */
+const putWhole = (o) => { putOurs(o?.all); for (const n of SORTS) { const k = o?.kinds ? o.kinds[n] : o?.all?.kind; if (typeof k === "string" && OURS.kind(k)) kinds[n] = k; } for (const [n, s] of Object.entries(STORES)) for (const k of Object.keys(KINDS)) putKind(s[k], o?.[n]?.[k]); if (inSpace[all.kind].size === null) inSpace[all.kind].size = first(all.kind).size; };
 let loaded = null; const load = () => loaded ??= window.results.settings().then(putWhole, (e) => console.warn("export settings:", e.message));
 const keep = () => window.results.keep(whole()).catch((e) => console.warn("export settings:", e.message));
 /** One export's settings, for the next time. */
@@ -96,16 +104,15 @@ function choose(store, lost) {
 	const row = (label, ...inside) => { const r = make("div", "row"), l = make("label", "lbl", label); r.append(l, ...inside); box.append(r); if (inside[0].matches("input,select")) { inside[0].id = `export-${inside[0].dataset["export"]}`; l.htmlFor = inside[0].id; } return r; };
 	const pick = (key) => { const s = make("select", "view-select"); s.dataset["export"] = key; return s; }, field = (key, name) => { const i = make("input", "txt"); i.type = "text"; i.dataset["export"] = key; if (name) i.setAttribute("aria-label", name); return i; };
 	const tick = (key, text) => { const l = make("label", "export-tick"), i = make("input"); i.type = "checkbox"; i.dataset["export"] = key; i.checked = all[key]; l.append(i, text); i.addEventListener("change", () => { all[key] = i.checked; read(); }); return l; };
-	const kind = pick("kind"), size = pick("size"), w = field("w", "Width"), h = field("h", "Height"), rate = pick("rate"), view = pick("view"), part = pick("part"), columns = field("columns"), ground = pick("back"), colour = make("input", "colour");
+	all.kind = formatOf(doc); const kind = pick("kind"), size = pick("size"), w = field("w", "Width"), h = field("h", "Height"), rate = pick("rate"), view = pick("view"), part = pick("part"), columns = field("columns"), ground = pick("back"), colour = make("input", "colour");
 	colour.type = "color"; colour.dataset["export"] = "colour"; colour.title = "Colour"; colour.value = all.colour; columns.placeholder = "Automatic"; columns.value = all.columns;
-	const priority = pick("priority"), limbs = pick("parts"); row("Format", kind); const orders = row("Priority", priority), limb = row("Body Parts", limbs), views = row("View", view); const sizes = row("Size", size), own = row("Width, Height", w, make("span", "", "×"), h); const rates = row("Frame Rate", rate), parts = row("Frames", part), cols = row("Columns", columns);
+	const priority = pick("priority"), limbs = pick("parts"); row("Format", kind); const orders = row("Priority", priority), limb = row("Body Parts", limbs), views = row("View", view); const sizes = row("Size", size), own = row("Width, Height", w, make("span", "", "×"), h); const rates = row("Frame Rate", rate), parts = row("Frames", part), cols = row("Columns", columns), loop = make("input"); loop.type = "checkbox"; loop.dataset["export"] = "loop"; loop.checked = doc.comp.loop; loop.title = "The same as Loop in the Composition Settings, which changes with it when you export"; const loops = row("Loop", loop);
 	const backs = row("Background", ground, colour), shows = row("Show", tick("shadow", "Shadow"), tick("grid", "Grid"));
 	const heard = hasSound(doc), bits = pick("bits"), depth = row("Quality", bits), tails = row("At the End", tick("tail", "Let the Sound Ring Out")), withSound = row("Sound", tick("sound", "With the Sound")), events = row("Sounds", tick("events", "An Event for Each Sound"));
-	options(bits, Object.entries(BITS), all.bits); if (isSound(all.kind) && !heard) all.kind = "mp4";
+	options(bits, Object.entries(BITS), all.bits);
 	const hint = make("div", "hint export-says"); hint.setAttribute("role", "status"); const steps = make("div", "hint export-steps"); steps.append(...STEPS.split("\n").map((line) => make("p", "", line))); steps.dataset["export"] = "steps"; box.append(hint, steps);
-	if (all.kind === "easel" && !isPixel(doc)) all.kind = "sheet"; if (all.kind === "roblox" && scene) all.kind = "mp4";
 	const { comp } = doc, n = Math.round(comp.length * comp.fps), [a, b] = comp.workArea.map((t) => Math.round(t * comp.fps));
-	options(kind, Object.entries(KINDS).filter(([k]) => isSound(k) ? heard : k === "easel" ? isPixel(doc) : k !== "roblox" || !flat), all.kind);
+	options(kind, formats(doc).map((k) => [k, KINDS[k]]), all.kind);
 	const eye = { value: options(view, eyes.map((v) => [v, VIEWS[v]]), all.view ?? eyes[0]) };
 	const cut = a > 0 || b < n; parts.hidden = !cut; options(part, [["work", `Work Area (${a} to ${b})`], ["all", `All (0 to ${n})`]], cut ? all.part : "work");
 	options(priority, PRIORITIES.map(([name]) => [name, name]), all.priority); options(limbs, Object.entries(PARTS), all.parts);
@@ -143,7 +150,7 @@ function choose(store, lost) {
 	};
 	const able = new Map();
 	const read = () => {
-		const forEasel = all.kind === "easel", forRoblox = all.kind === "roblox", forSound = isSound(all.kind), set = forEasel || forRoblox || forSound; sizes.hidden = rates.hidden = backs.hidden = set; own.hidden = size.value !== "own" || set; orders.hidden = limb.hidden = !forRoblox || scene; pic.hidden = forRoblox && scene || forSound; steps.hidden = !forRoblox; views.hidden = shows.hidden = flat || forRoblox || forSound; parts.hidden = !cut || all.kind === "credits"; depth.hidden = tails.hidden = !isWav(all.kind); withSound.hidden = !heard || !isVideo(all.kind); events.hidden = !heard || !forRoblox || scene; cols.hidden = all.kind !== "sheet"; colour.hidden = ground.value !== "own";
+		const forEasel = all.kind === "easel", forRoblox = all.kind === "roblox", forSound = isSound(all.kind), set = forEasel || forRoblox || forSound; sizes.hidden = rates.hidden = backs.hidden = set; own.hidden = size.value !== "own" || set; orders.hidden = limb.hidden = loops.hidden = !forRoblox || scene; pic.hidden = forRoblox && scene || forSound; steps.hidden = !forRoblox; views.hidden = shows.hidden = flat || forRoblox || forSound; parts.hidden = !cut || all.kind === "credits"; depth.hidden = tails.hidden = !isWav(all.kind); withSound.hidden = !heard || !isVideo(all.kind); events.hidden = !heard || !forRoblox || scene; cols.hidden = all.kind !== "sheet"; colour.hidden = ground.value !== "own";
 		now = plan(doc, eye.value);
 		// whether this PC can write a video's sound is tried once, beside the open window
 		if (!now.why && !withSound.hidden && all.sound) { const can = able.get(all.kind); if (can === undefined) { const asked = all.kind; able.set(asked, null); void canSound(asked).then((yes) => { able.set(asked, yes); if (box.isConnected) read(); }); } else if (can === false) now = { ...now, why: noSound(all.kind) }; }
@@ -153,7 +160,7 @@ function choose(store, lost) {
 	};
 	const buttons = make("div", "row buttons"), go = make("button", "btn", "Export…"), no = make("button", "btn", "Cancel"); go.dataset["export"] = "go"; no.dataset["export"] = "cancel"; buttons.append(go, no); box.append(buttons);
 	const on = (n, what, put) => n.addEventListener(what, () => { put(); read(); });
-	on(kind, "change", () => { all.kind = kind.value; fill(); }); on(view, "change", () => { all.view = eye.value = view.value; }); on(part, "change", () => { all.part = part.value; });
+	on(kind, "change", () => { kinds[sortOf(doc)] = all.kind = kind.value; fill(); }); on(view, "change", () => { all.view = eye.value = view.value; }); on(part, "change", () => { all.part = part.value; });
 	on(bits, "change", () => { all.bits = bits.value; });
 	on(priority, "change", () => { all.priority = priority.value; }); on(limbs, "change", () => { all.parts = limbs.value; });
 	on(size, "change", () => { const me = mine[all.kind]; if (size.value === "own" && me.size !== "own") [w.value, h.value] = [me.w, me.h] = sizeOf(doc) === "stage" ? stageSize(doc).map(String) : sizeOf(doc)[0] === "x" ? timesSize(doc, Number(sizeOf(doc).slice(1))).map(String) : sizeOf(doc).split("x"); me.size = size.value; });
@@ -161,7 +168,7 @@ function choose(store, lost) {
 	on(w, "input", () => { mine[all.kind].w = w.value; }); on(h, "input", () => { mine[all.kind].h = h.value; }); on(columns, "input", () => { all.columns = columns.value; });
 	fill();
 	return new Promise((resolve) => {
-		const done = (v) => { wish++; back.remove(); resolve(v); }, start = () => { if (!go.disabled) done(now); };
+		const done = (v) => { wish++; back.remove(); resolve(v); }, start = () => { if (go.disabled) return; kinds[sortOf(doc)] = all.kind; done({ ...now, loop: loop.checked }); };
 		go.addEventListener("click", start); no.addEventListener("click", () => done(null));
 		box.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target !== no && !e.target.matches("select")) { e.preventDefault(); start(); } else if (e.key === "Escape") done(null); });
 		back.append(box); read(); document.body.append(back); kind.focus();
@@ -232,8 +239,10 @@ async function alone(work) {
 	} catch (e) { await app.showMessage(TITLE, e.message); } finally { busy = false; letGo?.(); }
 }
 async function ask(tab, _, lost) {
-	const doc = tab.store.doc, p = await choose(tab.store, lost); void keep();
-	if (p) await run(doc, p, tab); else shots.tidy();
+	const doc = tab.store.doc, p = await choose(tab.store, lost); void keep(); if (!p) { shots.tidy(); return; }
+	if (p.kind !== "roblox" || p.loop === doc.comp.loop) return run(doc, p, tab);
+	// the switch is the animation's own Loop: one step to undo, and the file is written with it
+	const looped = (d) => ({ ...d, comp: { ...d.comp, loop: p.loop } }); tab.store.apply(looped, p.loop ? "turn loop on" : "turn loop off"); await run(looped(doc), p, tab);
 }
 export const exportResult = () => alone(ask);
 /** From the Sound view: one track, or some clips, as WAV without the window, with the quality picked there last. Export Again goes on repeating what the window made. */
@@ -247,12 +256,12 @@ export const exportTrack = (id) => apart("tracks", "work", (w) => w.only.track =
 export const exportAgain = () => alone(async (tab, doc, lost) => {
 	const last = await window.results.last(sourceOf(tab)); if (!last) return ask(tab, doc, lost);
 	/** Puts settings in place and gives what was there. */
-	const swap = (o) => { const was = whole(); for (const [n, s] of Object.entries(STORES)) Object.assign(s, structuredClone(o[n])); Object.assign(all, o.all); return was; };
+	const swap = (o) => { const was = whole(); for (const n of SORTS) kinds[n] = o.kinds[n]; for (const [n, s] of Object.entries(STORES)) Object.assign(s, structuredClone(o[n])); Object.assign(all, o.all); return was; };
 	const was = whole(); let p = null, why = null;
 	if (!Object.hasOwn(KINDS, last.kind) || !fits(doc, last.kind)) why = "This file can't be exported the way it was last time any more.";
 	else {
 		const me = settings(doc)[last.kind]; if (!app.isFlat(doc)) me.size = first(last.kind).size;
-		putOurs(last.set); all.kind = last.kind; putKind(me, last.set?.mine);
+		putOurs(last.set); kinds[sortOf(doc)] = all.kind = last.kind; putKind(me, last.set?.mine);
 		if (!sizeFits(doc)) { me.size = app.isFlat(doc) ? null : first(all.kind).size; why = "The size of the last time doesn't fit this file any more."; } else { p = plan(doc, eyeOf(doc)); why = p.why ?? null; }
 	}
 	const theirs = swap(was); // the window keeps its own settings, unless it opens because of this export

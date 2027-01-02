@@ -39,7 +39,7 @@ export const PARAMS = [
 ];
 export const SEEDS = 999999;
 /** The switches, the choices and the notes of a scale in half tones over the sound's own pitch. */
-export const SWITCHES = [["freeze", "Freeze", "Stands still at one place of the sound instead of following the path"], ["loop", "Loop", "The end goes on into the start without a seam"]];
+export const SWITCHES = [["freeze", "Freeze", "On: stands still at one place of the sound instead of following the path"], ["loop", "Loop", "On: the end goes on into the start without a seam"]];
 export const WINDOWS = { soft: ["Soft", "Each piece swells up and down: the smoothest"], round: ["Round", "Stays full for its middle half"], flat: ["Flat", "Full nearly all the time: rough, with the most of the sound"], sharp: ["Sharp", "Begins at once and dies away: pieces like small hits"], swell: ["Swell", "Grows and stops: pieces like hits played backwards"] };
 export const SCALES = {
 	free: ["Free", null], semitones: ["Half Tones", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]], major: ["Major", [0, 2, 4, 5, 7, 9, 11]], minor: ["Minor", [0, 2, 3, 5, 7, 8, 10]], pentatonic: ["Pentatonic", [0, 2, 4, 7, 9]], minorPentatonic: ["Minor Pentatonic", [0, 3, 5, 7, 10]], wholeTone: ["Whole Tones", [0, 2, 4, 6, 8, 10]], fifths: ["Fifths", [0, 7]], octaves: ["Octaves", [0]]

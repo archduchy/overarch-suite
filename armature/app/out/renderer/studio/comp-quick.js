@@ -49,7 +49,7 @@ const asked = () => document.querySelector("[data-dialog=comp-quick],[data-dialo
 async function put(store, kept, c, label) {
 	const now = store.doc, end = app.snapLength(c.length, c.fps), past = app.pastEnd(kept, end), many = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 	if (past.keys.length + past.markers.length) {
-		const pick = await app.showMessage("Shorter Composition", `${many(past.keys.length, "key")} and ${many(past.markers.length, "marker")} lie past the new end. Remove them?`, ["Remove", "Cancel"]); if (pick !== "Remove" || store.doc !== now) return false;
+		const pick = await app.showMessage("Shorter Composition", `${many(past.keys.length, "key")} and ${many(past.markers.length, "marker")} lie past the new end. Delete them?`, ["Delete", "Cancel"]); if (pick !== "Delete" || store.doc !== now) return false;
 	}
 	const time = c.fps === now.comp.fps || kept === now ? store.time : store.time * now.comp.fps / c.fps; store.apply(() => app.setComp(app.dropPastEnd(kept, end), { name: now.meta.name, loop: now.comp.loop, length: end, fps: c.fps }), label); store.setTime(time); return true;
 }

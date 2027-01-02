@@ -10,19 +10,20 @@ export const within = (v, a, b, or) => typeof v !== "number" || v !== v ? or : v
 /** A transform of `n` complex numbers (a power of four) in place, in `steps` steps of about the same work, so a large one can be spread over several blocks: `load` first, then `step(0)` to `step(steps - 1)`. */
 export class Fourier {
 	constructor(n) {
-		this.n = n; const bits = round(Math.log2(n)); if (2 ** bits !== n || bits & 1) throw new Error("a transform needs a power of four"); this.steps = bits; this.turn = new Uint32Array(n); for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i >> b & 1) r |= 1 << bits - 1 - b; this.turn[i] = r; }
+		this.n = n; const bits = round(Math.log2(n)); if (2 ** bits !== n || bits & 1) throw new Error("a transform needs a power of four"); this.steps = 24; this.turn = new Uint32Array(n); for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i >> b & 1) r |= 1 << bits - 1 - b; this.turn[i] = r; }
 		this.w = Array.from({ length: bits / 2 }, (_, s) => { const h = 4 ** s, w = new Float64Array(6 * h); for (let j = 0; j < h; j++) for (let k = 0; k < 3; k++) { const a = -2 * PI * j * [2, 1, 3][k] / (4 * h); w[6 * j + 2 * k] = cos(a); w[6 * j + 2 * k + 1] = sin(a); } return w; });
 	}
 	load(fromRe, fromIm, re, im) { const { turn, n } = this; for (let i = 0; i < n; i++) { const k = turn[i]; re[i] = fromRe[k]; im[i] = fromIm[k]; } }
-	step(k2, re, im) {
-		const { n } = this, s = k2 >> 1, second = k2 & 1, h = 4 ** s, w = this.w[s], one = 4 * h === n, from = one ? 0 : second * n / 2, to = one || second ? n : n / 2, j0 = one && second ? h / 2 : 0, j1 = one && !second ? h / 2 : h; // each pass in two halves
-		if (h === 1) { for (let i = from; i < to; i += 4) { const ar = re[i], ai = im[i], br = re[i + 1], bi = im[i + 1], cr = re[i + 2], ci = im[i + 2], dr = re[i + 3], di = im[i + 3], pr = ar + br, pi = ai + bi, qr = ar - br, qi = ai - bi, sr = cr + dr, si = ci + di, tr = ci - di, ti = dr - cr; re[i] = pr + sr; im[i] = pi + si; re[i + 2] = pr - sr; im[i + 2] = pi - si; re[i + 1] = qr + tr; im[i + 1] = qi + ti; re[i + 3] = qr - tr; im[i + 3] = qi - ti; } return; }
-		this.part(re, im, w, h, from, to, j0, j1);
+	/** First each 16th of the numbers through all passes that stay inside it, then the last two passes in quarters: so a step works on little memory, and that stays near while many of these take turns. */
+	step(u, re, im) {
+		const { n, w } = this, last = w.length - 1, h = n / 16; if (u < 16) this.small(re, im, u * h, (u + 1) * h, last - 1); else if (u < 20) this.part(re, im, w[last - 1], h, (u - 16) * n / 4, (u - 15) * n / 4, 0, h); else this.part(re, im, w[last], n / 4, 0, n, (u - 20) * h, (u - 19) * h);
 	}
-	/** All steps at once: the same sums in the same order, each pass whole. */
-	all(re, im) {
-		const { n } = this; for (let i = 0; i + 3 < n; i += 4) { const ar = re[i], ai = im[i], br = re[i + 1], bi = im[i + 1], cr = re[i + 2], ci = im[i + 2], dr = re[i + 3], di = im[i + 3], pr = ar + br, pi = ai + bi, qr = ar - br, qi = ai - bi, sr = cr + dr, si = ci + di, tr = ci - di, ti = dr - cr; re[i] = pr + sr; im[i] = pi + si; re[i + 2] = pr - sr; im[i + 2] = pi - si; re[i + 1] = qr + tr; im[i + 1] = qi + ti; re[i + 3] = qr - tr; im[i + 3] = qi - ti; }
-		for (let s = 1, h = 4; s < this.w.length; s++, h *= 4) this.part(re, im, this.w[s], h, 0, n, 0, h);
+	/** All steps at once: the same sums, each pass whole. */
+	all(re, im) { this.small(re, im, 0, this.n, this.w.length); }
+	/** The first `passes` passes over the numbers from `from` to `to`. */
+	small(re, im, from, to, passes) {
+		for (let i = from; i < to; i += 4) { const ar = re[i], ai = im[i], br = re[i + 1], bi = im[i + 1], cr = re[i + 2], ci = im[i + 2], dr = re[i + 3], di = im[i + 3], pr = ar + br, pi = ai + bi, qr = ar - br, qi = ai - bi, sr = cr + dr, si = ci + di, tr = ci - di, ti = dr - cr; re[i] = pr + sr; im[i] = pi + si; re[i + 2] = pr - sr; im[i + 2] = pi - si; re[i + 1] = qr + tr; im[i + 1] = qi + ti; re[i + 3] = qr - tr; im[i + 3] = qi - ti; }
+		for (let s = 1, h = 4; s < passes; s++, h *= 4) this.part(re, im, this.w[s], h, from, to, 0, h);
 	}
 	/** The groups from `from` to `to`, in each the places from j0 to j1. */
 	part(re, im, w, h, from, to, j0, j1) {
