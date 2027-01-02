@@ -269,7 +269,7 @@ def selftest(win) -> dict:
             z2["rectBack"] = _rect(h) == r0
             rounds.append({"maximize": z, "restore": z2, "ok": bool(z["ok"] and z["fills"] and z["max"] and z2["ok"] and z2["rectBack"])})
             switches += [z, z2]
-        out["rounds"], out["firstMaximizeSettled"] = rounds, app.settling
+        out["rounds"], out["taskbarHides"] = rounds, app.bar_hides
 
         def double():
             press("wzoom")

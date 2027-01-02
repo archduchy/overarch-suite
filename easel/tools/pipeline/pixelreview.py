@@ -13,7 +13,7 @@ command list. Two ways to be in it: looking (RW.queue is null; Next follows the 
 CSS = r'''
 .mrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
 .mbtn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:99px;padding:6px 14px;min-height:31px;font:500 13px var(--sans);cursor:pointer;color:var(--ink);white-space:nowrap;background-color:var(--ctl,var(--fill));background-image:var(--lgsheen);box-shadow:var(--ctlsh)}
-.mbtn:hover{background-color:var(--ctlh)}.mbtn.on{background:var(--blue);color:#fff}
+.mbtn:hover{background-color:var(--ctlh)}.mbtn.on{background:var(--bluefill);color:#fff}
 .mbtn.yes.on{background:#15803d}.mbtn.no.on{background:#c9353b}
 .newdot{width:8px;height:8px;border-radius:50%;background:var(--blue);flex:none;box-shadow:0 0 8px var(--glow)}
 #rv{position:fixed;inset:0;z-index:120;background:var(--canvas);display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 330px;gap:0 14px;padding:10px 16px 12px;color:var(--ink)}

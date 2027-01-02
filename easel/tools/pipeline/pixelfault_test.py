@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -523,6 +524,59 @@ class Versions(Project):
             pv.backup_async(self.root, log=logged.append, tell=hub.tell).join(10)
         self.assertIn("disk full", str(logged))
         self.assertIn("backup failed", self.said())
+
+
+class Backup(Project):
+    """The daily backup with a folder of which only the scripts and notes go in (BACKUP_TEXT)."""
+    LEFT = {"tools/lab/scratch": [".py", ".md"]}
+
+    def setUp(self):
+        super().setUp()
+        for n, size in (("source/a.png", 4000), ("tools/b.py", 20), ("tools/lab/keep.png", 300),
+                        ("tools/lab/scratch/wave/f.png", 90000), ("tools/lab/scratch/wave/cut.PY", 30),
+                        ("tools/lab/scratch/RESULT.md", 40), ("tools/lab/scratch-2/g.png", 500)):
+            p = self.root / n
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(os.urandom(size))
+
+    def daily(self, **more):
+        return pv.backup(self.root, ("source", "tools"), **more)
+
+    def test_what_is_in_it_comes_back_byte_for_byte(self):
+        made = self.daily(text=self.LEFT)
+        back = self.root / "back"
+        with zipfile.ZipFile(made["made"]) as z:
+            self.assertIsNone(z.testzip())
+            z.extractall(back)
+        got = {p.relative_to(back).as_posix() for p in back.rglob("*") if p.is_file()}
+        self.assertEqual(got & {"tools/lab/scratch/wave/f.png"}, set())
+        self.assertLessEqual({"source/a.png", "tools/b.py", "tools/lab/keep.png", "tools/lab/scratch/wave/cut.PY",
+                              "tools/lab/scratch/RESULT.md", "tools/lab/scratch-2/g.png"}, got)
+        for n in got:
+            self.assertEqual((back / n).read_bytes(), (self.root / n).read_bytes(), n)
+
+    def old_ones(self):
+        """20 earlier daily backups; the newest holds the whole folder, as they did before."""
+        d = pv.bdir(self.root)
+        whole = Path(self.daily(text={})["made"])
+        for i in range(1, 20):
+            zipfile.ZipFile(d / f"project-2026-01-{i:02d}.zip", "w").close()
+        whole.rename(d / "project-2026-01-20.zip")
+        return d
+
+    def test_leaving_a_folder_out_is_not_taken_for_a_loss(self):
+        d = self.old_ones()
+        made = self.daily(text=self.LEFT)
+        self.assertEqual(made["note"], "")
+        self.assertEqual(len(made["removed"]), 21 - pv.KEEP_BACKUPS)
+        self.assertEqual(len(list(d.glob("*.zip"))), pv.KEEP_BACKUPS)
+
+    def test_a_real_loss_still_stops_the_clearing(self):
+        d = self.old_ones()
+        (self.root / "source" / "a.png").unlink()
+        made = self.daily(text=self.LEFT)
+        self.assertIn("much smaller", made["note"])
+        self.assertEqual((made["removed"], len(list(d.glob("*.zip")))), ([], 21))
 
 
 class Launcher(Project):

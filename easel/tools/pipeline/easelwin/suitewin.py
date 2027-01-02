@@ -26,13 +26,14 @@ from urllib.parse import urlsplit
 
 from . import shellwin, winmotion
 
-EDGES = {"move": 2, "n": 12, "nw": 13, "ne": 14}  # HTCAPTION, HTTOP, HTTOPLEFT, HTTOPRIGHT
+EDGES = {"move": 0xF012, "n": 0xF003, "nw": 0xF004, "ne": 0xF005}  # SC_MOVE and SC_SIZE, each with the part of the frame that is held
 MIN_SIZE = (800, 500)
 BACK = {"dark": "#111115", "light": "#f5f5f7"}  # the first colour painted: the page's own background
 # caption, border, caption text (0x00BBGGRR)
 FRAME = {"dark": (0x000C0A0A, 0x00332A2A, 0x00F5F1F1), "light": (0x00F7F5F5, 0x00D6D1D1, 0x001F1D1D)}
 WM_BRING = 0x8053  # a second start asks the first one's window to come forward
 REVEAL_TIMEOUT = 1.0  # seconds: the window is shown again anyway if the page never reports a frame
+SETTLE_LIMIT = 0.1  # seconds the first maximized size gets to settle, under the morph's first picture
 DRAWN_LIMIT = 2.0  # seconds a size switch waits for a new window's first frame; after that it goes without its morph
 DRAWN_FRAMES = 4  # frames in a row of one size: the first of them is through the graphics program by then
 DRAWN = """new Promise((done) => { let last = '', n = 0; const look = () => { const now = [innerWidth, innerHeight, devicePixelRatio];
@@ -49,18 +50,89 @@ for _n, _a, _r in (
         ("PostMessageW", [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL),
         ("IsZoomed", [W.HWND], W.BOOL), ("IsIconic", [W.HWND], W.BOOL), ("IsWindow", [W.HWND], W.BOOL),
         ("GetSystemMetrics", [_int], _int), ("GetSystemMetricsForDpi", [_int, W.UINT], _int), ("ShowWindow", [W.HWND, _int], W.BOOL), ("GetCursorPos", [ctypes.POINTER(W.POINT)], W.BOOL),
+        ("GetAsyncKeyState", [_int], ctypes.c_short),
         ("GetClientRect", [W.HWND, _rc], W.BOOL),
         ("GetWindowPlacement", [W.HWND, _vp], W.BOOL), ("MonitorFromRect", [_rc, W.DWORD], W.HMONITOR),
+        ("MonitorFromWindow", [W.HWND, W.DWORD], W.HMONITOR), ("GetMonitorInfoW", [W.HMONITOR, _vp], W.BOOL),
+        ("EnumThreadWindows", [W.DWORD, _vp, W.LPARAM], W.BOOL), ("MessageBoxW", [W.HWND, W.LPCWSTR, W.LPCWSTR, W.UINT], _int),
         ("GetWindowLongW", [W.HWND, _int], W.LONG), ("SetWindowLongW", [W.HWND, _int, W.LONG], W.LONG),
         ("SetPropW", [W.HWND, W.LPCWSTR, W.HANDLE], W.BOOL), ("RemovePropW", [W.HWND, W.LPCWSTR], W.HANDLE)):
     _f = getattr(_u, _n)
     _f.argtypes, _f.restype = _a, _r
 _dwm.DwmSetWindowAttribute.argtypes = [W.HWND, W.DWORD, _vp, W.DWORD]
+_k = ctypes.WinDLL("kernel32", use_last_error=True)
+for _n, _a, _r in (("CreateEventW", [_vp, W.BOOL, W.BOOL, W.LPCWSTR], W.HANDLE), ("OpenEventW", [W.DWORD, W.BOOL, W.LPCWSTR], W.HANDLE),
+                   ("CloseHandle", [W.HANDLE], W.BOOL)):
+    _f = getattr(_k, _n)
+    _f.argtypes, _f.restype = _a, _r
 
 
 class PLACEMENT(ctypes.Structure):
     _fields_ = [("length", W.UINT), ("flags", W.UINT), ("show", W.UINT), ("min", W.POINT), ("max", W.POINT),
                 ("normal", W.RECT)]
+
+
+class MONITOR(ctypes.Structure):
+    _fields_ = [("cbSize", W.DWORD), ("rcMonitor", W.RECT), ("rcWork", W.RECT), ("dwFlags", W.DWORD)]
+
+
+def passing_size(h: int) -> bool:
+    """Does the page of this maximized window end 2 px short of an edge of the monitor's work area?"""
+    mi, c = MONITOR(cbSize=ctypes.sizeof(MONITOR)), winmotion.client_rect(h)
+    if not c or not _u.GetMonitorInfoW(_u.MonitorFromWindow(h, 2), ctypes.byref(mi)):
+        return False
+    w = mi.rcWork
+    return 2 in (c[0] - w.left, c[1] - w.top, w.right - c[2], w.bottom - c[3])
+
+
+def _closing_name(app_id: str) -> str:
+    return f"Local\\{app_id}.closing"
+
+
+class StillClosing:
+    """For a second start that waits because the last run is still ending: Windows can need half a minute to clear its window
+    program away. After AFTER seconds a small box says so; it goes by itself when the waiting is over.
+
+        with suitewin.StillClosing(self.title, self.app_id, quiet=self.hidden) as note:
+            while ...:
+                note.look()    # each time round; never waits"""
+    AFTER = 2.0
+
+    def __init__(self, title: str, app_id: str, quiet: bool = False):
+        self.title, self.app_id, self.quiet, self.begun = title, app_id, quiet, time.monotonic()
+        self.box: threading.Thread | None = None
+
+    def __enter__(self) -> StillClosing:
+        return self
+
+    def __exit__(self, *_a) -> None:
+        self.close()
+
+    def text(self) -> str:
+        return (f"{self.title} is still closing from last time: Windows has not cleared its window away yet.\n\n"
+                f"{self.title} opens by itself as soon as that is done, usually in less than half a minute.")
+
+    def closing(self) -> bool:
+        """Has the other run closed its window (and not just started)?"""
+        h = _k.OpenEventW(0x00100000, False, _closing_name(self.app_id))  # SYNCHRONIZE
+        if h:
+            _k.CloseHandle(h)
+        return bool(h)
+
+    def look(self) -> None:
+        if self.box is None and time.monotonic() - self.begun >= self.AFTER and self.closing() and not self.quiet:
+            self.box = threading.Thread(target=self._show, name="still-closing", daemon=True)
+            self.box.start()
+
+    def _show(self) -> None:
+        _u.MessageBoxW(None, self.text(), self.title, 0x10040)  # information, in front
+
+    def close(self) -> None:
+        """The box goes. One that is only just being made is asked again until it has gone."""
+        found = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(lambda h, _l: bool(_u.PostMessageW(h, 0x0010, 0, 0)) or True)  # WM_CLOSE
+        while self.box and self.box.is_alive():
+            _u.EnumThreadWindows(self.box.native_id, ctypes.cast(found, _vp), 0)
+            self.box.join(0.05)
 
 
 def page_parts() -> dict[str, str]:
@@ -179,6 +251,17 @@ def _browse(log, url: str) -> None:
         log(f"a link could not be opened: {shellwin._kind(e)}")
 
 
+class STARTUP(ctypes.Structure):
+    _fields_ = [("cb", W.DWORD), ("names", ctypes.c_void_p * 3), ("sizes", W.DWORD * 7), ("flags", W.DWORD), ("show", W.WORD), ("more", W.WORD), ("rest", ctypes.c_void_p * 4)]
+
+
+def _low() -> bool:
+    """Was this app started with "Run: Minimized" (a shortcut's setting)? Then its window waits on the taskbar and takes no focus."""
+    s = STARTUP(cb=ctypes.sizeof(STARTUP))
+    ctypes.WinDLL("kernel32").GetStartupInfoW(ctypes.byref(s))
+    return bool(s.flags & 1) and s.show in (2, 6, 7)  # STARTF_USESHOWWINDOW; the three ways to say minimized
+
+
 def _px(v) -> bool:
     return type(v) is int and 0 <= v <= 100_000
 
@@ -204,6 +287,8 @@ class Window:
     shell: shellwin.Shell | None = None
     lost = ""  # why the window program ended by itself
     parts: dict = {}  # what the app asks for beyond the window itself; nothing: suiteparts.py is not even loaded
+    bar_hides = False  # this PC's taskbar hides itself: 2 px of a maximized window stay free for it
+    ending = None  # kept from the moment the window may close until this run is over: a second start asks for it (StillClosing)
     more = None  # suiteparts.Parts while a window with parts is open
 
     # ---- the look: theme and reduced motion ----------------------------------------------------------------------------
@@ -289,11 +374,13 @@ class Window:
             return getattr(api, name)(*args)
         saved, self.lost = self.place(), ""
         self.max_after = bool(self.hidden and saved and saved["max"])
+        low = _low() and not self.hidden
+        self.max_later = bool(low and saved and saved["max"])  # waits on the taskbar, and will be large when it is opened from there
         sh = self.shell = shellwin.Shell(log=self.log, on_call=call, on_closing=self._closing, on_event=self._event, guard=guard,
                                          in_order=lambda name, args: name in ("win_theme", "win_motion") or (name in extra.saves if extra and name in extra.names else self.in_order(name, args)))
         self._end_lock, self._end_done = threading.Lock(), False
         sh.open({"title": self.title, "app_id": self.app_id, "origin": origin, "html": html, "url": url, "width": size[0],
-                 "height": size[1], "min": list(min_size), "back": BACK[self.theme], "api": names, "local": list(local_api), "hidden": self.hidden,
+                 "height": size[1], "min": list(min_size), "back": BACK[self.theme], "api": names, "local": list(local_api), "hidden": self.hidden, **({"low": True} if low else {}),
                  "icon": str(icon) if icon else "", "relaunch": relaunch, "messages": [WM_BRING],
                  "place": {"rect": _visible(saved["rect"]), "max": "app" if self.max_after else saved["max"]} if saved else None, **more},
                 profile or self.data / "window", self.app_id)
@@ -315,6 +402,9 @@ class Window:
                 sh.finish()
                 with self._end_lock:  # a sign-out's clean-up that has begun ends first
                     out.close()
+                if self.ending:
+                    _k.CloseHandle(self.ending)
+                    self.ending = None
 
     def in_order(self, name: str, args: list) -> bool:
         """True for a message that saves: those run one after another, as sent. Everything else runs side by side."""
@@ -342,6 +432,8 @@ class Window:
             self.forward()
         elif ev == "minimize":
             self._stage_cancel("minimize")
+        elif ev in ("restore", "maximize"):
+            self.max_later = False
         elif ev in ("full", "unfull"):
             self.full.on = ev == "full"
             self.tint()
@@ -349,6 +441,8 @@ class Window:
             threading.Thread(target=self._session_end, name="session-end", daemon=True).start()
         elif ev in ("page-gone", "load-failed", "stuck", "bad-line", "end-class"):
             self.log(f"window: {m}")
+        elif ev == "note":
+            self.log(f"window: {m.get('text')}")
         if self.more:
             self.more.event(m)
         self.window_event(m)
@@ -381,6 +475,7 @@ class Window:
             self.save_place()
         except Exception:
             self.log(traceback.format_exc())
+        self.ending = self.ending or _k.CreateEventW(None, True, False, _closing_name(self.app_id))
         _u.RemovePropW(self.hwnd, self.app_id)  # from here on a new start opens its own window
         return True
 
@@ -465,21 +560,22 @@ class Window:
         if wp:  # closed in full screen: the place from before it
             r = wp.normal
             if self._write("window.json", {"rect": [r.left, r.top, r.right, r.bottom],
-                                           "max": wp.show == 3 or (wp.show == 2 and bool(wp.flags & 2))}) is False:
+                                           "max": wp.show == 3 or (wp.show == 2 and (self.max_later or bool(wp.flags & 2)))}) is False:
                 self.log("the window's place was not saved")
         else:
             self.log("the window's place can't be read and was not saved")
 
     # ---- size switches that morph --------------------------------------------------------------------------------------
     def _switch(self, why: str) -> dict:
-        """full or zoom, asked for by the page (or fs-in, fs-out, max, restore). Any thread but the reader."""
+        """full or zoom, asked for by the page (or fs-in, fs-out, max, restore). Any thread but the reader. off: minimized or
+        closing, so there was nothing to switch."""
         fs, sh = self.full, self.shell
         with fs.turn:
             if _u.IsIconic(self.hwnd):
-                return {"ok": False}
+                return {"ok": False, "off": True}
             drawn = self._drawn()
             if self._off_screen():  # minimized or closed while it waited
-                return {"ok": False}
+                return {"ok": False, "off": True}
             if why == "zoom" and not fs.on:  # there or back is settled here: an earlier click's switch has ended by now
                 why = "restore" if _u.IsZoomed(self.hwnd) else "max"
             elif why in ("full", "zoom"):
@@ -494,7 +590,7 @@ class Window:
                 if off := not staged and self._off_screen():  # minimized or closed while its picture was taken
                     with fs.lock:
                         fs.hidden = False
-                    return {"ok": False}
+                    return {"ok": False, "off": True}
                 sh.do("see", on=False)
                 if why == "fs-in":
                     fs.place = before
@@ -514,10 +610,34 @@ class Window:
                 if not off:
                     fs.log.append({"ev": "cloak", "why": why, "seq": seq, "t": time.time() * 1000, "stage": staged, "path": fs.path})
                     self._size_moved(seq)
-        return {"ok": ok}
+            if ok and not self._took(why):
+                ok = False
+                if not self._off_screen():
+                    self.log(f"window: Windows did not do the switch {why}")
+        return {"ok": ok, **({"off": True} if not ok and self._off_screen() else {})}
+
+    def _took(self, why: str) -> bool:
+        """Has the window the state the switch was for?"""
+        if why in ("fs-in", "fs-out"):
+            try:
+                return self.shell.do("state")["full"] is (why == "fs-in")
+            except shellwin.ShellError as e:
+                if not self._off_screen():
+                    self.log(f"window: after the switch {why}: {e}")
+                return False
+        return bool(_u.IsZoomed(self.hwnd)) is (why == "max")
 
     def _size_moved(self, seq: int) -> None:
-        """The window has its new size: a page frame of that size (win_frame) shows it, or the timer does."""
+        """The window has its new size: a page frame of that size (win_frame) shows it, or the timer does.
+        The first time a window is maximized, Chromium leaves 2 px free until Windows has told it whether the taskbar hides
+        itself, then takes them back: the morph must not aim at that passing size."""
+        end = time.perf_counter() + SETTLE_LIMIT
+        while not self.bar_hides and not self.full.on and _u.IsZoomed(self.hwnd) and passing_size(self.hwnd):
+            if time.perf_counter() > end:
+                self.bar_hides = True  # the taskbar does hide itself: the 2 px stay
+                self.log("the maximized window keeps 2 px free for a taskbar that hides itself")
+                break
+            time.sleep(0.002)
         fs, wait = self.full, REVEAL_TIMEOUT
         if fs.stage and fs.stage.engaged(seq):
             fs.stage.moved(seq, winmotion.client_rect(self.hwnd))  # before fs.moved: a frame in between must find it
@@ -672,4 +792,8 @@ class WinApi:
             return {"ok": False}
         pt = W.POINT()
         _u.GetCursorPos(ctypes.byref(pt))
-        return {"ok": bool(_u.PostMessageW(w.hwnd, 0x00A1, EDGES[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)))}
+        _u.PostMessageW(w.hwnd, 0x001F, 0, 0)  # WM_CANCELMODE: Chromium lets go of the mouse; Windows moves no window while a program holds it
+        ok = _u.PostMessageW(w.hwnd, 0x0112, EDGES[edge], ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF))  # WM_SYSCOMMAND: Chromium keeps a WM_NCLBUTTONDOWN to itself
+        if not _u.GetAsyncKeyState(2 if _u.GetSystemMetrics(23) else 1) & 0x8000:  # the button is up by now: without this the window would stick to the mouse
+            _u.PostMessageW(w.hwnd, 0x0202, 0, 0)
+        return {"ok": bool(ok)}

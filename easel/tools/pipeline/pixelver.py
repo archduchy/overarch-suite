@@ -320,6 +320,7 @@ def diff(root, vid, extra=()):
 # ---------------------------------------------------------------- backups (Overarch's history.backup)
 BACKUP_DIR = ("backups", "auto")
 BACKUP_ITEMS = ("source", "prompts", "tools", "*.md", "*.pyw")   # the project's own work; renders can be made again
+BACKUP_TEXT = {}                                     # {folder: endings}: of these folders only files with these endings
 KEEP_BACKUPS = 14                                    # every zip of the newest this many days that have one
 KEEP_MANUAL = 5                                      # plus this many of the newest made with Back up now
 SHRINK = 0.5                                         # a new zip under half the largest earlier one: delete nothing
@@ -342,14 +343,30 @@ def _tree(d):
             yield Path(at) / f
 
 
-def _backup_files(root, items):
+def _left_out(rel, text):
+    """Is this file (its path from the project) left out of the backup? text: see BACKUP_TEXT."""
+    return any(rel.startswith(d.strip("/") + "/") and not rel.lower().endswith(tuple(ends)) for d, ends in text.items())
+
+
+def _backup_files(root, items, text):
     seen = set()
     for it in items:
         for p in sorted(root.glob(it)):
             for q in ([p] if p.is_file() else _tree(p) if p.is_dir() else []):
-                if q not in seen:
+                rel = q.relative_to(root).as_posix()
+                if q not in seen and not _left_out(rel, text):
                     seen.add(q)
-                    yield q, q.relative_to(root).as_posix()
+                    yield q, rel
+
+
+def _kept_size(z, text):
+    """The size of an earlier backup without what today's backup leaves out on purpose, so the two can be compared."""
+    try:
+        with zipfile.ZipFile(z) as f:
+            return sum(i.compress_size for i in f.infolist() if not _left_out(i.filename, text))
+    except (OSError, zipfile.BadZipFile) as e:
+        LOG(f"the backup {z.name} could not be looked into: {e!r}")
+        return z.stat().st_size
 
 
 def backups(root):
@@ -371,11 +388,11 @@ def backups(root):
     return {"backups": out, "folder": str(d), "keep": KEEP_BACKUPS, "keep_manual": KEEP_MANUAL}
 
 
-def _prune_backups(d, made):
+def _prune_backups(d, made, text):
     own = [(z, _ZIP.fullmatch(z.name)) for z in d.glob("*.zip")]
     own = [(z, m.group(1), bool(m.group(2))) for z, m in own if m]
-    size = made.stat().st_size
-    big = max((z.stat().st_size for z, _, _ in own if z != made), default=0)
+    size = _kept_size(made, text)
+    big = max((_kept_size(z, text) for z, _, _ in own if z != made), default=0)
     if big and size < SHRINK * big:
         return [], (f"This backup ({size // 1024} KB) is much smaller than an earlier one ({big // 1024} KB), so no old "
                     "backup was removed. Check that the project still holds everything.")
@@ -393,16 +410,17 @@ def _prune_backups(d, made):
     return removed, f"Old backups that could not be removed: {', '.join(left)}." if left else ""
 
 
-def backup(root, items=BACKUP_ITEMS, force=False):
+def backup(root, items=BACKUP_ITEMS, force=False, text=None):
     """Overarch's backup.now (force) and its daily backup: zip the project's own work. Returns {"made", "files",
     "skipped", "skipped_count", "removed", "note"} or {"made": None, "why"}."""
     root = Path(root).resolve()
+    text = BACKUP_TEXT if text is None else text
     with _BACKING:
         d, day = bdir(root), time.strftime("%Y-%m-%d")
         name = f"project-{day}-{time.strftime('%H%M%S')}.zip" if force else f"project-{day}.zip"
         if (d / name).is_file():
             return {"made": None, "why": "already backed up today"}
-        files = list(_backup_files(root, items))
+        files = list(_backup_files(root, items, text))
         if not files:
             return {"made": None, "why": "nothing to back up"}
         d.mkdir(parents=True, exist_ok=True)
@@ -429,7 +447,7 @@ def backup(root, items=BACKUP_ITEMS, force=False):
         finally:
             if tmp.exists():
                 tmp.unlink()
-        removed, note = _prune_backups(d, d / name)
+        removed, note = _prune_backups(d, d / name, text)
         if skipped:
             note = (note + " " if note else "") + f"{len(skipped)} file{'' if len(skipped) == 1 else 's'} could not be read and were left out."
         return {"made": str(d / name), "files": len(files) - len(skipped), "skipped": skipped[:20],

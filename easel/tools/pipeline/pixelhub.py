@@ -1506,7 +1506,7 @@ PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 <title>Easel</title><link rel="icon" href="__FAVICON__">
 <style>
 :root{color-scheme:dark;--canvas:#111115;--card:#1a1a20;--ink:#f1f1f5;--ink2:#c8c8d2;--mute:#90909d;--line:#2a2a33;--soft:#22222a;--tagbg:#3a3a48;--tagline:#6a6a7e;--tagfg:var(--ink);--fill:rgba(255,255,255,.07);--seg:#33333d;
- --blue:#4b76ff;--green:#16a34a;--orange:#f59e2c;--red:#e5484d;--okbg:#14351f;--okfg:#6fdc93;--badbg:#3d1719;--badfg:#ff8a8e;--warnbg:#3a2a10;--warnfg:#f3b65a;
+ --blue:#4b76ff;--bluefill:#3a69ff;--green:#16a34a;--orange:#f59e2c;--red:#e5484d;--okbg:#14351f;--okfg:#6fdc93;--badbg:#3d1719;--badfg:#ff8a8e;--warnbg:#3a2a10;--warnfg:#f3b65a;
  --bar:rgba(6,6,8,.82);--pop:rgba(30,30,38,.9);--glow:rgba(47,91,255,.5);--rim:rgba(255,255,255,.06);
  --shadow:0 0 0 1px var(--rim),0 1px 2px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.35);--r:16px;--ease:cubic-bezier(.25,.1,.25,1);--spring:cubic-bezier(.22,1,.36,1);
  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -1608,7 +1608,7 @@ body.chrome #proj{display:none}@media (max-width:1000px){.tleft .pill{display:no
 .pbtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:99px;padding:6px 14px;min-height:31px;cursor:pointer;font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;
  background-color:var(--ctl);background-image:var(--lgsheen);box-shadow:var(--ctlsh)}
 .pbtn:hover:not(:disabled){background-color:var(--ctlh)}
-.pbtn.pri{background:var(--blue);color:#fff;box-shadow:0 0 14px var(--glow)}:root.light .pbtn.pri:hover:not(:disabled){background:color-mix(in srgb,var(--blue) 88%,#000)}
+.pbtn.pri{background:var(--bluefill);color:#fff;box-shadow:0 0 14px var(--glow)}:root.light .pbtn.pri:hover:not(:disabled){background:color-mix(in srgb,var(--bluefill) 88%,#000)}
 .pbtn.danger:not(#_){background:var(--red);color:#fff;box-shadow:none}:root.light .pbtn.danger:not(#_):hover:not(:disabled){background:color-mix(in srgb,var(--red) 88%,#000)}
 .pbtn.ok:not(#_){background:var(--okbg);color:var(--okfg);box-shadow:var(--ctlsh)}.pbtn.bad:not(#_){background:var(--badbg);color:var(--badfg);box-shadow:var(--ctlsh)}
 :is(button,input,select,textarea):disabled{opacity:.45;cursor:default}
@@ -1656,7 +1656,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;width:1
 .ctl{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:-6px 0 8px;min-height:26px}
 .ctl button{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:24px;border:0;border-radius:99px;padding:0 8px;font-size:12px;font-weight:500;cursor:pointer;color:var(--ink2);white-space:nowrap;
  background-color:var(--ctl);background-image:var(--lgsheen);box-shadow:var(--ctlsh);transition:background-color .2s var(--ease)}
-.ctl button:hover{background-color:var(--ctlh)}.ctl button.on{background-color:var(--blue);background-image:none;color:#fff}
+.ctl button:hover{background-color:var(--ctlh)}.ctl button.on{background-color:var(--bluefill);background-image:none;color:#fff}
 .ctl button svg{width:13px;height:13px}.ctl .ic.fill{width:12px;height:12px;fill:currentColor}.ctl .sp{display:inline-flex;gap:3px}
 .ctl .rd{margin-left:auto;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ctl.off{opacity:.45;pointer-events:none}
@@ -1667,7 +1667,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;width:1
 .mbox{display:flex;align-items:center;justify-content:center;max-width:none;flex:none}
 /* the Version and Part menus of a card: pills in a row under the title; a choice changes only their labels */
 .picks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 6px}
-.fdone.on:not(#_){background:var(--blue);color:#fff;box-shadow:0 0 14px var(--glow)}.fdone[hidden]{display:none}
+.fdone.on:not(#_){background:var(--bluefill);color:#fff;box-shadow:0 0 14px var(--glow)}.fdone[hidden]{display:none}
 .vbtn{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:0;border-radius:99px;padding:6px 11px 6px 13px;min-height:31px;font-size:13px;font-weight:500;cursor:pointer;color:var(--ink);white-space:nowrap;
  background-color:var(--ctl);background-image:var(--lgsheen);box-shadow:var(--ctlsh)}
 .vbtn:hover{background-color:var(--ctlh)}.vbtn .k{color:color-mix(in srgb,var(--mute) 55%,var(--ink2))}.vbtn .v{overflow:hidden;text-overflow:ellipsis;max-width:180px}
@@ -1714,7 +1714,7 @@ kbd{font:11px ui-monospace,"SF Mono",Consolas,monospace;color:var(--mute);backgr
 .oa-back:not(#_){background-color:var(--canvas)!important;position:relative}.oa-back.stay:not(#_){background-color:var(--card)!important;position:sticky}
 /* Light theme (Settings > Look), Overarch's values: class "light" on <html>; dark stays the default */
 :root.light{color-scheme:light;--canvas:#f5f5f7;--card:#fff;--ink:#1d1d1f;--ink2:#424245;--mute:#67676c;--line:rgba(60,60,67,.14);--soft:rgba(118,118,128,.10);--tagbg:#e3e3ec;--tagline:#8a8a99;--tagfg:var(--ink);--fill:rgba(118,118,128,.12);--seg:#fff;
- --blue:#2f5bff;--green:#16a34a;--orange:#f59e2c;--red:#e5484d;--okbg:#e2f6e9;--okfg:#116d33;--badbg:#fde8e9;--badfg:#c62a30;--warnbg:#fff1dc;--warnfg:#a55704;
+ --blue:#2f5bff;--bluefill:#2f5bff;--green:#16a34a;--orange:#f59e2c;--red:#e5484d;--okbg:#e2f6e9;--okfg:#116d33;--badbg:#fde8e9;--badfg:#c62a30;--warnbg:#fff1dc;--warnfg:#a55704;
  --bar:rgba(245,245,247,.72);--pop:rgba(255,255,255,.78);--glow:rgba(47,91,255,.32);--rim:rgba(0,0,0,.06);
  --shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05);
  --lgf:rgba(255,255,255,.42);--lgb:blur(16px) saturate(180%);
@@ -1761,11 +1761,12 @@ html[data-beta] :is(#wtitle,.brand)>span::after{content:"Beta";margin-left:8px;p
 /*__MORE_CSS__*/
 </style></head><body>
 <script>window.__errs=[];
-/* what goes wrong in the page is written into .pixelhub/app.log, each thing once */
-const oaNoted=new Set();
+/* what goes wrong in the page is written into .pixelhub/app.log, each thing once; after NOTES different ones a last line says that it stopped */
+const oaNoted=new Set(),NOTES=60;
 function oaNote(what,e){const t=what+': '+(e&&e.name?e.name+': '+e.message:String(e))+(e&&e.stack?' | '+e.stack.split('\n').slice(1,4).join(' ').replace(/https?:\/\/[^\/]+/g,''):'');console.error(t);
- if(oaNoted.has(t)||oaNoted.size>=60)return;oaNoted.add(t);
- fetch('/api/note',{method:'POST',headers:{'X-Hub':'1','Content-Type':'application/json'},body:JSON.stringify({text:t.slice(0,1500)})}).catch(x=>console.error(x))}
+ if(oaNoted.has(t)||oaNoted.size>NOTES)return;oaNoted.add(t);
+ const text=oaNoted.size>NOTES?`stopped writing: ${NOTES} different errors since this page opened. Further ones are not in this log. The next was: ${t}`:t;
+ fetch('/api/note',{method:'POST',headers:{'X-Hub':'1','Content-Type':'application/json'},body:JSON.stringify({text:text.slice(0,1500)})}).catch(x=>console.error(x))}
 /* a video that is paused or taken away while it starts ends its play() with an AbortError */
 function oaPlay(v){v.play().catch(e=>{if(e.name!=='AbortError')oaNote('video '+v.currentSrc.replace(/^.*\/f\//,''),e)})}
 addEventListener('error',e=>{const m=String(e.message||e);__errs.push(m);oaNote('page error',e.error||m)});addEventListener('unhandledrejection',e=>{const m=String(e.reason&&e.reason.message||e.reason);__errs.push(m);oaNote('page error',e.reason)});
@@ -2611,7 +2612,7 @@ let fsWant=null,fsT=0;
 function fsPaint(on){document.body.classList.toggle('fs',on);const b=$('#wfull');b.title=on?'Exit full screen (F11)':'Full screen (F11)';b.setAttribute('aria-pressed',on)}
 async function refreshFs(){try{const s=await pywebview.api.win_state();$('#wfull').style.display=s.canFull?'':'none';fsPaint(!!s.fullscreen)}catch(e){oaNote('full screen state',e)}}
 async function toggleFs(){if(fsWant!=null||!document.body.classList.contains('chrome'))return;fsWant=!document.body.classList.contains('fs');
- try{const r=await pywebview.api.win_fullscreen();window.easelFrame&&easelFrame();if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){toast('Full screen did not work',e.message,'error')}
+ try{const r=await pywebview.api.win_fullscreen();window.easelFrame&&easelFrame();if(r&&!r.ok&&!r.off)toast(fsWant?'The window did not go to full screen':'The window did not leave full screen',null,'error');if(r&&r.ok)await new Promise(ok=>{const t=setTimeout(ok,800);addEventListener('resize',()=>{clearTimeout(t);ok()},{once:true})})}catch(e){toast('Full screen did not work',e.message,'error')}
  fsWant=null;refreshFs()}
 function fsKeys(){addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefault();if(!e.repeat)toggleFs();return}
   if(e.key!=='Escape'||e.repeat||e.defaultPrevented||!document.body.classList.contains('fs')||MODALS.length||$('#pickmenu,#charmenu,#rvpick,#rv:not([hidden]),#st:not([hidden])'))return;
@@ -2627,7 +2628,7 @@ async function initChrome(){let s=null;try{s=await pywebview.api.win_state()}cat
  addEventListener('mousemove',e=>{if(down&&Math.abs(e.screenX-down[0])+Math.abs(e.screenY-down[1])>3){down=null;pywebview.api.win_drag('move')}});
  addEventListener('mouseup',()=>{down=null});
  bar.addEventListener('dblclick',e=>{if(free(e.target))$('#wzoom').click()});
- $('#wclose').onclick=()=>pywebview.api.win_close();$('#wmin').onclick=()=>pywebview.api.win_min();$('#wzoom').onclick=e=>{if(e.altKey||document.body.classList.contains('fs'))toggleFs();else pywebview.api.win_zoom().then(()=>window.easelFrame&&easelFrame())};fsKeys();
+ $('#wclose').onclick=()=>pywebview.api.win_close();$('#wmin').onclick=()=>pywebview.api.win_min();$('#wzoom').onclick=e=>{if(e.altKey||document.body.classList.contains('fs'))toggleFs();else pywebview.api.win_zoom().then(r=>{if(window.easelFrame)easelFrame();if(r&&!r.ok&&!r.off)toast('The window did not change its size',null,'error')})};fsKeys();
  document.querySelectorAll('.rz').forEach(g=>g.addEventListener('mousedown',e=>{if(e.button===0){e.preventDefault();pywebview.api.win_drag(g.dataset.rz)}}));
  const act=()=>document.body.classList.toggle('inactive',!document.hasFocus());addEventListener('focus',act);addEventListener('blur',act);act()}
 if(window.pywebview&&pywebview.api&&pywebview.api.win_state)initChrome();
@@ -3390,7 +3391,7 @@ def _selftest_auto(win, root):
     t["menuGone"] = until(lambda: num("nr") == n0 and bool(js("document.getElementById('charbtn').hidden")) == was and js("!last.chars.includes('Zz tester')"))
     res["tabs"] = t
     js("document.getElementById('oagear').click()")
-    time.sleep(0.9)                                  # past the morph
+    res["gearStill"] = until(lambda: js("!MO&&document.querySelector('.view.on').id==='v-set'"))
     v = json.loads(js("""JSON.stringify({view:(document.querySelector('.view.on')||{}).id||'',
       gearOn:document.getElementById('oagear').classList.contains('on'),tabsOn:document.querySelectorAll('#tabs button.on').length,
       heads:[...document.querySelectorAll('.view.on .card:not([hidden]) .chead h3')].map(x=>x.textContent),
@@ -3444,7 +3445,7 @@ def _selftest_auto(win, root):
     v["backup"] = until(lambda: (js("document.querySelectorAll('#krows .oasbk').length") or 0) >= 1, 15)
     v["zip"] = len(list(pv.bdir(root).glob("project-*.zip")))
     js("""document.querySelector('#tabs button[data-v="reqs"]').click()""")
-    time.sleep(0.9)
+    until(lambda: js("!MO"))
     v["back"] = js("(document.querySelector('.view.on')||{}).id+'|'+document.getElementById('oagear').classList.contains('on')")
     v["errors"] = js("window.__errs||[]") or []
     res["settings"] = v
@@ -3452,7 +3453,7 @@ def _selftest_auto(win, root):
     res["cards"] = _selftest_cards(win, root)
     res["ok"] = bool(res["cards"].get("ok") and res["appeared"] and res["gone"] and t["tab"] and t["row"] and t["menuShown"] and t["one"] and t["all"]
                      and t["items"][:1] == [""] and "Zz tester" in t["items"] and t["tabGone"] and t["menuGone"]
-                     and v.get("view") == "v-set" and v.get("gearOn") and v.get("tabsOn") == 0
+                     and res["gearStill"] and v.get("view") == "v-set" and v.get("gearOn") and v.get("tabsOn") == 0
                      and v.get("heads") == ["Look", "Updates", "Beta build", "Signals", "Your set", "Version history", "Backups"]
                      and v.get("switches") == 5 and v.get("autoOn") and v.get("rows", 0) >= 1 and v.get("inUse") == 1
                      and "no beta build" in v.get("beta", "") and v.get("betaOff") and v.get("themeOn") == "Dark"
@@ -4325,7 +4326,7 @@ def _selftest_audit(win):
         for n in ("tools/a.py", "tools/lab/env/pyvenv.cfg", "tools/lab/env/Lib/big.py"):
             (d / n).parent.mkdir(parents=True, exist_ok=True)
             (d / n).write_text("x")
-        out["backup"] = [r for _p, r in pv._backup_files(d, ["tools"])] == ["tools/a.py"]
+        out["backup"] = [r for _p, r in pv._backup_files(d, ["tools"], {})] == ["tools/a.py"]
         ids = []
         (d / pv.WINDOW).parent.mkdir(parents=True, exist_ok=True)
         (d / pv.WINDOW).write_text("x")
@@ -4355,6 +4356,18 @@ def _selftest(win, root, relaunch=None, ico=None):
         _selftest.done.set()
 
 
+def _selftest_notes(win):
+    """Errors of the page in the log: each once, and after the last one that is written a line that says so."""
+    got = json.loads(win.evaluate_js("""(()=>{const was=[...oaNoted],real=window.fetch,say=console.error,sent=[];oaNoted.clear();console.error=()=>{};
+      window.fetch=(u,o)=>{sent.push(u+' '+JSON.parse(o.body).text);return Promise.resolve()};
+      try{for(let i=0;i<NOTES+9;i++)for(let k=0;k<2;k++)oaNote('made up '+i,'x')}finally{window.fetch=real;console.error=say;oaNoted.clear();was.forEach(t=>oaNoted.add(t))}
+      return JSON.stringify({most:NOTES,sent})})()""") or "{}")
+    sent, most = got.get("sent") or [], got.get("most")
+    ok = (len(sent) == (most or 0) + 1 and sent[:-1] == [f"/api/note made up {i}: x" for i in range(most)]
+          and sent[-1].startswith(f"/api/note stopped writing: {most} different errors") and f"made up {most}: x" in sent[-1])
+    return {"ok": ok, "sent": len(sent), "last": sent[-1] if sent else None}
+
+
 def _selftest_run(win, root, relaunch=None, ico=None):
     import ctypes
     from ctypes import wintypes as W
@@ -4364,7 +4377,7 @@ def _selftest_run(win, root, relaunch=None, ico=None):
           return JSON.stringify({chrome:document.body.classList.contains('chrome'),tbar:q('#tbar').offsetHeight,lights:document.querySelectorAll('.lights button').length,
            api:!!(window.pywebview&&pywebview.api&&pywebview.api.win_state),cards:document.querySelectorAll('.view.on .card').length,view:(q('.view.on')||{}).id||'',
            lens:parseFloat(cs('#tabs .lens','width'))||0,tabsRadius:cs('#tabs','borderRadius'),glass:(cs('#tabs','backdropFilter')||'').indexOf('blur')>=0,
-           shapes:!!q('#oa-shapes'),leftover:document.querySelectorAll('.oa-shell,.oa-shelled,.oa-ghost').length,errors:window.__errs||[]})})()"""
+           moving:!!MO,shapes:!!q('#oa-shapes'),leftover:document.querySelectorAll('.oa-shell,.oa-shelled,.oa-ghost').length,errors:window.__errs||[]})})()"""
         deadline = time.time() + 20
         page = {}
         while time.time() < deadline:
@@ -4373,10 +4386,8 @@ def _selftest_run(win, root, relaunch=None, ico=None):
                 page = json.loads(win.evaluate_js(js) or "{}")
             except Exception:
                 page = {}
-            if page.get("api") and page.get("cards"):
+            if page.get("api") and page.get("cards") and not page.get("moving"):    # read in the same moment
                 break
-        time.sleep(0.8)                              # past the first morph
-        page = json.loads(win.evaluate_js(js) or "{}")
         u, h = _u32(), _CHROME["hwnd"]
         wr, cr, pt = W.RECT(), W.RECT(), W.POINT(0, 0)
         u.GetWindowRect(h, ctypes.byref(wr))
@@ -4384,7 +4395,7 @@ def _selftest_run(win, root, relaunch=None, ico=None):
         u.ClientToScreen(h, ctypes.byref(pt))
         out.update(page=page, chrome=bool(_CHROME["on"]), captionPx=pt.y - wr.top, sidePx=pt.x - wr.left,
                    window=[wr.right - wr.left, wr.bottom - wr.top], client=[cr.right, cr.bottom])
-        out["ok"] = bool(page.get("cards") and page.get("api") and page.get("shapes") and not page.get("leftover")
+        out["ok"] = bool(page.get("cards") and page.get("api") and page.get("shapes") and not page.get("leftover") and not page.get("moving")
                          and not page.get("errors") and page.get("glass") and page.get("lights") == 3
                          and out["chrome"] and page.get("chrome") and page.get("tbar") == 42 and out["captionPx"] == 0)
         if out["ok"] and relaunch:                   # what the window program is told for the taskbar button and its pin
@@ -4397,6 +4408,9 @@ def _selftest_run(win, root, relaunch=None, ico=None):
             win.evaluate_js("addEventListener('blur',e=>{if(e.target===window)e.stopImmediatePropagation()},true);0")
             out["launcher"] = _selftest_launcher(win, root)
             out["ok"] = bool(out["launcher"].get("ok"))
+        if out["ok"]:
+            out["notes"] = _selftest_notes(win)
+            out["ok"] = bool(out["notes"]["ok"])
         if out["ok"]:
             out["auto"] = _selftest_auto(win, root)
             out["ok"] = bool(out["auto"].get("ok"))
@@ -4829,18 +4843,21 @@ def main(argv=None):
                 if a.app:
                     import ctypes
                     ctypes.windll.user32.AllowSetForegroundWindow(-1)
+                    from easelwin.suitewin import StillClosing
                     end = time.time() + SECOND_WAIT
-                    while j and (j.get("window") or not j.get("root")) and time.time() < end:    # it may still be opening, or closing
-                        if (_get(port, "/api/focus", post=True) or {}).get("window"):
-                            return 0                       # the running window came forward
-                        time.sleep(0.25)
-                        j = _get(port, "/api/hello")
-                        if not j:                          # it has just closed: this start takes its place
-                            try:
-                                srv = Server(("127.0.0.1", port), Handler)
-                                break
-                            except OSError:
-                                j = {"window": True}
+                    with StillClosing(APP_NAME, APP_ID) as note:   # after 2 s a small box says what this start waits for
+                        while j and (j.get("window") or not j.get("root")) and time.time() < end:    # it may still be opening, or closing
+                            if (_get(port, "/api/focus", post=True) or {}).get("window"):
+                                return 0                   # the running window came forward
+                            note.look()
+                            time.sleep(0.25)
+                            j = _get(port, "/api/hello")
+                            if not j:                      # it has just closed: this start takes its place
+                                try:
+                                    srv = Server(("127.0.0.1", port), Handler)
+                                    break
+                                except OSError:
+                                    j = {"window": True}
                     if srv:
                         break
                     run_window(root, url, None, relaunch)  # a browser-mode hub is running: give it a window

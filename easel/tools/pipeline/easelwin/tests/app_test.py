@@ -77,6 +77,17 @@ def child(part, root, port):
                 os._exit(1)
             time.sleep(0.02)
     window.App = App
+    suitewin, notes = window.suitewin, []
+
+    class Note(suitewin.StillClosing):
+        """The kit's box, not shown; the stand-in app of this test has a name of its own (App.app_id)."""
+        def __init__(self, title, app_id, quiet=False):
+            notes.append((title, app_id))
+            super().__init__(title, (Path(root) / "app-id").read_text(), quiet)
+
+        def _show(self):
+            notes.append(self.text())
+    suitewin.StillClosing = Note
     if part == "nodraw":
         hub.DRAW_WAIT = 3
         real = hub.page
@@ -92,6 +103,10 @@ def child(part, root, port):
         say("the window ended by itself: Easel says so, once", len(boxes) == 1 and "ended by itself" in boxes[0], boxes)
     if part in ("second", "never"):
         say("a second start opens no window" if part == "second" else "opened once", len(made) == (0 if part == "second" else 1) and code == 0, [len(made), code])
+    if part == "second":
+        say("and no box: the first one is not closing", notes == [(hub.APP_NAME, hub.APP_ID)], notes)
+    if part == "third":
+        say("the wait for the closing one is said in a box, once", len(notes) == 2 and notes[0] == (hub.APP_NAME, hub.APP_ID) and "is still closing" in notes[1], notes)
     if made and part != "nodraw":
         say("the lock is given back", made[0].mutex is None)
 
@@ -232,6 +247,7 @@ def stay(t):
     """The first of two starts: comes forward for the second, then closes slowly while a third one starts."""
     if not t.drawn():
         return
+    (t.root / "app-id").write_text(t.app.app_id)
     (t.root / "up").write_text("1")
     t.check("a second start brings this window forward", until(lambda: t.app.brought, 60), t.app.brought)
     t.check("it stays open", t.there())
@@ -243,6 +259,8 @@ def stay(t):
         time.sleep(5)
         real(limit)
     t.app.page_done = slow
+    clear = t.app.shell.finish
+    t.app.shell.finish = lambda: (time.sleep(3), clear())[1]  # Windows takes its time to clear the window program away
     t.js("EaselStore.set('rvbg','magenta');1")
     n = t.app.brought
     t.post(CLOSE)

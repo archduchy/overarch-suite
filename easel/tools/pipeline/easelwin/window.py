@@ -18,7 +18,7 @@ import traceback
 from ctypes import wintypes as W
 from pathlib import Path
 
-from . import oldchoices, suitewin, winmotion
+from . import oldchoices, suitewin
 from .kept import FILE, Kept
 from .shellwin import ShellError
 
@@ -30,33 +30,6 @@ _u = ctypes.WinDLL("user32", use_last_error=True)
 _k = ctypes.WinDLL("kernel32", use_last_error=True)
 _k.CreateMutexW.argtypes, _k.CreateMutexW.restype = [ctypes.c_void_p, W.BOOL, W.LPCWSTR], W.HANDLE
 _k.CloseHandle.argtypes = [W.HANDLE]
-_u.IsZoomed.argtypes = [W.HWND]
-_u.MonitorFromWindow.argtypes, _u.MonitorFromWindow.restype = [W.HWND, W.DWORD], ctypes.c_void_p
-
-
-class _Screen(ctypes.Structure):
-    _fields_ = [("size", W.DWORD), ("all", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
-
-
-_u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-
-def work_area(h: int) -> tuple | None:
-    """The window's screen without the taskbar: where a maximized window's page goes."""
-    m = _Screen(ctypes.sizeof(_Screen))
-    if not _u.GetMonitorInfoW(_u.MonitorFromWindow(h, 2), ctypes.byref(m)):
-        return None
-    return m.work.left, m.work.top, m.work.right, m.work.bottom
-
-
-def settled(read, want, limit: float = 0.15) -> bool:
-    """Waits until read() gives want, at most limit seconds."""
-    end = time.perf_counter() + limit
-    while read() != want:
-        if time.perf_counter() > end:
-            return False
-        time.sleep(0.002)
-    return True
 
 HEAD_JS = """(()=>{const p=window.pywebview,v=/*__KEPT__*/null;if(!p||!v)return;
 const want=new Map(),nap=ms=>new Promise(r=>setTimeout(r,ms));let run=null,left=false;
@@ -105,7 +78,6 @@ class App(suitewin.Window):
         self.origin = self.url = ""
         self.mutex = None
         self.crashed = False
-        self.zoomed_once, self.settling = False, None  # the first maximize: did its size settle, after how many ms
         self.leaving = False  # the window is on its way out: a second start opens its own
         self.sure = False  # a self-test closes its window without the question
         self.secret, self.outside = "", lambda url: url  # pixelhub's pass for its page, and how a file's address gets its own key
@@ -256,16 +228,6 @@ class App(suitewin.Window):
             self.full.path = "cloak: reduced motion"
             return False
         return super()._stage_begin(seq, why, drawn)
-
-    def _size_moved(self, seq: int) -> None:
-        """Chromium leaves 2 px free at the bottom of a program's first maximized window, for a taskbar that hides itself,
-        until it has asked Windows whether there is one. The morph must aim at the place the page ends up at."""
-        if not self.zoomed_once and not self.full.on and _u.IsZoomed(self.hwnd):
-            self.zoomed_once = True
-            t = time.perf_counter()
-            ok = settled(lambda: winmotion.client_rect(self.hwnd), work_area(self.hwnd))  # False: the taskbar does hide itself
-            self.settling = (ok, round((time.perf_counter() - t) * 1000))
-        super()._size_moved(seq)
 
     def signing_out(self) -> None:
         self.page_done(0.8)
