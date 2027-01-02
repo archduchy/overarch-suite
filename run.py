@@ -108,7 +108,12 @@ def line(exe):
     w = Window(exe); o = {"pathLength": len(str(w.at)), "folderMode": oct(stat.S_IMODE(w.dir.stat().st_mode)), "peerIsChild": w.peer == w.p.pid}
     w.wait("ready"); big = "ä€😀x" * 300_000
     o["bigMessage"] = w.ask("echo", text=big)["text"] == big
-    o["size"] = w.ask("size"); o["picture"] = w.ask("picture")
+    
+    for when in ("picture", "pictureAfterResize"):
+        for n in range(1, 9):
+            try: o[when] = {**w.ask("picture"), "try": n}; break
+            except RuntimeError as e: o[when] = str(e); time.sleep(0.5)
+        if when == "picture": o["size"] = w.ask("size")
     w.f.close(); w.c.close(); t = time.time(); w.p.wait(15); o["windowEndsWithApp"] = round(time.time() - t, 2)
     w = Window(exe); w.wait("ready"); os.killpg(w.p.pid, signal.SIGKILL); t = time.time()
     try: w.wait("never")
@@ -149,7 +154,13 @@ def linux(exe):
 
 
 # ---- Mac
-def req(app): return sh("codesign", "-d", "-r-", app)[1].split("designated => ")[-1]
+def req(app): return subprocess.run(["codesign", "-d", "-r-", str(app)], capture_output=True, text=True).stdout.split("designated => ")[-1].strip()
+
+
+def launch(*a):
+    """'open' waits for as long as a warning is on the screen."""
+    try: return sh("open", "-n", "-g", *a, limit=25)
+    except subprocess.TimeoutExpired: return "a warning is on the screen", ""
 
 
 def bundle(src, to, ident, version, who):
@@ -162,8 +173,8 @@ def bundle(src, to, ident, version, who):
 
 def rights(app):
     out = Path(tempfile.mkdtemp()) / "r.json"
-    c, t = sh("open", "-n", "-g", app, "--args", f"--out={out}")
-    for _ in range(60):
+    c, t = launch(app, "--args", f"--out={out}")
+    for _ in range(40 if c == 0 else 4):
         if out.is_file() and out.read_text(): return json.loads(out.read_text())
         time.sleep(0.5)
     sh("pkill", "-f", str(app)); return {"never answered": t[-300:], "open": c}
@@ -172,7 +183,7 @@ def rights(app):
 GRANT = r'''
 import sqlite3, subprocess, sys
 app, ident = sys.argv[1:]
-r = subprocess.run(["codesign", "-d", "-r-", app], capture_output=True, text=True); text = (r.stdout + r.stderr).split("designated => ")[-1].strip()
+r = subprocess.run(["codesign", "-d", "-r-", app], capture_output=True, text=True); text = r.stdout.split("designated => ")[-1].strip()
 subprocess.run(["csreq", "-r-", "-b", "/tmp/req.bin"], input=text, text=True, check=True); blob = open("/tmp/req.bin", "rb").read()
 d = sqlite3.connect("/Library/Application Support/com.apple.TCC/TCC.db"); cols = [c[1] for c in d.execute("pragma table_info(access)")]
 for s in ("kTCCServiceScreenCapture", "kTCCServiceAccessibility"):
@@ -226,7 +237,7 @@ def block(src):
     mark = f"0083;{int(time.time()):x};Safari;"; sh("xattr", "-w", "com.apple.quarantine", mark, dmg)
     o["attach"] = sh("hdiutil", "attach", "-nobrowse", "-mountpoint", d / "m", dmg)[0]; got = d / "m/Install.app"
     o["installerIsMarked"] = "quarantine" in sh("xattr", "-l", got)[1]; o["macSaysOfInstaller"] = sh("spctl", "--assess", "-vv", got)[1][-200:]
-    sh("open", "-n", "-g", got); time.sleep(8); new = APPS / "put/Inner.app"; o["installerRanByItself"] = new.is_dir()
+    o["openedLikeADownload"] = launch(got)[0]; time.sleep(3); new = APPS / "put/Inner.app"; o["installerRanByItself"] = new.is_dir()
     sh("killall", "CoreServicesUIAgent")
     if not new.is_dir(): o["startedByHand"] = sh(got / "Contents/MacOS/go")
     o["appIsMarked"] = "quarantine" in sh("xattr", "-lr", new)[1]; o["appStarts"] = rights(new)
@@ -236,14 +247,13 @@ def block(src):
 
 def main():
     result("computer", {"system": platform.platform(), "chip": platform.machine(), "image": os.environ.get("ImageOS", "") + " " + os.environ.get("ImageVersion", "")})
-    exe = place(); attempt("packed", packed)
+    exe = place()
     if MAC:
         app = exe.parents[2]; result("signature.after-adding-files", sh("codesign", "--verify", "--deep", "--strict", app)[1][-200:] or "fine")
-        attempt("window.before-signing", starts, exe); result("signing", sh("codesign", "--force", "--deep", "--sign", "-", app)[0])
-        attempt("window.signed", starts, exe)
+        result("signing", sh("codesign", "--force", "--deep", "--sign", "-", app)[0])
     else: linux(exe)
-    attempt("line", line, exe); attempt("codecs", codecs, exe)
-    if MAC: attempt("block", block, app); permissions(app)
+    if not MAC: attempt("line", line, exe)
+    if MAC: permissions(app); attempt("block", block, app)
 
 
 if __name__ == "__main__":
